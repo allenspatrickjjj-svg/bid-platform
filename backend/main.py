@@ -1,0 +1,63 @@
+"""FastAPI 主应用：挂载路由、CORS、认证保护、静态前端（构建产物）。"""
+import os
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from auth import get_current_user
+from database import Base, engine, ensure_columns
+from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search
+from routers import auth as auth_router
+from seed import ensure_default_users
+
+# 初始化数据库表（幂等）
+Base.metadata.create_all(bind=engine)
+# 补齐历史库缺失的新增列
+ensure_columns(engine, "bid_documents", {
+    "engine": "VARCHAR",
+    "content": "TEXT",
+    "parsed_json": "TEXT",
+})
+# 创建默认演示账号（已有则跳过）
+ensure_default_users()
+
+app = FastAPI(title="AI 投标作战管理平台", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）
+app.include_router(auth_router.router)
+
+# 业务路由：全部要求登录
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]
+for r in PROTECTED:
+    app.include_router(r.router, dependencies=[Depends(get_current_user)])
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
+# 挂载前端构建产物（若存在），供单端口访问；支持 SPA 前端路由回退
+FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
+if os.path.isdir(FRONTEND_DIST):
+    assets_dir = os.path.join(FRONTEND_DIST, "assets")
+    if os.path.isdir(assets_dir):
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa_fallback(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        index = os.path.join(FRONTEND_DIST, "index.html")
+        if os.path.isfile(index):
+            return FileResponse(index)
+        raise HTTPException(status_code=404, detail="Not Found")

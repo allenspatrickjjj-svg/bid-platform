@@ -1,0 +1,138 @@
+import { useState } from 'react'
+import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  useReload, FormModal, notify, confirmDelete, toneOf,
+} from '../components.jsx'
+
+const sourcingTag = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
+const SOURCING_FLOW = ['待寻源', '寻源中', '已选型']
+
+const SPEC_FIELDS = [
+  { key: 'spec_type', label: '指标类型', type: 'select', options: ['技术', '功能', '性能'], half: true, default: '技术' },
+  { key: 'spec_name', label: '指标名称', half: true, required: true, placeholder: '如：交换容量' },
+  { key: 'requirement_value', label: '招标要求', half: true },
+  { key: 'our_value', label: '我方产品参数', half: true },
+  { key: 'match_status', label: '核对结论', type: 'select', options: ['满足', '优于', '需确认', '偏差', '不满足', '暂无'], default: '满足' },
+]
+
+export default function SourcingCenter() {
+  const projects = useProjects()
+  const [pid, setPid] = useProjectParam(projects)
+  const id = pid ?? projects[0]?.id
+  const [rk, bump] = useReload()
+  const d = useDashboard(id, rk)
+  const [editing, setEditing] = useState(null)   // { product, spec? }  spec 为空表示新增
+
+  if (!d) return <div className="empty">加载中…</div>
+
+  const saveSpec = async (form) => {
+    if (editing.spec) {
+      await api.update('spec', editing.spec.id, form)
+      notify('指标核对已更新')
+    } else {
+      await api.create('spec', { ...form, product_id: editing.product.id })
+      notify('指标已新增')
+    }
+    setEditing(null)
+    bump()
+  }
+
+  const delSpec = async (s) => {
+    if (!confirmDelete(s.spec_name)) return
+    await api.remove('spec', s.id)
+    notify('指标已删除')
+    bump()
+  }
+
+  const cycleSourcing = async (p) => {
+    const next = SOURCING_FLOW[(SOURCING_FLOW.indexOf(p.sourcing_status) + 1) % SOURCING_FLOW.length]
+    await api.update('product', p.id, { sourcing_status: next })
+    notify(`「${p.name}」寻源状态 → ${next}`)
+    bump()
+  }
+
+  return (
+    <>
+      <PageTitle title="🔍 产品寻源中心" sub="每个产品对比多家品牌，逐项核对技术/功能/性能指标，记录问题" />
+      <div className="panel" style={{ marginBottom: 14 }}>
+        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+          <ProjectSelect projects={projects} value={id} onChange={setPid} />
+          <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-2)' }}>
+            已寻源 {d.products.filter((p) => p.sourcing_status !== '待寻源').length} / {d.products.length}
+          </span>
+        </div>
+      </div>
+
+      {d.products.length === 0 && <div className="panel"><div className="empty-row">该项目暂无产品，请先在「成本与报价中心」新增或导入产品</div></div>}
+
+      <div className="grid-2">
+        {d.products.map((p) => {
+          const specs = p.specs || []
+          const done = specs.filter((s) => ['满足', '优于'].includes(s.match_status)).length
+          const bad = specs.filter((s) => ['偏差', '不满足'].includes(s.match_status)).length
+          return (
+            <Panel
+              key={p.id}
+              title={p.name}
+              extra={
+                <span
+                  className={`tag click ${sourcingTag[p.sourcing_status] || 'gray'}`}
+                  title="点击切换寻源状态"
+                  onClick={() => cycleSourcing(p)}
+                >{p.sourcing_status} ⇄</span>
+              }
+            >
+              <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginBottom: 8 }}>
+                {p.brand || '—'} {p.model || ''} · {p.manufacturer || '—'} · 已对比 {p.compared_count} 家品牌
+              </div>
+              <div className="progress-line" style={{ marginBottom: 10 }}>
+                <Bar value={specs.length ? (done / specs.length) * 100 : 0} tone={bad ? 'amber' : done === specs.length && specs.length ? 'green' : ''} />
+                <span className="pct">{specs.length ? Math.round((done / specs.length) * 100) : 0}%</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                  {specs.length ? `${specs.length} 项指标 · 满足/优于 ${done} · 偏差 ${bad}` : '暂无指标核对记录'}
+                </span>
+                <button className="op" onClick={() => setEditing({ product: p })}>＋ 新增指标</button>
+              </div>
+              {specs.length > 0 && (
+                <table style={{ fontSize: 12 }}>
+                  <thead><tr><th>类型</th><th>指标</th><th>招标要求</th><th>我方参数</th><th>核对</th><th></th></tr></thead>
+                  <tbody>
+                    {specs.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.spec_type}</td>
+                        <td style={{ fontWeight: 600 }}>{s.spec_name}</td>
+                        <td style={{ color: 'var(--text-2)' }}>{s.requirement_value}</td>
+                        <td style={{ color: 'var(--text-2)' }}>{s.our_value}</td>
+                        <td><Tag tone={toneOf.match(s.match_status)}>{s.match_status}</Tag></td>
+                        <td>
+                          <div className="row-ops">
+                            <span className="op" onClick={() => setEditing({ product: p, spec: s })}>编辑</span>
+                            <span className="op danger" onClick={() => delSpec(s)}>删</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          )
+        })}
+      </div>
+
+      {editing && (
+        <FormModal
+          title={editing.spec ? `编辑指标 · ${editing.spec.spec_name}` : `新增指标 · ${editing.product.name}`}
+          fields={SPEC_FIELDS}
+          initial={editing.spec || {}}
+          onSubmit={saveSpec}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </>
+  )
+}

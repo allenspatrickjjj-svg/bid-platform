@@ -1,0 +1,180 @@
+import { useState, useEffect, useCallback } from 'react'
+import { useNavigate, useLocation, Routes, Route } from 'react-router-dom'
+import Home from './pages/Home.jsx'
+import ProjectDashboard from './pages/ProjectDashboard.jsx'
+import BidDocAnalysis from './pages/BidDocAnalysis.jsx'
+import ProjectCenter from './pages/ProjectCenter.jsx'
+import ScoreCenter from './pages/ScoreCenter.jsx'
+import AnalysisCenter from './pages/AnalysisCenter.jsx'
+import StrategyCenter from './pages/StrategyCenter.jsx'
+import SchemeCenter from './pages/SchemeCenter.jsx'
+import SourcingCenter from './pages/SourcingCenter.jsx'
+import SelectionCenter from './pages/SelectionCenter.jsx'
+import KnowledgeBase from './pages/KnowledgeBase.jsx'
+import CostCenter from './pages/CostCenter.jsx'
+import DocumentsCenter from './pages/DocumentsCenter.jsx'
+import InquiryCenter from './pages/InquiryCenter.jsx'
+import ResultsCenter from './pages/ResultsCenter.jsx'
+import TemplatesCenter from './pages/TemplatesCenter.jsx'
+import AnalyticsCenter from './pages/AnalyticsCenter.jsx'
+import LoginPage from './pages/LoginPage.jsx'
+import Users from './pages/Users.jsx'
+import { ToastHost, AISettingsModal } from './components.jsx'
+import GlobalSearch from './GlobalSearch.jsx'
+import { api } from './api.js'
+
+const MODULES = [
+  { group: '作战驾驶舱', items: [
+    { icon: '🏠', label: '首页总指挥台', path: '/' },
+    { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
+  ]},
+  { group: '投标业务', items: [
+    { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12' },
+    { icon: '📄', label: '招标文件中心', path: '/biddoc' },
+    { icon: '💼', label: '商务分析中心', path: '/analysis/business' },
+    { icon: '⚙️', label: '技术分析中心', path: '/analysis/technical' },
+    { icon: '💰', label: '价格分析中心', path: '/analysis/price' },
+    { icon: '📊', label: '评审与评分中心', path: '/scores' },
+    { icon: '🧭', label: '投标策略中心', path: '/strategy' },
+    { icon: '📝', label: '模块化方案编制', path: '/schemes' },
+    { icon: '🔍', label: '产品寻源中心', path: '/sourcing' },
+    { icon: '✅', label: '产品选型中心', path: '/selection' },
+    { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
+    { icon: '🧾', label: '成本与报价中心', path: '/cost' },
+    { icon: '🗂️', label: '投标文件中心', path: '/documents' },
+    { icon: '✉️', label: '问题/问询函中心', path: '/inquiries', badge: '3' },
+    { icon: '🏁', label: '项目结果中心', path: '/results' },
+  ]},
+  { group: '企业资产', items: [
+    { icon: '🗃️', label: '企业模板/知识库', path: '/templates' },
+    { icon: '📈', label: '数据统计与AI决策', path: '/analytics' },
+  ]},
+]
+
+function getInitials(name) {
+  return (name || '?')[0]
+}
+
+function Sidebar({ user, onLogout }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const isAdmin = user?.role === 'admin'
+
+  const isActive = (it) => {
+    if (it.path === '/') return location.pathname === '/'
+    if (it.path === '/project/1') return location.pathname.startsWith('/project/')
+    return location.pathname.startsWith(it.path)
+  }
+
+  const modules = [...MODULES]
+  if (isAdmin) {
+    modules[modules.length - 1].items.push({ icon: '👥', label: '用户管理', path: '/users' })
+  }
+
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <div className="logo">投</div>
+        <div><div className="name">AI 投标作战平台</div><div className="sub">Bidding Ops Platform</div></div>
+      </div>
+      <nav className="nav">
+        {modules.map((g) => (
+          <div className="nav-group" key={g.group}>
+            <div className="nav-label">{g.group}</div>
+            {g.items.map((it) => (
+              <button key={it.label} className={`nav-item ${isActive(it) ? 'active' : ''}`} onClick={() => navigate(it.path)}>
+                <span className="ic">{it.icon}</span>{it.label}
+                {it.badge && <span className="badge">{it.badge}</span>}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div className="sidebar-foot">
+        <div className="avatar">{getInitials(user?.name)}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="u-name">{user?.name || '—'}</div>
+          <div className="u-role">{user?.title || user?.role || '—'}</div>
+        </div>
+        <button className="logout-btn" onClick={onLogout} title="退出登录">↩</button>
+      </div>
+    </aside>
+  )
+}
+
+export default function App() {
+  const [aiOpen, setAiOpen] = useState(false)
+  const [authState, setAuthState] = useState('loading') // loading | login | ready
+  const [user, setUser] = useState(null)
+
+  // 启动时验证登录态
+  useEffect(() => {
+    if (!api.isLoggedIn()) {
+      setAuthState('login')
+      return
+    }
+    api.me().then((u) => {
+      setUser(u)
+      setAuthState('ready')
+    }).catch(() => {
+      setAuthState('login')
+    })
+  }, [])
+
+  const handleLogout = useCallback(async () => {
+    await api.logout().catch(() => {})
+    setUser(null)
+    setAuthState('login')
+  }, [])
+
+  // 未登录 → 渲染登录页
+  if (authState !== 'ready') {
+    if (authState === 'loading') {
+      return (
+        <div style={{ display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
+          <div className="spin dark" style={{ width: 28, height: 28 }} />
+        </div>
+      )
+    }
+    return <LoginPage />
+  }
+
+  return (
+    <div className="app">
+      <Sidebar user={user} onLogout={handleLogout} />
+      <div className="main">
+        <header className="topbar">
+          <div className="crumb">AI 投标作战平台</div>
+          <GlobalSearch />
+          <button className="ai-btn" onClick={() => setAiOpen(true)}>✦ AI 投标助手</button>
+        </header>
+        <div className="content">
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/project/:id" element={<ProjectDashboard />} />
+            <Route path="/projects" element={<ProjectCenter />} />
+            <Route path="/biddoc" element={<BidDocAnalysis />} />
+            <Route path="/analysis/business" element={<AnalysisCenter cat="商务" />} />
+            <Route path="/analysis/technical" element={<AnalysisCenter cat="技术" />} />
+            <Route path="/analysis/price" element={<AnalysisCenter cat="价格" />} />
+            <Route path="/scores" element={<ScoreCenter />} />
+            <Route path="/strategy" element={<StrategyCenter />} />
+            <Route path="/schemes" element={<SchemeCenter />} />
+            <Route path="/sourcing" element={<SourcingCenter />} />
+            <Route path="/selection" element={<SelectionCenter />} />
+            <Route path="/knowledge" element={<KnowledgeBase />} />
+            <Route path="/cost" element={<CostCenter />} />
+            <Route path="/documents" element={<DocumentsCenter />} />
+            <Route path="/inquiries" element={<InquiryCenter />} />
+            <Route path="/results" element={<ResultsCenter />} />
+            <Route path="/templates" element={<TemplatesCenter />} />
+            <Route path="/analytics" element={<AnalyticsCenter />} />
+            <Route path="/users" element={<Users />} />
+          </Routes>
+        </div>
+      </div>
+      <ToastHost />
+      {aiOpen && <AISettingsModal onClose={() => setAiOpen(false)} />}
+    </div>
+  )
+}

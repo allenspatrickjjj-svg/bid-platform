@@ -1,0 +1,189 @@
+"""核心数据模型：用户 / 会话 / 项目 / 招标文件 / 评分点 / 产品 / 指标 / 任务 / 问询函 / 方案模块 / 成本报价 / 中标结果。"""
+import datetime
+
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey
+from sqlalchemy.orm import relationship
+from database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String, unique=True, nullable=False)  # 登录名
+    name = Column(String)                                   # 显示名
+    role = Column(String, default="member")                 # admin / manager / member
+    password_hash = Column(String, nullable=False)          # pbkdf2:salt$hash
+    title = Column(String)                                  # 岗位（如：投标项目经理）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class SessionToken(Base):
+    __tablename__ = "session_tokens"
+
+    token = Column(String, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    project_code = Column(String)
+    tenderer = Column(String)          # 招标单位
+    agency = Column(String)            # 代理机构
+    budget = Column(Float)             # 项目预算（万元）
+    deadline = Column(String)          # 投标截止时间
+    open_time = Column(String)         # 开标时间
+    stage = Column(String)             # 当前阶段
+    status = Column(String)            # 项目状态
+    risk_level = Column(String)        # 风险等级
+    owner = Column(String)             # 负责人
+    completion = Column(Integer, default=0)     # 完成度 %
+    estimated_score = Column(Float, default=0)  # 预计得分
+    description = Column(Text)         # 建设内容概况
+    scale = Column(String)             # 建设规模
+    days_left = Column(Integer, default=0)
+
+    scores = relationship("ScoreItem", back_populates="project", cascade="all, delete-orphan")
+    products = relationship("Product", back_populates="project", cascade="all, delete-orphan")
+    tasks = relationship("BidTask", back_populates="project", cascade="all, delete-orphan")
+    inquiries = relationship("Inquiry", back_populates="project", cascade="all, delete-orphan")
+    schemes = relationship("SchemeModule", back_populates="project", cascade="all, delete-orphan")
+    result = relationship("BidResult", back_populates="project", uselist=False, cascade="all, delete-orphan")
+    cost = relationship("CostQuote", back_populates="project", uselist=False, cascade="all, delete-orphan")
+
+
+class ScoreItem(Base):
+    __tablename__ = "score_items"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    category = Column(String)          # 技术 / 商务 / 价格
+    name = Column(String)              # 评分点名称
+    requirement = Column(Text)         # 评审要求
+    max_score = Column(Float)
+    target_score = Column(Float)
+    current_score = Column(Float)
+    strategy = Column(Text)            # 响应策略
+    status = Column(String)            # 完成度状态
+
+    project = relationship("Project", back_populates="scores")
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    name = Column(String)
+    category = Column(String)
+    brand = Column(String)
+    model = Column(String)
+    manufacturer = Column(String)
+    quantity = Column(Integer, default=1)
+    cost_price = Column(Float)         # 成本单价
+    bid_price = Column(Float)          # 投标单价
+    sourcing_status = Column(String)   # 寻源状态
+    compared_count = Column(Integer, default=0)  # 已对比品牌数
+
+    project = relationship("Project", back_populates="products")
+    specs = relationship("ProductSpec", back_populates="product", cascade="all, delete-orphan")
+
+
+class ProductSpec(Base):
+    __tablename__ = "product_specs"
+
+    id = Column(Integer, primary_key=True)
+    product_id = Column(Integer, ForeignKey("products.id"))
+    spec_type = Column(String)         # 技术 / 功能 / 性能
+    spec_name = Column(String)
+    requirement_value = Column(String)  # 招标要求
+    our_value = Column(String)          # 我方产品参数
+    match_status = Column(String)       # 满足/优于/需确认/偏差/不满足/暂无
+
+    product = relationship("Product", back_populates="specs")
+
+
+class BidTask(Base):
+    __tablename__ = "bid_tasks"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    name = Column(String)
+    assignee = Column(String)
+    deadline = Column(String)
+    status = Column(String)            # 未开始 / 进行中 / 已完成
+
+    project = relationship("Project", back_populates="tasks")
+
+
+class Inquiry(Base):
+    __tablename__ = "inquiries"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    source = Column(Text)              # 原文依据
+    question = Column(Text)            # 问题
+    understanding = Column(Text)       # 我方理解
+    suggested = Column(Text)           # 建议询问内容
+    status = Column(String)            # 待发函 / 待确认 / 已解决
+
+    project = relationship("Project", back_populates="inquiries")
+
+
+class SchemeModule(Base):
+    __tablename__ = "scheme_modules"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    name = Column(String)              # 技术方案 / 技术指标 / 自主可控 ...
+    category = Column(String)          # 技术 / 商务
+    progress = Column(Integer, default=0)
+
+    project = relationship("Project", back_populates="schemes")
+
+
+class CostQuote(Base):
+    __tablename__ = "cost_quotes"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    estimated_cost = Column(Float)
+    current_quote = Column(Float)
+    gross_profit = Column(Float)
+    gross_margin = Column(Float)
+
+    project = relationship("Project", back_populates="cost")
+
+
+class BidResult(Base):
+    __tablename__ = "bid_results"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"))
+    result = Column(String)            # 中标 / 未中标 / 流标 ...
+    rank = Column(Integer)
+    bid_amount = Column(Float)         # 中标金额（万元）
+    purchase_unit = Column(String)
+    agency = Column(String)
+    score = Column(Float)
+    reason = Column(Text)
+
+    project = relationship("Project", back_populates="result")
+
+
+class BidDocument(Base):
+    __tablename__ = "bid_documents"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
+    filename = Column(String)
+    file_type = Column(String)
+    status = Column(String)            # 待解析 / 已解析 / 解析失败
+    uploaded_at = Column(String)
+    engine = Column(String)            # llm / simulated
+    content = Column(Text)             # 提取出的原始文本（截断保存）
+    parsed_json = Column(Text)         # 解析结果 JSON
