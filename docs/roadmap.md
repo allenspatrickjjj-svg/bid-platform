@@ -1,0 +1,283 @@
+# 演进路线图 — 从投标业务应用到 AI Platform Core
+
+> 目标形态：**AI Platform Core + 投标业务应用**
+> 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
+> 当前位置：**Phase 0（基线保护）**
+
+---
+
+## 总览
+
+| Phase | 主题 | 状态 | 风险 |
+| --- | --- | --- | --- |
+| **Phase 0** | 基线保护与文档 | ✅ **进行中（本阶段）** | 无 |
+| Phase 1 | AI Provider 抽象 | ⬜ 未开始 | 低 |
+| Phase 2 | AI Gateway | ⬜ 未开始 | 低 |
+| Phase 3 | Model Router | ⬜ 未开始 | 中 |
+| Phase 4 | 配置中心与安全 | ⬜ 未开始 | 中 |
+| Phase 5 | PostgreSQL + Alembic | ⬜ 未开始 | **高** |
+| Phase 6 | Docker | ⬜ 未开始 | 中 |
+| Phase 7 | 组织 / 租户 | ⬜ 未开始 | **高** |
+| Phase 8 | RAG | ⬜ 未开始 | 中 |
+| Phase 9 | AI Agent | ⬜ 未开始 | 中 |
+| Phase 10 | Workflow | ⬜ 未开始 | 中 |
+| Phase 11 | Observability | ⬜ 未开始 | 低 |
+| Phase 12 | 云端部署 | ⬜ 未开始 | 中 |
+| Phase 13 | 前端平台化 | ⬜ 未开始 | 中 |
+
+---
+
+## Phase 0 — 基线保护 ✅ 本阶段
+
+**目标**：冻结现有成果，建立架构边界与开发规范，**零业务改动**。
+
+| 任务 | 内容 | 状态 |
+| --- | --- | --- |
+| 0.1 | 全项目只读检查（backend / frontend / DB / Git / LLM 链 / 路由 / 权限） | ✅ 完成 |
+| 0.2 | 建立 `/docs/` 五份基线文档 | ✅ 完成 |
+| 0.3 | 识别核心业务文件与临时文件边界 | ✅ 完成 |
+| 0.4 | 创建 Git 基线提交 `chore: establish bid-platform v0.1 baseline` | ✅ 完成 |
+| 0.5 | 固化开发纪律（七项禁止） | ✅ 完成 |
+
+**约束**：不修改业务逻辑 / 数据库结构 / 前端 UI，不引入任何新基础设施。
+
+**产出**：`architecture.md` / `ai-architecture.md` / `development.md` / `current-status.md` / `roadmap.md`
+
+---
+
+## Phase 1 — AI Provider 抽象
+
+**目标**：消除 OpenAI 协议硬绑定，建立适配器层。**首选下一步。**
+
+**原则**：只新增，不改业务。业务 Router 与 3 处 `chat_json()` 调用**保持不动**。
+
+| 任务 | 内容 |
+| --- | --- |
+| 1.1 | 新建 `backend/ai/` 包与 `types.py`（`UnifiedRequest` / `UnifiedResponse`） |
+| 1.2 | 新建 `adapters/base.py` — `BaseAdapter` 抽象接口 |
+| 1.3 | 新建 `adapters/openai_compat.py` — 承载现有 5 个 PRESETS |
+| 1.4 | `llm.py` 内部改为调用 `openai_compat`，**对外函数签名完全不变** |
+| 1.5 | 回归验证：3 处 AI 调用点行为与改造前一致 |
+
+**新增文件**：`backend/ai/__init__.py`、`types.py`、`exceptions.py`、`adapters/{__init__,base,openai_compat}.py`
+**修改文件**：`backend/llm.py`（**仅限内部实现，不碰对外 API**）
+
+**验收**：`llm.chat_json()` 调用方零感知；`llm.py:115/128/141` 三处硬绑定移入 Adapter。
+
+---
+
+## Phase 2 — AI Gateway
+
+**目标**：统一鉴权、限流、日志、缓存、降级入口。
+
+| 任务 | 内容 |
+| --- | --- |
+| 2.1 | 新建 `ai/gateway.py`，暴露 `complete(request)` |
+| 2.2 | 调用日志落库（新增 `ai_call_logs` 表 — 注意：需评估是否违背「不改数据库」约束，属新增表，可接受） |
+| 2.3 | 进程内 LRU 缓存（key = 能力 + 入参哈希） |
+| 2.4 | 熔断降级：**Fallback → `engine=simulated` 规则引擎** |
+| 2.5 | `llm.py` 接入 Gateway（仍不改对外签名） |
+
+**验收**：AI 全链路失败时业务不 500，自动降级；调用可追溯。
+
+---
+
+## Phase 3 — Model Router
+
+**目标**：按能力 / 成本 / 健康度选择模型，支持 fallback 链。
+
+| 任务 | 内容 |
+| --- | --- |
+| 3.1 | 新建 `ai/registry.py` — Provider 注册与元数据 |
+| 3.2 | 新建 `ai/router.py` — 路由策略 `primary → fallback → degraded` |
+| 3.3 | 配置驱动：新增模型只需加配置，不改业务代码 |
+| 3.4 | 新增适配器：`anthropic.py` / `gemini.py` / `doubao.py` |
+| 3.5 | 补充 `lingxi.py` / `relay.py`（AI 中转站） |
+
+**验收**：在配置中切换模型，业务模块无需任何改动即可生效。
+
+---
+
+## Phase 4 — 配置中心与安全
+
+**目标**：密钥治理与配置集中化，修复 P0 安全隐患。
+
+| 任务 | 内容 | 优先级 |
+| --- | --- | --- |
+| 4.1 | CORS 收紧：`allow_origins=["*"]` → 白名单 | **P0** |
+| 4.2 | 默认密码治理：首次登录强制改密 / 启动告警 | **P0** |
+| 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 |
+| 4.4 | Registry 只存 `api_key_ref`，不落明文 | P1 |
+| 4.5 | Token 过期与刷新机制 | P2 |
+
+---
+
+## Phase 5 — PostgreSQL + Alembic ⚠️ 高风险
+
+**前置条件**：Phase 1–4 全部完成且稳定；Docker 环境就绪。
+
+| 任务 | 内容 |
+| --- | --- |
+| 5.1 | 引入 Alembic，为现有 12 张表生成**初始迁移**（先只做基线迁移，不改结构） |
+| 5.2 | 确认 ORM 层无 SQLite 方言依赖（重点排查 `ensure_columns()`） |
+| 5.3 | 双写验证期：SQLite 与 PostgreSQL 并行运行，比对数据一致性 |
+| 5.4 | 切换 DataSource，保留回滚开关 |
+
+**风险**：SQLAlchemy 方言差异、手工 `ensure_columns()` 与 Alembic 冲突、数据迁移丢失。
+**必须**：完整备份 + 回滚演练 + 灰度切换。
+
+---
+
+## Phase 6 — Docker
+
+| 任务 | 内容 |
+| --- | --- |
+| 6.1 | 编写 `backend/Dockerfile` |
+| 6.2 | 编写 `frontend/Dockerfile`（多阶段构建） |
+| 6.3 | 编写 `docker-compose.yml`（backend + frontend + 数据库） |
+| 6.4 | 编写 `.dockerignore` |
+| 6.5 | 引入 Redis（仅当 Gateway 缓存需要分布式时） |
+
+---
+
+## Phase 7 — 组织 / 租户 ⚠️ 高风险
+
+| 任务 | 内容 |
+| --- | --- |
+| 7.1 | 新增 `Organization` / `Tenant` 模型 |
+| 7.2 | 12 张业务表增加租户维度（**涉及全表改造，风险最高**） |
+| 7.3 | 权限模型升级：RBAC → 组织级 RBAC |
+| 7.4 | 数据隔离与查询拦截器 |
+
+**建议**：放在 Phase 5（PostgreSQL）之后，利用其迁移能力降低风险。
+
+---
+
+## Phase 8 — RAG
+
+| 任务 | 内容 |
+| --- | --- |
+| 8.1 | 文档切片与向量化（`BidDocument` / `SchemeModule` / `Product` 为知识源） |
+| 8.2 | 向量存储选型（先 SQLite 扩展 `sqlite-vec` 或独立文件，避免过早引入 PGVector） |
+| 8.3 | 检索增强：招标解析、方案生成接入知识召回 |
+| 8.4 | 引用溯源（回答标注来源文档） |
+
+---
+
+## Phase 9 — AI Agent
+
+| 任务 | 内容 |
+| --- | --- |
+| 9.1 | Agent 框架：工具注册（Tool Registry） |
+| 9.2 | 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务 |
+| 9.3 | 对话式投标助手（复用现有「企业投标智能中枢」入口） |
+| 9.4 | 人工确认机制（写操作需二次确认） |
+
+---
+
+## Phase 10 — Workflow
+
+| 任务 | 内容 |
+| --- | --- |
+| 10.1 | 工作流引擎（节点 / 条件 / 并行） |
+| 10.2 | 可视化流程编排 |
+| 10.3 | 投标流程模板：立项 → 解析 → 选型 → 报价 → 出稿 → 复核 |
+| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力） |
+
+---
+
+## Phase 11 — Observability
+
+| 任务 | 内容 |
+| --- | --- |
+| 11.1 | 结构化日志（JSON）+ TraceID 全链路 |
+| 11.2 | 指标采集：AI 调用量 / 延迟 / 成本 / 错误率 |
+| 11.3 | 健康检查与告警 |
+| 11.4 | 测试体系补齐：pytest（后端）+ vitest（前端） |
+
+---
+
+## Phase 12 — 云端部署
+
+| 任务 | 内容 |
+| --- | --- |
+| 12.1 | 云主机 / 容器服务选型 |
+| 12.2 | CI/CD：GitHub Actions（构建 → 测试 → 镜像 → 部署） |
+| 12.3 | HTTPS 证书与域名 |
+| 12.4 | 备份策略与灾备演练 |
+| 12.5 | 配置 Git 远程仓库（当前**无 remote**） |
+
+---
+
+## Phase 13 — 前端平台化
+
+| 任务 | 内容 |
+| --- | --- |
+| 13.1 | TypeScript 渐进迁移（当前 0 个 .ts/.tsx） |
+| 13.2 | 状态管理（zustand / Redux Toolkit） |
+| 13.3 | AI 平台管理界面：Provider / Router / Gateway 配置台 |
+| 13.4 | 组件库与设计系统统一 |
+| 13.5 | 前端测试与 E2E |
+
+---
+
+## 阶段依赖关系
+
+```
+Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
+（基线）    （Adapter）  （Gateway）  （Router）   （安全）
+                                                    │
+                    ┌───────────────────────────────┤
+                    ▼                               ▼
+            Phase 6（Docker）              Phase 5（PG+Alembic）⚠️
+                    │                               │
+                    └───────────┬───────────────────┘
+                                ▼
+                        Phase 7（租户）⚠️
+                                │
+        ┌───────────┬───────────┼───────────┐
+        ▼           ▼           ▼           ▼
+   Phase 8      Phase 9     Phase 10    Phase 11
+   （RAG）      （Agent）   （Workflow）（可观测）
+        └───────────┴───────────┴───────────┘
+                        │
+                        ▼
+              Phase 12（云部署） ──► Phase 13（前端平台化）
+```
+
+**建议执行顺序**：`0 → 1 → 2 → 3 → 4 → 6 → 5 → 7 → 8 → 9 → 10 → 11 → 12 → 13`
+（Docker 先于 PostgreSQL，为数据库切换提供可复现环境）
+
+---
+
+## 下一步推荐
+
+### 🥇 首推：Phase 1 — AI Provider 抽象
+
+**理由**：
+1. 风险最低 — 纯新增代码，业务 Router 零改动
+2. 收益最高 — 直接解除 OpenAI 协议硬绑定，是 Phase 2/3 的地基
+3. 验证成本低 — 3 处调用点行为对比即可确认无回归
+4. 不改变任何用户可见行为
+
+**预计改动**：
+- 新增：`backend/ai/{__init__,types,exceptions}.py`、`backend/ai/adapters/{__init__,base,openai_compat}.py`
+- 修改：`backend/llm.py`（仅内部实现，对外签名不变）
+- **不触碰**：`routers/*`、`models.py`、`database.py`、前端任何文件
+
+---
+
+## 已知技术债
+
+| 编号 | 债务 | 关联 Phase |
+| --- | --- | --- |
+| TD-01 | `llm.py` OpenAI 协议硬绑定（3 处） | Phase 1 |
+| TD-02 | CORS `*` + `allow_credentials=True` | Phase 4 |
+| TD-03 | 默认弱口令 `123456` 自动写入 | Phase 4 |
+| TD-04 | 无 DB 迁移工具，靠 `ensure_columns()` 手工 ALTER | Phase 5 |
+| TD-05 | 依赖全部未锁版本 | Phase 4 |
+| TD-06 | 无测试框架 | Phase 11 |
+| TD-07 | 临时文件 `_smoke.py` / `_fake_llm_server.py` 已入库 | Phase 0 之后清理 |
+| TD-08 | 无远程仓库，代码仅存本地 | Phase 12 |
+| TD-09 | 无容器化，环境不可复现 | Phase 6 |
+| TD-10 | 无结构化日志与监控 | Phase 11 |
