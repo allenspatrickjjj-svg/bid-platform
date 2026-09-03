@@ -38,7 +38,7 @@ a { text-decoration: none; color: inherit; }
 /* Sidebar */
 .sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 14px; }
-.brand .logo { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; background: linear-gradient(135deg, #2f5bea, #6a5cff); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 16px; }
+.brand .logo { width: 46px; height: 34px; border-radius: 9px; flex-shrink: 0; background: linear-gradient(135deg, #2f5bea, #6a5cff); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 12px; letter-spacing: 0; }
 .brand .name { font-weight: 700; font-size: 15px; }
 .brand .sub { font-size: 11px; color: var(--text-3); }
 .nav { flex: 1; overflow-y: auto; padding: 4px 10px 12px; }
@@ -256,7 +256,7 @@ tr:last-child td { border-bottom: none; }
 .login-page { display: flex; height: 100vh; align-items: center; justify-content: center; background: linear-gradient(135deg, #2f5bea 0%, #6a5cff 50%, #8a5cff 100%); }
 .login-card { background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(20, 30, 60, .2); width: 380px; padding: 36px 32px 28px; }
 .login-brand { text-align: center; margin-bottom: 28px; }
-.login-logo { width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #2f5bea, #6a5cff); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; margin-bottom: 10px; }
+.login-logo { width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #2f5bea, #6a5cff); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; letter-spacing: -0.5px; font-weight: 800; margin-bottom: 10px; }
 .login-title { font-size: 17px; font-weight: 700; color: #1f2430; }
 .login-sub { font-size: 12px; color: #9aa3b2; margin-top: 3px; }
 .login-form { display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }

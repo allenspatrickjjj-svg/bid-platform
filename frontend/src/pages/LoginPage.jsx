@@ -45,9 +45,9 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <div className="login-logo">投</div>
-          <div className="login-title">AI 投标作战管理平台</div>
-          <div className="login-sub">Bidding Operations Platform</div>
+          <div className="login-logo">一张图</div>
+          <div className="login-title">投标作战管控大数据一张图平台</div>
+          <div className="login-sub">企业级投标全过程智能作战与数据资产平台</div>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>

@@ -22,7 +22,11 @@ ensure_columns(engine, "bid_documents", {
 # 创建默认演示账号（已有则跳过）
 ensure_default_users()
 
-app = FastAPI(title="AI 投标作战管理平台", version="1.0.0")
+app = FastAPI(
+    title="投标作战管控大数据一张图平台",
+    version="1.0.0",
+    description="企业级投标全过程智能作战与数据资产平台 · AI 定位：企业投标智能中枢",
+)
 
 app.add_middleware(
     CORSMiddleware,

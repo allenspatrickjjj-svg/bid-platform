@@ -313,7 +313,7 @@ export function AISettingsModal({ onClose, onSaved }) {
       }
     >
       <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.7, background: 'var(--panel-2)', border: '1px solid var(--border-2)', borderRadius: 10, padding: '10px 12px', marginBottom: 14 }}>
-        当前引擎：<b>{cfg.enabled && cfg.configured ? '真实大模型' : '规则化模拟（回退模式）'}</b>
+        <b style={{ color: 'var(--primary)' }}>企业投标智能中枢</b> · 当前引擎：<b>{cfg.enabled && cfg.configured ? '真实大模型' : '规则化模拟（回退模式）'}</b>
         {cfg.api_key_masked && <> · 已保存 Key：<code>{cfg.api_key_masked}</code></>}
         <br />支持任何 OpenAI 兼容接口（DeepSeek / 通义千问 / 智谱 GLM / Kimi / OpenAI / 本地部署）。未配置或调用失败时，系统自动回退到规则化模拟解析，不影响使用。
       </div>

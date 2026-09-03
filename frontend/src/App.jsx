@@ -74,8 +74,8 @@ function Sidebar({ user, onLogout }) {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="logo">投</div>
-        <div><div className="name">AI 投标作战平台</div><div className="sub">Bidding Ops Platform</div></div>
+        <div className="logo">一张图</div>
+        <div><div className="name">投标作战一张图</div></div>
       </div>
       <nav className="nav">
         {modules.map((g) => (
@@ -144,9 +144,9 @@ export default function App() {
       <Sidebar user={user} onLogout={handleLogout} />
       <div className="main">
         <header className="topbar">
-          <div className="crumb">AI 投标作战平台</div>
+          <div className="crumb">投标作战一张图</div>
           <GlobalSearch />
-          <button className="ai-btn" onClick={() => setAiOpen(true)}>✦ AI 投标助手</button>
+          <button className="ai-btn" onClick={() => setAiOpen(true)}>✦ 企业投标智能中枢</button>
         </header>
         <div className="content">
           <Routes>
