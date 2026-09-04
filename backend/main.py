@@ -6,10 +6,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from auth import get_current_user
-from database import Base, engine, ensure_columns
-from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant
+from database import Base, SessionLocal, engine, ensure_columns
+from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac
 from routers import auth as auth_router
 from seed import ensure_default_users
+from rbac import ensure_system_rbac
 
 # 初始化数据库表（幂等）
 Base.metadata.create_all(bind=engine)
@@ -21,6 +22,12 @@ ensure_columns(engine, "bid_documents", {
 })
 # 创建默认演示账号（已有则跳过）
 ensure_default_users()
+# 初始化系统级 RBAC（platform_admin 角色 + 权限点，幂等）
+_rbac_db = SessionLocal()
+try:
+    ensure_system_rbac(_rbac_db)
+finally:
+    _rbac_db.close()
 
 app = FastAPI(
     title="投标作战管控大数据一张图平台",
@@ -40,7 +47,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录
-PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant]
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac]
 for r in PROTECTED:
     app.include_router(r.router, dependencies=[Depends(get_current_user)])
 

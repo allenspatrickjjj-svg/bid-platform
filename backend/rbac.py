@@ -1,0 +1,302 @@
+"""TASK-008 — RBAC / Authorization 服务层（Role / Permission / Resource Authorization）。
+
+设计（与 docs/task-roadmap.md TASK-008 对齐）：
+- Role 分两类：
+  * 系统级角色（is_system=True）：platform_admin，全局唯一，拥有系统级权限。
+  * 租户自定义角色（is_system=False）：隶属于某 tenant，仅拥有绑定到它的权限。
+- 【隔离红线】租户自定义角色即使 code/name 与 platform_admin 相同，
+  因其 is_system=False，绝不获得系统级权限。
+- Permission 为权限点；role_permissions 绑定权限到角色。
+- 资源授权：通过 Membership.role_code → Role(code) → 聚合权限 判定，
+  且必须携带 tenant_id，跨租户默认拒绝（TenantIsolationError）。
+- 不修改历史 auth.py（legacy admin/manager/member 体系冻结）；本模块为
+  独立的多租户 RBAC 体系，供 TASK-009+ 业务域使用。
+"""
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from models import (
+    Membership,
+    Permission,
+    Role,
+    RolePermission,
+    TenantUser,
+)
+from tenant import get_tenant
+
+
+# ----------------------------------------------------------------------
+# 领域错误
+# ----------------------------------------------------------------------
+
+class RbacError(Exception):
+    """RBAC 基础错误。"""
+
+
+class RoleNotFoundError(RbacError):
+    """角色不存在。"""
+
+
+class PermissionNotFoundError(RbacError):
+    """权限点不存在。"""
+
+
+class DuplicateRoleError(RbacError):
+    """角色编码冲突。"""
+
+
+class PermissionDeniedError(RbacError):
+    """权限不足（授权失败）。"""
+
+
+# ----------------------------------------------------------------------
+# 系统级角色常量
+# ----------------------------------------------------------------------
+
+PLATFORM_ADMIN = "platform_admin"
+
+# 预置权限点（可按业务域扩展）
+SYSTEM_PERMISSIONS = {
+    "tenant.manage": "管理租户",
+    "rbac.manage": "管理角色与权限",
+    "project.read": "查看项目",
+    "project.write": "创建/编辑项目",
+    "project.delete": "删除项目",
+    "tender.read": "查看招标文件",
+    "tender.write": "编辑招标文件",
+    "strategy.write": "编辑投标策略",
+    "solution.write": "编辑技术方案",
+}
+
+# 系统级独占权限点：只能由系统级角色（is_system=True）持有，
+# 租户自定义角色【永远】不能获得（防 Self-Escalation 红线）。
+SYSTEM_ONLY_PERMISSIONS = frozenset({"tenant.manage", "rbac.manage"})
+
+# 系统级 platform_admin 默认拥有全部系统权限
+PLATFORM_ADMIN_PERMISSIONS = frozenset(SYSTEM_PERMISSIONS)
+
+
+# ----------------------------------------------------------------------
+# 序列化助手
+# ----------------------------------------------------------------------
+
+def _role_dict(r: Role) -> dict:
+    return {
+        "id": r.id, "code": r.code, "name": r.name,
+        "tenant_id": r.tenant_id, "is_system": r.is_system,
+        "description": r.description, "created_at": r.created_at,
+    }
+
+
+def _permission_dict(p: Permission) -> dict:
+    return {"id": p.id, "code": p.code, "name": p.name, "description": p.description}
+
+
+# ----------------------------------------------------------------------
+# 初始化：确保系统级角色 / 权限存在（幂等，main 启动时调用）
+# ----------------------------------------------------------------------
+
+def ensure_system_rbac(db: Session) -> None:
+    """确保 platform_admin 系统角色与全部系统权限存在。重复调用安全。"""
+    # 权限点
+    existing_perms = {p.code: p for p in db.query(Permission).all()}
+    for code, name in SYSTEM_PERMISSIONS.items():
+        if code not in existing_perms:
+            p = Permission(code=code, name=name)
+            db.add(p)
+            existing_perms[code] = p
+    db.flush()
+
+    # 系统级 platform_admin 角色（全局唯一，is_system=True, tenant_id=None）
+    sys_role = (db.query(Role)
+                .filter(Role.is_system.is_(True), Role.code == PLATFORM_ADMIN)
+                .first())
+    if not sys_role:
+        sys_role = Role(code=PLATFORM_ADMIN, name="平台管理员",
+                        is_system=True, description="系统级角色：管理租户、RBAC 与全部业务")
+        db.add(sys_role)
+        db.flush()
+
+    # 绑定全部系统权限到 platform_admin
+    bound = {rp.permission_id for rp in db.query(RolePermission)
+             .filter(RolePermission.role_id == sys_role.id).all()}
+    for perm in db.query(Permission).all():
+        if perm.id not in bound:
+            db.add(RolePermission(role_id=sys_role.id, permission_id=perm.id))
+    db.commit()
+
+
+# ----------------------------------------------------------------------
+# 租户自定义角色
+# ----------------------------------------------------------------------
+
+def create_role(db: Session, tenant_id: int, code: str, name: str,
+                description: str = "") -> Role:
+    """创建租户自定义角色（is_system=False）。
+
+    唯一性：同租户内 code 唯一；允许与系统级角色同名（如 platform_admin），
+    因为系统级角色 is_system=True 独立命名空间，租户自定义角色不共享系统角色权限。
+    """
+    code = (code or "").strip()
+    name = (name or "").strip()
+    if not code or not name:
+        raise RbacError("角色编码与名称不能为空")
+    get_tenant(db, tenant_id)
+    # 同租户内 code 唯一（自定义角色之间不可重名）
+    dup = (db.query(Role)
+           .filter(Role.is_system.is_(False),
+                   Role.tenant_id == tenant_id,
+                   Role.code == code)
+           .first())
+    if dup:
+        raise DuplicateRoleError(f"角色编码已存在: {code}")
+    r = Role(code=code, name=name, tenant_id=tenant_id,
+             is_system=False, description=description)
+    db.add(r)
+    db.commit()
+    db.refresh(r)
+    return r
+
+
+def get_role(db: Session, role_id: int) -> Role:
+    r = db.query(Role).filter(Role.id == role_id).first()
+    if not r:
+        raise RoleNotFoundError(f"角色不存在: {role_id}")
+    return r
+
+
+def get_role_by_code(db: Session, code: str) -> Role | None:
+    return db.query(Role).filter(Role.code == code).first()
+
+
+def list_tenant_roles(db: Session, tenant_id: int) -> list[Role]:
+    """列出某租户的自定义角色（不含系统级角色，除非显式单独查）。"""
+    return (db.query(Role)
+            .filter(Role.is_system.is_(False), Role.tenant_id == tenant_id)
+            .order_by(Role.id).all())
+
+
+def delete_role(db: Session, role_id: int) -> None:
+    r = get_role(db, role_id)
+    if r.is_system:
+        raise RbacError("系统级角色不可删除")
+    db.query(RolePermission).filter(RolePermission.role_id == r.id).delete()
+    db.delete(r)
+    db.commit()
+
+
+# ----------------------------------------------------------------------
+# 角色-权限绑定
+# ----------------------------------------------------------------------
+
+def assign_permission_to_role(db: Session, role_id: int, permission_code: str) -> None:
+    r = get_role(db, role_id)
+    if r.is_system:
+        raise RbacError("系统级角色权限由系统预置，不可手动变更")
+    # 【Self-Escalation 红线】系统独占权限点（tenant.manage / rbac.manage）
+    # 不能授予租户自定义角色，防止普通租户用户自我提权。
+    if permission_code in SYSTEM_ONLY_PERMISSIONS:
+        raise RbacError(f"权限点 {permission_code} 为系统独占，不能授予租户自定义角色")
+    p = db.query(Permission).filter(Permission.code == permission_code).first()
+    if not p:
+        raise PermissionNotFoundError(f"权限点不存在: {permission_code}")
+    dup = (db.query(RolePermission)
+           .filter(RolePermission.role_id == r.id,
+                   RolePermission.permission_id == p.id)
+           .first())
+    if dup:
+        raise RbacError("该角色已拥有此权限")
+    db.add(RolePermission(role_id=r.id, permission_id=p.id))
+    db.commit()
+
+
+def revoke_permission_from_role(db: Session, role_id: int, permission_code: str) -> None:
+    r = get_role(db, role_id)
+    if r.is_system:
+        raise RbacError("系统级角色权限由系统预置，不可手动变更")
+    p = db.query(Permission).filter(Permission.code == permission_code).first()
+    if not p:
+        raise PermissionNotFoundError(f"权限点不存在: {permission_code}")
+    db.query(RolePermission).filter(
+        RolePermission.role_id == r.id,
+        RolePermission.permission_id == p.id,
+    ).delete()
+    db.commit()
+
+
+def role_permission_codes(db: Session, role_id: int) -> set[str]:
+    """返回某角色拥有的全部权限点编码。"""
+    r = get_role(db, role_id)
+    if r.is_system and r.code == PLATFORM_ADMIN:
+        return set(PLATFORM_ADMIN_PERMISSIONS)
+    perms = (db.query(Permission)
+             .join(RolePermission, RolePermission.permission_id == Permission.id)
+             .filter(RolePermission.role_id == r.id)
+             .all())
+    return {p.code for p in perms}
+
+
+# ----------------------------------------------------------------------
+# 授权判定（Resource Authorization + Tenant Isolation）
+# ----------------------------------------------------------------------
+
+def _tenant_role_by_code(db: Session, tenant_id: int, code: str) -> Role | None:
+    """在租户作用域内按 code 查找角色。
+
+    安全语义：只匹配该租户的【自定义角色】（is_system=False）。
+    系统级角色（如 platform_admin）永不通过 Membership 的 role_code 被解析，
+    从而杜绝「租户用户用 role_code=platform_admin 获得系统级权限」。
+    返回 None 表示该租户下不存在此角色。
+    """
+    return (db.query(Role)
+            .filter(Role.is_system.is_(False),
+                    Role.tenant_id == tenant_id,
+                    Role.code == code)
+            .first())
+
+
+def permissions_of_user(db: Session, tenant_id: int, user_id: int) -> set[str]:
+    """返回某用户在某租户下聚合的全部权限点（跨租户用户自动返回空集）。
+
+    【隔离红线】系统级角色不参与租户用户授权；租户自定义角色即使
+    code 与 platform_admin 相同，也只获得显式绑定的权限。
+    """
+    u = db.query(TenantUser).filter(TenantUser.id == user_id).first()
+    if not u or u.tenant_id != tenant_id:
+        return set()  # 用户不属于该租户 → 无权（Tenant Isolation）
+    perms: set[str] = set()
+    memberships = (db.query(Membership)
+                   .filter(Membership.tenant_id == tenant_id,
+                           Membership.user_id == user_id)
+                   .all())
+    for m in memberships:
+        role = _tenant_role_by_code(db, tenant_id, m.role_code)
+        if not role:
+            continue
+        perms |= role_permission_codes(db, role.id)
+    return perms
+
+
+def has_permission(db: Session, tenant_id: int, user_id: int,
+                   permission_code: str) -> bool:
+    """判断用户在某租户下是否拥有某权限（跨租户一律 False）。"""
+    return permission_code in permissions_of_user(db, tenant_id, user_id)
+
+
+def assert_permission(db: Session, tenant_id: int, user_id: int,
+                      permission_code: str) -> None:
+    """授权判定：无权限则抛 PermissionDeniedError（Tenant Isolation 红线下默认拒绝）。"""
+    if not has_permission(db, tenant_id, user_id, permission_code):
+        raise PermissionDeniedError(
+            f"权限不足: 用户 {user_id} 在租户 {tenant_id} 下缺少权限 {permission_code}")
+
+
+def is_platform_admin(db: Session, user_id: int) -> bool:
+    """判断用户是否为系统级 platform_admin。
+
+    当前模型下，系统级角色不通过租户 Membership 分配，因此租户用户
+    永远不是平台管理员；本函数仅在未来引入独立系统级成员机制时扩展。
+    只要返回 True，必须确证该绑定指向 is_system=True 的系统角色。
+    """
+    return False

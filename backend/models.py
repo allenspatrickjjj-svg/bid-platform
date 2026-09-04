@@ -284,3 +284,52 @@ class ResourceOwnership(Base):
     resource_id = Column(Integer, nullable=False)           # 对应业务表主键
     owner_user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=True)  # 资源所有者
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
+# TASK-008 — RBAC / Authorization（Role / Permission / role_permissions）
+# =====================================================================
+# 说明：
+# - Role 分为「系统级角色」（is_system=True，如 platform_admin）与
+#   「租户自定义角色」（is_system=False）。
+# - 【隔离红线】租户自定义角色即使 code/name 与 platform_admin 相同，
+#   因其 is_system=False，也不得获得系统级权限（见 backend/rbac.py）。
+# - Permission 为权限点；role_permissions 把权限绑定到角色。
+# - 资源授权基于 Membership.role_code → Role(code) → Permission 判定，
+#   且必须携带 tenant_id，跨租户默认拒绝。
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id = Column(Integer, primary_key=True)
+    code = Column(String, nullable=False)                   # 角色编码（如 platform_admin / member）
+    name = Column(String)                                   # 角色显示名
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=True)  # 仅租户自定义角色有值
+    is_system = Column(Boolean, default=False)              # True=系统级角色（全局），False=租户自定义
+    description = Column(Text)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    permissions = relationship("Permission", secondary="role_permissions",
+                               back_populates="roles")
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id = Column(Integer, primary_key=True)
+    code = Column(String, unique=True, nullable=False)      # 权限点编码（如 project.create）
+    name = Column(String)                                   # 权限点名称
+    description = Column(Text)
+
+    roles = relationship("Role", secondary="role_permissions",
+                         back_populates="permissions")
+
+
+class RolePermission(Base):
+    """角色-权限关联表。"""
+    __tablename__ = "role_permissions"
+
+    id = Column(Integer, primary_key=True)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+    permission_id = Column(Integer, ForeignKey("permissions.id"), nullable=False)

@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-007）
+> 最后更新：2026-09-05（TASK-008）
 
 ---
 
@@ -174,6 +174,7 @@ WorkBuddy / Executor
 | TASK-005 Provider Adapter Runtime | ✅ IMPLEMENTED（SecretResolver + HttpTransport + OpenAI-Compatible Adapter + ProviderAdapterRuntime + AdapterRegistry；零真实网络；61 项新增测试全通过） |
 | TASK-006 Business AI Service | ✅ IMPLEMENTED（`backend/ai/service.py` 能力驱动业务门面：AIService.generate / generate_with_fallback 三级桥 / is_available；3 处 legacy AI 调用点迁移到新执行链；42 项新增测试；legacy 回退兼容；零真实网络） |
 | TASK-007 Tenant / Organization Foundation | ✅ IMPLEMENTED（`backend/tenant.py` 租户域服务层 + `backend/routers/tenant.py` 管理 API；Tenant/Organization/TenantUser/Membership 模型 + ResourceOwnership 资源归属；Tenant Data Isolation 红线——未归属/跨租户资源访问默认拒绝，跨租户成员绑定拒绝；口令哈希不外泄；12 项新增测试） |
+| TASK-008 RBAC / Authorization | ✅ IMPLEMENTED（`backend/rbac.py` RBAC 服务层 + `backend/routers/rbac.py` 管理 API；Role/Permission/RolePermission 模型 + Membership.role_code→Role→Permission 授权；Tenant scope 参与授权，跨租户默认拒绝；【红线】租户自定义角色即使 code=platform_admin 也因 is_system=False 不获系统级权限，且系统独占权限 rbac.manage/tenant.manage 不可授予租户自定义角色（防 Self-Escalation）；16 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -227,13 +228,15 @@ TASK-001 ~ TASK-006 为 **Historical Confirmed Baseline（历史已确认基线�
 
 TASK-007 ~ TASK-027 中：
 - **TASK-007 已实现**（Tenant / Organization Foundation，见第 9 章）。
-- TASK-008 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-008 已实现**（RBAC / Authorization，见第 9 章）。
+- TASK-009 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
 TASK-007 = IMPLEMENTED（本阶段交付）
-TASK-008 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-008 = NOT STARTED
+TASK-008 = IMPLEMENTED（本阶段交付）
+TASK-009 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-009 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
