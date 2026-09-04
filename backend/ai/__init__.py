@@ -113,6 +113,17 @@ from .service import (
     get_service,
     reset_service,
 )
+from .agent import (
+    AgentCapability,
+    AgentDefinition,
+    AgentExecutionContext,
+    AgentRegistry,
+    AgentRuntime,
+    AgentAlreadyExistsError,
+    AgentNotFoundError,
+    AgentCapabilityNotSupportedError,
+    AgentRuntimeError,
+)
 
 __all__ = [
     # entities
@@ -158,4 +169,9 @@ __all__ = [
     # business ai service (TASK-006)
     "AIService", "AIServiceError", "AIServiceUnavailableError",
     "build_default_service", "get_service", "reset_service",
+    # agent runtime (TASK-009)
+    "AgentCapability", "AgentDefinition", "AgentExecutionContext",
+    "AgentRegistry", "AgentRuntime",
+    "AgentAlreadyExistsError", "AgentNotFoundError",
+    "AgentCapabilityNotSupportedError", "AgentRuntimeError",
 ]
