@@ -173,3 +173,55 @@ class AIExecutionError(GatewayError):
     """Adapter 执行阶段失败（包装底层非 Gateway 异常）。"""
 
     error_code = "AI_EXECUTION_FAILED"
+
+
+# =====================================================================
+# Model Router 错误体系（TASK-004）
+# =====================================================================
+
+class RouterError(RegistryError):
+    """Model Router 层基础错误。
+
+    结构化属性与 GatewayError 一致：error_code / request_id / metadata。
+    preferred 模型未命中属于路由 metadata 记录，不是错误（preferred ≠ exclusive）。
+    任何 Router 错误都不得携带 API Key / Secret / prompt 内容。
+    """
+
+    error_code: str = "AI_ROUTER_ERROR"
+
+    def __init__(self, message: str, request_id: str | None = None,
+                 metadata: dict | None = None):
+        self.request_id = request_id
+        self.metadata = metadata or {}
+        super().__init__(message)
+
+
+class InvalidRoutingRequestError(RouterError):
+    """RoutingRequest 结构或字段值非法。"""
+
+    error_code = "AI_INVALID_ROUTING_REQUEST"
+
+
+class NoRouteAvailableError(RouterError):
+    """全部候选被过滤，无可路由模型。
+
+    metadata 携带过滤统计报告（filters），便于定位是哪一环筛空的，
+    但不携带 prompt / 密钥等敏感内容。
+    """
+
+    error_code = "AI_NO_ROUTE_AVAILABLE"
+
+    def __init__(self, capability: str, request_id: str | None = None,
+                 metadata: dict | None = None):
+        self.capability = capability
+        super().__init__(
+            f"No route available for capability {capability!r}",
+            request_id=request_id,
+            metadata=metadata,
+        )
+
+
+class RoutingConfigurationError(RouterError):
+    """routing 配置结构或字段值非法（policy 解析失败等）。"""
+
+    error_code = "AI_ROUTING_CONFIG_INVALID"

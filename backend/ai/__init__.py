@@ -1,15 +1,19 @@
-"""AI Platform 基础设施层 — Registry / Config Loader / AI Gateway（TASK-002/003）。
+"""AI Platform 基础设施层 — Registry / Config Loader / Gateway / Router。
 
 TASK-002：Provider Registry / Model Registry / Config Loader（内存型）。
 TASK-003：AI Gateway 统一 AI 调用入口 Runtime（协议 + 边界 + 错误体系）。
+TASK-004：Model Router（只决策不执行：过滤 → 确定性排序 → 决策 + fallback 链）。
 
-未实现：Model Router / Provider Adapter Runtime / Agent / MCP /
-External AI Execution / 真实模型调用。
+未实现：Provider Adapter Runtime / Agent / MCP / External AI Execution /
+真实模型调用 / fallback 执行。
 
 用法：
-    from ai import load_all, DefaultAIGateway, AIRequest, AIMessage
+    from ai import load_all, DefaultAIGateway, DefaultModelRouter
+    from ai import AIRequest, AIMessage, RoutingRequest
+
     providers, models, routing = load_all()
     gateway = DefaultAIGateway(providers, models)
+    router = DefaultModelRouter(providers, models, routing)
 """
 from .config_loader import (
     load_all,
@@ -20,16 +24,29 @@ from .config_loader import (
     register_providers,
 )
 from .entities import (
+    COST_TIERS,
+    DEGRADED_STRATEGIES,
+    EXECUTION_MODES,
+    LATENCY_TIERS,
     MESSAGE_ROLES,
+    QUALITY_TIERS,
     RESPONSE_FORMATS,
+    ROUTING_STRATEGIES,
+    UNRANKED_POLICY_RANK,
     AIRequest,
     AIResponse,
     AIMessage,
     AdapterType,
+    FallbackTarget,
     Model,
     Provider,
     RequestContext,
+    RoutingCandidate,
+    RoutingDecision,
+    RoutingPolicy,
+    RoutingRequest,
     Usage,
+    parse_model_ref,
     validate_secret_ref,
 )
 from .errors import (
@@ -41,11 +58,13 @@ from .errors import (
     InvalidAIRequestError,
     InvalidConfigurationError,
     InvalidProviderReferenceError,
+    InvalidRoutingRequestError,
     InvalidSecretReferenceError,
     ModelAlreadyExistsError,
     ModelDisabledError,
     ModelNotFoundError,
     ModelResolutionError,
+    NoRouteAvailableError,
     ProviderAlreadyExistsError,
     ProviderDisabledError,
     ProviderHasModelsError,
@@ -53,17 +72,25 @@ from .errors import (
     ProviderNotFoundError,
     ProviderResolutionError,
     RegistryError,
+    RouterError,
+    RoutingConfigurationError,
 )
 from .gateway import DEFAULT_TIMEOUT_SECONDS, AdapterRegistry, DefaultAIGateway
 from .model_registry import ModelRegistry
-from .protocols import AIGateway, ProviderAdapter
+from .protocols import AIGateway, ModelRouter, ProviderAdapter
 from .provider_registry import ProviderRegistry
+from .router import DefaultModelRouter
 
 __all__ = [
     # entities
     "MESSAGE_ROLES", "RESPONSE_FORMATS",
     "AIMessage", "AIRequest", "AIResponse", "RequestContext", "Usage",
     "AdapterType", "Model", "Provider", "validate_secret_ref",
+    "RoutingRequest", "RoutingDecision", "RoutingCandidate", "RoutingPolicy",
+    "FallbackTarget", "parse_model_ref",
+    "QUALITY_TIERS", "LATENCY_TIERS", "COST_TIERS",
+    "EXECUTION_MODES", "DEGRADED_STRATEGIES", "ROUTING_STRATEGIES",
+    "UNRANKED_POLICY_RANK",
     # errors
     "RegistryError",
     "ProviderNotFoundError", "ProviderAlreadyExistsError", "ProviderHasModelsError",
@@ -75,6 +102,8 @@ __all__ = [
     "ProviderModelMismatchError", "ProviderDisabledError", "ModelDisabledError",
     "CapabilityNotSupportedError", "AdapterUnavailableError",
     "AIExecutionError", "AIRequestTimeoutError",
+    "RouterError", "InvalidRoutingRequestError", "NoRouteAvailableError",
+    "RoutingConfigurationError",
     # registries
     "ProviderRegistry", "ModelRegistry",
     # config loader
@@ -83,4 +112,6 @@ __all__ = [
     # gateway (TASK-003)
     "DefaultAIGateway", "AdapterRegistry", "DEFAULT_TIMEOUT_SECONDS",
     "AIGateway", "ProviderAdapter",
+    # router (TASK-004)
+    "DefaultModelRouter", "ModelRouter",
 ]

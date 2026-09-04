@@ -1,17 +1,25 @@
-"""Runtime 协议层 — AIGateway 与 ProviderAdapter 边界（TASK-003）。
+"""Runtime 协议层 — AIGateway / ProviderAdapter / ModelRouter 边界。
 
 只定义接口（Protocol），不实现任何真实 Provider Adapter。
-上层（未来 Service / Agent / CLI / Worker）只依赖 AIGateway 接口，
+上层（未来 Service / Agent / CLI / Worker）只依赖协议接口，
 不依赖具体 Provider 实现。
 
 依赖方向（禁止循环）：
-    entities ← registries ← gateway → protocols → entities
+    entities ← registries ← gateway / router → protocols → entities
 """
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Optional, Protocol, runtime_checkable
 
-from .entities import AIRequest, AIResponse, Model, Provider, RequestContext
+from .entities import (
+    AIRequest,
+    AIResponse,
+    Model,
+    Provider,
+    RequestContext,
+    RoutingDecision,
+    RoutingRequest,
+)
 
 
 @runtime_checkable
@@ -42,4 +50,21 @@ class AIGateway(Protocol):
     """
 
     def generate(self, request: AIRequest) -> AIResponse:
+        ...  # pragma: no cover
+
+
+@runtime_checkable
+class ModelRouter(Protocol):
+    """Model Router 统一边界（TASK-004）：只决策，不执行。
+
+    输入 RoutingRequest（能力 + 偏好 + 约束），输出 RoutingDecision
+    （主模型 + fallback 链 + 执行模式记录）。
+    模型调用属 Gateway + Adapter；fallback 执行属上层调用方。
+    """
+
+    def route(
+        self,
+        request: RoutingRequest,
+        context: Optional[RequestContext] = None,
+    ) -> RoutingDecision:
         ...  # pragma: no cover

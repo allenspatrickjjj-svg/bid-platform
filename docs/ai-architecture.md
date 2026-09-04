@@ -2,7 +2,7 @@
 
 > 本文描述**目标架构（To-Be）**，由 TASK-001-PATCH 重整为 14 节，TASK-002/003 更新实现状态。
 > 当前实现见 [architecture.md](./architecture.md)，进度快照见 [current-status.md](./current-status.md)，落地节奏见 [roadmap.md](./roadmap.md)。
-> **TASK-002 实现 Provider/Model Registry + Config Loader；TASK-003 实现 AI Gateway Core（统一 Runtime 边界，无真实模型调用）；其余层均未实现。**
+> **TASK-002 实现 Provider/Model Registry + Config Loader；TASK-003 实现 AI Gateway Core（统一 Runtime 边界，无真实模型调用）；TASK-004 实现 Model Router Core（只决策不执行）；其余层均未实现。**
 > 权威项目上下文见仓库根 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)。
 
 ---
@@ -79,13 +79,14 @@
 
 **另有一条并行链路 —— External AI Execution**（第 9–11 节）：任务经 AI Gateway 选择 `external_ai` 执行模式后，走 MCP 边界委派给 WorkBuddy / 外部 Executor 执行。
 
-### 现状声明（如实，2026-09-04 TASK-003 后）
+### 现状声明（如实，2026-09-04 TASK-004 后）
 
 - 当前实际 AI 调用 = **legacy 链路**：`Business → llm.py → OpenAI 兼容 API`（3 处调用点：`routers/ai.py:148`、`routers/ai.py:214`、`routers/biddoc.py:248`），冻结未动。
 - `packages/config/` 三份 Schema + 示例已建立，**Config Loader 已实现**（TASK-002）：`load_all()` 可将示例配置真实装载进 Registry。
-- `backend/ai/` 已建立（TASK-002/003）：Provider Registry / Model Registry / **AI Gateway Core** 均 **IMPLEMENTED**（77 项 pytest 全通过）。
+- `backend/ai/` 已建立（TASK-002/003/004）：Provider Registry / Model Registry / AI Gateway Core / **Model Router Core** 均 **IMPLEMENTED**（119 项 pytest 全通过）。
 - Gateway 是统一 Runtime 边界：协议（AIRequest/AIResponse）+ 校验链 + 结构化错误 + Adapter 边界（ProviderAdapter Protocol）；**不代表真实模型可调用**。
-- Model Router / 真实 Adapter Runtime / Agent / MCP / External AI Execution 均 **NOT IMPLEMENTED**。
+- Router 是决策核心：RoutingRequest → 七项过滤 → 确定性排序 → RoutingDecision（主模型 + fallback 链生成不执行）；**不做模型调用、不执行 fallback、不触发 external_ai/MCP**。
+- 真实 Adapter Runtime / Agent / MCP / External AI Execution 均 **NOT IMPLEMENTED**。
 
 ---
 
@@ -94,20 +95,31 @@
 AI Core 是 `backend/ai/` 包的统称，包含统一类型与能力编排：
 
 ```
-backend/ai/                       # 【TASK-002/003 已建立（部分）】
+backend/ai/                       # 【TASK-002/003/004 已建立（部分）】
 ├── __init__.py                   # 统一导出
 ├── entities.py                   # ✅ IMPLEMENTED：Provider/Model/AdapterType
 │                                 #   + AIMessage/AIRequest/AIResponse/Usage/RequestContext
-├── errors.py                     # ✅ IMPLEMENTED：Registry 错误 + Gateway 错误体系
+│                                 #   + RoutingRequest/RoutingDecision/RoutingCandidate
+│                                 #     /RoutingPolicy/FallbackTarget（TASK-004）
+├── errors.py                     # ✅ IMPLEMENTED：Registry + Gateway + Router 错误体系
 ├── provider_registry.py          # ✅ IMPLEMENTED：ProviderRegistry（内存型）
 ├── model_registry.py             # ✅ IMPLEMENTED：ModelRegistry（内存型）
 ├── config_loader.py              # ✅ IMPLEMENTED：packages/config → Registry 装载
-├── protocols.py                  # ✅ IMPLEMENTED：AIGateway / ProviderAdapter Protocol
+├── protocols.py                  # ✅ IMPLEMENTED：AIGateway / ProviderAdapter / ModelRouter Protocol
 ├── gateway.py                    # ✅ IMPLEMENTED：DefaultAIGateway + AdapterRegistry
+├── router.py                     # ✅ IMPLEMENTED：DefaultModelRouter（第 4 节，TASK-004）
 ├── service.py                    # ❌ 未实现（能力编排，Phase 4）
-├── router.py                     # ❌ 未实现（Model Router，第 4 节）
 └── adapters/                     # ❌ 未实现（⑦ 协议适配层，真实模型调用）
 ```
+
+> TASK-004 实现细节：Router 只决策不执行 —— 候选发现只用 Registry 公开接口；
+> 七项过滤（Model enabled / Provider enabled / capability / required_capabilities /
+> excluded_provider_ids / excluded_model_ids / max_cost_tier）；
+> 确定性排序（preferred_model → policy 链 → preferred_provider → quality →
+> latency → provider/model ID 字典序，禁随机）；fallback 链生成但不执行；
+> execution_mode（internal_model/external_ai）仅记录；preferred ≠ exclusive
+> （偏好未命中记录 preferred_misses，不报错）；NoRouteAvailableError 携带
+> 过滤统计报告。
 
 > TASK-003 实现细节：Gateway 只接受明确 provider_id/model_id（不做模型选择）；
 > 校验链 7 步（Provider → Model → 关系 → Provider enabled → Model enabled →
@@ -159,10 +171,24 @@ UnifiedRequest / UnifiedResponse 是与协议无关的内部数据结构，用�
 
 按**能力标签、成本、质量、延迟、健康度、租户策略**选择模型；策略由 `packages/config/routing.json` 驱动。
 
-- 四种策略：`cost_aware` / `latency_first` / `quality_first` / `balanced`。
-- 路由链：`primary → fallback[] → degraded`（degraded 默认 `simulated`，即规则引擎兜底，业务永不因 AI 故障中断）。
+> **实现状态：✅ Core IMPLEMENTED（TASK-004，`backend/ai/router.py`：DefaultModelRouter + `protocols.py`：ModelRouter Protocol）**。
+> **只决策，不执行** —— 不做模型调用（属 Gateway+Adapter）、不执行 fallback（属上层调用方）、不触发 external_ai / MCP。
+
+已实现（TASK-004）：
+
+- **实体协议**：`RoutingRequest`（capability + 偏好/约束）→ `RoutingDecision`（主模型 + fallback 链 + 执行模式记录）；`RoutingPolicy` 解析 routing config `capabilities` 段。
+- **七项过滤**：Model enabled / Provider enabled / capability 匹配 / required_capabilities 全满足（请求级与配置级取并集）/ excluded_provider_ids / excluded_model_ids / policy.max_cost_tier。
+- **确定性排序**（禁随机，routing schema 无 priority 字段）：preferred_model 命中 → policy 链等级（primary=0，fallback=1..n，全局 fallback_chain 随后）→ preferred_provider 命中 → quality_tier 命中 → latency_tier 命中 → (provider_id, model_id) 字典序。
+- **preferred ≠ exclusive**：偏好未命中时正常回退其他候选，决策 metadata 记录 `preferred_misses`，不报错。
+- **fallback 链生成但不执行**：排序后其余候选即 fallback 链（天然去重、primary 不入链、全部满足约束）。
+- **结构化错误**：`RouterError`（error_code/request_id/metadata）→ `InvalidRoutingRequestError` / `NoRouteAvailableError`（含逐项过滤统计报告）/ `RoutingConfigurationError`。
+- **业务能力语义**：有 policy 时业务能力（如 bid_doc_parse）由 policy 承担解析、模型能力约束由 required_capabilities 承担；无 policy 时 capability 视为模型能力标签直接过滤。
+
+规划中（后续 TASK）：
+
+- 四种策略的差异化排序权重（当前 strategy 记录于决策，排序为统一确定性规则）。
 - 灰度分流：按项目 / 用户 / 百分比，支持 A/B 对比（canary 策略已在 routing.schema.json 定义）。
-- 全局兜底链：能力级未定义 fallback 时使用 `fallback_chain`。
+- 健康度感知（Provider health 元数据接入排序）。
 
 ---
 
@@ -371,17 +397,17 @@ result = await ai_service.execute(capability="bid_doc_parse", context={"text": d
 
 ---
 
-## 附：目标 vs 现状差距速查（2026-09-04 TASK-003 后）
+## 附：目标 vs 现状差距速查（2026-09-04 TASK-004 后）
 
 | 层 | 目标 | 现状 |
 | --- | --- | --- |
 | ① Business Module | 声明能力 id | 直调 llm.py（legacy，冻结） |
 | ② Agent Layer | 多步编排 | ❌ 未实现 |
 | ③ AI Gateway | 统一入口 | ✅ **Core IMPLEMENTED**（协议+校验+边界；无真实模型调用） |
-| ④ Model Router | 感知路由 | ❌ 未实现（routing Schema 已建，Loader 可校验） |
+| ④ Model Router | 感知路由 | ✅ **Core IMPLEMENTED**（过滤+确定性排序+决策+fallback 链生成；不执行调用） |
 | ⑤ Provider Registry | 服务方注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
 | ⑥ Model Registry | 模型注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
 | ⑦ Adapter | 协议归一 | ❌ 未实现（ProviderAdapter Protocol 已定义；llm.py 为 legacy 唯一适配器，冻结） |
-| ⑧ External Model | 多家接入 | 仅 OpenAI 兼容（llm.py 6 预设）；Gateway 链路无真实调用 |
+| ⑧ External Model | 多家接入 | 仅 OpenAI 兼容（llm.py 6 预设）；Gateway/Router 链路无真实调用 |
 | AITaskPackage | 标准任务包 | ❌ 仅格式定义（aitaskpackage/v1） |
 | External AI Execution + MCP + WorkBuddy | 外部执行链路 | ❌ 仅 Schema 安全边界定义 |

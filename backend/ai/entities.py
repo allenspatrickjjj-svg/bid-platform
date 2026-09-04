@@ -17,7 +17,9 @@ from typing import Any, Optional, Tuple
 from .errors import (
     InvalidAIRequestError,
     InvalidConfigurationError,
+    InvalidRoutingRequestError,
     InvalidSecretReferenceError,
+    RoutingConfigurationError,
 )
 
 # ---------- 契约常量（与 JSON Schema 保持一致） ----------
@@ -280,3 +282,292 @@ class AIResponse:
     currency: Optional[str] = None
     trace_id: Optional[str] = None
     metadata: dict = field(default_factory=dict)
+
+
+# =====================================================================
+# Model Router 实体（TASK-004）
+# =====================================================================
+
+#: 质量等级（与 model.schema.json quality_tier.enum 一致）
+QUALITY_TIERS = ("basic", "standard", "advanced", "frontier")
+
+#: 延迟等级（与 model.schema.json latency_tier.enum 一致）
+LATENCY_TIERS = ("fast", "normal", "slow")
+
+#: 成本等级（与 model.schema.json cost_tier / routing max_cost_tier.enum 一致）
+COST_TIERS = ("very_low", "low", "medium", "high", "very_high")
+
+#: 执行模式（与 routing.schema.json execution_mode.enum 一致）
+EXECUTION_MODES = ("internal_model", "external_ai")
+
+#: 降级策略（与 routing.schema.json degraded.enum 一致）
+DEGRADED_STRATEGIES = ("simulated", "error", "cache_only")
+
+#: 路由策略（与 routing.schema.json strategy.enum 一致）
+ROUTING_STRATEGIES = ("cost_aware", "latency_first", "quality_first", "balanced")
+
+#: 未进入任何 policy 链 / 全局兜底链的候选项排序等级（排在全部链之后）
+UNRANKED_POLICY_RANK = 1_000_000
+
+
+def parse_model_ref(ref: str) -> Tuple[Optional[str], str]:
+    """解析模型引用：'provider_id/model_id' 或裸 'model_id'。
+
+    返回 (provider_id 或 None, model_id)；格式非法抛 InvalidRoutingRequestError。
+    """
+    if not isinstance(ref, str) or not ref:
+        raise InvalidRoutingRequestError(f"invalid model reference {ref!r}")
+    provider_id, sep, model_id = ref.partition("/")
+    if sep:
+        if not provider_id or not model_id:
+            raise InvalidRoutingRequestError(f"invalid model reference {ref!r}")
+        return provider_id, model_id
+    return None, ref
+
+
+@dataclass(frozen=True)
+class RoutingRequest:
+    """模型路由请求。
+
+    业务只声明「我要什么能力 + 我的偏好/约束」，不感知具体模型。
+    preferred_* 是偏好不是独占（preferred ≠ exclusive）：
+    偏好未命中时正常回退到其他候选，并在决策 metadata 记录 preferred_misses。
+    """
+
+    capability: str
+    preferred_provider_id: Optional[str] = None
+    preferred_model_id: Optional[str] = None
+    quality_tier: Optional[str] = None
+    latency_tier: Optional[str] = None
+    required_capabilities: Tuple[str, ...] = ()
+    excluded_provider_ids: Tuple[str, ...] = ()
+    excluded_model_ids: Tuple[str, ...] = ()
+    request_id: Optional[str] = None
+    trace_id: Optional[str] = None
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.capability, str) or not self.capability:
+            raise InvalidRoutingRequestError(
+                "RoutingRequest.capability must be a non-empty string"
+            )
+        if self.quality_tier is not None and self.quality_tier not in QUALITY_TIERS:
+            raise InvalidRoutingRequestError(
+                f"RoutingRequest.quality_tier must be one of {QUALITY_TIERS} "
+                f"(got {self.quality_tier!r})"
+            )
+        if self.latency_tier is not None and self.latency_tier not in LATENCY_TIERS:
+            raise InvalidRoutingRequestError(
+                f"RoutingRequest.latency_tier must be one of {LATENCY_TIERS} "
+                f"(got {self.latency_tier!r})"
+            )
+        if self.preferred_provider_id is not None and not PROVIDER_ID_PATTERN.match(
+            self.preferred_provider_id
+        ):
+            raise InvalidRoutingRequestError(
+                f"RoutingRequest.preferred_provider_id invalid: "
+                f"{self.preferred_provider_id!r}"
+            )
+        if self.preferred_model_id is not None and not MODEL_ID_PATTERN.match(
+            self.preferred_model_id
+        ):
+            raise InvalidRoutingRequestError(
+                f"RoutingRequest.preferred_model_id invalid: "
+                f"{self.preferred_model_id!r}"
+            )
+        for cap in self.required_capabilities:
+            if not isinstance(cap, str) or not cap:
+                raise InvalidRoutingRequestError(
+                    "RoutingRequest.required_capabilities entries must be non-empty strings"
+                )
+        for pid in self.excluded_provider_ids:
+            if not isinstance(pid, str) or not pid:
+                raise InvalidRoutingRequestError(
+                    "RoutingRequest.excluded_provider_ids entries must be non-empty strings"
+                )
+        for mid in self.excluded_model_ids:
+            if not isinstance(mid, str) or not mid:
+                raise InvalidRoutingRequestError(
+                    "RoutingRequest.excluded_model_ids entries must be non-empty strings"
+                )
+
+
+@dataclass(frozen=True)
+class RoutingCandidate:
+    """路由候选（Router 内部排序对象，不对外暴露）。
+
+    sort_key 实现确定性排序（禁随机）：
+    preferred_model 命中 → policy 链等级 → preferred_provider 命中 →
+    quality 命中 → latency 命中 → (provider_id, model_id) 字典序。
+    """
+
+    provider: Provider
+    model: Model
+    preferred_model_match: bool = False
+    preferred_provider_match: bool = False
+    policy_rank: int = UNRANKED_POLICY_RANK
+    quality_match: bool = False
+    latency_match: bool = False
+
+    @property
+    def sort_key(self) -> tuple:
+        return (
+            0 if self.preferred_model_match else 1,
+            self.policy_rank,
+            0 if self.preferred_provider_match else 1,
+            0 if self.quality_match else 1,
+            0 if self.latency_match else 1,
+            self.provider.provider_id,
+            self.model.model_id,
+        )
+
+
+@dataclass(frozen=True)
+class FallbackTarget:
+    """fallback 链目标（只生成，不执行；执行属上层调用方）。"""
+
+    provider_id: str
+    model_id: str
+    reason: str = "ranked_fallback"
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.provider_id or not self.model_id:
+            raise InvalidConfigurationError(
+                "FallbackTarget requires non-empty provider_id and model_id"
+            )
+
+
+@dataclass(frozen=True)
+class RoutingDecision:
+    """模型路由决策。
+
+    Router 只负责决策：主模型 + fallback 链 + 执行模式/降级策略记录。
+    execution_mode=external_ai 仅是记录，不触发 MCP / External AI Execution。
+    """
+
+    request_id: str
+    capability: str
+    provider_id: str
+    model_id: str
+    trace_id: Optional[str] = None
+    fallbacks: Tuple[FallbackTarget, ...] = ()
+    routing_reason: str = ""
+    execution_mode: str = "internal_model"
+    degraded_strategy: str = "simulated"
+    strategy: str = "balanced"
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.request_id:
+            raise InvalidConfigurationError("RoutingDecision.request_id must not be empty")
+        if not self.capability:
+            raise InvalidConfigurationError("RoutingDecision.capability must not be empty")
+        if not self.provider_id or not self.model_id:
+            raise InvalidConfigurationError(
+                "RoutingDecision requires non-empty provider_id and model_id"
+            )
+        if self.execution_mode not in EXECUTION_MODES:
+            raise InvalidConfigurationError(
+                f"RoutingDecision.execution_mode invalid: {self.execution_mode!r}"
+            )
+        if self.degraded_strategy not in DEGRADED_STRATEGIES:
+            raise InvalidConfigurationError(
+                f"RoutingDecision.degraded_strategy invalid: {self.degraded_strategy!r}"
+            )
+        if self.strategy not in ROUTING_STRATEGIES:
+            raise InvalidConfigurationError(
+                f"RoutingDecision.strategy invalid: {self.strategy!r}"
+            )
+        if not all(isinstance(f, FallbackTarget) for f in self.fallbacks):
+            raise InvalidConfigurationError(
+                "RoutingDecision.fallbacks must all be FallbackTarget instances"
+            )
+
+    @property
+    def primary_full_id(self) -> str:
+        """主模型全局引用：provider_id/model_id。"""
+        return f"{self.provider_id}/{self.model_id}"
+
+
+@dataclass(frozen=True)
+class RoutingPolicy:
+    """能力级路由策略（routing config capabilities.<id> 的运行时映射）。
+
+    由 DefaultModelRouter 在构造时解析；strategy / execution_mode /
+    degraded 在本层只影响排序与决策记录，不触发任何执行。
+    """
+
+    capability: str
+    strategy: str = "balanced"
+    execution_mode: str = "internal_model"
+    primary: Optional[str] = None
+    fallback: Tuple[str, ...] = ()
+    degraded: str = "simulated"
+    required_capabilities: Tuple[str, ...] = ()
+    max_cost_tier: Optional[str] = None
+    timeout_seconds: Optional[int] = None
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.capability:
+            raise RoutingConfigurationError("RoutingPolicy.capability must not be empty")
+        if self.strategy not in ROUTING_STRATEGIES:
+            raise RoutingConfigurationError(
+                f"routing policy {self.capability!r}: invalid strategy {self.strategy!r}"
+            )
+        if self.execution_mode not in EXECUTION_MODES:
+            raise RoutingConfigurationError(
+                f"routing policy {self.capability!r}: invalid execution_mode "
+                f"{self.execution_mode!r}"
+            )
+        if self.degraded not in DEGRADED_STRATEGIES:
+            raise RoutingConfigurationError(
+                f"routing policy {self.capability!r}: invalid degraded {self.degraded!r}"
+            )
+        if self.max_cost_tier is not None and self.max_cost_tier not in COST_TIERS:
+            raise RoutingConfigurationError(
+                f"routing policy {self.capability!r}: invalid max_cost_tier "
+                f"{self.max_cost_tier!r}"
+            )
+        if self.timeout_seconds is not None and self.timeout_seconds <= 0:
+            raise RoutingConfigurationError(
+                f"routing policy {self.capability!r}: timeout_seconds must be > 0"
+            )
+        # primary / fallback 引用格式校验（仅格式，不解析 Registry）
+        if self.primary is not None:
+            parse_model_ref(self.primary)
+        for ref in self.fallback:
+            parse_model_ref(ref)
+
+    @classmethod
+    def from_config(
+        cls,
+        capability: str,
+        data: dict,
+        default_strategy: str = "balanced",
+        default_execution_mode: str = "internal_model",
+        default_degraded: str = "simulated",
+    ) -> "RoutingPolicy":
+        """从 routing config 的 capability 条目构造 RoutingPolicy。"""
+        if not isinstance(data, dict):
+            raise RoutingConfigurationError(
+                f"routing policy {capability!r} must be an object"
+            )
+        try:
+            return cls(
+                capability=capability,
+                strategy=data.get("strategy", default_strategy),
+                execution_mode=data.get("execution_mode", default_execution_mode),
+                primary=data.get("primary"),
+                fallback=tuple(data.get("fallback", [])),
+                degraded=data.get("degraded", default_degraded),
+                required_capabilities=tuple(data.get("required_capabilities", [])),
+                max_cost_tier=data.get("max_cost_tier"),
+                timeout_seconds=data.get("timeout_seconds"),
+                description=data.get("description", ""),
+            )
+        except InvalidRoutingRequestError as exc:
+            raise RoutingConfigurationError(
+                f"routing policy {capability!r}: {exc}"
+            ) from None

@@ -24,11 +24,13 @@ from ai.entities import (  # noqa: E402
     Model,
     Provider,
     RequestContext,
+    RoutingRequest,
     Usage,
 )
 from ai.gateway import AdapterRegistry, DefaultAIGateway  # noqa: E402
 from ai.model_registry import ModelRegistry  # noqa: E402
 from ai.provider_registry import ProviderRegistry  # noqa: E402
+from ai.router import DefaultModelRouter  # noqa: E402
 
 
 def make_provider(provider_id: str = "deepseek", **overrides) -> Provider:
@@ -155,3 +157,81 @@ class GatewayFixture:
 
 def make_message(role: str = "user", content: str = "hello") -> AIMessage:
     return AIMessage(role=role, content=content)
+
+
+# =====================================================================
+# Router 测试基建（TASK-004，仅测试代码，禁止进入生产 Runtime）
+# =====================================================================
+
+class RouterFixture:
+    """已装配的 Router 测试环境。
+
+    3 Provider（gamma disabled）× 6 Model，覆盖
+    enabled / capability / quality / latency / cost tier 维度：
+
+        alpha/a-chat  chat+json_mode          standard / normal
+        alpha/a-pro   chat+json_mode+long_ctx frontier / slow / cost=high
+        alpha/a-off   chat（model disabled）
+        beta/b-fast   chat                    basic   / fast  / cost=very_low
+        beta/b-json   chat+json_mode          advanced / normal / cost=medium
+        gamma/g-off   chat+json_mode（provider disabled）
+    """
+
+    def __init__(self, routing_config: dict | None = None):
+        self.providers = ProviderRegistry()
+        self.models = ModelRegistry(self.providers)
+
+        self.providers.register(
+            make_provider("alpha", capabilities=("chat", "json_mode"))
+        )
+        self.providers.register(
+            make_provider("beta", capabilities=("chat", "json_mode"))
+        )
+        self.providers.register(
+            make_provider("gamma", enabled=False, capabilities=("chat", "json_mode"))
+        )
+
+        self.models.register(make_model(
+            "a-chat", "alpha",
+            capabilities=("chat", "json_mode"),
+            quality_tier="standard", latency_tier="normal",
+        ))
+        self.models.register(make_model(
+            "a-pro", "alpha",
+            capabilities=("chat", "json_mode", "long_context"),
+            quality_tier="frontier", latency_tier="slow", cost_tier="high",
+        ))
+        self.models.register(make_model(
+            "a-off", "alpha", enabled=False, capabilities=("chat",),
+        ))
+        self.models.register(make_model(
+            "b-fast", "beta",
+            capabilities=("chat",),
+            quality_tier="basic", latency_tier="fast", cost_tier="very_low",
+        ))
+        self.models.register(make_model(
+            "b-json", "beta",
+            capabilities=("chat", "json_mode"),
+            quality_tier="advanced", latency_tier="normal", cost_tier="medium",
+        ))
+        self.models.register(make_model(
+            "g-off", "gamma",
+            capabilities=("chat", "json_mode"),
+            quality_tier="standard", latency_tier="normal",
+        ))
+
+        self.router = DefaultModelRouter(
+            self.providers, self.models, routing_config
+        )
+
+    def request(self, **overrides) -> RoutingRequest:
+        """构造默认 capability=chat 的合法路由请求。"""
+        defaults = dict(capability="chat")
+        defaults.update(overrides)
+        return RoutingRequest(**defaults)
+
+    def all_targets(self, decision) -> list[tuple[str, str]]:
+        """决策命中的全部目标（primary + fallback）。"""
+        return [(decision.provider_id, decision.model_id)] + [
+            (f.provider_id, f.model_id) for f in decision.fallbacks
+        ]

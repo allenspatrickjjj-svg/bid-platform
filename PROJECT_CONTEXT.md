@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-04（TASK-003）
+> 最后更新：2026-09-04（TASK-004）
 
 ---
 
@@ -35,7 +35,7 @@
 bid-platform/
 ├── backend/    # FastAPI（端口 18080）+ SQLAlchemy + SQLite
 │   ├── main.py            # 应用入口，单端口托管前端产物 + SPA 回退
-│   ├── ai/                # AI Platform 基础设施（Registry + Config Loader + Gateway，TASK-002/003）
+│   ├── ai/                # AI Platform 基础设施（Registry + Config Loader + Gateway + Router，TASK-002/003/004）
 │   ├── models.py          # 数据模型（业务联动重算为最高保护逻辑）
 │   ├── database.py        # SQLite 连接（backend/bid_platform.db）
 │   ├── auth.py            # JWT 认证 + 角色权限（admin/write/read）
@@ -169,8 +169,9 @@ WorkBuddy / Executor
 | UI 深空科技主题 | ✅ Completed（commit `34dd6a9`） |
 | TASK-001 架构骨架 | ✅ ACCEPTED（commit `28889ea`） |
 | TASK-002 Provider/Model Registry + Config Loader | ✅ ACCEPTED（commit `c5beeb7`） |
-| TASK-003 AI Gateway Core | ✅ IMPLEMENTED（统一请求/响应协议 + 校验链 + Adapter 边界 + 结构化错误，77 项测试全通过；无真实模型调用） |
-| TASK-004+（Model Router / Adapter Runtime 等） | ⬜ Not Started（明确未开始） |
+| TASK-003 AI Gateway Core | ✅ ACCEPTED（commit `2782943`） |
+| TASK-004 Model Router Core | ✅ IMPLEMENTED（RoutingRequest/Decision 实体 + 七项过滤 + 确定性排序 + fallback 链生成不执行 + routing policy 解析；只决策不执行，无网络无 Adapter；119 项测试全通过） |
+| TASK-005+（Adapter Runtime 等） | ⬜ Not Started（明确未开始） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -181,7 +182,7 @@ WorkBuddy / Executor
 | Model Registry | ✅ IMPLEMENTED（内存型） |
 | Config Loader（连接 packages/config） | ✅ IMPLEMENTED |
 | AI Gateway Core（统一入口 Runtime 边界） | ✅ IMPLEMENTED |
-| Model Router | ❌ NOT IMPLEMENTED |
+| Model Router（决策核心：过滤→排序→决策+fallback 链） | ✅ IMPLEMENTED（不执行模型调用 / 不执行 fallback / 不触发 external_ai） |
 | Provider Adapter Runtime（真实模型调用） | ❌ NOT IMPLEMENTED |
 | Real Model Execution | ❌ NOT IMPLEMENTED |
 | MCP | ❌ NOT IMPLEMENTED |
