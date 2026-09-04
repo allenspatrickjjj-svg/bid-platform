@@ -105,6 +105,14 @@ from .adapters import (
     SecretResolver,
     TransportResponse,
 )
+from .service import (
+    AIService,
+    AIServiceError,
+    AIServiceUnavailableError,
+    build_default_service,
+    get_service,
+    reset_service,
+)
 
 __all__ = [
     # entities
@@ -147,4 +155,7 @@ __all__ = [
     "ADAPTER_DEFAULT_TIMEOUT_SECONDS",
     "EnvSecretResolver", "SecretResolver",
     "HttpTransport", "HttpxTransport", "TransportResponse",
+    # business ai service (TASK-006)
+    "AIService", "AIServiceError", "AIServiceUnavailableError",
+    "build_default_service", "get_service", "reset_service",
 ]

@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from auth import require_admin
 from database import get_db, serialize
-from llm import LLMError, chat_json, is_enabled, load_config, public_config, save_config, test_connection
+from llm import LLMError, chat_json, load_config, public_config, save_config, test_connection
+from ai.service import AIServiceError, get_service
 from models import BidDocument, Project
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -143,21 +144,27 @@ def rewrite(payload: dict = Body(...), db: Session = Depends(get_db)):
     note = "未配置大模型，返回规则化示例内容。配置 API Key 后将调用真实模型生成。"
     data = None
 
-    if is_enabled():
-        try:
-            raw = chat_json(REWRITE_SYSTEM, prompt, max_tokens=3000)
-            if isinstance(raw, dict) and raw.get("content"):
-                data = {
-                    "title": str(raw.get("title") or module),
-                    "outline": [str(x) for x in (raw.get("outline") or [])],
-                    "content": str(raw.get("content") or ""),
-                    "key_points": [str(x) for x in (raw.get("key_points") or [])],
-                    "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
-                }
-                engine = "llm"
-                note = "由真实大模型生成。"
-        except (LLMError, Exception) as e:
-            note = f"大模型调用失败，已回退示例内容：{e}"
+    try:
+        # 平台优先 → legacy 其次（AI 引擎设置仍生效）→ 均不可用时回退 simulated
+        raw = get_service().generate_with_fallback(
+            "module_rewrite",
+            system_prompt=REWRITE_SYSTEM,
+            user_prompt=prompt,
+            max_tokens=3000,
+            legacy_chat_json=chat_json,
+        )
+        if isinstance(raw, dict) and raw.get("content"):
+            data = {
+                "title": str(raw.get("title") or module),
+                "outline": [str(x) for x in (raw.get("outline") or [])],
+                "content": str(raw.get("content") or ""),
+                "key_points": [str(x) for x in (raw.get("key_points") or [])],
+                "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
+            }
+            engine = "llm"
+            note = "由真实大模型生成。"
+    except (LLMError, AIServiceError, Exception) as e:
+        note = f"大模型调用失败，已回退示例内容：{e}"
 
     if data is None:
         data = _fake_rewrite(module, category, p)
@@ -209,20 +216,26 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db)):
     note = "未配置大模型，返回规则化示例策略。"
     data = None
 
-    if is_enabled():
-        try:
-            raw = chat_json(STRATEGY_SYSTEM, prompt, max_tokens=1200)
-            if isinstance(raw, dict) and raw.get("strategy"):
-                data = {
-                    "strategy": str(raw.get("strategy") or ""),
-                    "actions": [str(x) for x in (raw.get("actions") or [])],
-                    "evidence": [str(x) for x in (raw.get("evidence") or [])],
-                    "risk": str(raw.get("risk") or ""),
-                }
-                engine = "llm"
-                note = "由真实大模型生成。"
-        except (LLMError, Exception) as e:
-            note = f"大模型调用失败，已回退示例策略：{e}"
+    try:
+        # 平台优先 → legacy 其次 → 均不可用时回退 simulated
+        raw = get_service().generate_with_fallback(
+            "strategy_suggest",
+            system_prompt=STRATEGY_SYSTEM,
+            user_prompt=prompt,
+            max_tokens=1200,
+            legacy_chat_json=chat_json,
+        )
+        if isinstance(raw, dict) and raw.get("strategy"):
+            data = {
+                "strategy": str(raw.get("strategy") or ""),
+                "actions": [str(x) for x in (raw.get("actions") or [])],
+                "evidence": [str(x) for x in (raw.get("evidence") or [])],
+                "risk": str(raw.get("risk") or ""),
+            }
+            engine = "llm"
+            note = "由真实大模型生成。"
+    except (LLMError, AIServiceError, Exception) as e:
+        note = f"大模型调用失败，已回退示例策略：{e}"
 
     if data is None:
         gap = (payload.get("target_score") or 0) - (payload.get("current_score") or 0)

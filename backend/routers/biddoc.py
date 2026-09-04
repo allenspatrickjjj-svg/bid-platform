@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from auth import require_write
 from database import get_db
 from docparse import extract_text, truncate
-from llm import LLMError, chat_json, is_enabled
+from llm import LLMError, chat_json
+from ai.service import AIServiceError, get_service
 from models import BidDocument
 
 router = APIRouter(prefix="/api/biddoc", tags=["biddoc"])
@@ -242,19 +243,22 @@ async def analyze(
     note = "规则化模拟解析结果（未配置大模型）。在页面右上角「AI 引擎设置」中填入 API Key 即可切换为真实大模型解析。"
     result = None
 
-    if raw_text.strip() and is_enabled():
+    if raw_text.strip():
         try:
             payload = truncate(raw_text)
-            raw = chat_json(SYSTEM_PROMPT, USER_TEMPLATE.format(text=payload))
+            # 平台优先 → legacy 其次（AI 引擎设置仍生效）→ 均不可用时回退 simulated
+            raw = get_service().generate_with_fallback(
+                "bid_doc_parse",
+                system_prompt=SYSTEM_PROMPT,
+                user_prompt=USER_TEMPLATE.format(text=payload),
+                legacy_chat_json=chat_json,
+            )
             result = _normalize(raw, name)
             engine = "llm"
             note = f"由真实大模型解析（原文 {len(raw_text)} 字）。"
-        except LLMError as e:
+        except (LLMError, AIServiceError, Exception) as e:
             result = None
             note = f"大模型调用失败，已回退规则化模拟解析：{e}"
-        except Exception as e:  # 兜底，任何异常都不能让接口 500
-            result = None
-            note = f"解析异常，已回退规则化模拟解析：{e}"
 
     if result is None:
         result = _normalize(_simulate_analysis(name), name)
