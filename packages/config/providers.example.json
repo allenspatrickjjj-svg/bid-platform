@@ -1,0 +1,132 @@
+{
+  "$schema": "./schema/provider.schema.json",
+  "version": "1.0",
+  "_comment": "示例配置：覆盖目标支持的全部 Provider 类型。复制为 providers.json 后填写真实密钥引用。密钥一律使用 api_key_ref（env: / vault:），禁止明文写入。",
+  "providers": [
+    {
+      "id": "openai",
+      "display_name": "OpenAI",
+      "adapter": "openai_compat",
+      "enabled": false,
+      "base_url": "https://api.openai.com/v1",
+      "api_key_ref": "env:OPENAI_API_KEY",
+      "capabilities": ["chat", "json_mode", "function_call", "vision", "embedding", "streaming"],
+      "limits": { "rpm": 60, "tpm": 200000, "concurrency": 8 },
+      "pricing": { "input_per_1k": 0.00015, "output_per_1k": 0.0006, "currency": "USD" }
+    },
+    {
+      "id": "anthropic",
+      "display_name": "Anthropic Claude",
+      "adapter": "anthropic",
+      "enabled": false,
+      "base_url": "https://api.anthropic.com",
+      "api_key_ref": "env:ANTHROPIC_API_KEY",
+      "auth": { "type": "header", "header_name": "x-api-key", "prefix": "" },
+      "capabilities": ["chat", "function_call", "vision", "long_context", "streaming"],
+      "limits": { "rpm": 50, "tpm": 100000, "concurrency": 4 },
+      "pricing": { "input_per_1k": 0.003, "output_per_1k": 0.015, "currency": "USD" }
+    },
+    {
+      "id": "gemini",
+      "display_name": "Google Gemini",
+      "adapter": "gemini",
+      "enabled": false,
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "api_key_ref": "env:GEMINI_API_KEY",
+      "auth": { "type": "query", "header_name": "key", "prefix": "" },
+      "capabilities": ["chat", "json_mode", "vision", "embedding", "long_context"],
+      "limits": { "rpm": 60, "tpm": 120000, "concurrency": 6 },
+      "pricing": { "input_per_1k": 0.00035, "output_per_1k": 0.00105, "currency": "USD" }
+    },
+    {
+      "id": "doubao",
+      "display_name": "豆包（火山引擎）",
+      "adapter": "doubao",
+      "enabled": false,
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key_ref": "env:ARK_API_KEY",
+      "capabilities": ["chat", "json_mode", "function_call", "long_context", "streaming"],
+      "limits": { "rpm": 120, "tpm": 300000, "concurrency": 10 },
+      "pricing": { "input_per_1k": 0.0008, "output_per_1k": 0.002, "currency": "CNY" }
+    },
+    {
+      "id": "lingxi",
+      "display_name": "灵犀",
+      "adapter": "lingxi",
+      "enabled": false,
+      "base_url": "",
+      "api_key_ref": "env:LINGXI_API_KEY",
+      "capabilities": ["chat", "json_mode"],
+      "limits": { "rpm": 60, "tpm": 100000, "concurrency": 5 },
+      "pricing": { "input_per_1k": 0.0, "output_per_1k": 0.0, "currency": "CNY" }
+    },
+    {
+      "id": "deepseek",
+      "display_name": "DeepSeek",
+      "adapter": "openai_compat",
+      "enabled": true,
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_ref": "env:DEEPSEEK_API_KEY",
+      "capabilities": ["chat", "json_mode", "long_context", "streaming"],
+      "limits": { "rpm": 60, "tpm": 200000, "concurrency": 8 },
+      "pricing": { "input_per_1k": 0.00027, "output_per_1k": 0.0011, "currency": "USD" }
+    },
+    {
+      "id": "qwen",
+      "display_name": "通义千问",
+      "adapter": "openai_compat",
+      "enabled": false,
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key_ref": "env:DASHSCOPE_API_KEY",
+      "capabilities": ["chat", "json_mode", "function_call", "long_context"],
+      "limits": { "rpm": 60, "tpm": 150000, "concurrency": 6 },
+      "pricing": { "input_per_1k": 0.0008, "output_per_1k": 0.002, "currency": "CNY" }
+    },
+    {
+      "id": "zhipu",
+      "display_name": "智谱 GLM",
+      "adapter": "openai_compat",
+      "enabled": false,
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key_ref": "env:ZHIPU_API_KEY",
+      "capabilities": ["chat", "json_mode", "function_call"],
+      "limits": { "rpm": 60, "tpm": 150000, "concurrency": 6 },
+      "pricing": { "input_per_1k": 0.001, "output_per_1k": 0.001, "currency": "CNY" }
+    },
+    {
+      "id": "kimi",
+      "display_name": "月之暗面 Kimi",
+      "adapter": "openai_compat",
+      "enabled": false,
+      "base_url": "https://api.moonshot.cn/v1",
+      "api_key_ref": "env:MOONSHOT_API_KEY",
+      "capabilities": ["chat", "json_mode", "long_context"],
+      "limits": { "rpm": 60, "tpm": 120000, "concurrency": 5 },
+      "pricing": { "input_per_1k": 0.0008, "output_per_1k": 0.002, "currency": "CNY" }
+    },
+    {
+      "id": "relay",
+      "display_name": "第三方 AI 中转站",
+      "adapter": "relay",
+      "enabled": false,
+      "base_url": "",
+      "api_key_ref": "env:AI_RELAY_API_KEY",
+      "capabilities": ["chat", "json_mode", "function_call", "vision"],
+      "limits": { "rpm": 100, "tpm": 200000, "concurrency": 10 },
+      "pricing": { "input_per_1k": 0.0, "output_per_1k": 0.0, "currency": "USD" },
+      "metadata": { "note": "中转站通常聚合多模型，具体可用模型在 models 配置中声明" }
+    },
+    {
+      "id": "private",
+      "display_name": "私有化模型",
+      "adapter": "custom",
+      "enabled": false,
+      "base_url": "",
+      "api_key_ref": "env:PRIVATE_MODEL_API_KEY",
+      "capabilities": ["chat"],
+      "limits": { "rpm": 0, "tpm": 0, "concurrency": 0 },
+      "pricing": { "input_per_1k": 0.0, "output_per_1k": 0.0, "currency": "CNY" },
+      "metadata": { "note": "自部署模型，无外部调用成本" }
+    }
+  ]
+}

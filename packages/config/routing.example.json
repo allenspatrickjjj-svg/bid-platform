@@ -1,0 +1,113 @@
+{
+  "$schema": "./schema/routing.schema.json",
+  "version": "1.0",
+  "_comment": "示例配置：业务能力 → 模型路由映射 + 执行模式选择。业务模块只声明能力 id，不感知模型与执行方式。当前 V0.1 阶段实际 AI 调用仍走 legacy llm.py（OpenAI 兼容直连）；本文件为目标架构的路由配置形态，供 TASK-002+ 实现时使用。task_scope.allow_database_access / allow_sql 按架构安全边界恒为 false。",
+  "default_strategy": "balanced",
+  "default_execution_mode": "internal_model",
+  "capabilities": {
+    "bid_doc_parse": {
+      "description": "招标文件结构化解析（现 biddoc.py:248 legacy 调用点）",
+      "strategy": "quality_first",
+      "execution_mode": "internal_model",
+      "primary": "deepseek/deepseek-chat",
+      "fallback": ["qwen/qwen-max", "kimi/moonshot-v1"],
+      "degraded": "simulated",
+      "required_capabilities": ["json_mode", "long_context"],
+      "timeout_seconds": 180
+    },
+    "module_rewrite": {
+      "description": "方案模块文本改写（现 ai.py:148 legacy 调用点）",
+      "strategy": "balanced",
+      "execution_mode": "internal_model",
+      "primary": "deepseek/deepseek-chat",
+      "fallback": ["zhipu/glm-4"],
+      "degraded": "simulated",
+      "required_capabilities": ["json_mode"],
+      "max_cost_tier": "low",
+      "timeout_seconds": 120
+    },
+    "strategy_suggest": {
+      "description": "评分点策略建议（现 ai.py:214 legacy 调用点）",
+      "strategy": "quality_first",
+      "execution_mode": "internal_model",
+      "primary": "deepseek/deepseek-chat",
+      "fallback": ["qwen/qwen-max", "anthropic/claude-sonnet"],
+      "degraded": "simulated",
+      "required_capabilities": ["json_mode"],
+      "timeout_seconds": 120
+    },
+    "product_match": {
+      "description": "产品选型匹配（规划中）",
+      "strategy": "cost_aware",
+      "execution_mode": "internal_model",
+      "primary": "zhipu/glm-4",
+      "fallback": ["doubao/doubao-pro"],
+      "degraded": "simulated",
+      "required_capabilities": ["json_mode"],
+      "max_cost_tier": "low"
+    },
+    "risk_review": {
+      "description": "投标风险审查（规划中）",
+      "strategy": "quality_first",
+      "execution_mode": "external_ai",
+      "primary": "anthropic/claude-sonnet",
+      "fallback": ["deepseek/deepseek-reasoner"],
+      "degraded": "simulated",
+      "required_capabilities": ["long_context"]
+    },
+    "agent_bid_plan": {
+      "description": "投标作战 Agent 编排任务（规划中，走 External AI Execution）",
+      "strategy": "quality_first",
+      "execution_mode": "external_ai",
+      "primary": "anthropic/claude-sonnet",
+      "fallback": ["deepseek/deepseek-reasoner"],
+      "degraded": "simulated",
+      "required_capabilities": ["function_call", "long_context"],
+      "timeout_seconds": 300
+    }
+  },
+  "fallback_chain": ["deepseek/deepseek-chat", "qwen/qwen-max", "zhipu/glm-4"],
+  "degraded_mode": {
+    "strategy": "simulated",
+    "notify": true
+  },
+  "execution": {
+    "internal_model": {
+      "timeout_seconds": 120,
+      "max_retries": 1
+    },
+    "external_ai": {
+      "enabled": false,
+      "mcp_server_ref": "workbuddy-mcp",
+      "executor": "auto",
+      "task_package_format": "aitaskpackage/v1",
+      "task_scope": {
+        "allowed_capabilities": ["risk_review", "agent_bid_plan"],
+        "allow_database_access": false,
+        "allow_sql": false,
+        "max_payload_bytes": 1048576
+      },
+      "timeout_seconds": 300,
+      "result_validation": {
+        "require_schema": true,
+        "max_result_bytes": 2097152
+      }
+    }
+  },
+  "policies": {
+    "rate_limit": {
+      "per_user_rpm": 20,
+      "per_project_rpm": 60
+    },
+    "cost_guard": {
+      "daily_budget": 50,
+      "currency": "CNY",
+      "on_exceed": "degrade"
+    },
+    "canary": {
+      "enabled": false,
+      "percentage": 0,
+      "variant_model": "qwen/qwen-max"
+    }
+  }
+}

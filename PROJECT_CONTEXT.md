@@ -1,0 +1,196 @@
+# PROJECT_CONTEXT.md — 投标作战管控大数据一张图平台
+
+> **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
+> 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
+> 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
+> 最后更新：2026-09-03（TASK-001-PATCH）
+
+---
+
+## 1. 项目定位
+
+| 项 | 内容 |
+| --- | --- |
+| **版本** | V1.0 |
+| **产品名称（全称）** | 投标作战管控大数据一张图平台 |
+| **简称** | 投标作战一张图 |
+| **产品定位** | 企业级投标全过程智能作战与数据资产平台 |
+| **AI 定位** | 企业投标智能中枢 |
+
+**命名使用规则**：
+- 全称用于：登录页主标题、浏览器标签页、后端 API title、文档标题、关于页面。
+- 简称用于：侧边栏品牌区、面包屑、导航等空间受限处。
+- 「企业投标智能中枢」用于所有 AI 能力的统一对外表述。
+- ❌ 已废弃命名（勿再使用）：AI 投标作战管理平台 / AI 投标作战平台 / Bidding Ops Platform。
+
+**业务范围**：招投标全流程 —— 项目管理、招标文件解析、方案编制、评标规则、产品规格参数、中标/失标率统计等 17 个一级模块。
+
+---
+
+## 2. 当前业务基线（V0.1 Legacy）
+
+当前可运行的系统由两部分组成，**作为 V0.1 业务基线保留，不在架构升级中重写或迁移**：
+
+```
+bid-platform/
+├── backend/    # FastAPI（端口 18080）+ SQLAlchemy + SQLite
+│   ├── main.py            # 应用入口，单端口托管前端产物 + SPA 回退
+│   ├── models.py          # 数据模型（业务联动重算为最高保护逻辑）
+│   ├── database.py        # SQLite 连接（backend/bid_platform.db）
+│   ├── auth.py            # JWT 认证 + 角色权限（admin/write/read）
+│   ├── llm.py             # 【Legacy AI 适配器】唯一 OpenAI 兼容直连层
+│   ├── routers/           # 业务路由（ai.py / biddoc.py 含 3 处 llm.py 调用点）
+│   └── seed.py            # 种子数据
+├── frontend/   # Vite + React 18 + React Router 6（JavaScript）
+│   └── src/               # 深空科技主题（Neon Command Deck）已完成换肤
+├── docs/       # architecture / ai-architecture / development / roadmap / current-status
+└── packages/config/       # 【TASK-001】AI 配置层骨架（Schema + 示例，无运行时）
+```
+
+**保护等级最高的代码**（改动前必须逐项回归验证）：
+- `models.py` 业务联动重算：`_recalc_scores`→estimated_score、`_recalc_cost`→gross_profit/margin、`_recalc_completion`→completion，统一入口 `_sync_project`。
+- `llm.py` 的 3 处业务调用点：`routers/ai.py:148`、`routers/ai.py:214`、`routers/biddoc.py:248`。
+
+---
+
+## 3. 最终 AI 架构：八层链路（To-Be）
+
+目标形态为八层链路。业务模块只声明「我要什么能力」，不感知模型与执行方式：
+
+```
+① Business Module（业务模块）
+        │  ai.execute(capability, context)
+        ▼
+② Agent Layer（智能体层：多步任务编排、工具调用）
+        ▼
+③ AI Gateway（统一网关：鉴权/配额/日志/成本/熔断/降级）
+        ▼
+④ Model Router（路由与策略：成本/质量/延迟感知、fallback、灰度）
+        ▼
+⑤ Provider Registry（服务方注册：OpenAI/Anthropic/Gemini/豆包/灵犀/中转/私有）
+        ▼
+⑥ Model Registry（模型注册：上下文/能力标签/cost-quality-latency tier）
+        ▼
+⑦ Model / Provider Adapter（协议归一：openai_compat/anthropic/gemini/...）
+        ▼
+⑧ External Model（外部模型服务：api.openai.com / api.deepseek.com / ...）
+```
+
+**关键设计**：Provider Registry（服务方）与 Model Registry（模型）分离，同一 Provider 挂载多模型、同一能力可跨 Provider 选择。当前 legacy AI（llm.py 直连）在 Phase 4 逐步收口后降级为兼容垫片并移除。
+
+---
+
+## 4. External AI Execution（外部 AI 执行链路）
+
+除内部模型直调外，平台支持将任务委派给外部 AI 执行（如复杂多步任务、Agent 编排任务）：
+
+```
+Business / Agent
+    → AI Gateway（选择执行模式）
+    → Execution Mode: external_ai
+    → External AI Execution Layer
+    → MCP（受控协议边界）
+    → WorkBuddy / External Executor（执行方）
+    → Result（Schema 校验 + 大小限制）
+    → Platform（结果回写业务）
+```
+
+两种执行模式由 `packages/config/routing.json` 的 `default_execution_mode` 与能力级 `execution_mode` 决定：`internal_model`（内部模型直调）或 `external_ai`（经 MCP 边界外部执行）。
+
+---
+
+## 5. AITaskPackage（标准任务包）
+
+平台与外部 AI Executor 之间传递的**标准中间对象**，格式版本 `aitaskpackage/v1`：
+
+| 字段域 | 内容 |
+| --- | --- |
+| `package_meta` | 格式版本（aitaskpackage/v1）、任务 id、发起方、时间戳 |
+| `task_scope` | 允许的能力范围、数据访问边界（显式声明，默认最小权限） |
+| `context` | 业务上下文（脱敏后的必要输入，非全量数据） |
+| `expected_output` | 输出 Schema（强制校验）、格式约束 |
+| `constraints` | 超时、结果大小上限、成本上限 |
+
+**纪律**：任务包内容在出平台前必须脱敏；执行方仅凭任务包工作，不获得平台内部结构信息。
+
+---
+
+## 6. MCP 安全边界
+
+外部 AI 执行的唯一通道是 MCP（Model Context Protocol），安全链路：
+
+```
+WorkBuddy / Executor
+    → MCP Server（协议边界）
+    → Authentication（认证：谁）
+    → Authorization（授权：能做什么）
+    → Task Scope（任务范围：本次任务允许什么）
+    → Business Service（业务服务）
+    → Database（数据库）
+```
+
+**铁律**：
+1. **WorkBuddy / 外部 Executor 不得直连数据库**，不得执行任意 SQL；一切数据访问必须经 MCP 边界内的业务服务。
+2. `routing.json` 中 `task_scope.allow_database_access` / `allow_sql` 恒为 `false`（Schema 已强制 required 字段）。
+3. 外部执行结果必须通过 Schema 校验并限制大小后才允许回写平台。
+4. 认证、授权、任务范围三层检查缺一不可。
+
+---
+
+## 7. Provider-Model 配置驱动原则
+
+**新增 / 切换 / 下线任何 Provider 或 Model，只改配置，不改代码：**
+
+- 配置定义位于 `packages/config/`（Schema + 示例已建立，运行时加载在后续 TASK 实现）。
+- 三份配置：`providers.json`（服务方）→ `models.json`（模型）→ `routing.json`（能力路由 + 执行模式 + 安全边界）。
+- 密钥一律 `api_key_ref` 引用（`env:` / `vault:` / `file:`），**禁止明文入库**；真实配置文件已 gitignore，仓库只保留 `*.example.json`。
+- 业务代码只声明能力 id（如 `bid_doc_parse`），由 Model Router 按策略（cost_aware / latency_first / quality_first / balanced）选择具体模型。
+
+---
+
+## 8. 开发纪律
+
+1. **TASK-by-TASK**：严格按任务编号推进，每个 TASK 范围在指令中明确限定，不做范围外动作。
+2. **逐项验证**：每项修改完成后真实验证（启动服务、执行 build、浏览器实测），不接受「应该没问题」。
+3. **验收后 commit**：每个 TASK 通过人工验收后创建独立 commit；commit message 说明任务与范围。
+4. **未经批准不进下一 TASK**：TASK 完成即停止，等待人工验收；严禁自行开始下一阶段或「顺手优化」。
+5. **不碰红线**：业务联动重算逻辑、llm.py（legacy）、数据库结构在架构 TASK 中冻结，仅按明确授权修改。
+6. **审计只读**：验收审计任务一律只读，不修改任何文件。
+
+---
+
+## 9. 当前状态
+
+| 项 | 状态 |
+| --- | --- |
+| V0.1 业务基线 | ✅ Established（Git 基线 `46e59b4`） |
+| UI 深空科技主题 | ✅ Completed（commit `34dd6a9`） |
+| TASK-001 架构骨架 | ✅ Closing（本轮 PATCH 补齐配置层 / 本文档 / 架构文档 / 清理，待人工验收） |
+| TASK-002+ | ⬜ Not Started（明确未开始） |
+| Git Remote | 未配置（纯本地仓库） |
+
+进度详情见 `docs/current-status.md` 与 `docs/roadmap.md`。
+
+---
+
+## 10. 基础设施事实（如实记录）
+
+**当前已建立：**
+
+| 组件 | 事实 |
+| --- | --- |
+| 数据库 | **SQLite**（`backend/bid_platform.db`，文件级，已 gitignore） |
+| 后端 | FastAPI + SQLAlchemy，**单端口 18080**（同时托管前端构建产物 + SPA 回退；18080 因 8123 被系统占用） |
+| 前端 | Vite + React 18 + React Router 6（JavaScript，非 TypeScript），构建产物 `frontend/dist/` |
+| Python 环境 | venv 位于 `~/.workbuddy/binaries/python/envs/default`（Windows 结构，用 `Scripts/` 目录） |
+| Node 环境 | `~/.workbuddy/binaries/node/versions/22.22.2-2` |
+
+**尚未建立（保留在规划中，当前仓库不含）：**
+
+| 组件 | 状态 |
+| --- | --- |
+| Docker / docker-compose | ❌ 尚未建立（仓库中无 Dockerfile / compose 文件） |
+| PostgreSQL | ❌ 尚未建立（当前用 SQLite，迁移至 PostgreSQL + Alembic 属后期规划） |
+| Redis | ❌ 尚未建立（限流/缓存当前为进程内实现，Redis 为 Phase 6+ 规划） |
+
+> **注意**：任何涉及 Docker / PostgreSQL / Redis 的设计文档描述均为「目标规划」，不代表当前已存在。请勿在任务中假设这些设施可用。

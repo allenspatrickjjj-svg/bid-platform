@@ -27,6 +27,17 @@ Thumbs.db
 
 # Config (keep template, ignore live)
 llm_config.json
+packages/config/providers.json
+packages/config/models.json
+packages/config/routing.json
 
 # Test temp
 _test_*.py
+
+# Screenshots / binary assets
+*.png
+*.jpg
+*.jpeg
+
+# Logs
+*.log

@@ -1,301 +1,358 @@
-# AI 架构文档 — 企业投标智能中枢
+# AI 架构文档 — 企业投标智能中枢（14 节完整版）
 
-> 本文描述**未来目标架构**（To-Be），当前实现见 [architecture.md](./architecture.md)。
-> 落地节奏见 [roadmap.md](./roadmap.md)（Phase 1–4）。
-> **本文档为设计蓝图，V0.1 基线阶段不实施任何改造。**
-
----
-
-## 1. AI 定位
-
-| 项 | 内容 |
-| --- | --- |
-| 对外统一表述 | **企业投标智能中枢** |
-| 设计目标 | 业务模块接入 AI 时**零感知模型差异**；新增模型**不改业务代码** |
-| 核心原则 | 配置驱动 · 协议归一 · 可观测 · 可回退 · 可迁移 |
+> 本文描述**目标架构（To-Be）**，由 TASK-001-PATCH 重整为 14 节。
+> 当前实现见 [architecture.md](./architecture.md)，进度快照见 [current-status.md](./current-status.md)，落地节奏见 [roadmap.md](./roadmap.md)。
+> **TASK-001 只建立架构定义与配置 Schema，不实现任何 runtime。**
+> 权威项目上下文见仓库根 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)。
 
 ---
 
-## 2. 目标架构：七层链路
+## 目录
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  ① Business Module                                          │
-│     routers/ai.py  routers/biddoc.py  （未来更多业务模块）    │
-│     职责：描述「我要什么」，不关心「用哪个模型」              │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  ai.execute("bid_doc_parse", ctx)
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ② AI Service（能力层 / 用例编排）                           │
-│     backend/ai/service.py                                   │
-│     · 定义业务能力：doc_parse / rewrite / strategy / ...     │
-│     · 组装 Prompt、校验输出 Schema、业务级后处理              │
-│     · 屏蔽下层所有模型细节，对业务暴露统一函数                │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  gateway.complete(request)
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ③ AI Gateway（统一网关）                                    │
-│     backend/ai/gateway.py                                   │
-│     · 统一鉴权与配额（Quota / Rate Limit）                    │
-│     · 请求/响应日志、TraceID、成本统计                        │
-│     · 缓存（先本地，后 Redis）                                │
-│     · 熔断与降级（Fallback → simulated 规则引擎）             │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  router.route(request)
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ④ Model Router（路由与策略）                                │
-│     backend/ai/router.py                                    │
-│     · 按 能力标签/成本/延迟/健康度 选择模型                   │
-│     · 策略：primary → fallback → degraded                    │
-│     · 灰度分流、A/B、按租户/项目路由                          │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  registry.get(provider_id)
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ⑤ Provider Registry（注册中心）                             │
-│     backend/ai/registry.py                                  │
-│     · Provider 元数据：id / 能力 / 限流 / 价格 / 健康状态     │
-│     · 配置驱动（DB 或配置文件），运行时可热更新                │
-│     · 支持：OpenAI / Claude / Gemini / 豆包 / 灵犀 / 中转站   │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  adapter.complete(req)  ← 协议归一
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ⑥ Provider Adapter（协议适配层）                            │
-│     backend/ai/adapters/                                    │
-│     · base.py            统一接口 BaseAdapter.complete()     │
-│     · openai_compat.py   OpenAI 兼容（DeepSeek/通义/智谱/Kimi│
-│     · anthropic.py       Claude /messages 协议               │
-│     · gemini.py          Google Gemini 原生协议              │
-│     · doubao.py          豆包（火山引擎）                     │
-│     · lingxi.py          灵犀                                │
-│     · relay.py           第三方 AI 中转站                     │
-└───────────────────────────┬─────────────────────────────────┘
-                            │  HTTPS
-                            ▼
-┌─────────────────────────────────────────────────────────────┐
-│  ⑦ Specific Model API（具体模型服务）                        │
-│     api.openai.com / api.anthropic.com / generativelanguage  │
-│     api.deepseek.com / ark.cn-beijing.volces.com / ...       │
-└─────────────────────────────────────────────────────────────┘
-```
+1. [Architecture Overview（架构总览）](#1-architecture-overview架构总览)
+2. [AI Core（AI 核心层）](#2-ai-coreai-核心层)
+3. [AI Gateway（统一网关）](#3-ai-gateway统一网关)
+4. [Model Router（模型路由）](#4-model-router模型路由)
+5. [Provider Registry（服务方注册中心）](#5-provider-registry服务方注册中心)
+6. [Model Registry（模型注册中心）](#6-model-registry模型注册中心)
+7. [Agent Layer（智能体层）](#7-agent-layer智能体层)
+8. [AITaskPackage（标准任务包）](#8-aitaskpackage标准任务包)
+9. [External AI Execution Layer（外部 AI 执行层）](#9-external-ai-execution-layer外部-ai-执行层)
+10. [MCP Boundary（MCP 边界）](#10-mcp-boundarymcp-边界)
+11. [WorkBuddy Executor（WorkBuddy 执行器）](#11-workbuddy-executorworkbuddy-执行器)
+12. [Business Integration（业务集成）](#12-business-integration业务集成)
+13. [Security Boundary（安全边界）](#13-security-boundary安全边界)
+14. [Migration Strategy（迁移策略）](#14-migration-strategy迁移策略)
 
 ---
 
-## 3. 各层职责与设计要点
+## 1. Architecture Overview（架构总览）
 
-### ① Business Module（业务模块）
+**AI 定位**：企业投标智能中枢。设计目标 —— 业务模块接入 AI 时**零感知模型差异**，新增模型**不改业务代码**。核心原则：配置驱动 · 协议归一 · 可观测 · 可回退 · 可迁移。
 
-**现状**：`routers/ai.py` / `routers/biddoc.py` 直接 `from llm import chat_json`（3 处调用点）。
+### 八层链路
 
-**目标**：改为调用 `ai_service`，业务代码不再出现任何模型相关字样。
-
-```python
-# 目标形态（示意，V0.1 不实施）
-from ai.service import ai_service
-
-result = await ai_service.execute(
-    capability="bid_doc_parse",
-    context={"text": doc_text},
-)
+```
+┌────────────────────────────────────────────────────────────────┐
+│ ① Business Module（业务模块）                                   │
+│    routers/ai.py  routers/biddoc.py  （未来更多模块）            │
+│    职责：声明「我要什么能力」，不关心用哪个模型、何种执行方式      │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │  ai.execute(capability, context)
+                           ▼
+┌────────────────────────────────────────────────────────────────┐
+│ ② Agent Layer（智能体层）                                       │
+│    多步任务编排、工具调用、任务分解与结果聚合                     │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │  gateway.complete(request)
+                           ▼
+┌────────────────────────────────────────────────────────────────┐
+│ ③ AI Gateway（统一网关）                                        │
+│    鉴权/配额、日志/Trace/成本、缓存、熔断降级                     │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │  router.route(request)
+                           ▼
+┌────────────────────────────────────────────────────────────────┐
+│ ④ Model Router（模型路由）                                      │
+│    成本/质量/延迟感知选型、fallback 链、灰度分流                  │
+└────────────┬─────────────────────────────────┬─────────────────┘
+             │ registry.get(provider_id)       │ registry.get_model(model_id)
+             ▼                                 ▼
+┌──────────────────────────────┐ ┌────────────────────────────────┐
+│ ⑤ Provider Registry          │ │ ⑥ Model Registry               │
+│    服务方元数据/限流/健康      │ │    模型元数据/tier 分级          │
+└──────────────┬───────────────┘ └──────────────┬─────────────────┘
+               └──────────┬─────────────────────┘
+                          │  adapter.complete(UnifiedRequest)
+                          ▼
+┌────────────────────────────────────────────────────────────────┐
+│ ⑦ Model / Provider Adapter（协议适配层）                        │
+│    openai_compat / anthropic / gemini / doubao / lingxi / ...  │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │  HTTPS
+                           ▼
+┌────────────────────────────────────────────────────────────────┐
+│ ⑧ External Model（外部模型服务）                                │
+│    api.openai.com / api.deepseek.com / ark.volces.com / ...    │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-### ② AI Service（能力层）
+**另有一条并行链路 —— External AI Execution**（第 9–11 节）：任务经 AI Gateway 选择 `external_ai` 执行模式后，走 MCP 边界委派给 WorkBuddy / 外部 Executor 执行。
 
-**新增目录**：`backend/ai/service.py`
+### 现状声明（如实）
 
-| 能力 ID | 对应业务 | 来源 |
+- 当前实际 AI 调用 = **legacy 链路**：`Business → llm.py → OpenAI 兼容 API`（3 处调用点：`routers/ai.py:148`、`routers/ai.py:214`、`routers/biddoc.py:248`）。
+- `packages/config/` 已建立三份 Schema + 示例（TASK-001 交付），是 Registry/Router 的配置来源，**尚无任何 runtime 消费它**。
+- `backend/ai/` 目录**尚未创建**，八层中 ②–⑦ 均为设计定义，无一实现。
+
+---
+
+## 2. AI Core（AI 核心层）
+
+AI Core 是 `backend/ai/` 包的统称，包含统一类型与能力编排：
+
+```
+backend/ai/
+├── types.py          # UnifiedRequest / UnifiedResponse / AIResult
+├── service.py        # 能力层：capability → prompt 组装 → schema 校验 → 后处理
+├── gateway.py        # （第 3 节）
+├── router.py         # （第 4 节）
+├── registry.py       # Provider + Model Registry（第 5/6 节）
+├── config.py         # 加载 packages/config/*.json 并按 Schema 校验
+├── exceptions.py     # 统一异常体系
+└── adapters/         # （⑦ 协议适配层）
+```
+
+**能力（Capability）清单**（业务只引用能力 id）：
+
+| 能力 ID | 对应业务 | 现状 |
 | --- | --- | --- |
-| `bid_doc_parse` | 招标文件结构化解析 | 现 `biddoc.py:248` |
-| `module_rewrite` | 方案模块文本改写 | 现 `ai.py:148` |
-| `strategy_suggest` | 评分点策略建议 | 现 `ai.py:214` |
-| `product_match` | 产品选型匹配 | 未来 |
-| `risk_review` | 投标风险审查 | 未来 |
+| `bid_doc_parse` | 招标文件结构化解析 | 现 `biddoc.py:248`（legacy 调用点） |
+| `module_rewrite` | 方案模块文本改写 | 现 `ai.py:148`（legacy 调用点） |
+| `strategy_suggest` | 评分点策略建议 | 现 `ai.py:214`（legacy 调用点） |
+| `product_match` | 产品选型匹配 | 规划中 |
+| `risk_review` | 投标风险审查 | 规划中 |
+| `agent_bid_plan` | 投标作战 Agent 编排 | 规划中（走 External AI Execution） |
 
-职责：Prompt 模板管理 → 输出 Schema 校验 → 业务后处理 → 统一结果对象。
+UnifiedRequest / UnifiedResponse 是与协议无关的内部数据结构，用于**彻底消除** `llm.py` 的 3 处 OpenAI 硬绑定（`/chat/completions` 端点拼接 L115、`response_format: json_object` L128、`choices[0].message.content` 解析 L141）。
 
-### ③ AI Gateway（统一网关）
+---
 
-**新增文件**：`backend/ai/gateway.py`
+## 3. AI Gateway（统一网关）
 
-| 能力 | Phase 2 最小实现 | 后续增强 |
+所有 AI 请求（内部直调与外部执行）的**唯一入口**。
+
+| 职责 | 最小实现（Phase 2） | 后续增强 |
 | --- | --- | --- |
 | 鉴权 | 复用现有 `get_current_user` | 租户 / API Key 维度 |
-| 限流 | 进程内计数 | Redis 令牌桶（Phase 6+） |
-| 日志 | 结构化落库 `ai_call_logs` | TraceID 链路追踪 |
-| 缓存 | 进程内 LRU（key = 能力+入参哈希） | Redis（Phase 6+） |
+| 限流 | 进程内计数 | Redis 令牌桶（Phase 6+，**Redis 尚未建立**） |
+| 日志 | 结构化落库 `ai_call_logs` | TraceID 全链路追踪 |
+| 缓存 | 进程内 LRU（key = 能力 + 入参哈希） | Redis（Phase 6+） |
 | 熔断 | 连续失败 N 次 → 降级 | 滑动窗口 |
-| 降级 | **Fallback → simulated 规则引擎** | 保留现有双通道优势 |
+| 降级 | **Fallback → simulated 规则引擎**（保留现有双通道优势） | 多级降级 |
 | 成本 | 记录 token 与费用 | 按项目/租户报表 |
+| 执行模式选择 | 按 routing.json 将请求分发至 internal_model / external_ai | — |
 
-### ④ Model Router（路由与策略）
+---
 
-**新增文件**：`backend/ai/router.py`
+## 4. Model Router（模型路由）
 
-路由决策输入：能力标签（`supports_json` / `max_context`）、成本、延迟、健康度、租户策略。
+按**能力标签、成本、质量、延迟、健康度、租户策略**选择模型；策略由 `packages/config/routing.json` 驱动。
 
-```yaml
-# 策略示意
-capability: bid_doc_parse
-  primary:  deepseek-chat        # 便宜、中文好
-  fallback: qwen-max
-  degraded: simulated            # 全部失败 → 规则引擎
-```
+- 四种策略：`cost_aware` / `latency_first` / `quality_first` / `balanced`。
+- 路由链：`primary → fallback[] → degraded`（degraded 默认 `simulated`，即规则引擎兜底，业务永不因 AI 故障中断）。
+- 灰度分流：按项目 / 用户 / 百分比，支持 A/B 对比（canary 策略已在 routing.schema.json 定义）。
+- 全局兜底链：能力级未定义 fallback 时使用 `fallback_chain`。
 
-灰度能力：按项目 / 用户 / 百分比分流，支持 A/B 对比。
+---
 
-### ⑤ Provider Registry（注册中心）
+## 5. Provider Registry（服务方注册中心）
 
-**新增文件**：`backend/ai/registry.py`
+管理**模型服务方**（Provider）元数据，配置来源 `packages/config/providers.json`（Schema：`schema/provider.schema.json`，示例含 11 家 Provider）。
 
-Provider 元数据结构：
-
-| 字段 | 说明 |
+| 字段域 | 说明 |
 | --- | --- |
-| `id` | 唯一标识（如 `deepseek`、`claude-3-5`） |
-| `display_name` | 展示名 |
-| `adapter` | 使用的适配器类名 |
-| `base_url` / `model` | 接入参数 |
-| `api_key_ref` | **密钥引用**（不落明文，指向密钥源） |
-| `capabilities` | `json_mode` / `vision` / `long_context` / `function_call` |
-| `pricing` | 输入 / 输出单价（成本统计） |
-| `limits` | RPM / TPM / 并发 |
-| `health` | 健康度评分与最近心跳 |
+| `id` / `display_name` / `adapter` | 标识与所用协议适配器（七类：openai_compat / anthropic / gemini / doubao / lingxi / relay / custom） |
+| `base_url` / `api_key_ref` | 接入地址与**密钥引用**（`env:` / `vault:` / `file:`，禁止明文） |
+| `auth` | 认证方式（bearer / header / query / none） |
+| `capabilities` / `limits` | Provider 级能力标签与 RPM/TPM/并发限流 |
+| `pricing` / `health` | 计费与健康探测 |
 | `enabled` | 启停开关 |
 
-**关键**：新增模型 = 在 Registry 加一条配置（或复用 `openai_compat` 适配器），**业务模块零改动**。
+**目标覆盖**：OpenAI / Anthropic / Google Gemini / 豆包（火山引擎）/ 灵犀 / DeepSeek / 通义 / 智谱 / Kimi / 第三方中转站 / 私有化部署。
 
-### ⑥ Provider Adapter（协议适配层）
+---
 
-**新增目录**：`backend/ai/adapters/`
+## 6. Model Registry（模型注册中心）
 
-统一接口：
+管理**具体模型**元数据，配置来源 `packages/config/models.json`（Schema：`schema/model.schema.json`）。与 Provider Registry 分离 —— 同一 Provider 挂载多模型，同一能力可跨 Provider 选择。
+
+关键字段：
+
+- `context_window` / `max_output`：上下文与输出限制。
+- `capabilities`：chat / json_mode / function_call / vision / embedding / long_context / streaming / rerank。
+- **三档分级**（供 Model Router 做感知路由）：`cost_tier`（very_low→very_high）、`quality_tier`（basic→frontier）、`latency_tier`（fast/normal/slow）。
+- `tags`：业务标签（chinese_optimized / long_doc / ...）；`overrides`：模型级参数覆盖。
+
+全局引用格式：`provider_id/model_id`（如 `deepseek/deepseek-chat`）。
+
+---
+
+## 7. Agent Layer（智能体层）
+
+位于 Business Module 与 AI Gateway 之间，负责**多步任务编排**：
+
+- **任务分解**：将复杂投标任务（如「分析这份招标文件并产出投标作战方案」）拆解为多个能力调用。
+- **工具调用**：通过受控工具接口访问平台业务服务（查询历史标讯、读取产品库），工具权限受 MCP/task_scope 同样的最小权限原则约束。
+- **结果聚合**：将多步结果聚合为业务可用的最终产出。
+- **状态管理**：长任务进度持久化，支持中断续跑。
+
+**实现状态**：设计定义阶段，尚未实现。规划中的 `agent_bid_plan` 能力是首个 Agent 场景。
+
+---
+
+## 8. AITaskPackage（标准任务包）
+
+平台与外部 AI Executor 之间的**标准中间对象**，格式版本 `aitaskpackage/v1`：
+
+```
+┌─ AITaskPackage (aitaskpackage/v1) ─────────────────┐
+│ package_meta    格式版本 / 任务 id / 发起方 / 时间戳 │
+│ task_scope      允许的能力范围、数据访问边界（最小权限）│
+│ context         脱敏后的业务上下文（非全量数据）        │
+│ expected_output 输出 Schema（强制校验）/ 格式约束      │
+│ constraints     超时 / 结果大小上限 / 成本上限          │
+└─────────────────────────────────────────────────────┘
+```
+
+**纪律**：出平台前必须脱敏；执行方仅凭任务包工作，不获得平台内部结构信息；返回结果必须通过 `expected_output` Schema 校验。
+
+---
+
+## 9. External AI Execution Layer（外部 AI 执行层）
+
+与内部模型直调（internal_model）并行的**第二种执行模式**，由 Gateway 按 routing 配置分发：
+
+```
+Business / Agent
+  → AI Gateway（选择 execution_mode = external_ai）
+  → External AI Execution Layer（组装 AITaskPackage）
+  → MCP（受控协议边界）
+  → WorkBuddy / External Executor（执行）
+  → Result（Schema 校验 + 大小限制）
+  → Platform（结果回写业务）
+```
+
+配置见 `routing.schema.json` 的 `execution.external_ai`：`mcp_server_ref`、`executor`（workbuddy / external / auto）、`task_package_format`（aitaskpackage/v1）、`task_scope`（安全边界）、`timeout_seconds`、`result_validation`。
+
+**实现状态**：仅 Schema 定义。`external_ai.enabled` 示例值为 false，runtime 未实现。
+
+---
+
+## 10. MCP Boundary（MCP 边界）
+
+外部 AI 执行的**唯一通道**，安全链路四层检查缺一不可：
+
+```
+WorkBuddy / Executor
+  → MCP Server（协议边界）
+  → Authentication（认证：谁在请求）
+  → Authorization（授权：该主体能做什么）
+  → Task Scope（任务范围：本次任务允许什么）
+  → Business Service（业务服务：唯一数据入口）
+  → Database（数据库）
+```
+
+**铁律**：
+
+1. 外部 AI **不得直连数据库**、不得执行任意 SQL；一切数据访问经 MCP 边界内的业务服务。
+2. `task_scope.allow_database_access` / `allow_sql` 恒为 `false`（Schema 强制 required 字段）。
+3. 结果必须 Schema 校验 + 大小限制后才可回写。
+4. 任务包出平台前必须脱敏。
+
+---
+
+## 11. WorkBuddy Executor（WorkBuddy 执行器）
+
+WorkBuddy 是**首选的外部 AI Executor**（executor 配置：workbuddy / external / auto）：
+
+- **角色**：接收 AITaskPackage，执行多步任务（检索、推理、生成），返回结构化结果。
+- **约束**：WorkBuddy 在 MCP 边界外工作，**只能**通过 MCP 提供的受控工具访问平台能力，没有任何数据库凭证，不知道也不需要知道数据库结构。
+- **契约**：输入输出均以 aitaskpackage/v1 为准；超时、结果大小、成本受 constraints 限制。
+- **可替换性**：由于契约标准化，WorkBuddy 可被任何兼容 AITaskPackage 的外部执行器替换（executor=external），平台侧零改动。
+
+**实现状态**：设计定义阶段，未实现。
+
+---
+
+## 12. Business Integration（业务集成）
+
+### 现状（V0.1 legacy，仍在运行）
+
+```
+routers/ai.py:148  ──┐
+routers/ai.py:214  ──┼──► llm.chat_json() ──► OpenAI 兼容 API（直连）
+routers/biddoc.py:248 ─┘
+```
+
+- `llm.py`：唯一 AI 适配器，含 6 个 OpenAI 兼容 PRESETS，环境变量 `LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_ENABLED` 可覆盖，`engine=simulated` 双通道保留。
+- **TASK-001 未修改 llm.py 及任何调用点。**
+
+### 目标（Phase 4 收口）
 
 ```python
-class BaseAdapter(ABC):
-    @abstractmethod
-    def complete(self, req: UnifiedRequest) -> UnifiedResponse: ...
-    @abstractmethod
-    def health_check(self) -> bool: ...
+# 业务代码目标形态（示意，当前未实施）
+from ai.service import ai_service
+result = await ai_service.execute(capability="bid_doc_parse", context={"text": doc_text})
 ```
 
-`UnifiedRequest` / `UnifiedResponse` 是与协议无关的内部数据结构，
-**彻底消除** `llm.py` 中 3 处 OpenAI 硬绑定：
-
-| 现状硬绑定 | 位置 | 目标 |
-| --- | --- | --- |
-| `/chat/completions` 端点拼接 | `llm.py:115` | 各 Adapter 自行决定端点 |
-| `response_format: json_object` | `llm.py:128` | 统一为 `UnifiedRequest.json_mode` 标记 |
-| `choices[0].message.content` | `llm.py:141` | 各 Adapter 归一为 `UnifiedResponse.text` |
-
-**适配器计划**：
-
-| 适配器 | 覆盖 | 优先级 |
-| --- | --- | --- |
-| `openai_compat.py` | DeepSeek / 通义 / 智谱 / Kimi / 各类中转站 | P0（现有 5 预设直接迁入） |
-| `anthropic.py` | Claude 全系 | P1 |
-| `gemini.py` | Google Gemini | P1 |
-| `doubao.py` | 豆包（火山引擎） | P1 |
-| `lingxi.py` | 灵犀 | P2 |
-| `relay.py` | 第三方 AI 中转站（多模型聚合） | P2 |
-
-### ⑦ Specific Model API
-
-外部服务，非本项目代码。由 Adapter 负责协议适配。
+3 处调用点按序逐个切换：`biddoc.py:248 → ai.py:148 → ai.py:214`，每切换一个立即回归验证。
 
 ---
 
-## 4. 目标目录结构
+## 13. Security Boundary（安全边界）
 
-```
-backend/
-├── ai/                          # 【新增】AI 平台核心，与业务解耦
-│   ├── __init__.py
-│   ├── types.py                 # UnifiedRequest / UnifiedResponse / AIResult
-│   ├── service.py               # ② AI Service：能力编排
-│   ├── gateway.py               # ③ AI Gateway：鉴权/限流/日志/缓存/降级
-│   ├── router.py                # ④ Model Router：路由与策略
-│   ├── registry.py              # ⑤ Provider Registry
-│   ├── config.py                # 配置加载（后续迁至配置中心）
-│   ├── exceptions.py            # 统一异常体系
-│   └── adapters/                # ⑥ Provider Adapter
-│       ├── __init__.py
-│       ├── base.py              # BaseAdapter 抽象基类
-│       ├── openai_compat.py
-│       ├── anthropic.py
-│       ├── gemini.py
-│       ├── doubao.py
-│       ├── lingxi.py
-│       └── relay.py
-├── llm.py                       # 【V0.1 保留】基线适配器，Phase 1 后转为 openai_compat 的薄封装
-├── routers/                     # 业务模块（逐步从 llm.py 迁移到 ai.service）
-├── models.py  database.py  auth.py  docparse.py  seed.py  main.py
-```
+全架构安全边界汇总：
 
-> **迁移期共存**：`ai/` 与 `llm.py` 将长期并存。业务 Router 逐个切换，
-> 切换一个验证一个，未切换的继续用 `llm.py`，**不搞一次性替换**。
+| # | 边界 | 规则 |
+| --- | --- | --- |
+| 1 | 密钥管理 | API Key 只以 `api_key_ref`（env/vault/file）引用，禁止明文入库；真实配置 gitignore |
+| 2 | 数据库隔离 | 外部 AI 永不直连数据库，唯一入口 = MCP 边界内业务服务 |
+| 3 | 任务范围 | task_scope 最小权限；allow_database_access / allow_sql 恒 false |
+| 4 | 出站脱敏 | AITaskPackage 出平台前脱敏，不含全量数据与内部结构 |
+| 5 | 入站校验 | 外部结果强制 Schema 校验 + 大小限制，校验失败丢弃并降级 |
+| 6 | 认证授权 | Gateway 统一鉴权 + MCP 三层检查（Authentication / Authorization / Task Scope） |
+| 7 | 永远可降级 | 任何 AI 故障（含外部执行失败）→ simulated 规则引擎兜底，业务不中断 |
+| 8 | 成本护栏 | cost_guard 每日预算，超额 degrade / reject / notify |
 
 ---
 
-## 5. 渐进式迁移路径
+## 14. Migration Strategy（迁移策略）
+
+渐进式迁移，**每阶段结束旧功能必须仍可完整运行**，不搞一次性替换：
 
 ```
-【现在】V0.1 基线
-  Business Router ──► llm.chat_json()                （3 处调用点）
+【现在】V0.1 基线 + TASK-001 配置骨架
+  Business Router ──► llm.chat_json()            （3 处调用点，不动）
+  packages/config/                                （Schema + 示例，无 runtime）
 
 【Phase 1】Provider 抽象（新建，不改旧）
-  Business Router ──► llm.chat_json()                （不动，继续运行）
-  llm.py         ──► ai/adapters/openai_compat.py     （llm.py 内部改为调用 Adapter）
+  llm.py 内部改调 ai/adapters/openai_compat.py
 
-【Phase 2】AI Gateway
-  Business Router ──► llm.chat_json()                （不动）
-  llm.py         ──► ai.gateway ──► adapter          （插入网关层）
+【Phase 2】AI Gateway 插入
+  llm.py ──► gateway ──► adapter
 
 【Phase 3】Model Router + Registry
-  Business Router ──► llm.chat_json()                （不动）
   llm.py ──► gateway ──► router ──► registry ──► adapter
 
-【Phase 4】AI Service 收口（业务开始切换，逐个迁移）
+【Phase 4】AI Service 收口（业务逐个切换）
   Business Router ──► ai.service ──► gateway ──► router ──► registry ──► adapter
-                       ▲
-                       3 处调用点逐个切换：biddoc.py:248 → ai.py:148 → ai.py:214
-                       每切换一个，立即回归验证
+  切换顺序：biddoc.py:248 → ai.py:148 → ai.py:214，逐个回归验证
+
+【Phase 5+】Agent Layer / External AI Execution / MCP / WorkBuddy Executor
+  按能力逐个启用 external_ai 模式（routing.json 配置驱动）
+  同时评估 PostgreSQL + Alembic 迁移（当前 SQLite 不变）
 
 【终态】
   llm.py 降级为兼容垫片（deprecated），确认无引用后移除
+  八层链路 + External AI Execution 双通道全量运行
 ```
 
-**核心纪律**：每一阶段结束，旧功能必须仍可完整运行。
+**基础设施事实**（与 PROJECT_CONTEXT.md 第 10 节一致）：当前为 SQLite / FastAPI / React+Vite；Docker、PostgreSQL、Redis **均尚未建立**，仅存在于本文档与 roadmap 的规划描述中。
 
 ---
 
-## 6. 设计原则
+## 附：目标 vs 现状差距速查
 
-| 原则 | 说明 |
-| --- | --- |
-| **新增优先于修改** | 每阶段以「新增目录/文件」为主，最小化对既有代码的改动 |
-| **协议归一** | 内外隔离：内部用 `UnifiedRequest/Response`，外部协议差异封死在 Adapter |
-| **配置驱动** | 新增模型靠配置，不靠改代码 |
-| **永远可降级** | 保留并强化现有 `engine=simulated` 双通道，任何 AI 故障不阻断业务 |
-| **可观测优先** | Gateway 从第一天就记录调用日志、token、成本、耗时 |
-| **密钥不落码** | API Key 只存 `llm_config.json`（已 gitignore）或环境变量，Registry 仅存引用 |
-| **单端口不变** | 架构升级不改变 FastAPI 单端口 18080 托管形态 |
-| **SQLite 不变** | 本阶段及 Phase 1–4 继续使用 SQLite，Phase 5 才评估 PostgreSQL |
-
----
-
-## 7. 当前差距摘要
-
-| 目标层 | 现状 | 差距等级 |
+| 层 | 目标 | 现状（2026-09-03） |
 | --- | --- | --- |
-| ② AI Service | 无，业务直接调 LLM | 高 |
-| ③ AI Gateway | 无 | 高 |
-| ④ Model Router | 无 | 高 |
-| ⑤ Provider Registry | 无（仅 `llm.py` 内 5 个静态 PRESETS） | 高 |
-| ⑥ Provider Adapter | 无（`llm.py` 硬绑定 OpenAI 协议） | **最高（P0）** |
-| ⑦ 多模型支持 | 仅 OpenAI 兼容，Claude/Gemini/豆包/灵犀均不支持 | 高 |
-
-详见 [roadmap.md](./roadmap.md) Phase 1–4。
+| ① Business Module | 声明能力 id | 直调 llm.py（legacy，保留） |
+| ② Agent Layer | 多步编排 | ❌ 未实现 |
+| ③ AI Gateway | 统一入口 | ❌ 未实现 |
+| ④ Model Router | 感知路由 | ❌ 未实现（routing Schema 已建） |
+| ⑤ Provider Registry | 服务方注册 | ❌ 未实现（provider Schema + 11 家示例已建） |
+| ⑥ Model Registry | 模型注册 | ❌ 未实现（model Schema + 13 模型示例已建） |
+| ⑦ Adapter | 协议归一 | ❌ 未实现（llm.py 为 legacy 唯一适配器） |
+| ⑧ External Model | 多家接入 | 仅 OpenAI 兼容（llm.py 6 预设） |
+| AITaskPackage | 标准任务包 | ❌ 仅格式定义（aitaskpackage/v1） |
+| External AI Execution + MCP + WorkBuddy | 外部执行链路 | ❌ 仅 Schema 安全边界定义 |

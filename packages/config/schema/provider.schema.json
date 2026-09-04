@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "provider.schema.json",
+  "title": "Provider Configuration",
+  "description": "AI Provider 配置 schema。Provider 表示一家模型服务方（OpenAI / Anthropic / Google / 火山引擎 / 中转站 / 私有化部署等），是 Model 的上层归属。",
+  "type": "object",
+  "required": ["providers"],
+  "properties": {
+    "version": { "type": "string", "description": "配置文件版本", "default": "1.0" },
+    "providers": {
+      "type": "array",
+      "description": "Provider 列表",
+      "items": { "$ref": "#/definitions/provider" }
+    }
+  },
+  "definitions": {
+    "provider": {
+      "type": "object",
+      "required": ["id", "display_name", "adapter"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "唯一标识，小写字母数字，如 openai / anthropic / doubao / relay-a"
+        },
+        "display_name": { "type": "string", "description": "展示名称" },
+        "adapter": {
+          "type": "string",
+          "description": "使用的协议适配器",
+          "enum": ["openai_compat", "anthropic", "gemini", "doubao", "lingxi", "relay", "custom"]
+        },
+        "enabled": { "type": "boolean", "description": "是否启用", "default": false },
+        "base_url": { "type": "string", "description": "API 基址" },
+        "api_key_ref": {
+          "type": "string",
+          "description": "密钥引用，禁止明文。格式 env:<VAR> 或 vault:<path>",
+          "pattern": "^(env|vault|file):.+$"
+        },
+        "auth": {
+          "type": "object",
+          "description": "认证方式（覆盖默认 Bearer）",
+          "properties": {
+            "type": { "type": "string", "enum": ["bearer", "header", "query", "none"] },
+            "header_name": { "type": "string" },
+            "prefix": { "type": "string" }
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "description": "Provider 级能力标签",
+          "items": {
+            "type": "string",
+            "enum": ["chat", "json_mode", "function_call", "vision", "embedding", "long_context", "streaming", "rerank"]
+          }
+        },
+        "limits": {
+          "type": "object",
+          "description": "限流配置",
+          "properties": {
+            "rpm": { "type": "integer", "minimum": 0, "description": "每分钟请求数" },
+            "tpm": { "type": "integer", "minimum": 0, "description": "每分钟 token 数" },
+            "concurrency": { "type": "integer", "minimum": 0, "description": "最大并发" }
+          }
+        },
+        "pricing": {
+          "type": "object",
+          "description": "计费信息（用于成本统计）",
+          "properties": {
+            "input_per_1k": { "type": "number", "minimum": 0 },
+            "output_per_1k": { "type": "number", "minimum": 0 },
+            "currency": { "type": "string", "enum": ["USD", "CNY"], "default": "USD" }
+          }
+        },
+        "health": {
+          "type": "object",
+          "description": "健康探测配置",
+          "properties": {
+            "check_path": { "type": "string" },
+            "interval_seconds": { "type": "integer", "minimum": 10, "default": 60 },
+            "timeout_seconds": { "type": "integer", "minimum": 1, "default": 10 }
+          }
+        },
+        "metadata": { "type": "object", "description": "扩展字段" }
+      }
+    }
+  }
+}

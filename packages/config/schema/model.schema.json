@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "model.schema.json",
+  "title": "Model Configuration",
+  "description": "Model 配置 schema。Model 隶属某个 Provider，描述具体模型的上下文、能力、成本等级。Provider Registry 与 Model Registry 分离，使同一 Provider 可挂载多模型、同一能力可跨 Provider 选择。",
+  "type": "object",
+  "required": ["models"],
+  "properties": {
+    "version": { "type": "string", "default": "1.0" },
+    "models": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/model" }
+    }
+  },
+  "definitions": {
+    "model": {
+      "type": "object",
+      "required": ["id", "provider_id", "display_name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "模型标识（在同一 provider 内唯一，全局可用 provider_id/model_id 引用）"
+        },
+        "provider_id": {
+          "type": "string",
+          "description": "所属 Provider id，需存在于 providers 配置中"
+        },
+        "display_name": { "type": "string" },
+        "enabled": { "type": "boolean", "default": true },
+        "context_window": { "type": "integer", "minimum": 1, "description": "上下文窗口 token 数" },
+        "max_output": { "type": "integer", "minimum": 1, "description": "单次最大输出 token" },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["chat", "json_mode", "function_call", "vision", "embedding", "long_context", "streaming", "rerank"]
+          }
+        },
+        "cost_tier": {
+          "type": "string",
+          "enum": ["very_low", "low", "medium", "high", "very_high"],
+          "description": "成本等级，供 Model Router 做成本感知路由"
+        },
+        "quality_tier": {
+          "type": "string",
+          "enum": ["basic", "standard", "advanced", "frontier"],
+          "description": "质量等级"
+        },
+        "latency_tier": {
+          "type": "string",
+          "enum": ["fast", "normal", "slow"],
+          "description": "延迟等级"
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "业务标签，如 chinese_optimized / coding / long_doc"
+        },
+        "overrides": {
+          "type": "object",
+          "description": "模型级参数覆盖（temperature 默认值、超时等）"
+        },
+        "metadata": { "type": "object" }
+      }
+    }
+  }
+}

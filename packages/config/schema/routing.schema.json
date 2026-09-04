@@ -1,0 +1,177 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "routing.schema.json",
+  "title": "AI Routing Configuration",
+  "description": "AI 路由配置 schema。定义业务能力到模型的映射、路由策略、降级链，以及内部模型调用与外部 AI 执行（External AI Execution）两种执行模式的选择。业务模块只声明「我要什么能力」，不感知具体模型与执行方式。",
+  "type": "object",
+  "required": ["capabilities"],
+  "properties": {
+    "version": { "type": "string", "default": "1.0" },
+    "default_strategy": {
+      "type": "string",
+      "enum": ["cost_aware", "latency_first", "quality_first", "balanced"],
+      "default": "balanced",
+      "description": "未显式指定策略时使用的默认路由策略"
+    },
+    "default_execution_mode": {
+      "type": "string",
+      "enum": ["internal_model", "external_ai"],
+      "default": "internal_model",
+      "description": "默认执行模式：内部模型直调 / 外部 AI 执行（经 MCP 边界）"
+    },
+    "capabilities": {
+      "type": "object",
+      "description": "业务能力 → 路由规则。key 为能力 id",
+      "additionalProperties": { "$ref": "#/definitions/capability_route" }
+    },
+    "fallback_chain": {
+      "type": "array",
+      "description": "全局兜底链（能力级未定义时生效）",
+      "items": { "type": "string" }
+    },
+    "degraded_mode": {
+      "type": "object",
+      "description": "全部失败后的降级行为",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": ["simulated", "error", "cache_only"],
+          "default": "simulated",
+          "description": "simulated = 回退到规则引擎（保持现有双通道能力）"
+        },
+        "notify": { "type": "boolean", "default": false }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "description": "执行模式配置（预留 External AI Execution / MCP 边界）",
+      "properties": {
+        "internal_model": {
+          "type": "object",
+          "description": "内部模型直调",
+          "properties": {
+            "timeout_seconds": { "type": "integer", "minimum": 1, "default": 120 },
+            "max_retries": { "type": "integer", "minimum": 0, "default": 1 }
+          }
+        },
+        "external_ai": {
+          "type": "object",
+          "description": "外部 AI 执行：经 MCP 边界调用 WorkBuddy / 外部 Executor",
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "mcp_server_ref": {
+              "type": "string",
+              "description": "MCP Server 引用标识（不含连接细节，细节由 MCP 层管理）"
+            },
+            "executor": {
+              "type": "string",
+              "enum": ["workbuddy", "external", "auto"],
+              "default": "auto"
+            },
+            "task_package_format": {
+              "type": "string",
+              "description": "任务包格式版本（AITaskPackage）",
+              "default": "aitaskpackage/v1"
+            },
+            "task_scope": {
+              "type": "object",
+              "description": "外部执行允许的任务范围（最小权限）",
+              "properties": {
+                "allowed_capabilities": { "type": "array", "items": { "type": "string" } },
+                "allow_database_access": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "外部 AI 是否可直连数据库。架构原则 D 要求恒为 false"
+                },
+                "allow_sql": { "type": "boolean", "default": false },
+                "max_payload_bytes": { "type": "integer", "minimum": 1 }
+              },
+              "required": ["allow_database_access", "allow_sql"]
+            },
+            "timeout_seconds": { "type": "integer", "minimum": 1, "default": 300 },
+            "result_validation": {
+              "type": "object",
+              "properties": {
+                "require_schema": { "type": "boolean", "default": true },
+                "max_result_bytes": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "policies": {
+      "type": "object",
+      "description": "附加策略",
+      "properties": {
+        "rate_limit": {
+          "type": "object",
+          "properties": {
+            "per_user_rpm": { "type": "integer", "minimum": 0 },
+            "per_project_rpm": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "cost_guard": {
+          "type": "object",
+          "properties": {
+            "daily_budget": { "type": "number", "minimum": 0 },
+            "currency": { "type": "string", "enum": ["USD", "CNY"], "default": "USD" },
+            "on_exceed": { "type": "string", "enum": ["degrade", "reject", "notify"], "default": "degrade" }
+          }
+        },
+        "canary": {
+          "type": "object",
+          "description": "灰度分流",
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+            "variant_model": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "capability_route": {
+      "type": "object",
+      "description": "单个能力的路由规则",
+      "required": ["primary"],
+      "properties": {
+        "description": { "type": "string" },
+        "strategy": {
+          "type": "string",
+          "enum": ["cost_aware", "latency_first", "quality_first", "balanced"]
+        },
+        "execution_mode": {
+          "type": "string",
+          "enum": ["internal_model", "external_ai"],
+          "description": "该能力使用内部模型还是外部 AI 执行"
+        },
+        "primary": {
+          "type": "string",
+          "description": "主模型，格式 model_id 或 provider_id/model_id"
+        },
+        "fallback": {
+          "type": "array",
+          "description": "失败时依次尝试的模型",
+          "items": { "type": "string" }
+        },
+        "degraded": {
+          "type": "string",
+          "enum": ["simulated", "error", "cache_only"],
+          "default": "simulated"
+        },
+        "required_capabilities": {
+          "type": "array",
+          "description": "候选模型必须具备的能力标签",
+          "items": { "type": "string" }
+        },
+        "max_cost_tier": {
+          "type": "string",
+          "enum": ["very_low", "low", "medium", "high", "very_high"]
+        },
+        "timeout_seconds": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}
