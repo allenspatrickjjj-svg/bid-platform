@@ -124,6 +124,19 @@ from .agent import (
     AgentCapabilityNotSupportedError,
     AgentRuntimeError,
 )
+from .context import (
+    ContextPackage,
+    TenantContext,
+    ProjectContext,
+    TenderContext,
+    ScoreContext,
+    StrategyContext,
+    ProductContext,
+    KnowledgeContext,
+    ContextRuntime,
+    ContextMissingError,
+    ContextRuntimeError,
+)
 
 __all__ = [
     # entities
@@ -174,4 +187,8 @@ __all__ = [
     "AgentRegistry", "AgentRuntime",
     "AgentAlreadyExistsError", "AgentNotFoundError",
     "AgentCapabilityNotSupportedError", "AgentRuntimeError",
+    # context runtime (TASK-010)
+    "ContextPackage", "TenantContext", "ProjectContext", "TenderContext",
+    "ScoreContext", "StrategyContext", "ProductContext", "KnowledgeContext",
+    "ContextRuntime", "ContextMissingError", "ContextRuntimeError",
 ]

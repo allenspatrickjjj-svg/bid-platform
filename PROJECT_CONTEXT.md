@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-009）
+> 最后更新：2026-09-05（TASK-010）
 
 ---
 
@@ -176,6 +176,7 @@ WorkBuddy / Executor
 | TASK-007 Tenant / Organization Foundation | ✅ IMPLEMENTED（`backend/tenant.py` 租户域服务层 + `backend/routers/tenant.py` 管理 API；Tenant/Organization/TenantUser/Membership 模型 + ResourceOwnership 资源归属；Tenant Data Isolation 红线——未归属/跨租户资源访问默认拒绝，跨租户成员绑定拒绝；口令哈希不外泄；12 项新增测试） |
 | TASK-008 RBAC / Authorization | ✅ IMPLEMENTED（`backend/rbac.py` RBAC 服务层 + `backend/routers/rbac.py` 管理 API；Role/Permission/RolePermission 模型 + Membership.role_code→Role→Permission 授权；Tenant scope 参与授权，跨租户默认拒绝；【红线】租户自定义角色即使 code=platform_admin 也因 is_system=False 不获系统级权限，且系统独占权限 rbac.manage/tenant.manage 不可授予租户自定义角色（防 Self-Escalation）；16 项新增测试） |
 | TASK-009 Agent Runtime | ✅ IMPLEMENTED（`backend/ai/agent/` Agent 层：AgentDefinition / AgentCapability / AgentRegistry / AgentRuntime / AgentExecutionContext；Agent 位于 AI 主链 Business→Agent→Gateway 之间，通过执行器（默认 AIService.generate 能力驱动门面）委托执行，不硬编码模型/Provider；本阶段仅 Runtime，未实现具体业务 Agent；16 项新增测试） |
+| TASK-010 Context Runtime | ✅ IMPLEMENTED（`backend/ai/context/` 统一 Context Package 容器 + Tenant/Project/Tender/Score/Strategy/Product/Knowledge 子上下文 + ContextRuntime 组装/合并/校验；本阶段仅结构与组装，不实现 RAG 检索（TASK-011）/业务域数据模型（TASK-013+）；Knowledge 仅为引用占位，无 DB 访问；16 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -231,15 +232,17 @@ TASK-007 ~ TASK-027 中：
 - **TASK-007 已实现**（Tenant / Organization Foundation，见第 9 章）。
 - **TASK-008 已实现**（RBAC / Authorization，见第 9 章）。
 - **TASK-009 已实现**（Agent Runtime，见第 9 章）。
-- TASK-010 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-010 已实现**（Context Runtime，见第 9 章）。
+- TASK-011 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
 TASK-007 = IMPLEMENTED（本阶段交付）
 TASK-008 = IMPLEMENTED（本阶段交付）
 TASK-009 = IMPLEMENTED（本阶段交付）
-TASK-010 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-010 = NOT STARTED
+TASK-010 = IMPLEMENTED（本阶段交付）
+TASK-011 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-011 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
