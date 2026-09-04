@@ -1,8 +1,8 @@
 # AI 架构文档 — 企业投标智能中枢（14 节完整版）
 
-> 本文描述**目标架构（To-Be）**，由 TASK-001-PATCH 重整为 14 节。
+> 本文描述**目标架构（To-Be）**，由 TASK-001-PATCH 重整为 14 节，TASK-002 更新实现状态。
 > 当前实现见 [architecture.md](./architecture.md)，进度快照见 [current-status.md](./current-status.md)，落地节奏见 [roadmap.md](./roadmap.md)。
-> **TASK-001 只建立架构定义与配置 Schema，不实现任何 runtime。**
+> **TASK-001 建立架构定义与配置 Schema；TASK-002 实现 Provider/Model Registry + Config Loader（内存型）；其余层均未实现。**
 > 权威项目上下文见仓库根 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)。
 
 ---
@@ -79,11 +79,12 @@
 
 **另有一条并行链路 —— External AI Execution**（第 9–11 节）：任务经 AI Gateway 选择 `external_ai` 执行模式后，走 MCP 边界委派给 WorkBuddy / 外部 Executor 执行。
 
-### 现状声明（如实）
+### 现状声明（如实，2026-09-04 TASK-002 后）
 
 - 当前实际 AI 调用 = **legacy 链路**：`Business → llm.py → OpenAI 兼容 API`（3 处调用点：`routers/ai.py:148`、`routers/ai.py:214`、`routers/biddoc.py:248`）。
-- `packages/config/` 已建立三份 Schema + 示例（TASK-001 交付），是 Registry/Router 的配置来源，**尚无任何 runtime 消费它**。
-- `backend/ai/` 目录**尚未创建**，八层中 ②–⑦ 均为设计定义，无一实现。
+- `packages/config/` 三份 Schema + 示例已建立，**Config Loader 已实现**（TASK-002）：`load_all()` 可将示例配置真实装载进 Registry。
+- `backend/ai/` 已建立（TASK-002）：Provider Registry / Model Registry **IMPLEMENTED**（内存型），含完整错误体系与 39 项 pytest 测试。
+- Gateway / Router / Adapter / Agent / MCP / External AI Execution 均 **NOT IMPLEMENTED**。
 
 ---
 
@@ -92,16 +93,22 @@
 AI Core 是 `backend/ai/` 包的统称，包含统一类型与能力编排：
 
 ```
-backend/ai/
-├── types.py          # UnifiedRequest / UnifiedResponse / AIResult
-├── service.py        # 能力层：capability → prompt 组装 → schema 校验 → 后处理
-├── gateway.py        # （第 3 节）
-├── router.py         # （第 4 节）
-├── registry.py       # Provider + Model Registry（第 5/6 节）
-├── config.py         # 加载 packages/config/*.json 并按 Schema 校验
-├── exceptions.py     # 统一异常体系
-└── adapters/         # （⑦ 协议适配层）
+backend/ai/                       # 【TASK-002 已建立（部分）】
+├── __init__.py                   # 统一导出 + load_all 装配入口
+├── entities.py                   # ✅ IMPLEMENTED：Provider / Model / AdapterType + 校验
+├── errors.py                     # ✅ IMPLEMENTED：统一错误体系（9 类）
+├── provider_registry.py          # ✅ IMPLEMENTED：ProviderRegistry（内存型）
+├── model_registry.py             # ✅ IMPLEMENTED：ModelRegistry（内存型）
+├── config_loader.py              # ✅ IMPLEMENTED：packages/config → Registry 装载
+├── service.py                    # ❌ 未实现（能力编排，Phase 4）
+├── gateway.py                    # ❌ 未实现（第 3 节）
+├── router.py                     # ❌ 未实现（第 4 节）
+└── adapters/                     # ❌ 未实现（⑦ 协议适配层）
 ```
+
+> TASK-002 实现细节：两个 Registry 独立（model.provider_id 关联）；内存 dict 存储，
+> 无数据库；重复注册 / 孤儿 Model / 带引用删除 Provider 均抛明确异常；
+> Config Loader 按 Schema（draft-07）校验 example 配置并可真实装载（11 Provider + 13 Model）。
 
 **能力（Capability）清单**（业务只引用能力 id）：
 
@@ -150,6 +157,10 @@ UnifiedRequest / UnifiedResponse 是与协议无关的内部数据结构，用�
 
 管理**模型服务方**（Provider）元数据，配置来源 `packages/config/providers.json`（Schema：`schema/provider.schema.json`，示例含 11 家 Provider）。
 
+> **实现状态：✅ IMPLEMENTED（TASK-002，`backend/ai/provider_registry.py`，内存型）**。
+> 能力：register / get / list / remove / get_enabled / find_by_adapter；
+> 重复注册抛 `ProviderAlreadyExistsError`；被 Model 引用时删除抛 `ProviderHasModelsError`。
+
 | 字段域 | 说明 |
 | --- | --- |
 | `id` / `display_name` / `adapter` | 标识与所用协议适配器（七类：openai_compat / anthropic / gemini / doubao / lingxi / relay / custom） |
@@ -166,6 +177,11 @@ UnifiedRequest / UnifiedResponse 是与协议无关的内部数据结构，用�
 ## 6. Model Registry（模型注册中心）
 
 管理**具体模型**元数据，配置来源 `packages/config/models.json`（Schema：`schema/model.schema.json`）。与 Provider Registry 分离 —— 同一 Provider 挂载多模型，同一能力可跨 Provider 选择。
+
+> **实现状态：✅ IMPLEMENTED（TASK-002，`backend/ai/model_registry.py`，内存型）**。
+> 能力：register / get / list / remove / find_enabled / find_by_provider / find_by_capability；
+> 注册前校验 provider 引用（`InvalidProviderReferenceError`，禁止孤儿 Model）；
+> Model ID 全局唯一（`ModelAlreadyExistsError`）。
 
 关键字段：
 
@@ -342,17 +358,17 @@ result = await ai_service.execute(capability="bid_doc_parse", context={"text": d
 
 ---
 
-## 附：目标 vs 现状差距速查
+## 附：目标 vs 现状差距速查（2026-09-04 TASK-002 后）
 
-| 层 | 目标 | 现状（2026-09-03） |
+| 层 | 目标 | 现状 |
 | --- | --- | --- |
-| ① Business Module | 声明能力 id | 直调 llm.py（legacy，保留） |
+| ① Business Module | 声明能力 id | 直调 llm.py（legacy，冻结） |
 | ② Agent Layer | 多步编排 | ❌ 未实现 |
 | ③ AI Gateway | 统一入口 | ❌ 未实现 |
-| ④ Model Router | 感知路由 | ❌ 未实现（routing Schema 已建） |
-| ⑤ Provider Registry | 服务方注册 | ❌ 未实现（provider Schema + 11 家示例已建） |
-| ⑥ Model Registry | 模型注册 | ❌ 未实现（model Schema + 13 模型示例已建） |
-| ⑦ Adapter | 协议归一 | ❌ 未实现（llm.py 为 legacy 唯一适配器） |
+| ④ Model Router | 感知路由 | ❌ 未实现（routing Schema 已建，Loader 可校验） |
+| ⑤ Provider Registry | 服务方注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
+| ⑥ Model Registry | 模型注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
+| ⑦ Adapter | 协议归一 | ❌ 未实现（llm.py 为 legacy 唯一适配器，冻结） |
 | ⑧ External Model | 多家接入 | 仅 OpenAI 兼容（llm.py 6 预设） |
 | AITaskPackage | 标准任务包 | ❌ 仅格式定义（aitaskpackage/v1） |
 | External AI Execution + MCP + WorkBuddy | 外部执行链路 | ❌ 仅 Schema 安全边界定义 |

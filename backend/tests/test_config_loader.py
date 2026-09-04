@@ -1,0 +1,132 @@
+"""Config Loader 测试（TASK-002 §39 全部 8 项）+ 集成装配测试。"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from helpers import CONFIG_DIR, write_config
+from ai import (
+    InvalidConfigurationError,
+    load_all,
+    load_models,
+    load_providers,
+    load_routing,
+)
+
+PROVIDERS_EXAMPLE = CONFIG_DIR / "providers.example.json"
+MODELS_EXAMPLE = CONFIG_DIR / "models.example.json"
+ROUTING_EXAMPLE = CONFIG_DIR / "routing.example.json"
+
+
+def _mutated_example(source, mutate):
+    data = json.loads(source.read_text(encoding="utf-8"))
+    mutate(data)
+    return data
+
+
+# ---------- 1. Provider example 加载 ----------
+
+def test_providers_example_loads():
+    providers = load_providers(PROVIDERS_EXAMPLE)
+    assert len(providers) == 11
+    ids = {p.provider_id for p in providers}
+    assert {"openai", "anthropic", "gemini", "doubao", "lingxi",
+            "deepseek", "qwen", "zhipu", "kimi", "relay", "private"} == ids
+    # spot check：deepseek 是示例中唯一 enabled
+    enabled = [p.provider_id for p in providers if p.enabled]
+    assert enabled == ["deepseek"]
+    # metadata 收纳扩展字段
+    deepseek = next(p for p in providers if p.provider_id == "deepseek")
+    assert "limits" in deepseek.metadata and "pricing" in deepseek.metadata
+
+
+# ---------- 2. Model example 加载 ----------
+
+def test_models_example_loads():
+    models = load_models(MODELS_EXAMPLE)
+    assert len(models) == 13
+    m = next(m for m in models if m.model_id == "deepseek-chat")
+    assert m.provider_id == "deepseek"
+    assert m.context_window == 65536
+    assert m.full_id == "deepseek/deepseek-chat"
+
+
+# ---------- 3. 集成装配：load_all + 引用正确性 ----------
+
+def test_load_all_assembles_registries_with_valid_references():
+    providers, models, routing = load_all()
+    assert len(providers) == 11
+    assert len(models) == 13
+    # 每个 Model 的 provider_id 都必须指向已注册 Provider（无孤儿）
+    for m in models.list():
+        assert m.provider_id in providers, f"orphan model {m.model_id}"
+    # routing 配置已通过读取 + Schema 校验
+    assert routing["default_execution_mode"] in ("internal_model", "external_ai")
+
+
+def test_load_all_default_discovery():
+    """默认路径发现 packages/config（无需显式传参）。"""
+    providers, models, _ = load_all()
+    assert len(providers) == 11 and len(models) == 13
+
+
+# ---------- 4. 非法 provider_id 拒绝 ----------
+
+def test_invalid_provider_id_rejected(tmp_path):
+    data = _mutated_example(PROVIDERS_EXAMPLE,
+                            lambda d: d["providers"][0].update(id="BAD ID"))
+    path = write_config(tmp_path, "providers.json", data)
+    with pytest.raises(InvalidConfigurationError):
+        load_providers(path)
+
+
+# ---------- 5. 非法 api_key_ref 拒绝 ----------
+
+def test_invalid_api_key_ref_rejected(tmp_path):
+    data = _mutated_example(PROVIDERS_EXAMPLE,
+                            lambda d: d["providers"][0].update(api_key_ref="sk-plaintext-key"))
+    path = write_config(tmp_path, "providers.json", data)
+    with pytest.raises(InvalidConfigurationError):
+        load_providers(path)
+
+
+# ---------- 6. 重复 Provider ID 拒绝 ----------
+
+def test_duplicate_provider_id_rejected(tmp_path):
+    def mutate(d):
+        d["providers"][1]["id"] = d["providers"][0]["id"]
+    path = write_config(tmp_path, "providers.json", _mutated_example(PROVIDERS_EXAMPLE, mutate))
+    with pytest.raises(InvalidConfigurationError, match="duplicate provider id"):
+        load_providers(path)
+
+
+# ---------- 7. 重复 Model ID 拒绝 ----------
+
+def test_duplicate_model_id_rejected(tmp_path):
+    def mutate(d):
+        d["models"][1]["id"] = d["models"][0]["id"]
+        d["models"][1]["provider_id"] = d["models"][0]["provider_id"]
+    path = write_config(tmp_path, "models.json", _mutated_example(MODELS_EXAMPLE, mutate))
+    with pytest.raises(InvalidConfigurationError, match="duplicate model id"):
+        load_models(path)
+
+
+# ---------- 8. Routing example 加载 + 基础校验 ----------
+
+def test_routing_example_loads_and_validates():
+    routing = load_routing(ROUTING_EXAMPLE)
+    assert routing["default_strategy"] == "balanced"
+    assert routing["default_execution_mode"] == "internal_model"
+    # MCP 安全边界：示例配置 task_scope 双开关恒为 false
+    ext = routing["execution"]["external_ai"]
+    assert ext["task_scope"]["allow_database_access"] is False
+    assert ext["task_scope"]["allow_sql"] is False
+    assert ext["enabled"] is False  # 外部执行 runtime 未实现，配置关闭
+
+
+def test_routing_invalid_execution_mode_rejected(tmp_path):
+    data = _mutated_example(ROUTING_EXAMPLE,
+                            lambda d: d.update(default_execution_mode="magic"))
+    path = write_config(tmp_path, "routing.json", data)
+    with pytest.raises(InvalidConfigurationError):
+        load_routing(path)

@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-03（TASK-001-PATCH）
+> 最后更新：2026-09-04（TASK-002）
 
 ---
 
@@ -35,11 +35,13 @@
 bid-platform/
 ├── backend/    # FastAPI（端口 18080）+ SQLAlchemy + SQLite
 │   ├── main.py            # 应用入口，单端口托管前端产物 + SPA 回退
+│   ├── ai/                # 【TASK-002】AI Platform 基础设施（Registry + Config Loader，内存型）
 │   ├── models.py          # 数据模型（业务联动重算为最高保护逻辑）
 │   ├── database.py        # SQLite 连接（backend/bid_platform.db）
 │   ├── auth.py            # JWT 认证 + 角色权限（admin/write/read）
 │   ├── llm.py             # 【Legacy AI 适配器】唯一 OpenAI 兼容直连层
 │   ├── routers/           # 业务路由（ai.py / biddoc.py 含 3 处 llm.py 调用点）
+│   ├── tests/             # pytest 测试套件（Registry / Loader / Security）
 │   └── seed.py            # 种子数据
 ├── frontend/   # Vite + React 18 + React Router 6（JavaScript）
 │   └── src/               # 深空科技主题（Neon Command Deck）已完成换肤
@@ -165,9 +167,24 @@ WorkBuddy / Executor
 | --- | --- |
 | V0.1 业务基线 | ✅ Established（Git 基线 `46e59b4`） |
 | UI 深空科技主题 | ✅ Completed（commit `34dd6a9`） |
-| TASK-001 架构骨架 | ✅ Closing（本轮 PATCH 补齐配置层 / 本文档 / 架构文档 / 清理，待人工验收） |
-| TASK-002+ | ⬜ Not Started（明确未开始） |
+| TASK-001 架构骨架 | ✅ ACCEPTED（commit `28889ea`） |
+| TASK-002 Provider/Model Registry + Config Loader | ✅ IMPLEMENTED（`backend/ai/`，内存型，39 项测试全通过；legacy llm.py 冻结未动） |
+| TASK-003+（AI Gateway 等） | ⬜ Not Started（明确未开始） |
 | Git Remote | 未配置（纯本地仓库） |
+
+**AI Platform 实现状态（如实）**：
+
+| 组件 | 状态 |
+| --- | --- |
+| Provider Registry | ✅ IMPLEMENTED（内存型） |
+| Model Registry | ✅ IMPLEMENTED（内存型） |
+| Config Loader（连接 packages/config） | ✅ IMPLEMENTED |
+| AI Gateway | ❌ NOT IMPLEMENTED |
+| Model Router | ❌ NOT IMPLEMENTED |
+| Provider Adapter Runtime | ❌ NOT IMPLEMENTED |
+| MCP | ❌ NOT IMPLEMENTED |
+| WorkBuddy Executor | ❌ NOT IMPLEMENTED |
+| External AI Execution | ❌ NOT IMPLEMENTED |
 
 进度详情见 `docs/current-status.md` 与 `docs/roadmap.md`。
 
