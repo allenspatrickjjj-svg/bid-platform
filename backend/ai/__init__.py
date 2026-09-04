@@ -1,18 +1,24 @@
-"""AI Platform 基础设施层 — Registry / Config Loader / Gateway / Router。
+"""AI Platform 基础设施层 — Registry / Config Loader / Gateway / Router / Adapter Runtime。
 
 TASK-002：Provider Registry / Model Registry / Config Loader（内存型）。
 TASK-003：AI Gateway 统一 AI 调用入口 Runtime（协议 + 边界 + 错误体系）。
 TASK-004：Model Router（只决策不执行：过滤 → 确定性排序 → 决策 + fallback 链）。
+TASK-005：Provider Adapter Runtime（SecretResolver + HttpTransport +
+OpenAI-Compatible Adapter + Runtime 执行层）。
 
-未实现：Provider Adapter Runtime / Agent / MCP / External AI Execution /
-真实模型调用 / fallback 执行。
+未实现：其余协议 Adapter（anthropic/gemini/...）/ Agent / MCP /
+External AI Execution / 真实业务 AI 迁移 / fallback 执行 / Retry / Streaming。
 
 用法：
     from ai import load_all, DefaultAIGateway, DefaultModelRouter
+    from ai.adapters import ProviderAdapterRuntime, OpenAICompatibleAdapter
     from ai import AIRequest, AIMessage, RoutingRequest
 
     providers, models, routing = load_all()
-    gateway = DefaultAIGateway(providers, models)
+    runtime = ProviderAdapterRuntime()
+    runtime.register("openai_compat", OpenAICompatibleAdapter(
+        HttpxTransport(), EnvSecretResolver()))
+    gateway = DefaultAIGateway(providers, models, runtime)
     router = DefaultModelRouter(providers, models, routing)
 """
 from .config_loader import (
@@ -50,9 +56,13 @@ from .entities import (
     validate_secret_ref,
 )
 from .errors import (
+    AdapterAuthenticationError,
+    AdapterConfigurationError,
+    AdapterRequestError,
+    AdapterRuntimeError,
+    AdapterUnavailableError,
     AIExecutionError,
     AIRequestTimeoutError,
-    AdapterUnavailableError,
     CapabilityNotSupportedError,
     GatewayError,
     InvalidAIRequestError,
@@ -71,15 +81,30 @@ from .errors import (
     ProviderModelMismatchError,
     ProviderNotFoundError,
     ProviderResolutionError,
+    ProviderResponseError,
+    ProviderUnavailableError,
+    RateLimitError,
     RegistryError,
     RouterError,
     RoutingConfigurationError,
+    SecretResolutionError,
+    TransportError,
 )
 from .gateway import DEFAULT_TIMEOUT_SECONDS, AdapterRegistry, DefaultAIGateway
 from .model_registry import ModelRegistry
 from .protocols import AIGateway, ModelRouter, ProviderAdapter
 from .provider_registry import ProviderRegistry
 from .router import DefaultModelRouter
+from .adapters import (
+    ADAPTER_DEFAULT_TIMEOUT_SECONDS,
+    EnvSecretResolver,
+    HttpTransport,
+    HttpxTransport,
+    OpenAICompatibleAdapter,
+    ProviderAdapterRuntime,
+    SecretResolver,
+    TransportResponse,
+)
 
 __all__ = [
     # entities
@@ -104,6 +129,9 @@ __all__ = [
     "AIExecutionError", "AIRequestTimeoutError",
     "RouterError", "InvalidRoutingRequestError", "NoRouteAvailableError",
     "RoutingConfigurationError",
+    "AdapterRuntimeError", "SecretResolutionError", "AdapterConfigurationError",
+    "TransportError", "AdapterRequestError", "AdapterAuthenticationError",
+    "RateLimitError", "ProviderUnavailableError", "ProviderResponseError",
     # registries
     "ProviderRegistry", "ModelRegistry",
     # config loader
@@ -114,4 +142,9 @@ __all__ = [
     "AIGateway", "ProviderAdapter",
     # router (TASK-004)
     "DefaultModelRouter", "ModelRouter",
+    # adapter runtime (TASK-005)
+    "ProviderAdapterRuntime", "OpenAICompatibleAdapter",
+    "ADAPTER_DEFAULT_TIMEOUT_SECONDS",
+    "EnvSecretResolver", "SecretResolver",
+    "HttpTransport", "HttpxTransport", "TransportResponse",
 ]

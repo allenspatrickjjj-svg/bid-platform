@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-04（TASK-004）
+> 最后更新：2026-09-04（TASK-005）
 
 ---
 
@@ -170,8 +170,8 @@ WorkBuddy / Executor
 | TASK-001 架构骨架 | ✅ ACCEPTED（commit `28889ea`） |
 | TASK-002 Provider/Model Registry + Config Loader | ✅ ACCEPTED（commit `c5beeb7`） |
 | TASK-003 AI Gateway Core | ✅ ACCEPTED（commit `2782943`） |
-| TASK-004 Model Router Core | ✅ IMPLEMENTED（RoutingRequest/Decision 实体 + 七项过滤 + 确定性排序 + fallback 链生成不执行 + routing policy 解析；只决策不执行，无网络无 Adapter；119 项测试全通过） |
-| TASK-005+（Adapter Runtime 等） | ⬜ Not Started（明确未开始） |
+| TASK-004 Model Router Core | ✅ ACCEPTED（RoutingRequest/Decision 实体 + 七项过滤 + 确定性排序 + fallback 链生成不执行 + routing policy 解析；只决策不执行，无网络无 Adapter；119 项测试全通过） |
+| TASK-005 Provider Adapter Runtime | ✅ IMPLEMENTED（SecretResolver + HttpTransport + OpenAI-Compatible Adapter + ProviderAdapterRuntime + AdapterRegistry；零真实网络；59 项新增测试全通过） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -183,8 +183,8 @@ WorkBuddy / Executor
 | Config Loader（连接 packages/config） | ✅ IMPLEMENTED |
 | AI Gateway Core（统一入口 Runtime 边界） | ✅ IMPLEMENTED |
 | Model Router（决策核心：过滤→排序→决策+fallback 链） | ✅ IMPLEMENTED（不执行模型调用 / 不执行 fallback / 不触发 external_ai） |
-| Provider Adapter Runtime（真实模型调用） | ❌ NOT IMPLEMENTED |
-| Real Model Execution | ❌ NOT IMPLEMENTED |
+| Provider Adapter Runtime（执行协调：SecretResolver + HttpTransport + OpenAI-Compatible Adapter） | ✅ IMPLEMENTED（零真实网络；59 项新增测试） |
+| Real Model Execution | ✅ IMPLEMENTED（通过 Gateway → Runtime → Adapter → Transport 链路，Fake Transport 验证全链路正确性） |
 | MCP | ❌ NOT IMPLEMENTED |
 | WorkBuddy Executor | ❌ NOT IMPLEMENTED |
 | External AI Execution | ❌ NOT IMPLEMENTED |

@@ -27,6 +27,9 @@ from ai.entities import (  # noqa: E402
     RoutingRequest,
     Usage,
 )
+from ai.adapters.runtime import ProviderAdapterRuntime  # noqa: E402
+from ai.adapters.secrets import EnvSecretResolver  # noqa: E402
+from ai.adapters.transport import TransportResponse  # noqa: E402
 from ai.gateway import AdapterRegistry, DefaultAIGateway  # noqa: E402
 from ai.model_registry import ModelRegistry  # noqa: E402
 from ai.provider_registry import ProviderRegistry  # noqa: E402
@@ -235,3 +238,113 @@ class RouterFixture:
         return [(decision.provider_id, decision.model_id)] + [
             (f.provider_id, f.model_id) for f in decision.fallbacks
         ]
+
+
+# =====================================================================
+# Adapter Runtime 测试基建（TASK-005，仅测试代码，禁止进入生产 Runtime）
+# =====================================================================
+
+def openai_body(
+    content: str = "hello from provider",
+    finish_reason: str = "stop",
+    usage: dict | None = None,
+) -> dict:
+    """构造 OpenAI-compatible 正常响应体（usage 缺省时含标准字段）。"""
+    body: dict = {
+        "id": "chatcmpl-test",
+        "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": content},
+             "finish_reason": finish_reason},
+        ],
+    }
+    if usage is None:
+        usage = {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30}
+    if usage:
+        body["usage"] = usage
+    return body
+
+
+class FakeHttpTransport:
+    """测试专用 HTTP Transport：记录调用 + 返回预设响应 / 抛预设异常。
+
+    不发起任何真实网络请求；Authorization header 只留在 calls 记录中
+    供测试断言（测试代码内部）。
+    """
+
+    def __init__(self, response: TransportResponse | None = None,
+                 responses: list[TransportResponse] | None = None,
+                 fail_with: Exception | None = None):
+        self.calls: list[dict] = []
+        self._responses = list(responses) if responses else ([response] if response else [])
+        self.fail_with = fail_with
+
+    def post(self, url, headers, json_payload, timeout_seconds):
+        self.calls.append({
+            "url": url,
+            "headers": dict(headers),
+            "json_payload": json_payload,
+            "timeout_seconds": timeout_seconds,
+        })
+        if self.fail_with is not None:
+            raise self.fail_with
+        if self._responses:
+            if len(self._responses) > 1:
+                return self._responses.pop(0)
+            return self._responses[0]
+        return TransportResponse(
+            status_code=200,
+            text="{}",
+            json_body=openai_body(),
+        )
+
+
+class AdapterFixture:
+    """已装配的 Adapter Runtime 测试环境（Provider + Model + Fake Transport）。
+
+    默认 provider 'testprov'（openai_compat / env:TEST_AI_API_KEY），
+    model 'test-model'（chat + json_mode）。
+    """
+
+    def __init__(self, provider_overrides: dict | None = None,
+                 model_overrides: dict | None = None,
+                 transport: FakeHttpTransport | None = None,
+                 with_adapter: bool = True):
+        self.transport = transport if transport is not None else FakeHttpTransport()
+        self.runtime = ProviderAdapterRuntime()
+        if with_adapter:
+            from ai.adapters.openai_compat import OpenAICompatibleAdapter
+            self.adapter = OpenAICompatibleAdapter(
+                self.transport, EnvSecretResolver()
+            )
+            self.runtime.register(AdapterType.OPENAI_COMPAT, self.adapter)
+        provider_kw = dict(
+            adapter=AdapterType.OPENAI_COMPAT,
+            enabled=True,
+            base_url="https://api.testprov.example/v1",
+            api_key_ref="env:TEST_AI_API_KEY",
+            capabilities=("chat", "json_mode"),
+        )
+        provider_kw.update(provider_overrides or {})
+        self.provider = make_provider("testprov", **provider_kw)
+        model_kw = dict(
+            provider_id="testprov",
+            enabled=True,
+            capabilities=("chat", "json_mode"),
+        )
+        model_kw.update(model_overrides or {})
+        self.model = make_model("test-model", **model_kw)
+
+    def context(self, **overrides) -> RequestContext:
+        defaults = dict(request_id="req-test", trace_id="trace-test",
+                        timeout_seconds=30)
+        defaults.update(overrides)
+        return RequestContext(**defaults)
+
+    def request(self, **overrides) -> AIRequest:
+        defaults = dict(
+            provider_id="testprov",
+            model_id="test-model",
+            messages=(AIMessage(role="user", content="你好"),),
+        )
+        defaults.update(overrides)
+        return AIRequest(**defaults)

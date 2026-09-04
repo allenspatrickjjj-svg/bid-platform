@@ -2,7 +2,7 @@
 
 > 本文描述**目标架构（To-Be）**，由 TASK-001-PATCH 重整为 14 节，TASK-002/003 更新实现状态。
 > 当前实现见 [architecture.md](./architecture.md)，进度快照见 [current-status.md](./current-status.md)，落地节奏见 [roadmap.md](./roadmap.md)。
-> **TASK-002 实现 Provider/Model Registry + Config Loader；TASK-003 实现 AI Gateway Core（统一 Runtime 边界，无真实模型调用）；TASK-004 实现 Model Router Core（只决策不执行）；其余层均未实现。**
+> **TASK-002 实现 Provider/Model Registry + Config Loader；TASK-003 实现 AI Gateway Core（统一 Runtime 边界，无真实模型调用）；TASK-004 实现 Model Router Core（只决策不执行）；TASK-005 实现 Provider Adapter Runtime（SecretResolver + HttpTransport + OpenAI-Compatible Adapter + ProviderAdapterRuntime + 59 项测试）。其余层均未实现。**
 > 权威项目上下文见仓库根 [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)。
 
 ---
@@ -83,10 +83,10 @@
 
 - 当前实际 AI 调用 = **legacy 链路**：`Business → llm.py → OpenAI 兼容 API`（3 处调用点：`routers/ai.py:148`、`routers/ai.py:214`、`routers/biddoc.py:248`），冻结未动。
 - `packages/config/` 三份 Schema + 示例已建立，**Config Loader 已实现**（TASK-002）：`load_all()` 可将示例配置真实装载进 Registry。
-- `backend/ai/` 已建立（TASK-002/003/004）：Provider Registry / Model Registry / AI Gateway Core / **Model Router Core** 均 **IMPLEMENTED**（119 项 pytest 全通过）。
+- `backend/ai/` 已建立（TASK-002/003/004/005）：Provider Registry / Model Registry / AI Gateway Core / Model Router Core / **Provider Adapter Runtime** 均 **IMPLEMENTED**（180 项 pytest 全通过）。
 - Gateway 是统一 Runtime 边界：协议（AIRequest/AIResponse）+ 校验链 + 结构化错误 + Adapter 边界（ProviderAdapter Protocol）；**不代表真实模型可调用**。
 - Router 是决策核心：RoutingRequest → 七项过滤 → 确定性排序 → RoutingDecision（主模型 + fallback 链生成不执行）；**不做模型调用、不执行 fallback、不触发 external_ai/MCP**。
-- 真实 Adapter Runtime / Agent / MCP / External AI Execution 均 **NOT IMPLEMENTED**。
+- 真实 Adapter Runtime 已实现（OpenAI-Compatible Adapter / SecretResolver / HttpTransport），Agent / MCP / External AI Execution 均 **NOT IMPLEMENTED**。
 
 ---
 
@@ -109,7 +109,7 @@ backend/ai/                       # 【TASK-002/003/004 已建立（部分）】
 ├── gateway.py                    # ✅ IMPLEMENTED：DefaultAIGateway + AdapterRegistry
 ├── router.py                     # ✅ IMPLEMENTED：DefaultModelRouter（第 4 节，TASK-004）
 ├── service.py                    # ❌ 未实现（能力编排，Phase 4）
-└── adapters/                     # ❌ 未实现（⑦ 协议适配层，真实模型调用）
+├── adapters/                     # ✅ IMPLEMENTED（TASK-005）
 ```
 
 > TASK-004 实现细节：Router 只决策不执行 —— 候选发现只用 Registry 公开接口；
@@ -126,6 +126,8 @@ backend/ai/                       # 【TASK-002/003/004 已建立（部分）】
 > capability → Adapter 边界）；结构化错误（10 类，error_code + request_id）；
 > Stateless、Business Agnostic、无网络调用、无 Secret Resolution；
 > Fake Adapter 仅存在于测试代码。
+>
+> TASK-005 实现细节：Provider Adapter Runtime 完整实现 —— SecretResolver（env: 唯一实现，拒绝 vault:/file:）、HttpTransport（httpx 同步，安全包装异常）、OpenAICompatibleAdapter（AIRequest → OpenAI-compatible payload → 响应归一化）、ProviderAdapterRuntime（Adapter 分派 + 执行 + 统一错误包装）；Gateway 已集成 Runtime execute() 注入点；全部 59 项 TASK-005 测试零网络、零警告全通过。
 
 **能力（Capability）清单**（业务只引用能力 id）：
 
@@ -397,17 +399,17 @@ result = await ai_service.execute(capability="bid_doc_parse", context={"text": d
 
 ---
 
-## 附：目标 vs 现状差距速查（2026-09-04 TASK-004 后）
+## 附：目标 vs 现状差距速查（2026-09-04 TASK-005 后）
 
 | 层 | 目标 | 现状 |
 | --- | --- | --- |
 | ① Business Module | 声明能力 id | 直调 llm.py（legacy，冻结） |
 | ② Agent Layer | 多步编排 | ❌ 未实现 |
-| ③ AI Gateway | 统一入口 | ✅ **Core IMPLEMENTED**（协议+校验+边界；无真实模型调用） |
+| ③ AI Gateway | 统一入口 | ✅ **Core IMPLEMENTED**（协议+校验+边界+Runtime 集成） |
 | ④ Model Router | 感知路由 | ✅ **Core IMPLEMENTED**（过滤+确定性排序+决策+fallback 链生成；不执行调用） |
 | ⑤ Provider Registry | 服务方注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
 | ⑥ Model Registry | 模型注册 | ✅ **IMPLEMENTED**（内存型 + Config Loader） |
-| ⑦ Adapter | 协议归一 | ❌ 未实现（ProviderAdapter Protocol 已定义；llm.py 为 legacy 唯一适配器，冻结） |
-| ⑧ External Model | 多家接入 | 仅 OpenAI 兼容（llm.py 6 预设）；Gateway/Router 链路无真实调用 |
+| ⑦ Adapter | 协议归一 | ✅ **OpenAI-Compatible IMPLEMENTED**（SecretResolver + HttpTransport + Runtime；其余 Adapter 未实现） |
+| ⑧ External Model | 多家接入 | ✅ **执行链路已建立**（Gateway → Runtime → Adapter → Transport；零真实网络，Fake Transport 验证全链路） |
 | AITaskPackage | 标准任务包 | ❌ 仅格式定义（aitaskpackage/v1） |
 | External AI Execution + MCP + WorkBuddy | 外部执行链路 | ❌ 仅 Schema 安全边界定义 |

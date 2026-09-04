@@ -39,5 +39,6 @@ _test_*.py
 *.jpg
 *.jpeg
 
-# Logs
+# Vite build timestamp files
+vite.config.js.timestamp-*
 *.log

@@ -93,6 +93,16 @@ class AdapterRegistry:
     def registered_types(self) -> list:
         return [t.value for t in self._adapters]
 
+    def remove(self, adapter_type: Union[AdapterType, str]) -> None:
+        """移除 Adapter；未注册抛 AdapterUnavailableError（TASK-005）。"""
+        if isinstance(adapter_type, str):
+            adapter_type = AdapterType.from_str(adapter_type)
+        if adapter_type not in self._adapters:
+            raise AdapterUnavailableError(
+                f"no adapter registered for type: {adapter_type.value}"
+            )
+        del self._adapters[adapter_type]
+
 
 class DefaultAIGateway:
     """AI Gateway 默认实现（Stateless；无可变共享状态，线程安全）。"""
@@ -212,7 +222,12 @@ class DefaultAIGateway:
                 request_id=context.request_id,
             )
 
-        # 7) Provider Adapter 边界（真实 Adapter 属后续 TASK）
+        # 7) Provider Adapter 边界（TASK-005 起支持两种注入对象）：
+        #    - ProviderAdapterRuntime（推荐）：Runtime 负责 Adapter 解析、
+        #      执行与统一错误包装（execute 注入点，最小改动）；
+        #    - AdapterRegistry（TASK-003 兼容）：直接取 Adapter 执行。
+        if hasattr(self._adapters, "execute"):
+            return self._adapters.execute(request, context, provider, model)
         adapter = self._adapters.get(provider.adapter)
         return adapter.generate(request, context, provider, model)
 

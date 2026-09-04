@@ -225,3 +225,71 @@ class RoutingConfigurationError(RouterError):
     """routing 配置结构或字段值非法（policy 解析失败等）。"""
 
     error_code = "AI_ROUTING_CONFIG_INVALID"
+
+
+# =====================================================================
+# Provider Adapter Runtime 错误体系（TASK-005）
+# =====================================================================
+
+class AdapterRuntimeError(GatewayError):
+    """Provider Adapter Runtime 层基础错误。
+
+    结构化属性与 GatewayError 一致：error_code / request_id / metadata。
+    错误安全红线：任何消息 / metadata 不得包含 API Key、Authorization
+    header、完整 prompt、完整 messages、内部 URL 凭据参数；
+    允许包含 provider_id / model_id / adapter_type / HTTP status /
+    request_id / trace_id / 安全的 Provider 错误码。
+    """
+
+    error_code: str = "AI_ADAPTER_RUNTIME_ERROR"
+
+
+class SecretResolutionError(AdapterRuntimeError):
+    """Secret 引用无法解析（格式非法 / env 缺失 / backend 未实现）。
+
+    错误消息只含引用前缀与变量名，绝不包含解析出的 Secret 值。
+    """
+
+    error_code = "AI_SECRET_RESOLUTION_FAILED"
+
+
+class AdapterConfigurationError(AdapterRuntimeError):
+    """Adapter 配置不完整（base_url 缺失等）。"""
+
+    error_code = "AI_ADAPTER_CONFIG_INVALID"
+
+
+class TransportError(AdapterRuntimeError):
+    """HTTP 传输层失败（连接失败等网络异常；不携带 URL / headers / payload）。"""
+
+    error_code = "AI_TRANSPORT_ERROR"
+
+
+class AdapterRequestError(AdapterRuntimeError):
+    """Provider 拒绝请求（400 / 404 / 408 等 4xx 非认证类）。"""
+
+    error_code = "AI_ADAPTER_REQUEST_REJECTED"
+
+
+class AdapterAuthenticationError(AdapterRuntimeError):
+    """Provider 认证 / 授权失败（401 / 403）。"""
+
+    error_code = "AI_ADAPTER_AUTH_FAILED"
+
+
+class RateLimitError(AdapterRuntimeError):
+    """Provider 限流（429）。本阶段不做自动 Retry（属后续可靠性层）。"""
+
+    error_code = "AI_ADAPTER_RATE_LIMITED"
+
+
+class ProviderUnavailableError(AdapterRuntimeError):
+    """Provider 服务端不可用（500 / 502 / 503 等 5xx）。"""
+
+    error_code = "AI_PROVIDER_UNAVAILABLE"
+
+
+class ProviderResponseError(AdapterRuntimeError):
+    """Provider 响应结构非法（无法解析为统一 AIResponse）。"""
+
+    error_code = "AI_PROVIDER_RESPONSE_INVALID"
