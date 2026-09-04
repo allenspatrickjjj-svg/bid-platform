@@ -230,7 +230,7 @@ export default function BidDocAnalysis() {
                 {result.abolishments.length === 0 && <div className="empty-row" style={{ padding: 10 }}>未识别到废标条款</div>}
                 {result.abolishments.map((a, i) => (
                   <div className="risk-item" key={i}>
-                    <div className="r-ic" style={{ background: '#fdecec' }}>🚫</div>
+                    <div className="r-ic" style={{ background: 'var(--ic-red)' }}>🚫</div>
                     <div className="r-txt"><div className="r-t">{a}</div></div>
                     <span className="tag red">需规避</span>
                   </div>
@@ -243,7 +243,7 @@ export default function BidDocAnalysis() {
                 {result.risks.length === 0 && <div className="empty-row" style={{ padding: 10 }}>未发现明显疑问</div>}
                 {result.risks.map((r, i) => (
                   <div className="risk-item" key={i}>
-                    <div className="r-ic" style={{ background: '#fff5e6' }}>❓</div>
+                    <div className="r-ic" style={{ background: 'var(--ic-amber)' }}>❓</div>
                     <div className="r-txt"><div className="r-t">[{r.type}] {r.desc}</div></div>
                     <span className="tag amber">待确认</span>
                   </div>

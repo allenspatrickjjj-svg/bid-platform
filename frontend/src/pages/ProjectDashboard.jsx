@@ -254,7 +254,7 @@ export default function ProjectDashboard() {
           <div className="panel-b">
             {d.inquiries.map((iq) => (
               <div className="risk-item" key={iq.id}>
-                <div className="r-ic" style={{ background: iq.status === '待发函' ? '#fdecec' : iq.status === '待确认' ? '#fff5e6' : '#e9f9ef' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
+                <div className="r-ic" style={{ background: iq.status === '待发函' ? 'var(--ic-red)' : iq.status === '待确认' ? 'var(--ic-amber)' : 'var(--ic-green)' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
                 <div className="r-txt"><div className="r-t">{iq.question}</div><div className="r-s">{iq.source}</div></div>
                 <span className={`tag ${iq.status === '已解决' ? 'green' : iq.status === '待确认' ? 'amber' : 'red'}`}>{iq.status}</span>
               </div>

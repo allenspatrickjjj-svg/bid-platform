@@ -75,10 +75,10 @@ export default function ProjectCenter() {
         extra={<button className="btn" onClick={() => setEditing('new')}>＋ 新建项目</button>}
       />
       <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
-        <StatCard label="全部项目" value={counts.全部} icon="📁" bg="#eef2ff" tone="primary" />
-        <StatCard label="进行中" value={counts.进行中} icon="🔄" bg="#eef1f6" />
-        <StatCard label="已中标" value={counts.中标} icon="🏆" bg="#fdecec" tone="up" />
-        <StatCard label="未中标" value={counts.未中标} icon="📉" bg="#e9f9ef" tone="down" />
+        <StatCard label="全部项目" value={counts.全部} icon="📁" bg="var(--ic-blue)" tone="primary" />
+        <StatCard label="进行中" value={counts.进行中} icon="🔄" bg="var(--ic-neutral)" />
+        <StatCard label="已中标" value={counts.中标} icon="🏆" bg="var(--ic-red)" tone="up" />
+        <StatCard label="未中标" value={counts.未中标} icon="📉" bg="var(--ic-green)" tone="down" />
       </div>
 
       <div className="panel">

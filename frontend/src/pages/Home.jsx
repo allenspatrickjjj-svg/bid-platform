@@ -16,10 +16,10 @@ function MiniChart({ stats }) {
         const x = pad + i * (bw + gap)
         return (
           <g key={d.month}>
-            <rect x={x} y={ys(d.bids)} width={bw} height={h - pad - ys(d.bids)} rx="4" fill="#2f5bea" opacity="0.9" />
-            <rect x={x + bw + 4} y={ys(d.wins)} width={Math.max(4, bw - 8)} height={h - pad - ys(d.wins)} rx="3" fill="#16a34a" opacity="0.85" />
-            <text x={x + bw / 2} y={h - pad + 16} fontSize="10" fill="#9aa3b2" textAnchor="middle">{d.month.slice(5)}月</text>
-            <text x={x + 2} y={ys(d.bids) - 4} fontSize="9" fill="#2f5bea" fontWeight="600">{d.bids}</text>
+            <rect x={x} y={ys(d.bids)} width={bw} height={h - pad - ys(d.bids)} rx="4" fill="var(--primary)" opacity="0.9" />
+            <rect x={x + bw + 4} y={ys(d.wins)} width={Math.max(4, bw - 8)} height={h - pad - ys(d.wins)} rx="3" fill="var(--green)" opacity="0.85" />
+            <text x={x + bw / 2} y={h - pad + 16} fontSize="10" fill="var(--text-3)" textAnchor="middle">{d.month.slice(5)}月</text>
+            <text x={x + 2} y={ys(d.bids) - 4} fontSize="9" fill="var(--primary)" fontWeight="600">{d.bids}</text>
           </g>
         )
       })}
@@ -44,12 +44,12 @@ export default function Home() {
   return (
     <>
       <div className="kpi-grid">
-        <div className="kpi primary"><span className="k-label">进行中项目</span><div className="k-value">{kpis.active_count}</div><div className="k-sub">实时统计</div><div className="k-ic" style={{ background: '#eef2ff' }}>📁</div></div>
-        <div className="kpi warn"><span className="k-label">7天内截止</span><div className="k-value">{kpis.due_7d}</div><div className="k-sub">需优先处理</div><div className="k-ic" style={{ background: '#fff5e6' }}>⏰</div></div>
-        <div className="kpi"><span className="k-label">待处理任务</span><div className="k-value">{kpis.tasks_open}</div><div className="k-sub">涉及 {kpis.active_count} 个项目</div><div className="k-ic" style={{ background: '#eef1f6' }}>✅</div></div>
-        <div className="kpi warn"><span className="k-label">风险项目</span><div className="k-value">{kpis.risk_count}</div><div className="k-sub">需关注</div><div className="k-ic" style={{ background: '#fdecec' }}>⚠️</div></div>
-        <div className="kpi"><span className="k-label">本月投标</span><div className="k-value">{kpis.month_bids}</div><div className="k-sub">开标 6 个</div><div className="k-ic" style={{ background: '#eef1f6' }}>🎯</div></div>
-        <div className="kpi up"><span className="k-label">中标金额</span><div className="k-value">¥ {kpis.won_amount}万</div><div className="k-sub">中标率 {kpis.win_rate}%</div><div className="k-ic" style={{ background: '#fdecec' }}>🏆</div></div>
+        <div className="kpi primary"><span className="k-label">进行中项目</span><div className="k-value">{kpis.active_count}</div><div className="k-sub">实时统计</div><div className="k-ic" style={{ background: 'var(--ic-blue)' }}>📁</div></div>
+        <div className="kpi warn"><span className="k-label">7天内截止</span><div className="k-value">{kpis.due_7d}</div><div className="k-sub">需优先处理</div><div className="k-ic" style={{ background: 'var(--ic-amber)' }}>⏰</div></div>
+        <div className="kpi"><span className="k-label">待处理任务</span><div className="k-value">{kpis.tasks_open}</div><div className="k-sub">涉及 {kpis.active_count} 个项目</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>✅</div></div>
+        <div className="kpi warn"><span className="k-label">风险项目</span><div className="k-value">{kpis.risk_count}</div><div className="k-sub">需关注</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>⚠️</div></div>
+        <div className="kpi"><span className="k-label">本月投标</span><div className="k-value">{kpis.month_bids}</div><div className="k-sub">开标 6 个</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>🎯</div></div>
+        <div className="kpi up"><span className="k-label">中标金额</span><div className="k-value">¥ {kpis.won_amount}万</div><div className="k-sub">中标率 {kpis.win_rate}%</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>🏆</div></div>
       </div>
 
       <div className="grid-2-1" style={{ marginBottom: 14 }}>
@@ -80,7 +80,7 @@ export default function Home() {
           <div className="panel-b">
             {risks.map((r, i) => (
               <div className="risk-item" key={i}>
-                <div className="r-ic" style={{ background: r.level === '高' ? '#fdecec' : '#fff5e6' }}>{r.level === '高' ? '🔥' : '⚠️'}</div>
+                <div className="r-ic" style={{ background: r.level === '高' ? 'var(--ic-red)' : 'var(--ic-amber)' }}>{r.level === '高' ? '🔥' : '⚠️'}</div>
                 <div className="r-txt"><div className="r-t">{r.name}</div><div className="r-s">{r.desc}</div></div>
                 <div className="r-days">剩 {r.days} 天</div>
               </div>
@@ -105,7 +105,7 @@ export default function Home() {
         <div className="panel">
           <div className="panel-h"><span className="t">数据分析</span><span className="more">本月 →</span></div>
           <div className="panel-b">
-            <div className="legend"><span><i style={{ background: '#2f5bea' }} />投标数量</span><span><i style={{ background: '#16a34a' }} />中标数量</span></div>
+            <div className="legend"><span><i style={{ background: 'var(--primary)' }} />投标数量</span><span><i style={{ background: 'var(--green)' }} />中标数量</span></div>
             <MiniChart stats={stats} />
           </div>
         </div>

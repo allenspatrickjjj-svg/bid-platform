@@ -11,16 +11,16 @@ function TrendChart({ trend }) {
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="180">
       {[0, 1, 2, 3].map((i) => {
         const y = h - pad - (i / 3) * (h - pad * 2)
-        return <line key={i} x1={pad} y1={y} x2={w - pad} y2={y} stroke="#eef1f6" strokeWidth="1" />
+        return <line key={i} x1={pad} y1={y} x2={w - pad} y2={y} stroke="var(--ic-neutral)" strokeWidth="1" />
       })}
       {trend.map((d, i) => {
         const x = pad + i * (bw + gap)
         return (
           <g key={d.month}>
-            <rect x={x} y={ys(d.bids)} width={bw} height={h - pad - ys(d.bids)} rx="4" fill="#2f5bea" opacity="0.9" />
-            <rect x={x + bw + 4} y={ys(d.wins)} width={Math.max(4, bw - 8)} height={h - pad - ys(d.wins)} rx="3" fill="#16a34a" opacity="0.85" />
-            <text x={x + bw / 2} y={h - pad + 16} fontSize="11" fill="#9aa3b2" textAnchor="middle">{d.month.slice(5)}月</text>
-            <text x={x + 2} y={ys(d.bids) - 4} fontSize="9" fill="#2f5bea" fontWeight="600">{d.bids}</text>
+            <rect x={x} y={ys(d.bids)} width={bw} height={h - pad - ys(d.bids)} rx="4" fill="var(--primary)" opacity="0.9" />
+            <rect x={x + bw + 4} y={ys(d.wins)} width={Math.max(4, bw - 8)} height={h - pad - ys(d.wins)} rx="3" fill="var(--green)" opacity="0.85" />
+            <text x={x + bw / 2} y={h - pad + 16} fontSize="11" fill="var(--text-3)" textAnchor="middle">{d.month.slice(5)}月</text>
+            <text x={x + 2} y={ys(d.bids) - 4} fontSize="9" fill="var(--primary)" fontWeight="600">{d.bids}</text>
           </g>
         )
       })}
@@ -37,15 +37,15 @@ export default function AnalyticsCenter() {
     <>
       <PageTitle title="📈 数据统计与 AI 决策中心" sub="投标数量、中标率、中标金额、采购单位与品牌多维统计" />
       <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
-        <StatCard label="中标率" value={`${data.win_rate}%`} icon="🎯" bg="#fdecec" tone="up" />
-        <StatCard label="累计中标金额" value={`¥${data.won_amount}万`} icon="💰" bg="#fff5e6" tone="warn" />
-        <StatCard label="中标项目" value={data.won_count} icon="🏆" bg="#e9f9ef" tone="down" />
-        <StatCard label="未中标项目" value={data.lost_count} icon="📉" bg="#eef1f6" />
+        <StatCard label="中标率" value={`${data.win_rate}%`} icon="🎯" bg="var(--ic-red)" tone="up" />
+        <StatCard label="累计中标金额" value={`¥${data.won_amount}万`} icon="💰" bg="var(--ic-amber)" tone="warn" />
+        <StatCard label="中标项目" value={data.won_count} icon="🏆" bg="var(--ic-green)" tone="down" />
+        <StatCard label="未中标项目" value={data.lost_count} icon="📉" bg="var(--ic-neutral)" />
       </div>
 
       <div className="grid-2" style={{ marginBottom: 14 }}>
         <Panel title="投标 / 中标趋势">
-          <div className="legend"><span><i style={{ background: '#2f5bea' }} />投标数量</span><span><i style={{ background: '#16a34a' }} />中标数量</span></div>
+          <div className="legend"><span><i style={{ background: 'var(--primary)' }} />投标数量</span><span><i style={{ background: 'var(--green)' }} />中标数量</span></div>
           <TrendChart trend={data.trend} />
         </Panel>
         <Panel title="采购单位中标金额 Top">
@@ -72,7 +72,7 @@ export default function AnalyticsCenter() {
           {data.lost_reasons.length === 0 && <div className="empty">暂无未中标记录</div>}
           {data.lost_reasons.map((r, i) => (
             <div className="risk-item" key={i}>
-              <div className="r-ic" style={{ background: '#e9f9ef' }}>💡</div>
+              <div className="r-ic" style={{ background: 'var(--ic-green)' }}>💡</div>
               <div className="r-txt"><div className="r-t">{r.name}</div><div className="r-s">{r.reason}</div></div>
             </div>
           ))}

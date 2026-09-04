@@ -36,7 +36,7 @@ export function StatCard({ label, value, tone = '', icon, bg }) {
     <div className={`kpi ${tone}`}>
       <span className="k-label">{label}</span>
       <div className="k-value">{value}</div>
-      {icon && <div className="k-ic" style={{ background: bg || '#eef1f6' }}>{icon}</div>}
+      {icon && <div className="k-ic" style={{ background: bg || 'var(--ic-neutral)' }}>{icon}</div>}
     </div>
   )
 }
@@ -84,7 +84,7 @@ export function ProjectSelect({ projects, value, onChange }) {
     <select
       value={value || ''}
       onChange={(e) => onChange(Number(e.target.value))}
-      style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 8, background: '#fff', fontSize: 13, color: 'var(--text)', maxWidth: 340 }}
+      style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--panel-2)', fontSize: 13, color: 'var(--text)', maxWidth: 340 }}
     >
       {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>

@@ -99,7 +99,7 @@ ${d.project.owner || '投标负责人'}
           {d.inquiries.length === 0 && <div className="empty-row">暂无疑问记录，点击右上角「＋ 新增疑问」添加</div>}
           {d.inquiries.map((iq) => (
             <div className="risk-item" key={iq.id} style={{ alignItems: 'flex-start' }}>
-              <div className="r-ic" style={{ background: iq.status === '已解决' ? '#e9f9ef' : iq.status === '待确认' ? '#fff5e6' : '#fdecec' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
+              <div className="r-ic" style={{ background: iq.status === '已解决' ? 'var(--ic-green)' : iq.status === '待确认' ? 'var(--ic-amber)' : 'var(--ic-red)' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
               <div className="r-txt">
                 <div className="r-t">{iq.question}</div>
                 <div className="r-s">原文依据：{iq.source || '—'}</div>
