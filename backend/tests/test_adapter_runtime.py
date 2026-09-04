@@ -158,16 +158,19 @@ class TestRuntimeLayer:
         assert response.request_id  # Gateway 回填
 
 
+@pytest.fixture(scope="module")
+def assembled_example_config():
+    """example 配置 → (providers, models)（只加载一次，不发起真实请求）。"""
+    providers, models, _routing = load_all()
+    return providers, models
+
+
 class TestExampleConfigMapping:
     """example 配置 → Adapter Type 映射验证（不发起真实请求）。"""
 
-    @pytest.fixture(scope="class")
-    def assembled(self):
-        providers, models, routing = load_all()
-        return providers, models
-
-    def test_openai_compat_providers_resolve_to_same_adapter_type(self, assembled):
-        providers, _ = assembled
+    def test_openai_compat_providers_resolve_to_same_adapter_type(
+            self, assembled_example_config):
+        providers, _ = assembled_example_config
         runtime = ProviderAdapterRuntime()
         runtime.register("openai_compat", object())
         # openai / deepseek / qwen / zhipu / kimi 全部映射到同一 Adapter
@@ -176,16 +179,17 @@ class TestExampleConfigMapping:
             assert provider.adapter is AdapterType.OPENAI_COMPAT
             assert runtime.has(provider.adapter)
 
-    def test_other_adapter_types_not_registered(self, assembled):
-        providers, _ = assembled
+    def test_other_adapter_types_not_registered(self, assembled_example_config):
+        providers, _ = assembled_example_config
         runtime = ProviderAdapterRuntime()  # 生产默认空
         for provider_id in ("anthropic", "gemini", "doubao", "lingxi", "relay",
                             "private"):
             provider = providers.get(provider_id)
             assert not runtime.has(provider.adapter)  # 未实现的真实 Adapter
 
-    def test_example_api_key_refs_are_references_not_plaintext(self, assembled):
-        providers, _ = assembled
+    def test_example_api_key_refs_are_references_not_plaintext(
+            self, assembled_example_config):
+        providers, _ = assembled_example_config
         for provider in providers.list():
             # 全部是 env: 引用，绝不可能是明文（实体层也强制校验）
             assert provider.api_key_ref == "" or \
