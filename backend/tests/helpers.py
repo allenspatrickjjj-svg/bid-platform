@@ -16,7 +16,19 @@ for p in (str(BACKEND_DIR), str(TESTS_DIR)):
 REPO_ROOT = BACKEND_DIR.parent
 CONFIG_DIR = REPO_ROOT / "packages" / "config"
 
-from ai.entities import AdapterType, Model, Provider  # noqa: E402
+from ai.entities import (  # noqa: E402
+    AdapterType,
+    AIRequest,
+    AIResponse,
+    AIMessage,
+    Model,
+    Provider,
+    RequestContext,
+    Usage,
+)
+from ai.gateway import AdapterRegistry, DefaultAIGateway  # noqa: E402
+from ai.model_registry import ModelRegistry  # noqa: E402
+from ai.provider_registry import ProviderRegistry  # noqa: E402
 
 
 def make_provider(provider_id: str = "deepseek", **overrides) -> Provider:
@@ -60,3 +72,86 @@ def write_config(tmp_path: Path, filename: str, data) -> Path:
     path = tmp_path / filename
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+# =====================================================================
+# Gateway 测试基建（TASK-003，仅测试代码，禁止进入生产 Runtime）
+# =====================================================================
+
+class FakeProviderAdapter:
+    """测试专用 Fake Adapter：证明 Gateway → ProviderAdapter 边界可跑通。
+
+    返回的 usage 为显式测试数据（input=10/output=20/total=30），
+    生产 Gateway 不得伪造真实 usage。
+    """
+
+    def __init__(self, content: str = "fake-model-response",
+                 fail_with: Exception | None = None,
+                 response: AIResponse | None = None):
+        self.calls: list[dict] = []
+        self.content = content
+        self.fail_with = fail_with
+        self._response = response
+
+    def generate(self, request: AIRequest, context: RequestContext,
+                 provider: Provider, model: Model) -> AIResponse:
+        self.calls.append({
+            "request": request,
+            "context": context,
+            "provider": provider,
+            "model": model,
+        })
+        if self.fail_with is not None:
+            raise self.fail_with
+        if self._response is not None:
+            return self._response
+        return AIResponse(
+            content=self.content,
+            finish_reason="stop",
+            usage=Usage(input_tokens=10, output_tokens=20, total_tokens=30),
+            metadata={"origin": "fake-adapter-test-data"},
+        )
+
+
+class GatewayFixture:
+    """已装配的 Gateway 测试环境（默认 1 Provider + 1 Model + Fake Adapter）。"""
+
+    def __init__(self, provider_overrides: dict | None = None,
+                 model_overrides: dict | None = None,
+                 adapter: FakeProviderAdapter | None = None,
+                 with_adapter: bool = True):
+        self.providers = ProviderRegistry()
+        self.models = ModelRegistry(self.providers)
+        provider_kw = dict(
+            adapter=AdapterType.OPENAI_COMPAT,
+            enabled=True,
+            capabilities=("chat", "json_mode", "vision"),
+        )
+        provider_kw.update(provider_overrides or {})
+        self.providers.register(make_provider("testprov", **provider_kw))
+        model_kw = dict(
+            provider_id="testprov",
+            enabled=True,
+            capabilities=("chat", "json_mode", "vision"),
+        )
+        model_kw.update(model_overrides or {})
+        self.models.register(make_model("test-model", **model_kw))
+        self.adapters = AdapterRegistry()
+        self.fake = adapter if adapter is not None else FakeProviderAdapter()
+        if with_adapter:
+            self.adapters.register(AdapterType.OPENAI_COMPAT, self.fake)
+        self.gateway = DefaultAIGateway(self.providers, self.models, self.adapters)
+
+    def request(self, **overrides) -> AIRequest:
+        """构造指向 testprov/test-model 的合法请求。"""
+        defaults = dict(
+            provider_id="testprov",
+            model_id="test-model",
+            messages=(AIMessage(role="user", content="你好"),),
+        )
+        defaults.update(overrides)
+        return AIRequest(**defaults)
+
+
+def make_message(role: str = "user", content: str = "hello") -> AIMessage:
+    return AIMessage(role=role, content=content)

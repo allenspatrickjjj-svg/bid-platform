@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-04（TASK-002）
+> 最后更新：2026-09-04（TASK-003）
 
 ---
 
@@ -35,7 +35,7 @@
 bid-platform/
 ├── backend/    # FastAPI（端口 18080）+ SQLAlchemy + SQLite
 │   ├── main.py            # 应用入口，单端口托管前端产物 + SPA 回退
-│   ├── ai/                # 【TASK-002】AI Platform 基础设施（Registry + Config Loader，内存型）
+│   ├── ai/                # AI Platform 基础设施（Registry + Config Loader + Gateway，TASK-002/003）
 │   ├── models.py          # 数据模型（业务联动重算为最高保护逻辑）
 │   ├── database.py        # SQLite 连接（backend/bid_platform.db）
 │   ├── auth.py            # JWT 认证 + 角色权限（admin/write/read）
@@ -168,8 +168,9 @@ WorkBuddy / Executor
 | V0.1 业务基线 | ✅ Established（Git 基线 `46e59b4`） |
 | UI 深空科技主题 | ✅ Completed（commit `34dd6a9`） |
 | TASK-001 架构骨架 | ✅ ACCEPTED（commit `28889ea`） |
-| TASK-002 Provider/Model Registry + Config Loader | ✅ IMPLEMENTED（`backend/ai/`，内存型，39 项测试全通过；legacy llm.py 冻结未动） |
-| TASK-003+（AI Gateway 等） | ⬜ Not Started（明确未开始） |
+| TASK-002 Provider/Model Registry + Config Loader | ✅ ACCEPTED（commit `c5beeb7`） |
+| TASK-003 AI Gateway Core | ✅ IMPLEMENTED（统一请求/响应协议 + 校验链 + Adapter 边界 + 结构化错误，77 项测试全通过；无真实模型调用） |
+| TASK-004+（Model Router / Adapter Runtime 等） | ⬜ Not Started（明确未开始） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -179,12 +180,14 @@ WorkBuddy / Executor
 | Provider Registry | ✅ IMPLEMENTED（内存型） |
 | Model Registry | ✅ IMPLEMENTED（内存型） |
 | Config Loader（连接 packages/config） | ✅ IMPLEMENTED |
-| AI Gateway | ❌ NOT IMPLEMENTED |
+| AI Gateway Core（统一入口 Runtime 边界） | ✅ IMPLEMENTED |
 | Model Router | ❌ NOT IMPLEMENTED |
-| Provider Adapter Runtime | ❌ NOT IMPLEMENTED |
+| Provider Adapter Runtime（真实模型调用） | ❌ NOT IMPLEMENTED |
+| Real Model Execution | ❌ NOT IMPLEMENTED |
 | MCP | ❌ NOT IMPLEMENTED |
 | WorkBuddy Executor | ❌ NOT IMPLEMENTED |
 | External AI Execution | ❌ NOT IMPLEMENTED |
+| Agent / RAG / Workflow | ❌ NOT IMPLEMENTED |
 
 进度详情见 `docs/current-status.md` 与 `docs/roadmap.md`。
 

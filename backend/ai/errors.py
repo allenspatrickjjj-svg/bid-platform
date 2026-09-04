@@ -93,3 +93,83 @@ class InvalidSecretReferenceError(InvalidConfigurationError):
             "expected 'env:<VAR>' / 'vault:<path>' / 'file:<path>' "
             "(plaintext keys are forbidden)"
         )
+
+
+# =====================================================================
+# Gateway 错误体系（TASK-003）
+# =====================================================================
+
+class GatewayError(RegistryError):
+    """AI Gateway 层基础错误。
+
+    结构化属性：error_code / request_id / metadata。
+    任何 Gateway 错误都不得携带 API Key / Secret / Token。
+    """
+
+    error_code: str = "AI_GATEWAY_ERROR"
+
+    def __init__(self, message: str, request_id: str | None = None,
+                 metadata: dict | None = None):
+        self.request_id = request_id
+        self.metadata = metadata or {}
+        super().__init__(message)
+
+
+class InvalidAIRequestError(GatewayError):
+    """AIRequest 结构或字段值非法。"""
+
+    error_code = "AI_INVALID_REQUEST"
+
+
+class ProviderResolutionError(GatewayError):
+    """Provider 解析失败（不存在等）。"""
+
+    error_code = "AI_PROVIDER_NOT_FOUND"
+
+
+class ModelResolutionError(GatewayError):
+    """Model 解析失败（不存在等）。"""
+
+    error_code = "AI_MODEL_NOT_FOUND"
+
+
+class ProviderModelMismatchError(GatewayError):
+    """request.provider_id 与 model.provider_id 不一致。"""
+
+    error_code = "AI_PROVIDER_MODEL_MISMATCH"
+
+
+class ProviderDisabledError(GatewayError):
+    """目标 Provider enabled=false，拒绝执行。"""
+
+    error_code = "AI_PROVIDER_DISABLED"
+
+
+class ModelDisabledError(GatewayError):
+    """目标 Model enabled=false，拒绝执行。"""
+
+    error_code = "AI_MODEL_DISABLED"
+
+
+class CapabilityNotSupportedError(GatewayError):
+    """请求的 capability 不在目标 Model 的能力标签内。"""
+
+    error_code = "AI_CAPABILITY_NOT_SUPPORTED"
+
+
+class AdapterUnavailableError(GatewayError):
+    """目标 Provider 的 adapter 类型没有注册实现（真实 Adapter 属后续 TASK）。"""
+
+    error_code = "AI_ADAPTER_UNAVAILABLE"
+
+
+class AIRequestTimeoutError(GatewayError):
+    """请求超时（当前仅建立边界接口，无真实网络调用场景）。"""
+
+    error_code = "AI_REQUEST_TIMEOUT"
+
+
+class AIExecutionError(GatewayError):
+    """Adapter 执行阶段失败（包装底层非 Gateway 异常）。"""
+
+    error_code = "AI_EXECUTION_FAILED"
