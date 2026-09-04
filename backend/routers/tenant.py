@@ -1,0 +1,274 @@
+"""TASK-007 — 租户管理 API（Tenant / Organization / TenantUser / Membership / Resource）。
+
+设计：
+- 本路由挂在认证保护之下（main.py 统一挂载），所有端点要求登录。
+- 本 TASK 范围：租户域数据与归属管理；RBAC 权限判定属 TASK-008，暂不实现。
+- 跨租户访问一律经 tenant.py 的 assert_tenant_access / 租户过滤，默认拒绝。
+
+端点：
+    GET    /api/tenants                       列出租户
+    POST   /api/tenants                       创建租户
+    GET    /api/tenants/{tid}                 租户详情
+    PATCH  /api/tenants/{tid}                 更新租户
+    DELETE /api/tenants/{tid}                 删除租户
+    GET    /api/tenants/{tid}/organizations   列出组织
+    POST   /api/tenants/{tid}/organizations   创建组织
+    POST   /api/tenants/{tid}/users           创建多租户用户
+    POST   /api/tenants/{tid}/memberships     加入组织
+    DELETE /api/memberships/{mid}             移除成员
+    GET    /api/tenants/{tid}/memberships     列出成员（可 ?org_id=）
+    POST   /api/tenants/{tid}/resources       资源归属绑定
+    GET    /api/tenants/{tid}/resources       列出归属资源（可 ?type=）
+    GET    /api/resources/{type}/{rid}/tenant 查询资源所属租户（隔离断言）
+"""
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from database import get_db
+from models import Tenant
+from tenant import (
+    TenantError,
+    TenantNotFoundError,
+    TenantIsolationError,
+    add_membership,
+    assert_tenant_access,
+    attach_resource,
+    create_organization,
+    create_tenant,
+    create_tenant_user,
+    delete_organization,
+    delete_tenant,
+    get_tenant,
+    list_memberships,
+    list_organizations,
+    list_resources,
+    list_tenants,
+    remove_membership,
+    update_tenant,
+)
+
+router = APIRouter(prefix="/api", tags=["tenant"])
+
+
+def _err(e: TenantError) -> HTTPException:
+    """把租户域错误映射为 HTTP 错误。"""
+    if isinstance(e, (TenantNotFoundError,)):
+        return HTTPException(status_code=404, detail=str(e))
+    if isinstance(e, TenantIsolationError):
+        # 跨租户访问 = 资源不可见（返回 404 避免暴露存在性）
+        return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    # 其余（编码冲突、参数错误、认证失败等）
+    return HTTPException(status_code=400, detail=str(e))
+
+
+# ---------------------------------------------------------------- 租户
+
+@router.get("/tenants")
+def list_tenant(db: Session = Depends(get_db)):
+    return [_tenant_public(t) for t in list_tenants(db)]
+
+
+@router.post("/tenants")
+def create_tenant_api(payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        t = create_tenant(
+            db,
+            code=payload.get("code", ""),
+            name=payload.get("name", ""),
+            description=payload.get("description", ""),
+            status=payload.get("status", "active"),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _tenant_public(t)
+
+
+@router.get("/tenants/{tenant_id}")
+def get_tenant_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        return _tenant_public(get_tenant(db, tenant_id))
+    except TenantError as e:
+        raise _err(e)
+
+
+@router.patch("/tenants/{tenant_id}")
+def update_tenant_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        t = update_tenant(
+            db,
+            tenant_id,
+            name=payload.get("name"),
+            description=payload.get("description"),
+            status=payload.get("status"),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _tenant_public(t)
+
+
+@router.delete("/tenants/{tenant_id}")
+def delete_tenant_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        delete_tenant(db, tenant_id)
+    except TenantError as e:
+        raise _err(e)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 组织
+
+@router.get("/tenants/{tenant_id}/organizations")
+def list_org_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        get_tenant(db, tenant_id)
+    except TenantError as e:
+        raise _err(e)
+    return [_org_public(o) for o in list_organizations(db, tenant_id)]
+
+
+@router.post("/tenants/{tenant_id}/organizations")
+def create_org_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        o = create_organization(
+            db,
+            tenant_id,
+            code=payload.get("code", ""),
+            name=payload.get("name", ""),
+            description=payload.get("description", ""),
+            status=payload.get("status", "active"),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _org_public(o)
+
+
+@router.delete("/organizations/{org_id}")
+def delete_org_api(org_id: int, db: Session = Depends(get_db)):
+    try:
+        delete_organization(db, org_id)
+    except TenantError as e:
+        raise _err(e)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 用户 & 成员
+
+@router.post("/tenants/{tenant_id}/users")
+def create_tu_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        u = create_tenant_user(
+            db,
+            tenant_id,
+            username=payload.get("username", ""),
+            password=payload.get("password", ""),
+            name=payload.get("name", ""),
+            title=payload.get("title", ""),
+            email=payload.get("email", ""),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _tu_public(u)
+
+
+@router.post("/tenants/{tenant_id}/memberships")
+def add_membership_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        m = add_membership(
+            db,
+            tenant_id,
+            org_id=payload.get("organization_id"),
+            user_id=payload.get("user_id"),
+            role_code=payload.get("role_code", "member"),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _membership_public(m)
+
+
+@router.get("/tenants/{tenant_id}/memberships")
+def list_membership_api(tenant_id: int, org_id: int | None = Query(default=None),
+                        db: Session = Depends(get_db)):
+    try:
+        rows = list_memberships(db, tenant_id, org_id)
+    except TenantError as e:
+        raise _err(e)
+    return [_membership_public(m) for m in rows]
+
+
+@router.delete("/memberships/{membership_id}")
+def remove_membership_api(membership_id: int, db: Session = Depends(get_db)):
+    try:
+        remove_membership(db, membership_id)
+    except TenantError as e:
+        raise _err(e)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 资源归属
+
+@router.post("/tenants/{tenant_id}/resources")
+def attach_resource_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        ro = attach_resource(
+            db,
+            tenant_id,
+            resource_type=payload.get("resource_type", ""),
+            resource_id=payload.get("resource_id"),
+            owner_user_id=payload.get("owner_user_id"),
+        )
+    except TenantError as e:
+        raise _err(e)
+    return _ro_public(ro)
+
+
+@router.get("/tenants/{tenant_id}/resources")
+def list_resource_api(tenant_id: int, resource_type: str | None = Query(default=None),
+                      db: Session = Depends(get_db)):
+    try:
+        get_tenant(db, tenant_id)
+    except TenantError as e:
+        raise _err(e)
+    return [_ro_public(ro) for ro in list_resources(db, tenant_id, resource_type)]
+
+
+@router.get("/resources/{resource_type}/{resource_id}/tenant")
+def resource_tenant_api(resource_type: str, resource_id: int, db: Session = Depends(get_db)):
+    """查询某资源所属租户；未归属返回 404（不暴露存在性）。"""
+    try:
+        from tenant import tenant_of_resource
+        tid = tenant_of_resource(db, resource_type, resource_id)
+    except TenantError as e:
+        raise _err(e)
+    if tid is None:
+        raise HTTPException(status_code=404, detail="资源不存在或未归属")
+    return {"resource_type": resource_type, "resource_id": resource_id, "tenant_id": tid}
+
+
+# ---------------------------------------------------------------- 序列化
+
+def _tenant_public(t: Tenant) -> dict:
+    return {
+        "id": t.id, "code": t.code, "name": t.name,
+        "description": t.description, "status": t.status, "created_at": t.created_at,
+    }
+
+
+def _org_public(o) -> dict:
+    return {"id": o.id, "tenant_id": o.tenant_id, "code": o.code, "name": o.name,
+            "description": o.description, "status": o.status, "created_at": o.created_at}
+
+
+def _tu_public(u) -> dict:
+    return {"id": u.id, "tenant_id": u.tenant_id, "username": u.username, "name": u.name,
+            "title": u.title, "email": u.email, "status": u.status, "created_at": u.created_at}
+
+
+def _membership_public(m) -> dict:
+    return {"id": m.id, "tenant_id": m.tenant_id, "organization_id": m.organization_id,
+            "user_id": m.user_id, "role_code": m.role_code, "joined_at": m.joined_at}
+
+
+def _ro_public(ro) -> dict:
+    return {"id": ro.id, "tenant_id": ro.tenant_id, "resource_type": ro.resource_type,
+            "resource_id": ro.resource_id, "owner_user_id": ro.owner_user_id,
+            "created_at": ro.created_at}

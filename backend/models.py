@@ -1,7 +1,12 @@
-"""核心数据模型：用户 / 会话 / 项目 / 招标文件 / 评分点 / 产品 / 指标 / 任务 / 问询函 / 方案模块 / 成本报价 / 中标结果。"""
+"""核心数据模型：用户 / 会话 / 项目 / 招标文件 / 评分点 / 产品 / 指标 / 任务 / 问询函 / 方案模块 / 成本报价 / 中标结果。
+
+TASK-007 新增租户域模型（Tenant / Organization / TenantUser / Membership），
+为多租户数据隔离提供基础设施。历史业务表（users / projects / ...）保持不动，
+租户归属通过独立的 resource_ownership 关联表表达（见 tenant.py）。
+"""
 import datetime
 
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -187,3 +192,95 @@ class BidDocument(Base):
     engine = Column(String)            # llm / simulated
     content = Column(Text)             # 提取出的原始文本（截断保存）
     parsed_json = Column(Text)         # 解析结果 JSON
+
+
+# =====================================================================
+# TASK-007 — 租户域模型（Tenant / Organization / TenantUser / Membership）
+# =====================================================================
+# 说明：
+# - 历史 `users` 表（admin/manager/member）为 V0.1 遗留单租户认证，冻结不改。
+# - 本 TASK 新增独立的多租户域模型，与历史认证并行存在，互不侵入。
+# - Tenant 数据隔离：所有租户资源通过 tenant_scope 解析 + resource_ownership
+#   归属关联表表达，跨租户访问默认拒绝（见 backend/tenant.py）。
+# - 资源归属：ResourceOwnership 用 (resource_type, resource_id, tenant_id)
+#   三元组把任意业务资源挂到某个租户下，无需给每张历史表加列。
+
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id = Column(Integer, primary_key=True)
+    code = Column(String, unique=True, nullable=False)     # 租户唯一编码
+    name = Column(String, nullable=False)                  # 租户显示名
+    description = Column(Text)
+    status = Column(String, default="active")              # active / disabled
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    organizations = relationship("Organization", back_populates="tenant",
+                                 cascade="all, delete-orphan")
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    code = Column(String, unique=True, nullable=False)     # 组织唯一编码
+    name = Column(String, nullable=False)                  # 组织显示名
+    description = Column(Text)
+    status = Column(String, default="active")              # active / disabled
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    tenant = relationship("Tenant", back_populates="organizations")
+    memberships = relationship("Membership", back_populates="organization",
+                               cascade="all, delete-orphan")
+
+
+class TenantUser(Base):
+    """多租户用户实体（与历史 users 表并行，独立体系）。"""
+    __tablename__ = "tenant_users"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    username = Column(String, unique=True, nullable=False)  # 全局唯一登录名
+    name = Column(String)
+    password_hash = Column(String, nullable=False)          # pbkdf2:salt$hash（复用 auth.hash_password）
+    title = Column(String)                                  # 岗位
+    email = Column(String)
+    status = Column(String, default="active")               # active / disabled
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    tenant = relationship("Tenant")
+    memberships = relationship("Membership", back_populates="user",
+                               cascade="all, delete-orphan")
+
+
+class Membership(Base):
+    """用户在某组织内的成员身份（归属该组织所属租户）。"""
+    __tablename__ = "memberships"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=False)
+    role_code = Column(String, default="member")           # 组织内角色（TASK-008 扩展为 RBAC）
+    joined_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    organization = relationship("Organization", back_populates="memberships")
+    user = relationship("TenantUser", back_populates="memberships")
+
+
+class ResourceOwnership(Base):
+    """资源归属表：把任意业务资源挂到租户下，实现 Tenant Data Isolation。
+
+    resource_type + resource_id 唯一标识一种资源；
+    同一租户下不可重复绑定同一资源。
+    """
+    __tablename__ = "resource_ownership"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    resource_type = Column(String, nullable=False)          # 如 project / document
+    resource_id = Column(Integer, nullable=False)           # 对应业务表主键
+    owner_user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=True)  # 资源所有者
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))

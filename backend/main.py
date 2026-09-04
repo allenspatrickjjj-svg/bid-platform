@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from auth import get_current_user
 from database import Base, engine, ensure_columns
-from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search
+from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant
 from routers import auth as auth_router
 from seed import ensure_default_users
 
@@ -40,7 +40,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录
-PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant]
 for r in PROTECTED:
     app.include_router(r.router, dependencies=[Depends(get_current_user)])
 
