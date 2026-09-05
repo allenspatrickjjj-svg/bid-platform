@@ -640,3 +640,98 @@ class Evidence(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     score_item = relationship("BizScoreItem", back_populates="evidences")
+
+
+# =====================================================================
+# TASK-016 — Tender Strategy（投标策略）
+# =====================================================================
+# 说明：
+# - 建立 Opportunity / Risk / Strength / Weakness（SWOT）+ Strategy +
+#   Competitive Strategy 的投标策略域。
+# - 承接 TASK-014 Tender（策略归属招标）与 TASK-015 Scoring
+#   （策略可针对具体评分项 BizScoreItem 给出响应方向）。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/strategy.py）。
+# - 【边界】不实现 TASK-017 Solution Workspace（Chapter/Section/
+#   Requirement Mapping/AI Draft/Human Edit/Version 均属后续）。
+
+
+class TenderStrategy(Base):
+    """投标策略：针对某招标的综合投标策略。"""
+    __tablename__ = "tender_strategies"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    name = Column(String, nullable=False)                # 策略名称
+    summary = Column(Text)                               # 策略概述
+    competitive_strategy = Column(String, default="balanced")  # 竞争策略（Competitive Strategy）
+    status = Column(String, default="draft")             # draft/active/archived
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    opportunities = relationship("Opportunity", back_populates="strategy",
+                                 cascade="all, delete-orphan")
+    risks = relationship("Risk", back_populates="strategy",
+                         cascade="all, delete-orphan")
+    strengths = relationship("Strength", back_populates="strategy",
+                             cascade="all, delete-orphan")
+    weaknesses = relationship("Weakness", back_populates="strategy",
+                              cascade="all, delete-orphan")
+
+
+class Opportunity(Base):
+    """机会点（SWOT 之 O）。"""
+    __tablename__ = "opportunities"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    content = Column(Text, nullable=False)               # 机会描述
+    source = Column(String)                              # 来源（如评分项/市场）
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)  # 承接 TASK-015
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    strategy = relationship("TenderStrategy", back_populates="opportunities")
+
+
+class Risk(Base):
+    """风险点（SWOT 之 R，含威胁）。"""
+    __tablename__ = "risks"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    content = Column(Text, nullable=False)               # 风险描述
+    level = Column(String, default="medium")             # high/medium/low
+    mitigation = Column(Text)                            # 应对措施
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    strategy = relationship("TenderStrategy", back_populates="risks")
+
+
+class Strength(Base):
+    """优势（SWOT 之 S）。"""
+    __tablename__ = "strengths"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    content = Column(Text, nullable=False)               # 优势描述
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    strategy = relationship("TenderStrategy", back_populates="strengths")
+
+
+class Weakness(Base):
+    """劣势（SWOT 之 W）。"""
+    __tablename__ = "weaknesses"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    content = Column(Text, nullable=False)               # 劣势描述
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    strategy = relationship("TenderStrategy", back_populates="weaknesses")

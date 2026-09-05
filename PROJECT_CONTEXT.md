@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-015）
+> 最后更新：2026-09-05（TASK-016）
 
 ---
 
@@ -182,6 +182,7 @@ WorkBuddy / Executor
 | TASK-013 Enterprise / Project Domain | ✅ IMPLEMENTED（`backend/enterprise.py`：Enterprise / BizProject / ProjectMember 多租户业务域模型，与 legacy `projects` 表并存不混用（类名 BizProject 避免冲突）；全部按 tenant_id 隔离，跨租户企业/组织/成员绑定拒绝；Project 可衔接 TASK-007 资源归属；本阶段仅业务域基础，未实现 Tender/Scoring；12 项新增测试） |
 | TASK-014 Tender / Document Domain | ✅ IMPLEMENTED（`backend/tender.py`：Tender / TenderDocument / TenderSection / Requirement 多租户招标业务域；Tender 关联 BizProject（跨租户绑定拒绝）；全部按 tenant_id 隔离，跨租户访问拒绝；bid_deadline/open_time 承载 Deadline；本阶段仅招标域基础，未实现 Scoring/Strategy；8 项新增测试） |
 | TASK-015 Scoring System | ✅ IMPLEMENTED（`backend/scoring.py`：ScoreCard（关联 Tender）/ BizScoreItem（含 Weight 权重，关联 Requirement）/ Evidence 多租户评分域；实现 招标文件→评分项→得分条件→证明材料 链路；权重校验（>1.0 拒绝）+ 加权得分计算（current_score×weight）；跨租户绑定/访问拒绝；类名 BizScoreItem 避免与 legacy ScoreItem 冲突；评分结果为 AI 推荐 ≠ 人工最终确认（TASK-024）；10 项新增测试） |
+| TASK-016 Tender Strategy | ✅ IMPLEMENTED（`backend/strategy.py`：TenderStrategy（关联 Tender，含 competitive_strategy 竞争策略）+ Opportunity/Risk/Strength/Weakness SWOT 要素；承接 TASK-013/014/015（策略归属 Tender、SWOT 关联 BizScoreItem，跨租户绑定拒绝）；SWOT 聚合 get_strategy_swot；competitive_strategy 白名单校验；全部 tenant_id 隔离；【边界】未侵入 TASK-017 Solution Workspace；9 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -243,7 +244,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-013 已实现**（Enterprise / Project Domain，见第 9 章）。
 - **TASK-014 已实现**（Tender / Document Domain，见第 9 章）。
 - **TASK-015 已实现**（Scoring System，见第 9 章）。
-- TASK-016 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-016 已实现**（Tender Strategy，见第 9 章）。
+- TASK-017 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -256,8 +258,9 @@ TASK-012 = IMPLEMENTED（本阶段交付）
 TASK-013 = IMPLEMENTED（本阶段交付）
 TASK-014 = IMPLEMENTED（本阶段交付）
 TASK-015 = IMPLEMENTED（本阶段交付）
-TASK-016 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-016 = NOT STARTED
+TASK-016 = IMPLEMENTED（本阶段交付）
+TASK-017 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-017 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
