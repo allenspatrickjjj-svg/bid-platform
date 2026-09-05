@@ -915,3 +915,38 @@ class ReviewIssue(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     review_result = relationship("ReviewResult", back_populates="issues")
+
+
+# =====================================================================
+# TASK-020 — Score Simulation（评分模拟）
+# =====================================================================
+# 说明：
+# - 建立 ScoreSimulation：基于 方案(Solution) + 评分项(ScoreItems) + 评审(ReviewResult)
+#   → 评分模拟。
+# - 输出：预计得分(expected_score)、得分区间(score_range)、失分项(loss_items)、
+#   高风险项(risk_items)、提升建议(improvements)。
+# - 链路：方案 → AI Score → Loss Items → Risk Items → Improvement → Re-score。
+# - ScoreSimulation 绑定 tenant / tender / solution / solution_version；
+#   Re-score 生成新 Simulation（version 递增），不覆盖历史。
+# - 预计得分是 AI 预估 Recommendation，不等于最终中标；不写 Final Solution。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/simulation.py）。
+
+
+class ScoreSimulation(Base):
+    """一次评分模拟结果。"""
+    __tablename__ = "score_simulations"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
+    solution_version = Column(Integer, default=0)        # 模拟针对的方案版本
+    review_id = Column(Integer, ForeignKey("review_results.id"), nullable=True)  # 关联 TASK-019
+    expected_score = Column(Float, default=0.0)          # 预计得分
+    score_range_min = Column(Float, default=0.0)         # 得分区间下限
+    score_range_max = Column(Float, default=0.0)         # 得分区间上限
+    loss_items = Column(Text)                            # 失分项 JSON 列表
+    risk_items = Column(Text)                            # 高风险项 JSON 列表
+    improvements = Column(Text)                          # 提升建议 JSON 列表
+    execution_mode = Column(String, default="simulated") # ai / simulated
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))

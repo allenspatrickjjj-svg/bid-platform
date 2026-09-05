@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-019）
+> 最后更新：2026-09-05（TASK-020）
 
 ---
 
@@ -186,6 +186,7 @@ WorkBuddy / Executor
 | TASK-017 Solution Workspace | ✅ IMPLEMENTED（`backend/solution.py`：Solution→Chapter→Section→Requirement Mapping→AI Draft/Human Edit→Version 方案工作区；【Requirement Mapping 真实关联 TASK-014 Requirement，不复制】；Solution 继承 Tenant/Tender 边界；AI Draft/Human Edit/Final 由 content_type 区分；Version 用 SolutionVersion+SolutionContent 快照表达演进，不覆盖正文；final 仅人工确认产生（AI Draft≠Final）；人工修改不被后续 AI 无条件覆盖（AI 草稿遇 human_edit 追加新版本+warning）；只读引用 ScoreItem/Strategy 不反向修改；类名 Solution* 独立，不破坏 legacy SchemeModule；未实现 TASK-018/019/020、未触碰 MCP/WorkBuddy；14 项新增测试） |
 | TASK-018 AI Tender Operations Loop | ✅ IMPLEMENTED（`backend/tender_ops.py`：TenderOpsLoop 编排器，DoD 步骤序列 Project→Tender Analysis→Scoring→Risk→Capability→Strategy→Solution→AI Optimize→Review→Simulation；复用 TASK-012 AIJob 承载执行状态（pending→running→completed/failed）；每步骤可注入执行器，默认走 AIService 能力驱动+simulated 兜底；【边界】ai_review/score_simulation 为可注入占位（完整能力归 TASK-019/020）；跨租户建循环/运行拒绝；不触碰 MCP/WorkBuddy/External；10 项新增测试） |
 | TASK-019 AI Review | ✅ IMPLEMENTED（`backend/review.py`：ReviewResult/ReviewIssue 结构化、可定位、可持久化 AI Review；ReviewResult 绑定 tenant/tender/solution/solution_version；ReviewIssue 含 severity/category/location/requirement_id/evidence/suggestion/status；10 维度覆盖（要求覆盖率/评分项覆盖率/参数符合度/完整性/一致性/缺项/风险/禁限项/格式/商务）；Review 是 Recommendation 不写 Final Solution；不覆盖历史 review；AI 走 AIService+simulated 兜底记录 execution_mode；跨租户拒绝；【边界】不实现 TASK-020 评分模拟；9 项新增测试） |
+| TASK-020 Score Simulation | ✅ IMPLEMENTED（`backend/simulation.py`：ScoreSimulation 基于 Solution+ScoreItems+ReviewResult→评分模拟；输出 expected_score/score_range/loss_items/risk_items/improvements；Re-score 生成新 Simulation 不覆盖历史；expected_score 是 AI 预估 Recommendation 不写 Final；跨租户拒绝；【边界】不实现 TASK-021 AI Task Package；7 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -251,7 +252,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-017 已实现**（Solution Workspace，见第 9 章）。
 - **TASK-018 已实现**（AI Tender Operations Loop，见第 9 章）。
 - **TASK-019 已实现**（AI Review，见第 9 章）。
-- TASK-020 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-020 已实现**（Score Simulation，见第 9 章）。
+- TASK-021 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -268,8 +270,9 @@ TASK-016 = IMPLEMENTED（本阶段交付）
 TASK-017 = IMPLEMENTED（本阶段交付）
 TASK-018 = IMPLEMENTED（本阶段交付）
 TASK-019 = IMPLEMENTED（本阶段交付）
-TASK-020 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-020 = NOT STARTED
+TASK-020 = IMPLEMENTED（本阶段交付）
+TASK-021 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-021 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
