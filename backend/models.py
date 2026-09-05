@@ -423,3 +423,65 @@ class AIJob(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     started_at = Column(String)
     finished_at = Column(String)
+
+
+# =====================================================================
+# TASK-013 — Enterprise / Project Domain（多租户业务域）
+# =====================================================================
+# 说明：
+# - 建立 企业(Enterprise) → 组织(Organization) → 项目(Project) → 项目成员(ProjectMember)
+#   的多租户业务域模型。
+# - 与 legacy `projects` 表（V0.1 单体业务）**并存但不混用**：本模型是
+#   多租户业务域的基础（TASK-013），供 TASK-014+（Tender/Document 等）演进。
+# - 所有业务实体携带 tenant_id，跨租户默认拒绝（见 backend/enterprise.py）。
+# - 项目资源可通过 TASK-007 ResourceOwnership 显式挂到租户下。
+
+
+class Enterprise(Base):
+    """企业（业务域顶层实体，隶属于某租户）。"""
+    __tablename__ = "enterprises"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    code = Column(String, unique=True, nullable=False)   # 企业唯一编码
+    name = Column(String, nullable=False)                # 企业名称
+    industry = Column(String)                            # 所属行业
+    scale = Column(String)                               # 规模
+    description = Column(Text)
+    status = Column(String, default="active")            # active / disabled
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class BizProject(Base):
+    """多租户业务项目（与 legacy projects 表并存，互不冲突）。
+
+    类名用 BizProject 避免与 legacy `Project`（V0.1 单体业务）重名冲突。
+    """
+    __tablename__ = "biz_projects"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    enterprise_id = Column(Integer, ForeignKey("enterprises.id"), nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
+    code = Column(String)                                # 项目编码（租户内建议唯一）
+    name = Column(String, nullable=False)                # 项目名称
+    description = Column(Text)
+    status = Column(String, default="active")            # active / archived / closed
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    members = relationship("ProjectMember", back_populates="project",
+                           cascade="all, delete-orphan")
+
+
+class ProjectMember(Base):
+    """项目成员：把多租户用户(TenantUser)加入项目。"""
+    __tablename__ = "project_members"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=False)
+    role_code = Column(String, default="member")         # 项目内角色（TASK-008 RBAC 关联）
+    joined_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    project = relationship("BizProject", back_populates="members")
