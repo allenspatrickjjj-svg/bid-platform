@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-024）
+> 最后更新：2026-09-05（TASK-025）
 
 ---
 
@@ -191,6 +191,7 @@ WorkBuddy / Executor
 | TASK-022 MCP Server | ✅ IMPLEMENTED（`backend/mcp_tools.py`：MCP 业务工具层 + 安全边界（Business Service Boundary）；9 个工具 get_task_package/get_project_context/get_score_items/get_strategy/get_products/get_indicators/get_knowledge_context/submit_result/update_job_status；全部走业务服务层【禁止任意 SQL】；MCPAuthContext（Authentication）+ RBAC 校验（Authorization）+ Tenant Scope（跨租户拒绝）+ Task Scope（最小权限，knowledge 只含授权 doc id）；【边界】未引入外部 mcp SDK transport，未实现 TASK-023 WorkBuddy Executor；12 项新增测试） |
 | TASK-023 WorkBuddy External Executor | ✅ IMPLEMENTED（`backend/workbuddy.py`：WorkBuddyExecutor 外部 AI 执行节点适配器，实现 Platform→AI Task→WorkBuddy→MCP→Authorized Context→AI Execution；只经注入的 MCP dispatch 交互，【不直接访问平台 DB】/无 SQL；经 MCP 强制执行 Tenant/Task Scope 与认证；执行结果=Recommendation 回写 AIJob（awaiting_review 非 Final）；【边界】不实现 TASK-024 External Result Pipeline；6 项新增测试） |
 | TASK-024 External Result Pipeline | ✅ IMPLEMENTED（`backend/result_pipeline.py`：ResultReview 人工确认模型 + process_result（AIJob 结果→AI Review→Score Simulation 编排）+ human_review（Accept 生成 Final Version 经 TASK-017 write_content final+source=human / Reject 丢弃 Job→failed / Revise 记录标记不改 TASK-012 状态机）；【核心】AI Recommendation ≠ Final Version，final 只由人工 accept 产生；跨租户拒绝；【边界】不实现 TASK-025 Tender Operations Flywheel；9 项新增测试） |
+| TASK-025 Tender Operations Flywheel | ✅ IMPLEMENTED（`backend/flywheel.py`：TenderFlywheel 编排全生命周期 Project Opportunity→Tender Analysis→Strategy→Solution→AI Execution→AI Review→Score Simulation→Human Confirmation→Tender→Result→Retrospective→Knowledge；复用 TASK-018 Ops Loop/019 Review/020 Simulation；【闭环】Retrospective 把复盘经验沉淀到 RAG 'bid-experience' 知识库（复用，不重复创建）形成更强 Context；跨租户拒绝；【边界】不实现 TASK-026 Observability/Audit/Cost；5 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -261,7 +262,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-022 已实现**（MCP Server，见第 9 章）。
 - **TASK-023 已实现**（WorkBuddy External Executor，见第 9 章）。
 - **TASK-024 已实现**（External Result Pipeline，见第 9 章）。
-- TASK-025 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-025 已实现**（Tender Operations Flywheel，见第 9 章）。
+- TASK-026 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -283,8 +285,9 @@ TASK-021 = IMPLEMENTED（本阶段交付）
 TASK-022 = IMPLEMENTED（本阶段交付）
 TASK-023 = IMPLEMENTED（本阶段交付）
 TASK-024 = IMPLEMENTED（本阶段交付）
-TASK-025 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-025 = NOT STARTED
+TASK-025 = IMPLEMENTED（本阶段交付）
+TASK-026 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-026 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
