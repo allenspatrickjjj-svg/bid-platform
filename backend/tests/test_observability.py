@@ -86,7 +86,7 @@ class TestAITrace:
     def test_get_trace_not_found(self, db):
         t = _make_tenant(db)
         with pytest.raises(ObservabilityError):
-            obs.get_trace(db, "nope")
+            obs.get_trace(db, t.id, "nope")
 
 
 # =====================================================================

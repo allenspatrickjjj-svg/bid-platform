@@ -105,10 +105,14 @@ def trace_ai_call(
     return tr
 
 
-def get_trace(db: Session, trace_id: str) -> AITrace:
-    tr = db.query(AITrace).filter(AITrace.trace_id == trace_id).first()
+def get_trace(db: Session, tenant_id: int, trace_id: str) -> AITrace:
+    """按 trace_id 读取 trace（【V1.0-03】必须同时校验 tenant_id，禁止跨租户读取）。"""
+    tr = (db.query(AITrace)
+          .filter(AITrace.tenant_id == tenant_id,
+                  AITrace.trace_id == trace_id)
+          .first())
     if not tr:
-        raise ObservabilityError(f"Trace 不存在: {trace_id}")
+        raise ObservabilityError(f"Trace 不存在或不属于该租户: {trace_id}")
     return tr
 
 
