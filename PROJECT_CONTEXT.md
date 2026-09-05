@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-016）
+> 最后更新：2026-09-05（TASK-017）
 
 ---
 
@@ -183,6 +183,7 @@ WorkBuddy / Executor
 | TASK-014 Tender / Document Domain | ✅ IMPLEMENTED（`backend/tender.py`：Tender / TenderDocument / TenderSection / Requirement 多租户招标业务域；Tender 关联 BizProject（跨租户绑定拒绝）；全部按 tenant_id 隔离，跨租户访问拒绝；bid_deadline/open_time 承载 Deadline；本阶段仅招标域基础，未实现 Scoring/Strategy；8 项新增测试） |
 | TASK-015 Scoring System | ✅ IMPLEMENTED（`backend/scoring.py`：ScoreCard（关联 Tender）/ BizScoreItem（含 Weight 权重，关联 Requirement）/ Evidence 多租户评分域；实现 招标文件→评分项→得分条件→证明材料 链路；权重校验（>1.0 拒绝）+ 加权得分计算（current_score×weight）；跨租户绑定/访问拒绝；类名 BizScoreItem 避免与 legacy ScoreItem 冲突；评分结果为 AI 推荐 ≠ 人工最终确认（TASK-024）；10 项新增测试） |
 | TASK-016 Tender Strategy | ✅ IMPLEMENTED（`backend/strategy.py`：TenderStrategy（关联 Tender，含 competitive_strategy 竞争策略）+ Opportunity/Risk/Strength/Weakness SWOT 要素；承接 TASK-013/014/015（策略归属 Tender、SWOT 关联 BizScoreItem，跨租户绑定拒绝）；SWOT 聚合 get_strategy_swot；competitive_strategy 白名单校验；全部 tenant_id 隔离；【边界】未侵入 TASK-017 Solution Workspace；9 项新增测试） |
+| TASK-017 Solution Workspace | ✅ IMPLEMENTED（`backend/solution.py`：Solution→Chapter→Section→Requirement Mapping→AI Draft/Human Edit→Version 方案工作区；【Requirement Mapping 真实关联 TASK-014 Requirement，不复制】；Solution 继承 Tenant/Tender 边界；AI Draft/Human Edit/Final 由 content_type 区分；Version 用 SolutionVersion+SolutionContent 快照表达演进，不覆盖正文；final 仅人工确认产生（AI Draft≠Final）；人工修改不被后续 AI 无条件覆盖（AI 草稿遇 human_edit 追加新版本+warning）；只读引用 ScoreItem/Strategy 不反向修改；类名 Solution* 独立，不破坏 legacy SchemeModule；未实现 TASK-018/019/020、未触碰 MCP/WorkBuddy；14 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -245,7 +246,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-014 已实现**（Tender / Document Domain，见第 9 章）。
 - **TASK-015 已实现**（Scoring System，见第 9 章）。
 - **TASK-016 已实现**（Tender Strategy，见第 9 章）。
-- TASK-017 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-017 已实现**（Solution Workspace，见第 9 章）。
+- TASK-018 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -259,8 +261,9 @@ TASK-013 = IMPLEMENTED（本阶段交付）
 TASK-014 = IMPLEMENTED（本阶段交付）
 TASK-015 = IMPLEMENTED（本阶段交付）
 TASK-016 = IMPLEMENTED（本阶段交付）
-TASK-017 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-017 = NOT STARTED
+TASK-017 = IMPLEMENTED（本阶段交付）
+TASK-018 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-018 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。

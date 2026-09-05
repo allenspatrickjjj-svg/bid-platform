@@ -735,3 +735,131 @@ class Weakness(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     strategy = relationship("TenderStrategy", back_populates="weaknesses")
+
+
+# =====================================================================
+# TASK-017 — Solution Workspace（方案工作区）
+# =====================================================================
+# 说明：
+# - 建立  Solution → Chapter → Section → Requirement Mapping
+#        → AI Draft / Human Edit → Version  的方案工作区。
+# - 【Requirement Mapping】真正关联 TASK-014 `Requirement`（requirement_id FK），
+#   不复制出另一套 Requirement。
+# - 【边界】Solution 继承 Tenant / Tender 边界（Tender 关联 BizProject）；
+#   Solution 可只读引用 TASK-015 BizScoreItem / TASK-016 TenderStrategy，
+#   但不反向修改评分规则或策略。
+# - 【AI Draft ≠ Human Edit ≠ Final】正文由 SolutionContent 承载，
+#   content_type 区分 ai_draft / human_edit / final；版本由 SolutionVersion 表达演进，
+#   不简单覆盖正文；人工修改（human_edit）不被后续 AI 操作无条件覆盖。
+# - 类名用 Solution* 前缀，独立表名，与 legacy `SchemeModule`（V0.1 方案模块）
+#   及 TASK-014 `TenderSection` 互不冲突。
+# - 【边界】不实现 TASK-018 完整 Tender Operations Loop / TASK-019 AI Review /
+#   TASK-020 Score Simulation；不触碰 MCP / WorkBuddy / External AI Execution。
+
+
+class Solution(Base):
+    """投标技术方案（多租户业务域，关联 Tender）。"""
+    __tablename__ = "solutions"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=True)  # 只读引用 TASK-016
+    name = Column(String, nullable=False)                # 方案名称
+    description = Column(Text)
+    status = Column(String, default="draft")             # draft/in_progress/under_review/finalized
+    current_version = Column(Integer, default=0)         # 当前版本号
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    chapters = relationship("SolutionChapter", back_populates="solution",
+                            cascade="all, delete-orphan")
+    versions = relationship("SolutionVersion", back_populates="solution",
+                            cascade="all, delete-orphan")
+
+
+class SolutionChapter(Base):
+    """方案章节。"""
+    __tablename__ = "solution_chapters"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
+    title = Column(String, nullable=False)
+    order_index = Column(Integer, default=0)
+
+    solution = relationship("Solution", back_populates="chapters")
+    sections = relationship("SolutionSection", back_populates="chapter",
+                            cascade="all, delete-orphan")
+
+
+class SolutionSection(Base):
+    """方案小节，承载版本化正文。"""
+    __tablename__ = "solution_sections"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    chapter_id = Column(Integer, ForeignKey("solution_chapters.id"), nullable=False)
+    title = Column(String, nullable=False)
+    order_index = Column(Integer, default=0)
+
+    chapter = relationship("SolutionChapter", back_populates="sections")
+    mappings = relationship("SolutionRequirementMapping", back_populates="section",
+                            cascade="all, delete-orphan")
+    contents = relationship("SolutionContent", back_populates="section",
+                            cascade="all, delete-orphan")
+
+
+class SolutionRequirementMapping(Base):
+    """需求映射：把方案小节映射到 TASK-014 的真实 Requirement（requirement_id FK）。
+
+    绝不复制 Requirement 内容，只保存引用。
+    """
+    __tablename__ = "solution_requirement_mappings"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
+    section_id = Column(Integer, ForeignKey("solution_sections.id"), nullable=False)
+    requirement_id = Column(Integer, ForeignKey("requirements.id"), nullable=False)  # 真实关联 TASK-014
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)  # 只读引用 TASK-015
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    section = relationship("SolutionSection", back_populates="mappings")
+
+
+class SolutionContent(Base):
+    """版本化正文（AI Draft / Human Edit / Final 由 content_type 区分）。
+
+    - ai_draft：AI 生成的草稿。
+    - human_edit：人工修改的正文。
+    - final：经人工确认的最终版本。
+    【保护】human_edit 状态的内容不会被后续 AI 操作无条件覆盖；
+    新 AI Draft 必须作为新版本，不覆盖既有 human_edit。
+    """
+    __tablename__ = "solution_contents"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    section_id = Column(Integer, ForeignKey("solution_sections.id"), nullable=False)
+    content_type = Column(String, nullable=False)        # ai_draft / human_edit / final
+    content = Column(Text, nullable=False)               # 正文
+    version_no = Column(Integer, default=0)              # 版本号
+    source = Column(String, default="ai")                # ai / human
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    section = relationship("SolutionSection", back_populates="contents")
+
+
+class SolutionVersion(Base):
+    """方案版本演进记录：每次内容变更生成一个新版本快照，不覆盖正文。"""
+    __tablename__ = "solution_versions"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
+    version_no = Column(Integer, nullable=False)         # 递增版本号
+    content_type = Column(String, default="ai_draft")    # 本版本的类型
+    note = Column(String)                                # 版本说明（如 "AI 草稿 v1" / "人工修订"）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    solution = relationship("Solution", back_populates="versions")
