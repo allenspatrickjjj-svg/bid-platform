@@ -1012,3 +1012,55 @@ class AITaskPackage(Base):
     output_schema = Column(Text)                            # 输出结构
     status = Column(String, default="created")              # created/claimed/completed/failed
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
+# TASK-026 — Observability / Audit / Cost（生产可观测性，Phase G）
+# =====================================================================
+# 说明：
+# - 建立 AITrace（AI 调用追踪）+ AuditLog（人工审计）记录。
+# - AITrace 记录：request_id / trace_id / agent / project_id / provider /
+#   model / token_usage / cost / latency_ms / failure / result_summary /
+#   user_id —— 追溯"谁→什么项目→哪个 Agent→哪个 Model/Provider→什么 AI 结果"。
+# - AuditLog 记录人工操作：谁修改、谁最终确认（decision 等）。
+# - 【边界】可观测层是记录层，不侵入 AI 主链（Gateway/Router/Adapter）；
+#   Provider/Model 通过可注入 provider 解析函数获取，不硬编码。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/observability.py）。
+
+
+class AITrace(Base):
+    """AI 调用追踪记录。"""
+    __tablename__ = "ai_traces"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    request_id = Column(String)                              # 请求 id
+    trace_id = Column(String)                                # 追踪 id
+    agent = Column(String)                                   # Agent 名称
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)  # 项目
+    capability = Column(String)                              # AI 能力 id
+    provider = Column(String)                                # Provider（可注入解析）
+    model = Column(String)                                   # Model（可注入解析）
+    execution_mode = Column(String, default="simulated")     # ai / simulated
+    token_usage = Column(Integer, default=0)                 # token 用量
+    cost = Column(Float, default=0.0)                        # 成本（元）
+    latency_ms = Column(Integer, default=0)                  # 延迟（毫秒）
+    failure = Column(Text)                                   # 失败信息（白名单化）
+    result_summary = Column(Text)                            # AI 结果摘要
+    user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=True)  # 谁发起
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class AuditLog(Base):
+    """人工操作审计记录（谁修改 / 谁最终确认）。"""
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("tenant_users.id"), nullable=True)  # 谁操作
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)  # 什么项目
+    entity_type = Column(String)                             # 实体类型（solution/result_review...）
+    entity_id = Column(Integer)                              # 实体 id
+    action = Column(String)                                  # 操作（create/modify/accept/reject/revise）
+    detail = Column(Text)                                    # 操作详情
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
