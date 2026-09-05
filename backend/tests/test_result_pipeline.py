@@ -134,6 +134,80 @@ class TestHumanReview:
 
 
 # =====================================================================
+# V1.0-02-A：ResultPipeline 幂等防护
+# =====================================================================
+
+class TestIdempotency:
+
+    def test_accept_then_completed(self, db):
+        """awaiting_review → accept → completed。"""
+        t = _make_tenant(db)
+        _, sol, _, _, job = _make_job_with_result(db, t)
+        rr = rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        assert rr.decision == "accept"
+        assert job_service.get_job(db, job.id).status == "completed"
+
+    def test_accept_after_completed_rejected(self, db):
+        """completed → accept 被拒绝（不产生副作用）。"""
+        t = _make_tenant(db)
+        _, sol, _, _, job = _make_job_with_result(db, t)
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        # 再次 accept → 拒绝
+        with pytest.raises(rp.ResultNotReadyError):
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+
+    def test_repeat_accept_no_second_final(self, db):
+        """重复 accept 不产生第二个 Final。"""
+        t = _make_tenant(db)
+        _, sol, _, sec, job = _make_job_with_result(db, t)
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        # 再次 accept 被拒绝
+        with pytest.raises(rp.ResultNotReadyError):
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        versions = solution_service.list_section_versions(db, t.id, sol.id, sec.id)
+        finals = [v for v in versions if v.content_type == "final"]
+        assert len(finals) == 1   # 只有第一个 Final
+
+    def test_repeat_accept_no_second_resultreview(self, db):
+        """重复 accept 不产生第二个 ResultReview。"""
+        t = _make_tenant(db)
+        _, sol, _, _, job = _make_job_with_result(db, t)
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        with pytest.raises(rp.ResultNotReadyError):
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        reviews = rp.list_result_reviews(db, t.id, job.id)
+        assert len(reviews) == 1   # 只有一条确认记录
+
+    def test_reject_then_cannot_accept(self, db):
+        """reject 后不能再次 accept。"""
+        t = _make_tenant(db)
+        _, sol, _, _, job = _make_job_with_result(db, t)
+        rp.human_review(db, t.id, job.id, "reject", reviewed_by="u")
+        with pytest.raises(rp.ResultNotReadyError):
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        # reject 后不能再次 reject（终态）
+        with pytest.raises(rp.ResultNotReadyError):
+            rp.human_review(db, t.id, job.id, "reject", reviewed_by="u")
+
+    def test_revise_keeps_awaiting_review(self, db):
+        """revise 保持 awaiting_review。"""
+        t = _make_tenant(db)
+        _, sol, _, _, job = _make_job_with_result(db, t)
+        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u")
+        assert rr.decision == "revise"
+        assert job_service.get_job(db, job.id).status == "awaiting_review"
+
+    def test_revise_no_final(self, db):
+        """revise 不生成 Final。"""
+        t = _make_tenant(db)
+        _, sol, _, sec, job = _make_job_with_result(db, t)
+        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u")
+        assert rr.final_version is None
+        versions = solution_service.list_section_versions(db, t.id, sol.id, sec.id)
+        assert all(v.content_type != "final" for v in versions)
+
+
+# =====================================================================
 # Tenant Isolation & 边界
 # =====================================================================
 

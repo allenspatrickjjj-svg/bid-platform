@@ -97,10 +97,10 @@ class TenderFlywheel:
                                               review_id=review_id)
             simulation_id = sim.id
 
-        # 阶段4: Retrospective → Knowledge 沉淀（飞轮知识闭环）
-        knowledge_doc_ids = self._deposit_knowledge(
-            db, tenant_id, tender_id, project_id=project_id,
-            review_id=review_id, simulation_id=simulation_id)
+        # 阶段4: Human Confirmation 之前的飞轮编排到此为止。
+        # 【Knowledge Gate】正式知识沉淀只允许在【人工 Accept 之后】执行，
+        # 由 deposit_knowledge(confirmed=True) 显式触发；run() 不沉淀。
+        knowledge_document_ids: list[int] = []
 
         return {
             "tender_id": tender_id,
@@ -108,7 +108,7 @@ class TenderFlywheel:
             "ops_loop": ops_result,
             "review_id": review_id,
             "simulation_id": simulation_id,
-            "knowledge_document_ids": knowledge_doc_ids,
+            "knowledge_document_ids": knowledge_document_ids,
         }
 
     # ------------------------------------------------------------------
@@ -121,8 +121,27 @@ class TenderFlywheel:
         return self._ops.run(db, tenant_id, job_id)
 
     # ------------------------------------------------------------------
-    # 阶段4：Retrospective → Knowledge（复用 TASK-011 RAG）
+    # 阶段4：Retrospective → Knowledge（复用 TASK-011 RAG，带人工确认 Gate）
     # ------------------------------------------------------------------
+
+    def deposit_knowledge(self, db, tenant_id, tender_id,
+                          project_id: int | None = None,
+                          review_id: Optional[int] = None,
+                          simulation_id: Optional[int] = None,
+                          confirmed: bool = False) -> list[int]:
+        """把复盘经验沉淀到企业知识库。
+
+        【Knowledge Gate】只有 confirmed=True（表示该结果已通过人工 Accept）
+        才允许沉淀；Reject / Revise / 未人工确认一律不沉淀（返回空）。
+        知识沉淀仍走 RAG，租户与权限边界由 rag 层保证。
+        """
+        if not confirmed:
+            # 未经人工 Accept 的结果不得进入正式企业知识闭环
+            return []
+        return self._deposit_knowledge(db, tenant_id, tender_id,
+                                       project_id=project_id,
+                                       review_id=review_id,
+                                       simulation_id=simulation_id)
 
     def _deposit_knowledge(self, db, tenant_id, tender_id,
                            project_id: int | None,

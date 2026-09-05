@@ -111,17 +111,27 @@ def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
 
 def human_review(db: Session, tenant_id: int, job_id: int, decision: str,
                  note: str = "", reviewed_by: str = "") -> ResultReview:
-    """人工确认 AI 结果。
+    """人工确认 AI 结果（幂等防护）。
 
     - accept：生成 Final Version（写 Solution final，source=human），Job → completed
     - reject：记录拒绝，Job → failed（结果丢弃）
-    - revise：记录修订，Job → running（可重新修订）
+    - revise：记录修订，保持 awaiting_review（不生成 Final）
+
+    【幂等红线】人工确认只允许在 awaiting_review 状态执行：
+    - accept → completed（终态）：再次 accept/reject/revise 一律拒绝，
+      不再生成 Final / ResultReview / 任何确认副作用。
+    - reject → failed（终态）：再次确认一律拒绝。
+    - revise 保持 awaiting_review（可多次修订标记，但从不生成 Final）。
+    依赖 TASK-012 状态机终态（COMPLETED/FAILED 无出边），不修改状态机。
     """
     if decision not in DECISIONS:
         raise DecisionError(f"非法决策: {decision}（必须是 accept/reject/revise）")
     job = _assert_job_tenant(db, tenant_id, job_id)
-    if job.status not in (AWAITING_REVIEW, COMPLETED):
-        raise ResultNotReadyError(f"Job 状态 {job.status} 不能进行人工确认")
+    # 幂等防护：只允许 awaiting_review 进行人工确认
+    if job.status != AWAITING_REVIEW:
+        raise ResultNotReadyError(
+            f"Job 状态 {job.status} 不能进行人工确认（必须为 awaiting_review；"
+            "已 accept/reject 的终态不可重复确认）")
 
     sol_id = _job_solution_id(db, job)
     final_version = None
@@ -149,8 +159,8 @@ def human_review(db: Session, tenant_id: int, job_id: int, decision: str,
         transition_job(db, job_id, FAILED, error_message="人工拒绝 AI 结果")
 
     elif decision == "revise":
-        # 标记需修订：仅记录 ResultReview，不改 Job 状态（TASK-012 状态机
-        # 不允许 awaiting_review→running；revise 由后续重新提交结果处理）。
+        # 标记需修订：仅记录 ResultReview，不改 Job 状态（保持 awaiting_review，
+        # 不生成 Final；由后续重新提交结果处理）。
         pass
 
     rr = ResultReview(tenant_id=tenant_id, job_id=job_id, solution_id=sol_id,

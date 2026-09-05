@@ -53,8 +53,8 @@ class FakeOpsLoop:
 
 class TestFlywheel:
 
-    def test_run_full_flywheel_with_knowledge_deposit(self, db):
-        """飞轮 run 完成全生命周期 + 知识沉淀到 RAG。"""
+    def test_run_full_flywheel_without_knowledge_deposit(self, db):
+        """飞轮 run 完成全生命周期，但【未人工确认前不沉淀知识】。"""
         t = _make_tenant(db)
         tdr = tender_service.create_tender(db, t.id, "智慧城市招标")
         sol = solution_service.create_solution(db, t.id, tdr.id, "方案")
@@ -68,15 +68,38 @@ class TestFlywheel:
         assert out["ops_loop"]["status"] == "completed"
         assert out["review_id"] is not None          # AI Review 已执行
         assert out["simulation_id"] is not None      # Score Simulation 已执行
-        assert len(out["knowledge_document_ids"]) == 1  # 知识已沉淀
+        assert out["knowledge_document_ids"] == []   # run() 不沉淀（等待人工确认）
 
-    def test_knowledge_deposited_to_rag_knowledge_base(self, db):
-        """复盘知识沉淀到租户的 'bid-experience' 知识库。"""
+    def test_no_knowledge_without_human_accept(self, db):
+        """【Knowledge Gate】run() 未沉淀；未经确认 deposit 不沉淀。"""
         t = _make_tenant(db)
         tdr = tender_service.create_tender(db, t.id, "招标")
         sol = solution_service.create_solution(db, t.id, tdr.id, "方案")
         fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
-        fw.run(db, t.id, tdr.id, solution_id=sol.id)
+        out = fw.run(db, t.id, tdr.id, solution_id=sol.id)
+        # run() 返回空沉淀
+        assert out["knowledge_document_ids"] == []
+        # confirmed=False 也不沉淀
+        ids = fw.deposit_knowledge(db, t.id, tdr.id, confirmed=False)
+        assert ids == []
+        # 知识库无文档
+        from models import KnowledgeBase, KnowledgeDocument
+        kb = (db.query(KnowledgeBase)
+              .filter(KnowledgeBase.tenant_id == t.id,
+                      KnowledgeBase.code == "bid-experience").first())
+        if kb is not None:
+            docs = db.query(KnowledgeDocument).filter(
+                KnowledgeDocument.knowledge_base_id == kb.id).all()
+            assert len(docs) == 0
+
+    def test_knowledge_deposited_after_accept(self, db):
+        """【Knowledge Gate】人工 Accept 后才沉淀知识。"""
+        t = _make_tenant(db)
+        tdr = tender_service.create_tender(db, t.id, "招标")
+        sol = solution_service.create_solution(db, t.id, tdr.id, "方案")
+        fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
+        ids = fw.deposit_knowledge(db, t.id, tdr.id, confirmed=True)
+        assert len(ids) == 1
         from models import KnowledgeBase, KnowledgeDocument
         kb = (db.query(KnowledgeBase)
               .filter(KnowledgeBase.tenant_id == t.id,
@@ -84,21 +107,21 @@ class TestFlywheel:
         assert kb is not None
         docs = db.query(KnowledgeDocument).filter(
             KnowledgeDocument.knowledge_base_id == kb.id).all()
-        assert len(docs) >= 1
+        assert len(docs) == 1
 
-    def test_knowledge_base_reused_across_runs(self, db):
-        """多次飞轮复用同一经验知识库（不重复创建）。"""
+    def test_knowledge_base_reused_across_deposits(self, db):
+        """多次 confirmed 沉淀复用同一经验知识库（不重复创建知识库）。"""
         t = _make_tenant(db)
         tdr = tender_service.create_tender(db, t.id, "招标")
         sol = solution_service.create_solution(db, t.id, tdr.id, "方案")
         fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
-        fw.run(db, t.id, tdr.id, solution_id=sol.id)
-        fw.run(db, t.id, tdr.id, solution_id=sol.id)
+        fw.deposit_knowledge(db, t.id, tdr.id, confirmed=True)
+        fw.deposit_knowledge(db, t.id, tdr.id, confirmed=True)
         from models import KnowledgeBase
         count = (db.query(KnowledgeBase)
                  .filter(KnowledgeBase.tenant_id == t.id,
                          KnowledgeBase.code == "bid-experience").count())
-        assert count == 1   # 复用，不重复创建
+        assert count == 1   # 复用，不重复创建知识库
 
 
 # =====================================================================
