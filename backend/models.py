@@ -953,6 +953,34 @@ class ScoreSimulation(Base):
 
 
 # =====================================================================
+# TASK-024 — External Result Pipeline（外部结果人工确认）
+# =====================================================================
+# 说明：
+# - 建立 ResultReview：记录对 AI 外部执行结果的【人工确认】决策。
+# - 链路：WorkBuddy submit_result → AI Job → Result → AI Review →
+#   Score Simulation → Human Review → Accept / Reject / Revise。
+# - 【AI Recommendation ≠ Final Version】AI 结果是 Recommendation；
+#   只有人工 accept 后才生成 Final Version（写 Solution final 内容，
+#   经 TASK-017 write_content 的人工确认机制）。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/result_pipeline.py）。
+
+
+class ResultReview(Base):
+    """人工对 AI 执行结果的确认记录。"""
+    __tablename__ = "result_reviews"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    job_id = Column(Integer, ForeignKey("ai_jobs.id"), nullable=False)      # 关联 AIJob
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=True)  # 关联方案（可选）
+    decision = Column(String, nullable=False)          # accept / reject / revise
+    note = Column(Text)                                # 人工意见
+    final_version = Column(Integer)                    # accept 后生成的 final 版本号
+    reviewed_by = Column(String)                       # 人工确认者标识
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
 # TASK-021 — AI Task Package（Phase E：External AI Execution）
 # =====================================================================
 # 说明：
