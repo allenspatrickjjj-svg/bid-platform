@@ -155,9 +155,20 @@ class McpServer:
             out["result"] = result
         return out
 
-    def handle_request(self, msg: dict) -> dict:
-        """处理单个 JSON-RPC 请求。"""
+    def handle_request(self, msg: dict) -> Optional[dict]:
+        """处理单个 JSON-RPC 请求。
+
+        返回响应 dict；对【通知】（无 id 的 JSON-RPC 请求，如
+        notifications/initialized）返回 None，由 run_stdio 不写 stdout
+        （JSON-RPC 通知语义：服务器不发送响应）。
+
+        支持 MCP 协议版本 2024-11-05 要求的握手：
+            initialize → notifications/initialized → tools/list → tools/call
+        """
         rid = msg.get("id")
+        # JSON-RPC 通知：无 id 且 method 以 "notifications/" 开头 → 不返回响应
+        if rid is None and str(msg.get("method", "")).startswith("notifications/"):
+            return None
         if msg.get("jsonrpc") != "2.0":
             return self._reply(rid, error={"code": INVALID_REQUEST,
                                            "message": "invalid jsonrpc"})
@@ -165,8 +176,14 @@ class McpServer:
         params = msg.get("params") or {}
 
         if method == "initialize":
+            # MCP capability negotiation
+            client_version = (params or {}).get(
+                "protocolVersion", "2024-11-05")
             return self._reply(rid, result={
-                "protocolVersion": "2024-11-05",
+                # 协商：回客户端要求版本（若支持）否则用服务器支持的版本
+                "protocolVersion": client_version
+                if client_version in ("2024-11-05", "2025-03-26", "2025-06-18")
+                else "2024-11-05",
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "bid-platform-mcp", "version": "1.0.0"},
             })
@@ -251,6 +268,9 @@ class McpServer:
                 continue
             try:
                 resp = self.handle_request(msg)
+                # JSON-RPC 通知（notifications/initialized 等）：无响应，不写 stdout
+                if resp is None:
+                    continue
             except Exception:
                 resp = {"jsonrpc": "2.0", "id": msg.get("id"),
                         "error": {"code": INTERNAL_ERROR,

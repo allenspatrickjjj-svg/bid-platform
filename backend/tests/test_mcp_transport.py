@@ -112,6 +112,27 @@ class TestProtocol:
                                    "method": "ping", "params": {}})
         assert resp["error"]["code"] == mcp_t.INVALID_REQUEST
 
+    def test_initialize_version_negotiation(self, db):
+        """initialize 进行 protocol version 协商。"""
+        srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
+        resp = srv.handle_request({"jsonrpc": "2.0", "id": 6,
+                                   "method": "initialize",
+                                   "params": {"protocolVersion": "2025-06-18"}})
+        assert resp["result"]["protocolVersion"] == "2025-06-18"
+        # 不支持的版本 → 回退服务器支持版本
+        resp2 = srv.handle_request({"jsonrpc": "2.0", "id": 7,
+                                    "method": "initialize",
+                                    "params": {"protocolVersion": "9999-01-01"}})
+        assert resp2["result"]["protocolVersion"] == "2024-11-05"
+
+    def test_notifications_initialized_no_response(self, db):
+        """notifications/initialized 是通知：handle_request 返回 None（无响应）。"""
+        srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
+        resp = srv.handle_request({"jsonrpc": "2.0",
+                                   "method": "notifications/initialized",
+                                   "params": {}})
+        assert resp is None   # JSON-RPC 通知不返回响应
+
 
 # =====================================================================
 # tools/call + 认证
