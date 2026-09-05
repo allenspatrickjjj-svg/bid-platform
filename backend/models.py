@@ -333,3 +333,64 @@ class RolePermission(Base):
     id = Column(Integer, primary_key=True)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     permission_id = Column(Integer, ForeignKey("permissions.id"), nullable=False)
+
+
+# =====================================================================
+# TASK-011 — RAG Foundation（KnowledgeBase / Document / Chunk）
+# =====================================================================
+# 说明：
+# - 建立 知识库 → 文档 → 分块 → 嵌入 → 检索 → 权限过滤 → 上下文 链路。
+# - Embedding 采用可注入的 provider 抽象（不硬编码具体模型，遵守架构红线）。
+# - 【权限红线】检索结果必须经 Permission Filter 才进入 Context：
+#   只允许检索「用户/任务被授权访问的文档」（配合 TASK-007 ResourceOwnership
+#   与 TASK-010 KnowledgeContext.allowed_document_ids），不能让 AI 自行决定访问权。
+# - 本阶段不实现 Workflow（TASK-012）。
+
+
+class KnowledgeBase(Base):
+    __tablename__ = "knowledge_bases"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    code = Column(String, unique=True, nullable=False)
+    name = Column(String, nullable=False)
+    description = Column(Text)
+    status = Column(String, default="active")
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    documents = relationship("KnowledgeDocument", back_populates="knowledge_base",
+                             cascade="all, delete-orphan")
+
+
+class KnowledgeDocument(Base):
+    __tablename__ = "knowledge_documents"
+
+    id = Column(Integer, primary_key=True)
+    knowledge_base_id = Column(Integer, ForeignKey("knowledge_bases.id"), nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    title = Column(String, nullable=False)
+    source = Column(String)          # 来源（如上传文件 / 链接）
+    status = Column(String, default="active")
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    knowledge_base = relationship("KnowledgeBase", back_populates="documents")
+    chunks = relationship("KnowledgeChunk", back_populates="document",
+                          cascade="all, delete-orphan")
+
+
+class KnowledgeChunk(Base):
+    """文档分块，附带嵌入向量（由 EmbeddingProvider 生成）。
+
+    embedding 以 JSON 数组文本存储（SQLite 环境，避免引入向量库基础设施）。
+    """
+    __tablename__ = "knowledge_chunks"
+
+    id = Column(Integer, primary_key=True)
+    document_id = Column(Integer, ForeignKey("knowledge_documents.id"), nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    chunk_index = Column(Integer, default=0)
+    content = Column(Text, nullable=False)
+    embedding = Column(Text)         # JSON 数组文本，如 "[0.1,0.2,...]"
+    metadata_json = Column(Text)     # 分块元信息（可选）
+
+    document = relationship("KnowledgeDocument", back_populates="chunks")

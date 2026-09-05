@@ -99,20 +99,26 @@ class ProductContext:
 
 @dataclass
 class KnowledgeContext:
-    """知识库上下文：本阶段仅承载「被授权的知识库引用 / 文档引用占位」。
+    """知识库上下文：承载【被授权】的知识引用与已授权的检索片段。
 
-    不实现 RAG 检索（TASK-011）。此处只记录允许引用的知识库 id / 文档 id 列表，
-    具体检索与权限过滤在 TASK-011 建立。
+    - allowed_document_ids：当前任务被授权的文档 id 列表（Task Scope 控制，
+      默认空 = 最小权限 / 无授权）。
+    - document_ids：实际进入上下文的文档 id（检索命中的授权文档）。
+    - chunks：已授权的检索片段列表（由 TASK-011 RAG 产出，已在授权范围内过滤）。
+    - 本阶段不实现 RAG 检索本身（TASK-011 提供）；此处仅作结构化承载。
     """
     knowledge_base_ids: list[int] = field(default_factory=list)
     document_ids: list[int] = field(default_factory=list)
     # 授权范围：当前上下文可访问的知识文档 id（Task Scope 控制，默认空=最小权限）
     allowed_document_ids: list[int] = field(default_factory=list)
+    # 已授权的检索片段（由 TASK-011 在 Permission Filter 之后写入）
+    chunks: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {"knowledge_base_ids": self.knowledge_base_ids,
                 "document_ids": self.document_ids,
-                "allowed_document_ids": self.allowed_document_ids}
+                "allowed_document_ids": self.allowed_document_ids,
+                "chunks": self.chunks}
 
 
 # ----------------------------------------------------------------------

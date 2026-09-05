@@ -163,11 +163,13 @@ class TestContextRuntime:
 class TestContextBoundary:
 
     def test_knowledge_has_no_retrieval_method(self):
-        """Knowledge Context 本阶段仅为引用占位，无检索能力（RAG 属 TASK-011）。"""
+        """Knowledge Context 本身无检索能力（RAG 检索由 TASK-011 提供）。
+        `chunks` 是 TASK-011 写入的已授权片段数据字段，不是检索方法。"""
         c = KnowledgeContext()
         assert not hasattr(c, "retrieve")
         assert not hasattr(c, "search")
-        assert not hasattr(c, "chunks")
+        # chunks 是结构化数据字段（TASK-011 写入已授权片段），非检索方法
+        assert isinstance(c.chunks, list)
 
     def test_context_has_no_db_access(self):
         """Context Package 不持 DB 连接，仅含可 JSON 序列化的普通数据。"""
