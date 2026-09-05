@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-013）
+> 最后更新：2026-09-05（TASK-014）
 
 ---
 
@@ -180,6 +180,7 @@ WorkBuddy / Executor
 | TASK-011 RAG Foundation | ✅ IMPLEMENTED（`backend/rag.py`：KnowledgeBase/Document/Chunk 模型 + 分块 + EmbeddingProvider 抽象 + search_knowledge 检索；【红线】Permission Filter 在 SQL 数据路径层过滤（tenant + document_id.in_(allowed)），未授权 Document/Chunk 绝不进入 Retrieval Context，空授权/未授权=None 均 DENY ALL；与 TASK-010 KnowledgeContext 衔接（build_knowledge_context 双保险拒绝未授权检索）；embedding 不硬编码模型（HashEmbedding 可注入替换）；20 项新增测试） |
 | TASK-012 Workflow / AI Job Core | ✅ IMPLEMENTED（`backend/job.py`：统一 AIJob 模型 + 状态机 pending/running/completed/failed/cancelled/awaiting_review + 合法迁移校验；tenant 归属隔离；Job 结果暂存为 AI Recommendation ≠ Final Version（人工确认在 TASK-024）；error_message 白名单化；本阶段仅 Job 核心，未实现具体业务工作流；14 项新增测试） |
 | TASK-013 Enterprise / Project Domain | ✅ IMPLEMENTED（`backend/enterprise.py`：Enterprise / BizProject / ProjectMember 多租户业务域模型，与 legacy `projects` 表并存不混用（类名 BizProject 避免冲突）；全部按 tenant_id 隔离，跨租户企业/组织/成员绑定拒绝；Project 可衔接 TASK-007 资源归属；本阶段仅业务域基础，未实现 Tender/Scoring；12 项新增测试） |
+| TASK-014 Tender / Document Domain | ✅ IMPLEMENTED（`backend/tender.py`：Tender / TenderDocument / TenderSection / Requirement 多租户招标业务域；Tender 关联 BizProject（跨租户绑定拒绝）；全部按 tenant_id 隔离，跨租户访问拒绝；bid_deadline/open_time 承载 Deadline；本阶段仅招标域基础，未实现 Scoring/Strategy；8 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -239,7 +240,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-011 已实现**（RAG Foundation，见第 9 章）。
 - **TASK-012 已实现**（Workflow / AI Job Core，见第 9 章）。
 - **TASK-013 已实现**（Enterprise / Project Domain，见第 9 章）。
-- TASK-014 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-014 已实现**（Tender / Document Domain，见第 9 章）。
+- TASK-015 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -250,8 +252,9 @@ TASK-010 = IMPLEMENTED（本阶段交付）
 TASK-011 = IMPLEMENTED（本阶段交付）
 TASK-012 = IMPLEMENTED（本阶段交付）
 TASK-013 = IMPLEMENTED（本阶段交付）
-TASK-014 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-014 = NOT STARTED
+TASK-014 = IMPLEMENTED（本阶段交付）
+TASK-015 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-015 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。

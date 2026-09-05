@@ -485,3 +485,87 @@ class ProjectMember(Base):
     joined_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     project = relationship("BizProject", back_populates="members")
+
+
+# =====================================================================
+# TASK-014 — Tender / Document Domain（招标业务域）
+# =====================================================================
+# 说明：
+# - 建立 Tender → TenderDocument → TenderSection → Requirement 的招标业务域，
+#   关联 TASK-013 的 BizProject（多租户）。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/tender.py）。
+# - Deadline 作为 Tender 的属性字段（bid_deadline / open_time）。
+
+
+class Tender(Base):
+    """招标项目（多租户业务域，关联 BizProject）。"""
+    __tablename__ = "tenders"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)
+    code = Column(String)                                # 招标编号
+    title = Column(String, nullable=False)               # 招标名称
+    tenderer = Column(String)                            # 招标单位
+    agency = Column(String)                              # 代理机构
+    budget = Column(Float)                               # 预算（万元）
+    bid_deadline = Column(String)                        # 投标截止时间（Deadline）
+    open_time = Column(String)                           # 开标时间
+    description = Column(Text)
+    status = Column(String, default="draft")             # draft/analyzing/active/closed
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    documents = relationship("TenderDocument", back_populates="tender",
+                             cascade="all, delete-orphan")
+
+
+class TenderDocument(Base):
+    """招标文件文档。"""
+    __tablename__ = "tender_documents"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    title = Column(String, nullable=False)
+    file_type = Column(String)                           # 招标文件/澄清/补遗...
+    status = Column(String, default="pending")           # pending/parsing/parsed/failed
+    content = Column(Text)                               # 提取文本（截断保存）
+    uploaded_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    tender = relationship("Tender", back_populates="documents")
+    sections = relationship("TenderSection", back_populates="document",
+                            cascade="all, delete-orphan")
+
+
+class TenderSection(Base):
+    """招标文件章节。"""
+    __tablename__ = "tender_sections"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    document_id = Column(Integer, ForeignKey("tender_documents.id"), nullable=True)
+    title = Column(String, nullable=False)               # 章节标题
+    order_index = Column(Integer, default=0)
+    content = Column(Text)
+
+    document = relationship("TenderDocument", back_populates="sections")
+    requirements = relationship("Requirement", back_populates="section",
+                                cascade="all, delete-orphan")
+
+
+class Requirement(Base):
+    """招标要求（从章节中提取的评审/资格/技术/商务要求）。"""
+    __tablename__ = "requirements"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    section_id = Column(Integer, ForeignKey("tender_sections.id"), nullable=True)
+    category = Column(String, default="technical")       # technical/business/qualification
+    name = Column(String, nullable=False)                # 要求名称
+    content = Column(Text)                               # 要求内容
+    requirement_type = Column(String, default="must")    # must/should/optional
+    source_ref = Column(String)                          # 原文位置引用
+
+    section = relationship("TenderSection", back_populates="requirements")
