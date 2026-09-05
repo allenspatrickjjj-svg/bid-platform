@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-021）
+> 最后更新：2026-09-05（TASK-022）
 
 ---
 
@@ -188,6 +188,7 @@ WorkBuddy / Executor
 | TASK-019 AI Review | ✅ IMPLEMENTED（`backend/review.py`：ReviewResult/ReviewIssue 结构化、可定位、可持久化 AI Review；ReviewResult 绑定 tenant/tender/solution/solution_version；ReviewIssue 含 severity/category/location/requirement_id/evidence/suggestion/status；10 维度覆盖（要求覆盖率/评分项覆盖率/参数符合度/完整性/一致性/缺项/风险/禁限项/格式/商务）；Review 是 Recommendation 不写 Final Solution；不覆盖历史 review；AI 走 AIService+simulated 兜底记录 execution_mode；跨租户拒绝；【边界】不实现 TASK-020 评分模拟；9 项新增测试） |
 | TASK-020 Score Simulation | ✅ IMPLEMENTED（`backend/simulation.py`：ScoreSimulation 基于 Solution+ScoreItems+ReviewResult→评分模拟；输出 expected_score/score_range/loss_items/risk_items/improvements；Re-score 生成新 Simulation 不覆盖历史；expected_score 是 AI 预估 Recommendation 不写 Final；跨租户拒绝；【边界】不实现 TASK-021 AI Task Package；7 项新增测试） |
 | TASK-021 AI Task Package | ✅ IMPLEMENTED（`backend/task_package.py`：AITaskPackage 模型（task_id/tenant_id/project_id/agent/objective/allowed_context/input/constraints/output_schema）；【最小权限】allowed_context 只含授权引用非 DB dump，敏感字段黑名单递归拒绝（password/api_key/secret/authorization/token）；build_allowed_context 打包授权 tender/solution/score/strategy/knowledge 引用；跨租户拒绝；【边界】Phase E 起点，不实现 TASK-022 MCP/023 WorkBuddy；10 项新增测试） |
+| TASK-022 MCP Server | ✅ IMPLEMENTED（`backend/mcp_tools.py`：MCP 业务工具层 + 安全边界（Business Service Boundary）；9 个工具 get_task_package/get_project_context/get_score_items/get_strategy/get_products/get_indicators/get_knowledge_context/submit_result/update_job_status；全部走业务服务层【禁止任意 SQL】；MCPAuthContext（Authentication）+ RBAC 校验（Authorization）+ Tenant Scope（跨租户拒绝）+ Task Scope（最小权限，knowledge 只含授权 doc id）；【边界】未引入外部 mcp SDK transport，未实现 TASK-023 WorkBuddy Executor；12 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -255,7 +256,8 @@ TASK-007 ~ TASK-027 中：
 - **TASK-019 已实现**（AI Review，见第 9 章）。
 - **TASK-020 已实现**（Score Simulation，见第 9 章）。
 - **TASK-021 已实现**（AI Task Package，见第 9 章）。
-- TASK-022 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-022 已实现**（MCP Server，见第 9 章）。
+- TASK-023 ~ TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
 
 ```text
 TASK-006 = ACCEPTED（历史事实）
@@ -274,8 +276,9 @@ TASK-018 = IMPLEMENTED（本阶段交付）
 TASK-019 = IMPLEMENTED（本阶段交付）
 TASK-020 = IMPLEMENTED（本阶段交付）
 TASK-021 = IMPLEMENTED（本阶段交付）
-TASK-022 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-022 = NOT STARTED
+TASK-022 = IMPLEMENTED（本阶段交付）
+TASK-023 ~ TASK-027 = PROPOSED BASELINE（拟定规划）
+TASK-023 = NOT STARTED
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
