@@ -54,7 +54,11 @@ for r in PROTECTED:
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    """平台健康检查（TASK-027）：DB 连通性 + 配置状态。"""
+    from healthcheck import health_status
+    h = health_status()
+    return {"status": h.status, "database": h.database,
+            "env": h.env, "checks": h.checks}
 
 
 # 挂载前端构建产物（若存在），供单端口访问；支持 SPA 前端路由回退

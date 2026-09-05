@@ -1,0 +1,35 @@
+# TASK-027 — Production / SaaS CI 模板
+# 每个提交/PR 执行：测试 → Strict → compile。
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Full regression
+        working-directory: backend
+        run: python -m pytest tests -p no:warnings
+
+      - name: Strict test
+        working-directory: backend
+        run: python -m pytest tests -W error
+
+      - name: Compile
+        working-directory: backend
+        run: python -m compileall .

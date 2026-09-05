@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-026）
+> 最后更新：2026-09-05（TASK-027，roadmap 全部完成）
 
 ---
 
@@ -193,6 +193,7 @@ WorkBuddy / Executor
 | TASK-024 External Result Pipeline | ✅ IMPLEMENTED（`backend/result_pipeline.py`：ResultReview 人工确认模型 + process_result（AIJob 结果→AI Review→Score Simulation 编排）+ human_review（Accept 生成 Final Version 经 TASK-017 write_content final+source=human / Reject 丢弃 Job→failed / Revise 记录标记不改 TASK-012 状态机）；【核心】AI Recommendation ≠ Final Version，final 只由人工 accept 产生；跨租户拒绝；【边界】不实现 TASK-025 Tender Operations Flywheel；9 项新增测试） |
 | TASK-025 Tender Operations Flywheel | ✅ IMPLEMENTED（`backend/flywheel.py`：TenderFlywheel 编排全生命周期 Project Opportunity→Tender Analysis→Strategy→Solution→AI Execution→AI Review→Score Simulation→Human Confirmation→Tender→Result→Retrospective→Knowledge；复用 TASK-018 Ops Loop/019 Review/020 Simulation；【闭环】Retrospective 把复盘经验沉淀到 RAG 'bid-experience' 知识库（复用，不重复创建）形成更强 Context；跨租户拒绝；【边界】不实现 TASK-026 Observability/Audit/Cost；5 项新增测试） |
 | TASK-026 Observability / Audit / Cost | ✅ IMPLEMENTED（`backend/observability.py`：AITrace（request_id/trace_id/agent/project/provider/model/token/cost/latency/failure/result_summary）+ AuditLog（谁修改/谁最终确认）；追溯 谁→项目→Agent→Model/Provider→AI 结果→修改→确认；Provider/Model 可注入 resolver 不硬编码；【边界】记录层不侵入 AI 主链（Gateway/Router/Adapter 零改动），不实现 TASK-027 Production；9 项新增测试） |
+| TASK-027 Production / SaaS | ✅ IMPLEMENTED（生产化配置骨架：`backend/config/`（settings 环境管理 DATABASE_URL 可切换 SQLite→PostgreSQL 但默认 SQLite 保留可运行）+ `healthcheck.py` + `/api/health` 端点（已真实验证 HTTP 200）+ `Dockerfile` + `docker-compose.yml`（PostgreSQL/Redis/Worker 骨架默认注释）+ `.github/workflows/ci.yml` + `config/backup.py`（备份/监控骨架）；Environment Management / Health Check / Backup / Monitoring / CI/CD / Docker 方向交付；【边界】保留 SQLite 可运行，不强制切换生产基础设施、不破坏现有架构；10 项新增测试） |
 | Git Remote | 未配置（纯本地仓库） |
 
 **AI Platform 实现状态（如实）**：
@@ -265,32 +266,12 @@ TASK-007 ~ TASK-027 中：
 - **TASK-024 已实现**（External Result Pipeline，见第 9 章）。
 - **TASK-025 已实现**（Tender Operations Flywheel，见第 9 章）。
 - **TASK-026 已实现**（Observability / Audit / Cost，见第 9 章）。
-- TASK-027 为 **Proposed Baseline（拟定路线基线）**，属于后续开发规划，**当前均未开始、未实现**。完整内容见 `docs/task-roadmap.md`。
+- **TASK-027 已实现**（Production / SaaS，见第 9 章）。
+- 全部 roadmap TASK 完成（TASK-001~027）。
 
 ```text
-TASK-006 = ACCEPTED（历史事实）
-TASK-007 = IMPLEMENTED（本阶段交付）
-TASK-008 = IMPLEMENTED（本阶段交付）
-TASK-009 = IMPLEMENTED（本阶段交付）
-TASK-010 = IMPLEMENTED（本阶段交付）
-TASK-011 = IMPLEMENTED（本阶段交付）
-TASK-012 = IMPLEMENTED（本阶段交付）
-TASK-013 = IMPLEMENTED（本阶段交付）
-TASK-014 = IMPLEMENTED（本阶段交付）
-TASK-015 = IMPLEMENTED（本阶段交付）
-TASK-016 = IMPLEMENTED（本阶段交付）
-TASK-017 = IMPLEMENTED（本阶段交付）
-TASK-018 = IMPLEMENTED（本阶段交付）
-TASK-019 = IMPLEMENTED（本阶段交付）
-TASK-020 = IMPLEMENTED（本阶段交付）
-TASK-021 = IMPLEMENTED（本阶段交付）
-TASK-022 = IMPLEMENTED（本阶段交付）
-TASK-023 = IMPLEMENTED（本阶段交付）
-TASK-024 = IMPLEMENTED（本阶段交付）
-TASK-025 = IMPLEMENTED（本阶段交付）
-TASK-026 = IMPLEMENTED（本阶段交付）
-TASK-027 = PROPOSED BASELINE（拟定规划）
-TASK-027 = NOT STARTED
+TASK-001 ~ TASK-006 = ACCEPTED（历史事实）
+TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。

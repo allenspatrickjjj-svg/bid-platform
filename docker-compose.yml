@@ -1,0 +1,45 @@
+# TASK-027 — Production / SaaS docker-compose 骨架
+# 默认后端用 SQLite 运行（零依赖）。
+# 生产接入 PostgreSQL / Redis / Worker 时取消对应服务注释，
+# 并通过环境变量注入（DATABASE_URL / REDIS_URL / WORKER_ENABLED）。
+version: "3.9"
+
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: prod
+      # DATABASE_URL: postgresql://bid:bid@postgres:5432/bid   # 生产切换 PostgreSQL
+      # REDIS_URL: redis://redis:6379/0                          # Worker 依赖
+      # WORKER_ENABLED: "false"
+      SECRET_KEY: ${SECRET_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ---- 生产基础设施（方向性骨架，默认不启用） ----
+  # postgres:
+  #   image: postgres:16
+  #   environment:
+  #     POSTGRES_DB: bid
+  #     POSTGRES_USER: bid
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+
+  # redis:
+  #   image: redis:7
+
+  # worker:
+  #   build: .
+  #   command: python -m worker
+  #   depends_on:
+  #     - backend
+  #     - redis
+
+# volumes:
+#   pgdata:
