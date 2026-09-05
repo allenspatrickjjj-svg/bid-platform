@@ -569,3 +569,74 @@ class Requirement(Base):
     source_ref = Column(String)                          # 原文位置引用
 
     section = relationship("TenderSection", back_populates="requirements")
+
+
+# =====================================================================
+# TASK-015 — Scoring System（评分系统）
+# =====================================================================
+# 说明：
+# - 建立 招标文件 → 评分卡(ScoreCard) → 评分项(ScoreItem，含 Weight 权重)
+#   → 得分条件(关联 Requirement) → 证明材料(Evidence)。
+# - ScoreCard 关联 Tender；ScoreItem 关联 ScoreCard，weight 为权重，
+#   max_score/current_score/target_score 为评分值。
+# - Evidence 关联 ScoreItem（证明材料）。
+# - 【AI 输出安全】current_score/预估得分为 AI 评估推荐，不等于人工最终确认
+#   （人工确认在 TASK-024）。权重校验与加权得分计算在 backend/scoring.py。
+# - 全部携带 tenant_id，跨租户默认拒绝。
+
+
+class ScoreCard(Base):
+    """评分卡（关联招标 Tender）。"""
+    __tablename__ = "score_cards"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    name = Column(String, nullable=False)                # 评分卡名称
+    description = Column(Text)
+    total_score = Column(Float, default=100.0)           # 总分
+    status = Column(String, default="draft")             # draft/active/archived
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    items = relationship("BizScoreItem", back_populates="score_card",
+                         cascade="all, delete-orphan")
+
+
+class BizScoreItem(Base):
+    """评分项：含权重(weight)、得分条件(关联 Requirement)、分值。
+
+    类名用 BizScoreItem 避免与 legacy `ScoreItem`（tablename=score_items）重名冲突。
+    """
+    __tablename__ = "score_items_v2"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    score_card_id = Column(Integer, ForeignKey("score_cards.id"), nullable=False)
+    requirement_id = Column(Integer, ForeignKey("requirements.id"), nullable=True)  # 得分条件来源
+    category = Column(String, default="technical")       # technical/business/price
+    name = Column(String, nullable=False)                # 评分项名称
+    weight = Column(Float, default=0.0)                  # 权重（Weight）
+    max_score = Column(Float, default=0.0)               # 满分
+    target_score = Column(Float)                         # 目标分
+    current_score = Column(Float, default=0.0)           # 当前/预估分（AI 推荐）
+    status = Column(String, default="pending")           # pending/draft/scored
+    evidence_note = Column(Text)                         # 得分依据说明
+
+    score_card = relationship("ScoreCard", back_populates="items")
+    evidences = relationship("Evidence", back_populates="score_item",
+                             cascade="all, delete-orphan")
+
+
+class Evidence(Base):
+    """证明材料：支撑评分项的得分依据。"""
+    __tablename__ = "evidences"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=False)
+    title = Column(String, nullable=False)               # 证据标题
+    content = Column(Text)                               # 证据内容/说明
+    source = Column(String)                              # 来源（文档/链接/上传）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    score_item = relationship("BizScoreItem", back_populates="evidences")
