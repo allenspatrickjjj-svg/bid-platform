@@ -350,14 +350,36 @@ class AIService:
 def build_default_service(
     config_dir: Optional[object] = None,
     register_openai_adapter: bool = True,
+    providers_file: Optional[str] = None,
+    models_file: Optional[str] = None,
+    routing_file: Optional[str] = None,
 ) -> AIService:
     """从 packages/config 装配默认 AIService。
 
     - 加载 Provider/Model Registry + routing（离线）；
     - 注册 OpenAI-Compatible Adapter（EnvSecretResolver + HttpxTransport）；
     - 返回就绪的 AIService 单例。
+
+    V1.0-03-A：真实 Provider 配置通过环境变量驱动启用（默认仍用 example，
+    不改变既有行为）：
+        AI_PROVIDERS_FILE / AI_MODELS_FILE / AI_ROUTING_FILE
+    指向 packages/config 下的真实配置文件（如 providers.json，含
+    api_key_ref=env:... 的密钥引用，明文密钥禁止入库）。缺省回退 example。
     """
-    providers, models, routing = load_all(config_dir=config_dir)
+    import os as _os
+    providers_file = providers_file or _os.getenv(
+        "AI_PROVIDERS_FILE", "providers.example.json")
+    models_file = models_file or _os.getenv(
+        "AI_MODELS_FILE", "models.example.json")
+    routing_file = routing_file or _os.getenv(
+        "AI_ROUTING_FILE", "routing.example.json")
+
+    providers, models, routing = load_all(
+        config_dir=config_dir,
+        providers_file=providers_file,
+        models_file=models_file,
+        routing_file=routing_file,
+    )
     resolver = EnvSecretResolver()
     runtime = ProviderAdapterRuntime()
     if register_openai_adapter:
