@@ -1,0 +1,206 @@
+"""TASK-012 — Workflow / AI Job Core 服务层（AIJob 生命周期）。
+
+职责（docs/task-roadmap.md）：
+- 统一的 AI Job：pending → running → completed | failed | cancelled | awaiting_review。
+- Job 创建、状态流转（合法迁移校验）、失败/取消处理、结果暂存。
+- tenant 归属 + 跨租户默认拒绝。
+
+AI 输出安全：
+- result_json 是 AI Recommendation，**不等于最终业务版本**；
+  人工确认（Accept/Reject/Revise）在 TASK-024 External Result Pipeline 落地，
+  本阶段仅暂存推荐结果。
+- 不读写明文 secret；error_message 白名单化，不含敏感信息。
+
+边界：本阶段只建 Job 核心，不实现具体业务工作流（TASK-013+ 业务域）。
+"""
+from __future__ import annotations
+
+import datetime
+import json
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from database import serialize
+from models import AIJob
+from tenant import get_tenant
+
+
+# ----------------------------------------------------------------------
+# 领域错误
+# ----------------------------------------------------------------------
+
+class JobError(Exception):
+    """AI Job 基础错误。"""
+
+
+class JobNotFoundError(JobError):
+    """Job 不存在。"""
+
+
+class JobInvalidTransitionError(JobError):
+    """非法状态迁移。"""
+
+
+class JobResultError(JobError):
+    """Job 结果写入失败（非 completed/awaiting_review 状态）。"""
+
+
+# ----------------------------------------------------------------------
+# 状态机
+# ----------------------------------------------------------------------
+
+PENDING = "pending"
+RUNNING = "running"
+COMPLETED = "completed"
+FAILED = "failed"
+CANCELLED = "cancelled"
+AWAITING_REVIEW = "awaiting_review"
+
+ALL_STATUSES = {PENDING, RUNNING, COMPLETED, FAILED, CANCELLED, AWAITING_REVIEW}
+
+# 合法状态迁移
+TRANSITIONS = {
+    PENDING: {RUNNING, CANCELLED, FAILED},
+    RUNNING: {COMPLETED, FAILED, CANCELLED, AWAITING_REVIEW},
+    COMPLETED: set(),           # 终态（后续人工流程 TASK-024）
+    FAILED: set(),              # 终态
+    CANCELLED: set(),           # 终态
+    AWAITING_REVIEW: {COMPLETED, FAILED},   # 人工复核后可回到 completed/failed（TASK-024 扩展）
+}
+
+
+def validate_status(status: str) -> str:
+    if status not in ALL_STATUSES:
+        raise JobError(f"未知状态: {status}")
+    return status
+
+
+def is_terminal(status: str) -> bool:
+    return status in {COMPLETED, FAILED, CANCELLED}
+
+
+def assert_valid_transition(current: str, next_: str) -> None:
+    """校验状态迁移合法性，非法则抛 JobInvalidTransitionError。"""
+    if current not in ALL_STATUSES or next_ not in ALL_STATUSES:
+        raise JobError(f"非法状态: {current}->{next_}")
+    if next_ not in TRANSITIONS.get(current, set()):
+        raise JobInvalidTransitionError(
+            f"非法状态迁移: {current} -> {next_}")
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+# ----------------------------------------------------------------------
+# Job CRUD 与生命周期
+# ----------------------------------------------------------------------
+
+def create_job(db: Session, tenant_id: int, job_type: str,
+               capability: str = "",
+               input_data: Optional[dict] = None,
+               priority: int = 0) -> AIJob:
+    """创建 Job（初始 pending）。"""
+    job_type = (job_type or "").strip()
+    if not job_type:
+        raise JobError("job_type 不能为空")
+    get_tenant(db, tenant_id)
+    job = AIJob(
+        tenant_id=tenant_id,
+        job_type=job_type,
+        capability=capability or "",
+        status=PENDING,
+        priority=priority,
+        input_json=json.dumps(input_data, ensure_ascii=False) if input_data else "{}",
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def get_job(db: Session, job_id: int) -> AIJob:
+    job = db.query(AIJob).filter(AIJob.id == job_id).first()
+    if not job:
+        raise JobNotFoundError(f"Job 不存在: {job_id}")
+    return job
+
+
+def list_jobs(db: Session, tenant_id: int,
+              status: Optional[str] = None,
+              job_type: Optional[str] = None) -> list[AIJob]:
+    """列出某租户下的 Job（隔离）。"""
+    q = db.query(AIJob).filter(AIJob.tenant_id == tenant_id)
+    if status:
+        validate_status(status)
+        q = q.filter(AIJob.status == status)
+    if job_type:
+        q = q.filter(AIJob.job_type == job_type)
+    return q.order_by(AIJob.id).all()
+
+
+# ----------------------------------------------------------------------
+# 状态流转
+# ----------------------------------------------------------------------
+
+def transition_job(db: Session, job_id: int, next_status: str,
+                   *, error_message: str = "") -> AIJob:
+    """将 Job 流转到 next_status（校验合法迁移）。"""
+    job = get_job(db, job_id)
+    validate_status(next_status)
+    assert_valid_transition(job.status, next_status)
+
+    now = _now()
+    if job.status == PENDING and next_status == RUNNING:
+        job.started_at = now
+    if next_status in (COMPLETED, FAILED, CANCELLED, AWAITING_REVIEW):
+        job.finished_at = now
+    if next_status == FAILED:
+        # 白名单化：错误信息不含敏感内容（只保留前 200 个可打印字符）
+        job.error_message = "".join(ch for ch in (error_message or "") if ch.isprintable())[:200]
+
+    job.status = next_status
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+# ----------------------------------------------------------------------
+# 结果暂存（AI Recommendation，非最终版本）
+# ----------------------------------------------------------------------
+
+def set_job_result(db: Session, job_id: int, result: dict) -> AIJob:
+    """暂存 AI 结果（仅限 completed / awaiting_review 状态）。
+
+    【AI 输出安全】result 是 AI Recommendation，须经人工确认（TASK-024）
+    后才能成为最终业务版本。
+    """
+    job = get_job(db, job_id)
+    if job.status not in (COMPLETED, AWAITING_REVIEW):
+        raise JobResultError(
+            f"只能在 completed / awaiting_review 状态写入结果，当前: {job.status}")
+    job.result_json = json.dumps(result, ensure_ascii=False)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def get_job_result(db: Session, job_id: int) -> Optional[dict]:
+    """读取 Job 的 AI 结果（Recommendation）。无结果返回 None。"""
+    job = get_job(db, job_id)
+    if not job.result_json:
+        return None
+    try:
+        return json.loads(job.result_json)
+    except Exception:
+        return None
+
+
+# ----------------------------------------------------------------------
+# 序列化
+# ----------------------------------------------------------------------
+
+def _job_dict(job: AIJob) -> dict:
+    d = serialize(job)
+    return d

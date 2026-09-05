@@ -394,3 +394,32 @@ class KnowledgeChunk(Base):
     metadata_json = Column(Text)     # 分块元信息（可选）
 
     document = relationship("KnowledgeDocument", back_populates="chunks")
+
+
+# =====================================================================
+# TASK-012 — Workflow / AI Job Core（AIJob）
+# =====================================================================
+# 说明：
+# - 建立统一的 AI Job：一次可追踪的 AI 执行任务单元。
+# - 状态机：pending → running → completed | failed | cancelled | awaiting_review。
+# - 【AI 输出安全】Job 结果 result_json 为 AI Recommendation（推荐），
+#   不等于最终业务版本；人工确认在后续 TASK-024 落地，本阶段仅暂存结果。
+# - tenant_id 归属 + 状态迁移校验在 backend/job.py。
+# - 本阶段只建 Job 核心，不实现具体业务工作流（TASK-013+ 业务域）。
+
+
+class AIJob(Base):
+    __tablename__ = "ai_jobs"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    job_type = Column(String, nullable=False)      # 任务类型（如 tender_analysis / ai_review）
+    capability = Column(String)                    # 关联的 AI 能力 id
+    status = Column(String, default="pending")     # pending/running/completed/failed/cancelled/awaiting_review
+    priority = Column(Integer, default=0)
+    input_json = Column(Text)                      # 任务输入（结构化）
+    result_json = Column(Text)                     # AI 结果（Recommendation，非最终版本）
+    error_message = Column(Text)                   # 失败原因（白名单化，不含敏感信息）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    started_at = Column(String)
+    finished_at = Column(String)
