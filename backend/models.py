@@ -950,3 +950,37 @@ class ScoreSimulation(Base):
     improvements = Column(Text)                          # 提升建议 JSON 列表
     execution_mode = Column(String, default="simulated") # ai / simulated
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
+# TASK-021 — AI Task Package（Phase E：External AI Execution）
+# =====================================================================
+# 说明：
+# - 建立 AI Task Package：把一次外部 AI 任务的【授权上下文】打包为自包含包。
+# - 核心字段：task_id / tenant_id / project_id / agent / objective /
+#   allowed_context / input / constraints / output_schema。
+# - 【最小权限】Task Package 不是数据库 dump，只能包含该 AI Task 被授权
+#   使用的上下文（引用授权 solution/tender/score/strategy/knowledge，
+#   不 dump 全库，不包含敏感字段）。
+# - allowed_context 以 JSON 存储授权上下文快照（引用授权文档 id 等）。
+# - 【边界】TASK-021 只建 Task Package；TASK-022 前不实现 MCP Server，
+#   TASK-023 前不实现 WorkBuddy Executor。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/task_package.py）。
+
+
+class AITaskPackage(Base):
+    """外部 AI 任务包（授权上下文快照）。"""
+    __tablename__ = "ai_task_packages"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)   # 关联 TASK-013
+    task_id = Column(String, unique=True, nullable=False)   # 任务唯一 id
+    agent = Column(String)                                  # 目标 Agent
+    objective = Column(Text)                                # 任务目标
+    allowed_context = Column(Text)                          # 授权上下文 JSON（最小权限）
+    input_json = Column(Text)                               # 任务输入
+    constraints = Column(Text)                              # 约束条件
+    output_schema = Column(Text)                            # 输出结构
+    status = Column(String, default="created")              # created/claimed/completed/failed
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
