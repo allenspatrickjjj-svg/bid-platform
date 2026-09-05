@@ -863,3 +863,55 @@ class SolutionVersion(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     solution = relationship("Solution", back_populates="versions")
+
+
+# =====================================================================
+# TASK-019 — AI Review（AI 评审）
+# =====================================================================
+# 说明：
+# - 建立版本化、结构化、可定位、可持久化的 AI Review。
+# - ReviewResult 绑定 tenant / tender / solution / solution_version，
+#   ReviewIssue 记录单条问题（severity/category/location/requirement/
+#   evidence/suggestion/status）。
+# - Review 是 Recommendation，不等于最终人工决定；不自动写入 Final Solution。
+# - 至少覆盖：招标要求覆盖率 / 评分项覆盖率 / 技术参数符合度 / 方案完整性 /
+#   前后矛盾 / 缺项 / 风险 / 禁限项 / 格式要求 / 商务要求。
+# - 【边界】不实现 TASK-020 评分模拟（无 expected_score/score_range/loss）。
+# - 全部携带 tenant_id，跨租户默认拒绝（见 backend/review.py）。
+
+
+class ReviewResult(Base):
+    """一次 AI 评审结果（绑定方案 + 方案版本）。"""
+    __tablename__ = "review_results"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
+    solution_version = Column(Integer, default=0)        # 评审针对的方案版本
+    summary = Column(Text)                               # 评审总结
+    execution_mode = Column(String, default="simulated") # ai / simulated
+    status = Column(String, default="open")              # open / resolved（Recommendation）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    issues = relationship("ReviewIssue", back_populates="review_result",
+                          cascade="all, delete-orphan")
+
+
+class ReviewIssue(Base):
+    """单条评审问题。"""
+    __tablename__ = "review_issues"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    review_id = Column(Integer, ForeignKey("review_results.id"), nullable=False)
+    severity = Column(String, default="medium")          # critical / high / medium / low
+    category = Column(String, nullable=False)            # requirement_coverage/parameter/consistency/missing/risk/prohibited/format/business...
+    location = Column(String)                            # 定位（章节/小节）
+    requirement_id = Column(Integer, ForeignKey("requirements.id"), nullable=True)  # 关联 TASK-014
+    evidence = Column(Text)                              # 依据
+    suggestion = Column(Text)                            # 建议
+    status = Column(String, default="open")              # open / resolved（Recommendation）
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    review_result = relationship("ReviewResult", back_populates="issues")
