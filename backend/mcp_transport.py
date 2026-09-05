@@ -278,3 +278,35 @@ class McpServer:
             sys.stdout.write(json.dumps(resp))
             sys.stdout.write("\n")
             sys.stdout.flush()
+
+
+def _token_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
+    """MCP_AUTH_TOKEN 环境变量认证：token 匹配才解析身份。
+
+    真实部署时 MCP_AUTH_TOKEN 由 WorkBuddy 配置注入（不入 Git/代码/日志）。
+    未配置 token → 拒绝一切受保护调用（默认 deny）。
+    """
+    import os
+    expected = os.getenv("MCP_AUTH_TOKEN", "")
+    if not expected:
+        return None
+    token = (credential or {}).get("token")
+    if not token or token != expected:
+        return None
+    tenant_id = (credential or {}).get("tenant_id")
+    if not tenant_id:
+        return None
+    return int(tenant_id), (credential or {}).get("user_id")
+
+
+if __name__ == "__main__":
+    # 可执行入口：python backend/mcp_transport.py
+    # 供 WorkBuddy stdio MCP Client 启动（V1.0-03-R）。
+    # 认证经 MCP_AUTH_TOKEN 环境变量（不入库）；db 用平台默认 SessionLocal。
+    from database import SessionLocal
+    db = SessionLocal()
+    server = McpServer(db, auth_provider=_token_auth_provider)
+    try:
+        server.run_stdio()
+    finally:
+        db.close()
