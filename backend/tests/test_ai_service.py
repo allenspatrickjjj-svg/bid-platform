@@ -451,10 +451,18 @@ class TestPropagation:
         # 未显式指定 timeout → Gateway 默认值注入传输
         assert fx.transport.calls[0]["timeout_seconds"] == 30.0
 
-    def test_gateway_defaults_when_not_configured(self):
+    def test_gateway_defaults_when_not_configured(self, monkeypatch):
         # 未配置密钥时 generate() 抛 AIServiceUnavailableError（业务回退 simulated）
         # 【V1.0-03-R】显式指定 example 配置，消除对宿主环境变量 AI_PROVIDERS_FILE
         # 的隐式依赖（否则 escalated/宿主模式下可能注入真实 providers.json 触发 401）。
+        # 【V1.0-03-R2】example 配置中 deepseek enabled=true 且 api_key_ref=env:DEEPSEEK_API_KEY；
+        # 宿主若设置了真实 DEEPSEEK_API_KEY（即使对 deepseek 无效会 401），测试前提
+        # 「密钥缺失→Unavailable」即被破坏。这里显式清除 example 路由链涉及的全部
+        # provider 密钥 env，保证测试 hermetic、与宿主环境隔离。
+        for _var in ("DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "ZHIPU_API_KEY",
+                     "MOONSHOT_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+                     "ARK_API_KEY", "GEMINI_API_KEY"):
+            monkeypatch.delenv(_var, raising=False)
         svc = build_default_service(providers_file="providers.example.json",
                                     models_file="models.example.json",
                                     routing_file="routing.example.json")
