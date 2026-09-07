@@ -22,6 +22,9 @@ import Users from './pages/Users.jsx'
 import EnterpriseCenter from './pages/EnterpriseCenter.jsx'
 import BidProjectCenter from './pages/BidProjectCenter.jsx'
 import TenderCenter from './pages/TenderCenter.jsx'
+import ScoringWorkspace from './pages/ScoringWorkspace.jsx'
+import StrategyWorkspace from './pages/StrategyWorkspace.jsx'
+import SolutionWorkspace from './pages/SolutionWorkspace.jsx'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
@@ -35,6 +38,9 @@ const MODULES = [
     { icon: '🏢', label: '投标企业中心', path: '/enterprises' },
     { icon: '🎯', label: '作战项目', path: '/bid-projects' },
     { icon: '📄', label: '招标作战中心', path: '/tenders' },
+    { icon: '📊', label: '评分拆解中心', path: '/score-cards' },
+    { icon: '🧭', label: '投标策略', path: '/tender-strategies' },
+    { icon: '📝', label: '方案工作台', path: '/solution-workspace' },
   ]},
   { group: '投标业务', items: [
     { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12' },
@@ -164,6 +170,9 @@ export default function App() {
             <Route path="/enterprises" element={<EnterpriseCenter />} />
             <Route path="/bid-projects" element={<BidProjectCenter />} />
             <Route path="/tenders" element={<TenderCenter />} />
+            <Route path="/score-cards" element={<ScoringWorkspace />} />
+            <Route path="/tender-strategies" element={<StrategyWorkspace />} />
+            <Route path="/solution-workspace" element={<SolutionWorkspace />} />
             <Route path="/biddoc" element={<BidDocAnalysis />} />
             <Route path="/analysis/business" element={<AnalysisCenter cat="商务" />} />
             <Route path="/analysis/technical" element={<AnalysisCenter cat="技术" />} />

@@ -123,4 +123,44 @@ export const api = {
   createTenderRequirement: (id, data) => request(`/api/tenders/${id}/requirements`, body({ tenant_id: 1, ...data })),
   listTenderDocuments: (id, tenantId = 1) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
   createTenderDocument: (id, data) => request(`/api/tenders/${id}/documents`, body({ tenant_id: 1, ...data })),
+
+  // ---- 评分域（V1.0-09）----
+  listScoreCards: (tenantId = 1) => request(`/api/tenants/${tenantId}/score-cards`),
+  createScoreCard: (tenantId, data) => request(`/api/tenants/${tenantId}/score-cards`, body(data)),
+  getScoreCard: (id, tenantId = 1) => request(`/api/score-cards/${id}?tenant_id=${tenantId}`),
+  listScoreItems: (cardId, tenantId = 1) => request(`/api/score-cards/${cardId}/items?tenant_id=${tenantId}`),
+  createScoreItem: (cardId, data) => request(`/api/score-cards/${cardId}/items`, body({ tenant_id: 1, ...data })),
+  updateScoreItem: (itemId, data) => request(`/api/score-items/${itemId}`, { method: 'PATCH', body: JSON.stringify({ tenant_id: 1, ...data }) }),
+  getWeighted: (cardId, tenantId = 1) => request(`/api/score-cards/${cardId}/weighted?tenant_id=${tenantId}`),
+
+  // ---- 策略域（V1.0-09）----
+  listStrategies: (tenantId = 1) => request(`/api/tenants/${tenantId}/strategies`),
+  createStrategy: (tenantId, data) => request(`/api/tenants/${tenantId}/strategies`, body(data)),
+  getStrategy: (id, tenantId = 1) => request(`/api/strategies/${id}?tenant_id=${tenantId}`),
+  getStrategySwot: (id, tenantId = 1) => request(`/api/strategies/${id}/swot?tenant_id=${tenantId}`),
+  addOpportunity: (id, data) => request(`/api/strategies/${id}/opportunities`, body({ tenant_id: 1, ...data })),
+  addRisk: (id, data) => request(`/api/strategies/${id}/risks`, body({ tenant_id: 1, ...data })),
+  addStrength: (id, data) => request(`/api/strategies/${id}/strengths`, body({ tenant_id: 1, ...data })),
+  addWeakness: (id, data) => request(`/api/strategies/${id}/weaknesses`, body({ tenant_id: 1, ...data })),
+
+  // ---- 方案工作台 + AI 闭环（V1.0-10）----
+  listSolutions: (tenantId = 1) => request(`/api/tenants/${tenantId}/solutions`),
+  createSolution: (tenantId, data) => request(`/api/tenants/${tenantId}/solutions`, body(data)),
+  getSolution: (id, tenantId = 1) => request(`/api/solutions/${id}?tenant_id=${tenantId}`),
+  listChapters: (id, tenantId = 1) => request(`/api/solutions/${id}/chapters?tenant_id=${tenantId}`),
+  createChapter: (id, data) => request(`/api/solutions/${id}/chapters`, body({ tenant_id: 1, ...data })),
+  createSection: (chapterId, data) => request(`/api/chapters/${chapterId}/sections`, body({ tenant_id: 1, ...data })),
+  writeSectionContent: (solutionId, sectionId, data) =>
+    request(`/api/solutions/${solutionId}/sections/${sectionId}/content`, body({ tenant_id: 1, ...data })),
+  listSolutionVersions: (id, tenantId = 1) => request(`/api/solutions/${id}/versions?tenant_id=${tenantId}`),
+  runReview: (solutionId, data) => request(`/api/solutions/${solutionId}/review`, body({ tenant_id: 1, ...data })),
+  listReviews: (solutionId, tenantId = 1) => request(`/api/solutions/${solutionId}/reviews?tenant_id=${tenantId}`),
+  getReview: (id, tenantId = 1) => request(`/api/reviews/${id}?tenant_id=${tenantId}`),
+  runSimulate: (solutionId, data) => request(`/api/solutions/${solutionId}/simulate`, body({ tenant_id: 1, ...data })),
+  listSimulations: (solutionId, tenantId = 1) => request(`/api/solutions/${solutionId}/simulations?tenant_id=${tenantId}`),
+  getSimulation: (id, tenantId = 1) => request(`/api/simulations/${id}?tenant_id=${tenantId}`),
+  processJob: (jobId) => request(`/api/jobs/${jobId}/process`, body({ tenant_id: 1 })),
+  humanReviewJob: (jobId, decision, reviewedBy) =>
+    request(`/api/jobs/${jobId}/review`, body({ tenant_id: 1, decision, reviewed_by: reviewedBy })),
+  listJobReviews: (jobId, tenantId = 1) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
 }

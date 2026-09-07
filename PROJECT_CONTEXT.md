@@ -293,6 +293,8 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-08** | **投标作战域产品化前端（Phase A）：投标企业中心 / 作战项目 / 招标作战中心三页面，真实消费 bidops REST（非假 UI），深空主题一致** | **完成（vite build 59 modules + 真实 HTTP CRUD E2E）** |
 | **V1.0-09** | **评分 + 策略域 REST（`routers/scorestrategy.py`）：评分卡/评分项/证据/加权得分 + 投标策略/SWOT HTTP 端点，租户隔离** | **完成（6 项测试 + 全量 528）** |
 | **V1.0-10** | **方案工作台 + AI Review + Score Simulation + Result Pipeline REST（`routers/workspace.py`）：打通方案→评审→模拟→人工确认→Final 闭环；final 仅经 human_review accept（source=human）** | **完成（8 项测试 + 全量 536）** |
+| **V1.0-11** | **评分+策略域产品化前端（Phase B1）：评分拆解中心 / 投标策略中心（SWOT），真实消费 V1.0-09 REST** | **完成（vite build 62 modules + 真实 HTTP E2E）** |
+| **V1.0-12** | **方案工作台前端（Phase B2）：方案/章节/小节/版本化内容 + AI 评审 + 评分模拟，真实消费 V1.0-10 REST** | **完成（真实 HTTP E2E 全链路）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
