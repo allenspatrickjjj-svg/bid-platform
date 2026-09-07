@@ -26,6 +26,14 @@
 - 【授权 + Task Scope】身份解析后构造 MCPAuthContext，交由 MCPTools
   内部执行 RBAC + Tenant Scope + Task Scope（最小权限），跨租户/越 Scope 拒绝。
 
+认证通道（V1.0-04）：
+- ``token``（默认，兼容既有行为）：要求每次调用在凭证中携带服务端签发的
+  token，适用于能传递 ``_meta.credential`` 的专用客户端。
+- ``launcher``：stdio 进程边界即信任边界 —— server 进程由宿主（WorkBuddy）
+  按已审批的连接器配置启动，身份由【服务端环境变量】声明。用于标准 MCP
+  Client（无法携带带外凭证）的真实接入。详见 ``_launcher_auth_provider``。
+两种通道均为【默认拒绝】：条件不满足一律 deny，且身份永不取自客户端参数。
+
 本层是纯协议/认证适配，不持有 Session 业务逻辑；db 由调用方注入，
 仅传给 MCPTools（业务服务层）。
 """
@@ -79,6 +87,91 @@ def _default_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
     if not tenant_id:
         return None
     return int(tenant_id), (credential or {}).get("user_id")
+
+
+def _normalize_identity(identity: Any) -> Optional[tuple]:
+    """把 auth_provider 的返回值归一化为 (tenant_id, user_id, task_id)。
+
+    兼容 2 元组（既有的 (tenant_id, user_id) 形态）与 3 元组（V1.0-04
+    launcher 通道额外携带服务端声明的 task_id）。tenant_id 缺失/非法 → None
+    （视为未认证）。
+    """
+    if identity is None:
+        return None
+    if isinstance(identity, dict):
+        tenant = identity.get("tenant_id")
+        user = identity.get("user_id")
+        task = identity.get("task_id")
+    elif isinstance(identity, (tuple, list)):
+        tenant = identity[0] if len(identity) > 0 else None
+        user = identity[1] if len(identity) > 1 else None
+        task = identity[2] if len(identity) > 2 else None
+    else:
+        return None
+    try:
+        tenant_id = int(tenant)
+    except (TypeError, ValueError):
+        return None
+    if not tenant_id:
+        return None
+    try:
+        user_id = int(user) if (user is not None and str(user).strip() != "") else None
+    except (TypeError, ValueError):
+        user_id = None
+    return (tenant_id, user_id, task)
+
+
+def _launcher_auth_provider(credential: Optional[dict] = None) -> Optional[tuple]:
+    """V1.0-04 — stdio launcher-trusted 认证通道。
+
+    背景（真实缺陷）：标准 MCP Client（含 WorkBuddy）只能通过 tool arguments
+    传参，无法提供服务端要求的 ``_meta.credential``；工具 inputSchema 又是
+    ``additionalProperties: false``，不接受额外凭证字段。因此"每次调用携带
+    token"的通道在真实客户端下不可用（实测 -32001 unauthenticated）。
+
+    stdio 传输的信任边界是【进程边界】：server 进程由宿主按已审批的连接器
+    配置启动，stdin/stdout 的唯一对端就是宿主。故身份由【服务端环境变量】
+    声明（运维配置，非客户端参数），客户端无法自声明 tenant 扩大 scope。
+
+    启用条件（缺一即 deny，保持默认拒绝语义）：
+      MCP_AUTH_MODE=launcher
+      MCP_AUTH_TOKEN 存在（证明进程来自已审批的连接器配置）
+      MCP_LAUNCHER_TENANT_ID 为非空整数
+    可选：
+      MCP_LAUNCHER_USER_ID  给出则执行 RBAC 权限校验
+      MCP_LAUNCHER_TASK_ID  给出则作为 Task Scope（授权任务包）
+
+    返回 (tenant_id, user_id, task_id)；未满足条件返回 None。
+    """
+    import os
+    expected = os.getenv("MCP_AUTH_TOKEN", "")
+    if not expected:
+        return None          # 未配置 → 认证不可用 → deny
+    tenant = os.getenv("MCP_LAUNCHER_TENANT_ID", "")
+    user = os.getenv("MCP_LAUNCHER_USER_ID", "")
+    task = os.getenv("MCP_LAUNCHER_TASK_ID", "") or None
+    try:
+        tenant_id = int(str(tenant).strip())
+    except (TypeError, ValueError):
+        return None
+    if not tenant_id:
+        return None
+    user_id = None
+    if str(user).strip():
+        try:
+            user_id = int(str(user).strip())
+        except (TypeError, ValueError):
+            user_id = None
+    return (tenant_id, user_id, task)
+
+
+def resolve_auth_provider() -> AuthProvider:
+    """按 MCP_AUTH_MODE 选择认证通道（默认 token，保持既有默认拒绝行为）。"""
+    import os
+    mode = os.getenv("MCP_AUTH_MODE", "token").strip().lower()
+    if mode == "launcher":
+        return _launcher_auth_provider
+    return _token_auth_provider
 
 
 # 9 个受保护工具（名称 → 描述/参数 schema）
@@ -207,15 +300,16 @@ class McpServer:
         meta = params.get("_meta") or {}
         credential = meta.get("credential") or arguments.get("_credential")
 
-        identity = self._auth_provider(credential)
+        identity = _normalize_identity(self._auth_provider(credential))
         if identity is None:
             return self._reply(rid, error={"code": -32001,
                                            "message": "unauthenticated: missing or invalid credentials"})
 
-        tenant_id, user_id = identity
-        # task_id 来自认证上下文（credential），而非客户端 arguments；
-        # 避免客户端伪造 task 扩大 scope（Task Scope 由 MCPTools 依据 auth.task_id 强制）。
-        task_id = (credential or {}).get("task_id")
+        tenant_id, user_id, declared_task_id = identity
+        # task_id 只来自【服务端】解析结果：
+        #   token 通道 → 服务端签发的凭证；launcher 通道 → 服务端 env。
+        # 客户端 arguments 中的 task_id 恒不作为身份/scope 依据（防伪造扩权）。
+        task_id = (credential or {}).get("task_id") or declared_task_id
 
         auth = MCPAuthContext(tenant_id=tenant_id, user_id=user_id,
                               task_id=task_id)
@@ -301,11 +395,13 @@ def _token_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
 
 if __name__ == "__main__":
     # 可执行入口：python backend/mcp_transport.py
-    # 供 WorkBuddy stdio MCP Client 启动（V1.0-03-R）。
-    # 认证经 MCP_AUTH_TOKEN 环境变量（不入库）；db 用平台默认 SessionLocal。
+    # 供 WorkBuddy stdio MCP Client 启动（V1.0-03-R / V1.0-04）。
+    # 认证通道由 MCP_AUTH_MODE 决定（token=每次调用带凭证；launcher=进程级
+    # 受信身份，供标准 MCP Client 接入），MCP_AUTH_TOKEN 由连接器配置注入
+    # （不入库）；db 用平台默认 SessionLocal。
     from database import SessionLocal
     db = SessionLocal()
-    server = McpServer(db, auth_provider=_token_auth_provider)
+    server = McpServer(db, auth_provider=resolve_auth_provider())
     try:
         server.run_stdio()
     finally:

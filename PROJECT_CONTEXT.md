@@ -275,3 +275,31 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 ```
 
 **注意**：拟定路线沿用本项目自己的 TASK 编号体系；其他项目（如提交 `611652d`）的 TASK-005 ~ TASK-028 不得继承到本仓库。
+
+---
+
+## 12. V1.0 加固与真实集成（TASK-027 之后）
+
+| 编号 | 内容 | 状态 |
+|---|---|---|
+| V1.0-01 | 全局架构与工程审计（只读） | PASS WITH FINDINGS（无架构阻塞项） |
+| V1.0-02 | ResultPipeline 幂等 + Flywheel 知识闸门 | 完成 |
+| V1.0-03 | 真实 AI Provider 运行时 + 真实 MCP stdio 传输 + 可观测性接线 | 完成 |
+| V1.0-03-R | 实环境验证（starsea/deepseek-v4-flash，execution_mode=real） | 通过；WorkBuddy 会话侧 BLOCKED（缺客户端环境） |
+| **V1.0-04** | **修复 MCP stdio 认证通道：新增 launcher 进程级受信通道，打通标准 MCP Client（WorkBuddy）真实工具调用** | **完成** |
+
+### V1.0-04 要点
+
+- **真实缺陷**：标准 MCP Client 只能经 `arguments` 传参，而工具 `inputSchema`
+  `additionalProperties: false`，无法提供 `_meta.credential` → 所有 `tools/call`
+  返回 `-32001 unauthenticated`（协议连得上、工具调不动）。
+- **修复（additive，默认行为零变更）**：`MCP_AUTH_MODE=token|launcher`。
+  launcher 通道以【进程边界】为信任边界，身份取自服务端环境变量
+  （`MCP_LAUNCHER_TENANT_ID` / `USER_ID` / `TASK_ID`），缺 `MCP_AUTH_TOKEN`
+  或非法 tenant 一律 deny；客户端无法自声明 tenant/task 扩权。
+- **真实验证**：真实库 52 表 + 真实多租户数据，经与 WorkBuddy 相同的 stdio 入口
+  完成 initialize → tools/list(9) → get_task_package → update_job_status →
+  submit_result → get_knowledge_context 全链路；负向（无 token / token 通道）
+  均正确 -32001。
+- **遗留待用户操作**：改完 `~/.workbuddy/mcp.json` 后需**完全退出 WorkBuddy
+  再启动**，MCP 进程才会注入新 env（详见 `docs/MCP-WORKBUDDY-SETUP.md`）。
