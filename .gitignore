@@ -42,3 +42,5 @@ _test_*.py
 # Vite build timestamp files
 vite.config.js.timestamp-*
 *.log
+# WorkBuddy workspace memory (local, not source)
+.workbuddy/
