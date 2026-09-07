@@ -1,0 +1,196 @@
+"""V1.0-09 — 评分 + 策略域 REST API 测试。
+
+覆盖：
+- 评分卡 / 评分项 / 证据 的创建、列出、加权得分、更新评分项。
+- 投标策略 / SWOT 要素（机会/风险/优势/劣势）创建与聚合。
+- 跨租户访问拒绝（404 不暴露存在性）。
+- 认证保护（未登录 → 401）。
+
+测试隔离（V1.0-05 红线）：独立临时 SQLite :memory: + StaticPool + dependency_overrides。
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from fastapi.testclient import TestClient
+
+from database import Base, get_db
+import tenant as tenant_service
+import tender as tender_service
+import main as app_main
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=tmp_engine)
+    TmpSession = sessionmaker(bind=tmp_engine)
+    db = TmpSession()
+    import seed as seed_mod
+    monkeypatch.setattr(seed_mod, "SessionLocal", TmpSession)
+    seed_mod.ensure_default_users()
+    app_main.app.dependency_overrides[get_db] = lambda: db
+    c = TestClient(app_main.app)
+    yield c, db
+    app_main.app.dependency_overrides.pop(get_db, None)
+    db.close()
+    tmp_engine.dispose()
+
+
+def _login(client):
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "123456"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def _make_tenant(db, code="t1"):
+    t = tenant_service.create_tenant(db, code, f"租户{code}")
+    db.commit()
+    return t
+
+
+def _make_tender(db, tenant_id, title="招标A"):
+    t = tender_service.create_tender(db, tenant_id, title=title)
+    db.commit()
+    return t
+
+
+# =====================================================================
+# 评分卡 / 评分项 / 证据 / 加权
+# =====================================================================
+
+class TestScoringApi:
+
+    def test_score_card_and_items_flow(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+
+        # 建评分卡
+        r = c.post(f"/api/tenants/{t.id}/score-cards",
+                   json={"tender_id": tdr.id, "name": "政务云评分卡",
+                         "total_score": 100}, headers=auth)
+        assert r.status_code == 200, r.text
+        cid = r.json()["id"]
+
+        # 建评分项
+        r = c.post(f"/api/score-cards/{cid}/items",
+                   json={"tenant_id": t.id, "name": "技术方案", "category": "technical",
+                         "weight": 0.6, "max_score": 60}, headers=auth)
+        assert r.status_code == 200, r.text
+        iid = r.json()["id"]
+
+        # 更新评分项（AI 推荐分）
+        r = c.patch(f"/api/score-items/{iid}",
+                    json={"tenant_id": t.id, "current_score": 50}, headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["current_score"] == 50
+
+        # 加权得分
+        r = c.get(f"/api/score-cards/{cid}/weighted?tenant_id={t.id}", headers=auth)
+        assert r.status_code == 200
+        assert abs(r.json()["weighted_total"] - 30.0) < 1e-6  # 50 * 0.6
+
+        # 证据
+        r = c.post(f"/api/score-items/{iid}/evidences",
+                   json={"tenant_id": t.id, "title": "等保证书",
+                         "source": "合同附件"}, headers=auth)
+        assert r.status_code == 200, r.text
+        r = c.get(f"/api/score-items/{iid}/evidences?tenant_id={t.id}", headers=auth)
+        assert r.status_code == 200 and len(r.json()) == 1
+
+        # 列表
+        r = c.get(f"/api/tenants/{t.id}/score-cards", headers=auth)
+        assert r.status_code == 200 and len(r.json()) == 1
+        r = c.get(f"/api/score-cards/{cid}/items?tenant_id={t.id}", headers=auth)
+        assert r.status_code == 200 and len(r.json()) == 1
+
+    def test_score_card_cross_tenant_404(self, client):
+        c, db = client
+        auth = _login(c)
+        t1 = _make_tenant(db, "sa")
+        t2 = _make_tenant(db, "sb")
+        tdr = _make_tender(db, t1.id)
+        cid = c.post(f"/api/tenants/{t1.id}/score-cards",
+                     json={"tender_id": tdr.id, "name": "卡片"}, headers=auth).json()["id"]
+        # t2 访问 t1 的评分卡 items → 404
+        r = c.get(f"/api/score-cards/{cid}/items?tenant_id={t2.id}", headers=auth)
+        assert r.status_code == 404
+        # t2 详情 → 404
+        r = c.get(f"/api/score-cards/{cid}?tenant_id={t2.id}", headers=auth)
+        assert r.status_code == 404
+
+    def test_unauthenticated_401(self, client):
+        c, db = client
+        t = _make_tenant(db)
+        assert c.get(f"/api/tenants/{t.id}/score-cards").status_code == 401
+
+
+# =====================================================================
+# 投标策略 / SWOT
+# =====================================================================
+
+class TestStrategyApi:
+
+    def test_strategy_and_swot_flow(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+
+        r = c.post(f"/api/tenants/{t.id}/strategies",
+                   json={"tender_id": tdr.id, "name": "差异化策略",
+                         "competitive_strategy": "differentiation",
+                         "summary": "主打国产化与安全合规"}, headers=auth)
+        assert r.status_code == 200, r.text
+        sid = r.json()["id"]
+
+        # 机会 / 风险 / 优势 / 劣势
+        c.post(f"/api/strategies/{sid}/opportunities",
+               json={"tenant_id": t.id, "content": "预算充足", "source": "招标公告"}, headers=auth)
+        c.post(f"/api/strategies/{sid}/risks",
+               json={"tenant_id": t.id, "content": "工期紧张", "level": "high",
+                     "mitigation": "加派人力"}, headers=auth)
+        c.post(f"/api/strategies/{sid}/strengths",
+               json={"tenant_id": t.id, "content": "自主可控产品线"}, headers=auth)
+        c.post(f"/api/strategies/{sid}/weaknesses",
+               json={"tenant_id": t.id, "content": "行业案例少"}, headers=auth)
+
+        r = c.get(f"/api/strategies/{sid}/swot?tenant_id={t.id}", headers=auth)
+        assert r.status_code == 200, r.text
+        swot = r.json()
+        assert len(swot["opportunities"]) == 1
+        assert len(swot["risks"]) == 1
+        assert len(swot["strengths"]) == 1
+        assert len(swot["weaknesses"]) == 1
+
+        r = c.get(f"/api/tenants/{t.id}/strategies", headers=auth)
+        assert r.status_code == 200 and len(r.json()) == 1
+
+    def test_invalid_competitive_strategy_400(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        r = c.post(f"/api/tenants/{t.id}/strategies",
+                   json={"tender_id": tdr.id, "name": "x",
+                         "competitive_strategy": "not_a_strategy"}, headers=auth)
+        assert r.status_code == 400
+
+    def test_strategy_cross_tenant_404(self, client):
+        c, db = client
+        auth = _login(c)
+        t1 = _make_tenant(db, "sa")
+        t2 = _make_tenant(db, "sb")
+        tdr = _make_tender(db, t1.id)
+        sid = c.post(f"/api/tenants/{t1.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        r = c.get(f"/api/strategies/{sid}/swot?tenant_id={t2.id}", headers=auth)
+        assert r.status_code == 404
