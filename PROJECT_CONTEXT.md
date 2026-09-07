@@ -291,6 +291,8 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-06** | **测试健壮性加固：消除环境变量依赖（test_ai_service 显式 example 配置）** | **完成** |
 | **V1.0-07** | **投标作战新域 REST API 面（`routers/bidops.py`）：Enterprise / BizProject / Tender / 章节 / 要求 / 文档 HTTP 端点，挂 main 认证保护、租户隔离（跨租户 404）** | **完成（7 项测试 + 真实 HTTP 验证）** |
 | **V1.0-08** | **投标作战域产品化前端（Phase A）：投标企业中心 / 作战项目 / 招标作战中心三页面，真实消费 bidops REST（非假 UI），深空主题一致** | **完成（vite build 59 modules + 真实 HTTP CRUD E2E）** |
+| **V1.0-09** | **评分 + 策略域 REST（`routers/scorestrategy.py`）：评分卡/评分项/证据/加权得分 + 投标策略/SWOT HTTP 端点，租户隔离** | **完成（6 项测试 + 全量 528）** |
+| **V1.0-10** | **方案工作台 + AI Review + Score Simulation + Result Pipeline REST（`routers/workspace.py`）：打通方案→评审→模拟→人工确认→Final 闭环；final 仅经 human_review accept（source=human）** | **完成（8 项测试 + 全量 536）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
@@ -307,6 +309,25 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 - **测试隔离加固**：`test_gateway_defaults_when_not_configured` 在宿主设了真实
   DEEPSEEK_API_KEY 时 example 链路真实出网 401；改为测试内清除 example 路由链 provider env（hermetic）。
 - 全量回归 **522 passed**；后端本阶段 V1.0-08 零改动（纯前端）。
+
+### V1.0-09 / V1.0-10 要点（2026-09-07）
+
+- **V1.0-09**：TASK-015/016 评分与策略域此前只有服务层 + MCP 工具，缺 HTTP 面。
+  新增 `routers/scorestrategy.py`：评分卡/评分项/证据/加权得分（AI 推荐口径≠人工确认）、
+  投标策略/SWOT（机会/风险/优势/劣势）。租户隔离，跨租户读资源 404。6 项测试。
+- **V1.0-10**：TASK-017/019/020/024 方案工作台 + AI 闭环 REST（`routers/workspace.py`）：
+  方案/章节/小节/要求映射/版本化内容；AI Review（规则分析 + AIService 兜底）；
+  Score Simulation / Re-score；Result Pipeline（process_result + human_review accept/reject/revise）。
+  【红线】内容写入端点仅允许 ai_draft/human_edit，final 只能经 human_review(accept)
+  由人工确认产生（source=human）；幂等（终态不可重复确认）；跨租户 404。
+- 全量回归 **536 passed**（522 → 528 → 536），compileall OK，严格模式历史 522 基线。
+
+### 架构红线自查（V1.0-09/10，均通过）
+
+- Business → HTTP/SDK = 0（REST 仅调服务层；服务层不直接出网）
+- 新增 REST 无任意 SQL 注入面（参数绑定到服务层，服务层复用 CrossTenantError）
+- final 不可由 AI 直接写（write_content REST 层 + 服务层双重拦截，human_review accept 才 source=human）
+- MCP 安全边界零改动（不追加/不降级 MCP 工具）
 
 ### V1.0-03-R 验收要点（2026-09-07）
 
