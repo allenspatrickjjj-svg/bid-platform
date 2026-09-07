@@ -1,0 +1,293 @@
+"""V1.0-07 — 投标作战新域 REST API（Phase 1：Enterprise + Tender）。
+
+TASK-007~017 新增的投标作战核心域此前只有服务层 + MCP 工具暴露，
+本文件为其建立 HTTP REST 访问面，供前端对接（V1.0 产品化缺口）。
+
+设计（对齐 TASK-007/008 既有约定）：
+- 挂在 main.py 认证保护之下（全部要求登录）。
+- 租户隔离沿用服务层 CrossTenantError（客户端传 tenant_id，服务层
+  assert 归属；跨租户一律拒绝，返回 404 不暴露存在性）。
+- 纯新增 router，不触碰 MCP 安全边界 / 现有业务 Router。
+
+端点（Phase 1）：
+  Enterprise
+    GET    /api/tenants/{tid}/enterprises          列出租户企业
+    POST   /api/tenants/{tid}/enterprises          创建企业
+    GET    /api/enterprises/{eid}                  企业详情
+  BizProject
+    GET    /api/tenants/{tid}/projects             列出项目（可 ?enterprise_id=）
+    POST   /api/tenants/{tid}/projects             创建项目
+    GET    /api/projects/{pid}                     项目详情
+  Tender
+    GET    /api/tenants/{tid}/tenders              列出招标
+    POST   /api/tenants/{tid}/tenders              创建招标
+    GET    /api/tenders/{tid}                      招标详情
+    GET    /api/tenders/{tid}/sections             招标章节
+    POST   /api/tenders/{tid}/sections             新增章节
+    GET    /api/tenders/{tid}/requirements         列出要求
+    POST   /api/tenders/{tid}/requirements         新增要求
+    GET    /api/tenders/{tid}/documents            列出招标文档
+    POST   /api/tenders/{tid}/documents            新增招标文档
+"""
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from database import get_db, serialize
+from enterprise import (
+    EnterpriseError,
+    EnterpriseNotFoundError,
+    CrossTenantError as EntCrossTenant,
+    add_project_member,
+    create_biz_project,
+    create_enterprise,
+    get_biz_project,
+    get_enterprise,
+    list_biz_projects,
+    list_enterprises,
+    list_project_members,
+)
+from tender import (
+    TenderError,
+    TenderNotFoundError,
+    add_requirement,
+    add_tender_document,
+    add_tender_section,
+    create_tender,
+    get_tender,
+    list_requirements,
+    list_tender_documents,
+    list_tenders,
+)
+
+router = APIRouter(prefix="/api", tags=["bidops"])
+
+
+def _err(e: Exception) -> HTTPException:
+    """把企业/招标域错误映射为 HTTP 错误（跨租户 → 404 不暴露存在性）。"""
+    if isinstance(e, (EnterpriseNotFoundError, TenderNotFoundError)):
+        return HTTPException(status_code=404, detail=str(e))
+    if isinstance(e, (EntCrossTenant,)):
+        return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    if isinstance(e, (EnterpriseError, TenderError)):
+        return HTTPException(status_code=400, detail=str(e))
+    return HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------- Enterprise
+
+@router.get("/tenants/{tenant_id}/enterprises")
+def list_enterprise_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        return [serialize(e) for e in list_enterprises(db, tenant_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenants/{tenant_id}/enterprises")
+def create_enterprise_api(tenant_id: int, payload: dict = Body(...),
+                          db: Session = Depends(get_db)):
+    try:
+        ent = create_enterprise(
+            db, tenant_id,
+            code=payload.get("code", ""),
+            name=payload.get("name", ""),
+            industry=payload.get("industry", ""),
+            scale=payload.get("scale", ""),
+            description=payload.get("description", ""),
+        )
+        return serialize(ent)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/enterprises/{enterprise_id}")
+def get_enterprise_api(enterprise_id: int, db: Session = Depends(get_db)):
+    try:
+        return serialize(get_enterprise(db, enterprise_id))
+    except Exception as e:
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- BizProject
+
+@router.get("/tenants/{tenant_id}/projects")
+def list_biz_project_api(tenant_id: int,
+                         enterprise_id: int | None = Query(None),
+                         db: Session = Depends(get_db)):
+    try:
+        return [serialize(p) for p in list_biz_projects(db, tenant_id,
+                                                        enterprise_id=enterprise_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenants/{tenant_id}/projects")
+def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
+                           db: Session = Depends(get_db)):
+    try:
+        p = create_biz_project(
+            db, tenant_id,
+            name=payload.get("name", ""),
+            enterprise_id=payload.get("enterprise_id"),
+            organization_id=payload.get("organization_id"),
+            code=payload.get("code", ""),
+            description=payload.get("description", ""),
+        )
+        return serialize(p)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/projects/{project_id}")
+def get_biz_project_api(project_id: int, db: Session = Depends(get_db)):
+    try:
+        return serialize(get_biz_project(db, project_id))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/projects/{project_id}/members")
+def list_project_members_api(project_id: int, tenant_id: int = Query(...),
+                             db: Session = Depends(get_db)):
+    try:
+        return [serialize(m) for m in list_project_members(db, tenant_id, project_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/projects/{project_id}/members")
+def add_project_member_api(project_id: int, payload: dict = Body(...),
+                           db: Session = Depends(get_db)):
+    try:
+        m = add_project_member(
+            db, payload.get("tenant_id"),
+            project_id,
+            payload.get("user_id"),
+            role_code=payload.get("role_code", "member"),
+        )
+        return serialize(m)
+    except Exception as e:
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- Tender
+
+@router.get("/tenants/{tenant_id}/tenders")
+def list_tender_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        return [serialize(t) for t in list_tenders(db, tenant_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenants/{tenant_id}/tenders")
+def create_tender_api(tenant_id: int, payload: dict = Body(...),
+                      db: Session = Depends(get_db)):
+    try:
+        t = create_tender(
+            db, tenant_id,
+            title=payload.get("title", ""),
+            biz_project_id=payload.get("biz_project_id"),
+            code=payload.get("code", ""),
+            tenderer=payload.get("tenderer", ""),
+            agency=payload.get("agency", ""),
+            budget=payload.get("budget"),
+            bid_deadline=payload.get("bid_deadline", ""),
+            open_time=payload.get("open_time", ""),
+        )
+        return serialize(t)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenders/{tender_id}")
+def get_tender_api(tender_id: int, db: Session = Depends(get_db)):
+    try:
+        return serialize(get_tender(db, tender_id))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenders/{tender_id}/sections")
+def list_tender_sections_api(tender_id: int, tenant_id: int = Query(...),
+                             db: Session = Depends(get_db)):
+    try:
+        from models import TenderSection
+        # 校验招标归属（跨租户 → 404）
+        t = get_tender(db, tender_id)
+        if t.tenant_id != tenant_id:
+            raise EntCrossTenant("招标不属于该租户")
+        secs = (db.query(TenderSection)
+                .filter(TenderSection.tender_id == tender_id,
+                        TenderSection.tenant_id == tenant_id)
+                .order_by(TenderSection.order_index).all())
+        return [serialize(s) for s in secs]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenders/{tender_id}/sections")
+def add_tender_section_api(tender_id: int, payload: dict = Body(...),
+                           db: Session = Depends(get_db)):
+    try:
+        sec = add_tender_section(
+            db, payload.get("tenant_id"), tender_id,
+            title=payload.get("title", ""),
+            order_index=payload.get("order_index", 0),
+            document_id=payload.get("document_id"),
+            content=payload.get("content", ""),
+        )
+        return serialize(sec)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenders/{tender_id}/requirements")
+def list_tender_requirements_api(tender_id: int, tenant_id: int = Query(...),
+                                 db: Session = Depends(get_db)):
+    try:
+        return [serialize(r) for r in list_requirements(db, tenant_id, tender_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenders/{tender_id}/requirements")
+def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
+                               db: Session = Depends(get_db)):
+    try:
+        r = add_requirement(
+            db, payload.get("tenant_id"), tender_id,
+            name=payload.get("name", ""),
+            category=payload.get("category", "technical"),
+            section_id=payload.get("section_id"),
+            requirement_type=payload.get("requirement_type", "must"),
+            content=payload.get("content", ""),
+            source_ref=payload.get("source_ref", ""),
+        )
+        return serialize(r)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenders/{tender_id}/documents")
+def list_tender_documents_api(tender_id: int, tenant_id: int = Query(...),
+                              db: Session = Depends(get_db)):
+    try:
+        return [serialize(d) for d in list_tender_documents(db, tenant_id, tender_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenders/{tender_id}/documents")
+def add_tender_document_api(tender_id: int, payload: dict = Body(...),
+                            db: Session = Depends(get_db)):
+    try:
+        d = add_tender_document(
+            db, payload.get("tenant_id"), tender_id,
+            title=payload.get("title", ""),
+            file_type=payload.get("file_type", "pdf"),
+            content=payload.get("content", ""),
+        )
+        return serialize(d)
+    except Exception as e:
+        raise _err(e)
