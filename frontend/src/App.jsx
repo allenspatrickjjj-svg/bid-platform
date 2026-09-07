@@ -125,8 +125,8 @@ export default function App() {
   const [authState, setAuthState] = useState('loading') // loading | login | ready
   const [user, setUser] = useState(null)
 
-  // 启动时验证登录态
-  useEffect(() => {
+  // 校验登录态（挂载时 + 登录成功后复用）
+  const validateAuth = useCallback(() => {
     if (!api.isLoggedIn()) {
       setAuthState('login')
       return
@@ -138,6 +138,13 @@ export default function App() {
       setAuthState('login')
     })
   }, [])
+
+  // 启动时验证登录态
+  useEffect(() => { validateAuth() }, [validateAuth])
+
+  // 登录页成功写入 token 后，重新校验以切换到主界面
+  // （否则 authState 停留在 'login'，需手动刷新才能进入系统）
+  const handleLoggedIn = useCallback(() => { validateAuth() }, [validateAuth])
 
   const handleLogout = useCallback(async () => {
     await api.logout().catch(() => {})
@@ -154,7 +161,7 @@ export default function App() {
         </div>
       )
     }
-    return <LoginPage />
+    return <LoginPage onLoggedIn={handleLoggedIn} />
   }
 
   return (

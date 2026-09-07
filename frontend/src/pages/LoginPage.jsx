@@ -8,7 +8,7 @@ const DEMO_ACCOUNTS = [
   { username: 'member',  name: '李娜',      role: 'member',  pwd: '123456' },
 ]
 
-export default function LoginPage() {
+export default function LoginPage({ onLoggedIn }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -23,7 +23,11 @@ export default function LoginPage() {
     setError('')
     try {
       const r = await api.login(uname.trim(), pwd)
-      if (r.token) navigate('/')
+      if (r.token) {
+        // 通知 App 重新校验登录态并切换到主界面
+        onLoggedIn?.()
+        navigate('/')
+      }
     } catch (e) {
       setError(e.message || '登录失败')
     } finally {
