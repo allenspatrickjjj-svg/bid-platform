@@ -164,4 +164,31 @@ export const api = {
     request(`/api/jobs/${jobId}/review`, body({ tenant_id: 1, decision, reviewed_by: reviewedBy })),
   listJobReviews: (jobId, tenantId = 1) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
   listJobs: (tenantId = 1, status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
+
+  // Observability（V1.0-15）：AITrace / 聚合 / Audit
+  listTraces: (tenantId = 1, params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/tenants/${tenantId}/traces${qs ? `?${qs}` : ''}`)
+  },
+  traceSummary: (tenantId = 1, params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/tenants/${tenantId}/traces/summary${qs ? `?${qs}` : ''}`)
+  },
+  getTrace: (traceId, tenantId = 1) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
+  listAudits: (tenantId = 1, params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/tenants/${tenantId}/audits${qs ? `?${qs}` : ''}`)
+  },
 }

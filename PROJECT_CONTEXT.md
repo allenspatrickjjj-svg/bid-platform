@@ -297,6 +297,8 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-12** | **方案工作台前端（Phase B2）：方案/章节/小节/版本化内容 + AI 评审 + 评分模拟，真实消费 V1.0-10 REST** | **完成（真实 HTTP E2E 全链路）** |
 | **V1.0-13** | **AI 任务（Job）REST（`routers/jobs.py`）：列出/详情/结果（Recommendation）读取，租户隔离；人工确认仍走 workspace human_review（幂等）** | **完成（3 项测试 + 全量 539）** |
 | **V1.0-14** | **AI 任务与结果确收前端（Phase C）：列出 AI Job、Recommendation 预览、人工 accept/reject 生成 Final，补全 §22 用户闭环最后一环** | **完成（vite build 63 modules）** |
+| **V1.0-15** | **Observability REST（`routers/traces.py`）：AITrace 多维过滤（tenant/project/agent/provider/model/execution_mode/success）+ Cost·Token 聚合（trace_summary）+ AuditLog 查询；跨租户 404，输出无敏感字段** | **完成（6 项测试 + 全量 545）** |
+| **V1.0-16** | **可观测性前端页（`/observability`）：KPI（调用数/Token/成本/成功失败/平均延迟）+ 三维分组 + Trace 明细表 + 审计日志 + 过滤器，真实消费 V1.0-15 REST** | **完成（vite build 64 modules + 真实 HTTP E2E）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
