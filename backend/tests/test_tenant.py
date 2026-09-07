@@ -8,16 +8,21 @@
 - FastAPI 集成：登录后用历史会话 token 访问租户 API。
 
 测试隔离：服务层测试使用独立临时 SQLite engine（不碰真实 bid_platform.db）；
-API 测试使用真实 FastAPI 应用（绑定全局 engine），通过 drop/create 清库。
+API 测试同样使用独立临时 engine —— 通过 `app.dependency_overrides[get_db]`
+把 FastAPI 的会话依赖指向临时库。
+
+【V1.0-05 修复】原实现对 `database.engine`（真实 bid_platform.db）执行
+`drop_all` —— 跑一次回归就会清空真实库。现一律禁止测试触碰真实引擎。
 """
 from __future__ import annotations
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
-from database import Base, engine
+from database import Base, get_db
 import tenant as tenant_service
 
 # 导入主应用（挂载全部路由）
@@ -27,7 +32,12 @@ import main as app_main
 # ---- 服务层用独立临时 engine（不污染真实库） ----
 @pytest.fixture()
 def tdb():
-    tmp_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    # StaticPool 强制单连接共享 :memory: 库，避免每个 session 拿到独立的内存库。
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(bind=tmp_engine)
     TmpSession = sessionmaker(bind=tmp_engine)
     db = TmpSession()
@@ -36,16 +46,27 @@ def tdb():
     tmp_engine.dispose()
 
 
-# ---- API 用真实应用（TestClient + drop/create 清库） ----
+# ---- API 用独立临时 engine + 依赖覆盖（绝不触碰真实库） ----
 @pytest.fixture()
-def client():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    from seed import ensure_default_users
-    ensure_default_users()
+def client(monkeypatch):
+    # StaticPool 强制单连接共享 :memory: 库，避免 FastAPI 端点用新连接查不到 seed 数据。
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=tmp_engine)
+    TmpSession = sessionmaker(bind=tmp_engine)
+    db = TmpSession()
+    import seed as seed_mod
+    monkeypatch.setattr(seed_mod, "SessionLocal", TmpSession)
+    seed_mod.ensure_default_users()
+    app_main.app.dependency_overrides[get_db] = lambda: db
     c = TestClient(app_main.app)
     yield c
-    Base.metadata.drop_all(bind=engine)
+    app_main.app.dependency_overrides.pop(get_db, None)
+    db.close()
+    tmp_engine.dispose()
 
 
 def _login(client, username: str = "admin", password: str = "123456") -> str:

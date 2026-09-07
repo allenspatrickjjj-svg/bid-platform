@@ -8,16 +8,20 @@
 - API 集成（登录后访问 RBAC 端点）。
 
 服务层测试用独立内存 SQLite（不污染真实 bid_platform.db）；
-API 测试用真实 FastAPI 应用 + drop/create。
+API 测试同样用独立临时 engine + `app.dependency_overrides[get_db]`。
+
+【V1.0-05 修复】原实现对 `database.engine`（真实 bid_platform.db）执行
+`drop_all` —— 跑一次回归就会清空真实库。现一律禁止测试触碰真实引擎。
 """
 from __future__ import annotations
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
-from database import Base, engine
+from database import Base, get_db
 import tenant as tenant_service
 import rbac as rbac_service
 import main as app_main
@@ -26,7 +30,12 @@ import main as app_main
 # ---- 服务层独立临时 engine ----
 @pytest.fixture()
 def db():
-    tmp_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    # StaticPool 强制单连接共享 :memory:，避免每次拿连接拿到独立内存库。
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(bind=tmp_engine)
     TmpSession = sessionmaker(bind=tmp_engine)
     s = TmpSession()
@@ -35,23 +44,28 @@ def db():
     tmp_engine.dispose()
 
 
-# ---- API 用真实应用 ----
+# ---- API 用独立临时 engine + 依赖覆盖（绝不触碰真实库） ----
 @pytest.fixture()
-def client():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    from seed import ensure_default_users
-    ensure_default_users()
-    from rbac import ensure_system_rbac
-    from database import SessionLocal
-    s = SessionLocal()
-    try:
-        ensure_system_rbac(s)
-    finally:
-        s.close()
+def client(monkeypatch):
+    # StaticPool 强制单连接共享 :memory:，让 seed/RBAC 写入对 FastAPI 端点可见。
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=tmp_engine)
+    TmpSession = sessionmaker(bind=tmp_engine)
+    db = TmpSession()
+    import seed as seed_mod
+    monkeypatch.setattr(seed_mod, "SessionLocal", TmpSession)
+    seed_mod.ensure_default_users()
+    rbac_service.ensure_system_rbac(db)
+    app_main.app.dependency_overrides[get_db] = lambda: db
     c = TestClient(app_main.app)
     yield c
-    Base.metadata.drop_all(bind=engine)
+    app_main.app.dependency_overrides.pop(get_db, None)
+    db.close()
+    tmp_engine.dispose()
 
 
 def _login(client, username: str = "admin", password: str = "123456") -> str:
