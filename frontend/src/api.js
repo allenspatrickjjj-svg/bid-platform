@@ -101,4 +101,26 @@ export const api = {
     request('/api/biddoc/apply', body({ project_id: projectId, score_items: scoreItems, tasks })),
   batchTasks: (projectId, names, extra = {}) =>
     request(`/api/projects/${projectId}/tasks/batch`, body({ names, ...extra })),
+
+  // ---- 投标作战新域（V1.0-07 bidops REST：企业 / 作战项目 / 招标）----
+  // 新多租户域（enterprise/tender/...）归属默认租户 1；服务端仍强制租户隔离，
+  // 跨租户 / 未授权访问一律 404。tenantId 由前端显式传入以便后续多租户切换。
+  listEnterprises: (tenantId = 1) => request(`/api/tenants/${tenantId}/enterprises`),
+  createEnterprise: (tenantId, data) => request(`/api/tenants/${tenantId}/enterprises`, body(data)),
+  getEnterprise: (id) => request(`/api/enterprises/${id}`),
+
+  listBidProjects: (tenantId = 1, enterpriseId = null) =>
+    request(`/api/tenants/${tenantId}/projects${enterpriseId ? `?enterprise_id=${enterpriseId}` : ''}`),
+  createBidProject: (tenantId, data) => request(`/api/tenants/${tenantId}/projects`, body(data)),
+  getBidProject: (id) => request(`/api/projects/${id}`),
+
+  listTenders: (tenantId = 1) => request(`/api/tenants/${tenantId}/tenders`),
+  createTender: (tenantId, data) => request(`/api/tenants/${tenantId}/tenders`, body(data)),
+  getTender: (id) => request(`/api/tenders/${id}`),
+  listTenderSections: (id, tenantId = 1) => request(`/api/tenders/${id}/sections?tenant_id=${tenantId}`),
+  createTenderSection: (id, data) => request(`/api/tenders/${id}/sections`, body({ tenant_id: 1, ...data })),
+  listTenderRequirements: (id, tenantId = 1) => request(`/api/tenders/${id}/requirements?tenant_id=${tenantId}`),
+  createTenderRequirement: (id, data) => request(`/api/tenders/${id}/requirements`, body({ tenant_id: 1, ...data })),
+  listTenderDocuments: (id, tenantId = 1) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
+  createTenderDocument: (id, data) => request(`/api/tenders/${id}/documents`, body({ tenant_id: 1, ...data })),
 }

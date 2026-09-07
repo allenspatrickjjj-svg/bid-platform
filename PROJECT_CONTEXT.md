@@ -289,6 +289,24 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-04** | **修复 MCP stdio 认证通道：新增 launcher 进程级受信通道，打通标准 MCP Client（WorkBuddy）真实工具调用** | **完成** |
 | **V1.0-05** | **修复测试清空真实库的严重缺陷（test_tenant/test_rbac drop_all）+ 新增测试隔离红线** | **完成** |
 | **V1.0-06** | **测试健壮性加固：消除环境变量依赖（test_ai_service 显式 example 配置）** | **完成** |
+| **V1.0-07** | **投标作战新域 REST API 面（`routers/bidops.py`）：Enterprise / BizProject / Tender / 章节 / 要求 / 文档 HTTP 端点，挂 main 认证保护、租户隔离（跨租户 404）** | **完成（7 项测试 + 真实 HTTP 验证）** |
+| **V1.0-08** | **投标作战域产品化前端（Phase A）：投标企业中心 / 作战项目 / 招标作战中心三页面，真实消费 bidops REST（非假 UI），深空主题一致** | **完成（vite build 59 modules + 真实 HTTP CRUD E2E）** |
+
+### V1.0-07 / V1.0-08 要点（2026-09-07）
+
+- **V1.0-07**：TASK-007~017 投标作战域此前只有服务层 + MCP 工具暴露，缺 HTTP 访问面。
+  新增 `backend/routers/bidops.py`（纯新增，main.py 注册，全部登录保护）：企业 / 作战项目 /
+  招标 / 招标章节 / 要求 / 文档 CRUD；租户隔离沿用服务层 CrossTenantError，跨租户读资源 404、
+  list 跨租户返回空集（不泄漏存在性）。7 项测试通过。
+- **V1.0-08**：前端新增 3 页面（`EnterpriseCenter.jsx` / `BidProjectCenter.jsx` /
+  `TenderCenter.jsx`）+ api.js bidops 方法 + 路由 + 侧边栏「投标作战域」分组。
+  页面真实调用 bidops REST（企业→作战项目→招标→章节/要求/文档），FormModal 表单可写、
+  列表可读、租户隔离。`vite build` 成功（59 modules）。
+- **真实 HTTP E2E 验证**：登录后经 REST 真实创建企业→作战项目→招标→章节→要求→文档并读回，
+  跨租户 tenant_id=999 读招标章节返回 404。
+- **测试隔离加固**：`test_gateway_defaults_when_not_configured` 在宿主设了真实
+  DEEPSEEK_API_KEY 时 example 链路真实出网 401；改为测试内清除 example 路由链 provider env（hermetic）。
+- 全量回归 **522 passed**；后端本阶段 V1.0-08 零改动（纯前端）。
 
 ### V1.0-03-R 验收要点（2026-09-07）
 

@@ -19,6 +19,9 @@ import TemplatesCenter from './pages/TemplatesCenter.jsx'
 import AnalyticsCenter from './pages/AnalyticsCenter.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import Users from './pages/Users.jsx'
+import EnterpriseCenter from './pages/EnterpriseCenter.jsx'
+import BidProjectCenter from './pages/BidProjectCenter.jsx'
+import TenderCenter from './pages/TenderCenter.jsx'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
@@ -27,6 +30,11 @@ const MODULES = [
   { group: '作战驾驶舱', items: [
     { icon: '🏠', label: '首页总指挥台', path: '/' },
     { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
+  ]},
+  { group: '投标作战域', items: [
+    { icon: '🏢', label: '投标企业中心', path: '/enterprises' },
+    { icon: '🎯', label: '作战项目', path: '/bid-projects' },
+    { icon: '📄', label: '招标作战中心', path: '/tenders' },
   ]},
   { group: '投标业务', items: [
     { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12' },
@@ -153,6 +161,9 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/project/:id" element={<ProjectDashboard />} />
             <Route path="/projects" element={<ProjectCenter />} />
+            <Route path="/enterprises" element={<EnterpriseCenter />} />
+            <Route path="/bid-projects" element={<BidProjectCenter />} />
+            <Route path="/tenders" element={<TenderCenter />} />
             <Route path="/biddoc" element={<BidDocAnalysis />} />
             <Route path="/analysis/business" element={<AnalysisCenter cat="商务" />} />
             <Route path="/analysis/technical" element={<AnalysisCenter cat="技术" />} />
