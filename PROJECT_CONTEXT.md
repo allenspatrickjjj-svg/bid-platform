@@ -285,9 +285,31 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | V1.0-01 | 全局架构与工程审计（只读） | PASS WITH FINDINGS（无架构阻塞项） |
 | V1.0-02 | ResultPipeline 幂等 + Flywheel 知识闸门 | 完成 |
 | V1.0-03 | 真实 AI Provider 运行时 + 真实 MCP stdio 传输 + 可观测性接线 | 完成 |
-| V1.0-03-R | 实环境验证（starsea/deepseek-v4-flash，execution_mode=real） | 通过；WorkBuddy 会话侧 BLOCKED（缺客户端环境） |
+| V1.0-03-R | 实环境验证（starsea/deepseek-v4-flash，execution_mode=real）+ **External AI E2E 全链路真实验收** | **ACCEPTED（2026-09-07）** |
 | **V1.0-04** | **修复 MCP stdio 认证通道：新增 launcher 进程级受信通道，打通标准 MCP Client（WorkBuddy）真实工具调用** | **完成** |
 | **V1.0-05** | **修复测试清空真实库的严重缺陷（test_tenant/test_rbac drop_all）+ 新增测试隔离红线** | **完成** |
+| **V1.0-06** | **测试健壮性加固：消除环境变量依赖（test_ai_service 显式 example 配置）** | **完成** |
+
+### V1.0-03-R 验收要点（2026-09-07）
+
+- **核心**：证明 WorkBuddy Desktop 作为真实 External AI Executor 接入 bid-platform，
+  而非仅 MCP Server 可工作。E2E 全链路真实验收 **ALL PASS**。
+- **全链路**：WorkBuddy → MCP dispatch(认证/授权/Task Scope) → get_task_package +
+  上下文(project/knowledge/products/indicators) → AI 执行(execution_mode=ai) →
+  submit_result → AIJob(awaiting_review) → process_result(AI Review + Score Simulation)
+  → human_review(accept) → **Final Version(source=human, content_type=final)**。
+- **Recommendation ≠ Final**：submit 不产生 final；仅 human accept 才 +1。
+- **幂等**：第二次 accept → ResultNotReadyError 拒绝；ResultReview=1。
+- **Knowledge Gate**：deposit_knowledge(confirmed=False)→0；confirmed=True→1 入 bid-experience。
+- **Observability**：AITrace(provider=starsea, model=deepseek-v4-flash, mode=ai, tokens/cost/latency)
+  + AuditLog 落库；跨租户 get_trace 拒绝；tenant A 自查 OK。
+- **安全/架构**：代码零硬编码密钥与模型；Provider/Model 全部经 packages/config 配置化。
+
+### V1.0-06 要点
+
+- `test_gateway_defaults_when_not_configured` 依赖宿主环境变量 AI_PROVIDERS_FILE 默认值；
+  escalated/宿主模式下可能注入真实 providers.json 触发真实 Provider 401 而非预期的
+  AIServiceUnavailableError。修复：显式传 providers/models/routing example 配置，消除环境依赖。
 
 ### V1.0-04 要点
 

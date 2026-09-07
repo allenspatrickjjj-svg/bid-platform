@@ -453,7 +453,11 @@ class TestPropagation:
 
     def test_gateway_defaults_when_not_configured(self):
         # 未配置密钥时 generate() 抛 AIServiceUnavailableError（业务回退 simulated）
-        svc = build_default_service()
+        # 【V1.0-03-R】显式指定 example 配置，消除对宿主环境变量 AI_PROVIDERS_FILE
+        # 的隐式依赖（否则 escalated/宿主模式下可能注入真实 providers.json 触发 401）。
+        svc = build_default_service(providers_file="providers.example.json",
+                                    models_file="models.example.json",
+                                    routing_file="routing.example.json")
         with pytest.raises(AIServiceUnavailableError):
             svc.generate(capability="module_rewrite",
                          system_prompt="s", user_prompt="u")
