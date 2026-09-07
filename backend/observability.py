@@ -117,11 +117,65 @@ def get_trace(db: Session, tenant_id: int, trace_id: str) -> AITrace:
 
 
 def list_traces(db: Session, tenant_id: int, project_id: int | None = None,
-                limit: int = 100) -> list[AITrace]:
+                agent: str | None = None, provider: str | None = None,
+                model: str | None = None, execution_mode: str | None = None,
+                success: bool | None = None, limit: int = 100) -> list[AITrace]:
+    """按多维过滤列出租户 trace（按时间倒序，limit 截断）。"""
     q = db.query(AITrace).filter(AITrace.tenant_id == tenant_id)
     if project_id is not None:
         q = q.filter(AITrace.project_id == project_id)
+    if agent:
+        q = q.filter(AITrace.agent == agent)
+    if provider:
+        q = q.filter(AITrace.provider == provider)
+    if model:
+        q = q.filter(AITrace.model == model)
+    if execution_mode:
+        q = q.filter(AITrace.execution_mode == execution_mode)
+    if success is True:
+        from sqlalchemy import or_
+        q = q.filter(or_(AITrace.failure == "", AITrace.failure.is_(None)))
+    elif success is False:
+        q = q.filter(AITrace.failure.isnot(None), AITrace.failure != "")
     return q.order_by(AITrace.id.desc()).limit(limit).all()
+
+
+def trace_summary(db: Session, tenant_id: int,
+                  project_id: int | None = None,
+                  agent: str | None = None, provider: str | None = None,
+                  model: str | None = None,
+                  execution_mode: str | None = None) -> dict:
+    """AI Trace 聚合：总量 / token / cost / 成功失败 / 平均延迟 / 按 provider·model·mode 分组。"""
+    rows = list_traces(db, tenant_id, project_id=project_id, agent=agent,
+                       provider=provider, model=model,
+                       execution_mode=execution_mode, limit=100000)
+
+    def _group(key: str) -> dict:
+        out: dict = {}
+        for t in rows:
+            k = getattr(t, key) or "(unknown)"
+            out.setdefault(k, {"count": 0, "tokens": 0, "cost": 0.0,
+                               "latency_ms": 0})
+            out[k]["count"] += 1
+            out[k]["tokens"] += int(t.token_usage or 0)
+            out[k]["cost"] = round(out[k]["cost"] + float(t.cost or 0.0), 4)
+            out[k]["latency_ms"] += int(t.latency_ms or 0)
+        return out
+
+    total = len(rows)
+    success_cnt = sum(1 for t in rows if not t.failure)
+    return {
+        "tenant_id": tenant_id,
+        "total_traces": total,
+        "total_tokens": sum(int(t.token_usage or 0) for t in rows),
+        "total_cost": round(sum(float(t.cost or 0.0) for t in rows), 4),
+        "success_count": success_cnt,
+        "failure_count": total - success_cnt,
+        "avg_latency_ms": round(sum(int(t.latency_ms or 0) for t in rows) / total, 2) if total else 0.0,
+        "by_provider": _group("provider"),
+        "by_model": _group("model"),
+        "by_execution_mode": _group("execution_mode"),
+    }
 
 
 # ----------------------------------------------------------------------
