@@ -1,0 +1,384 @@
+"""V1.0-10 — 方案工作台 + AI Review + Score Simulation + Result Pipeline REST。
+
+补齐 TASK-017/019/020/024 的 HTTP 访问面，打通前端「方案编制 → AI 评审 →
+评分模拟 → 人工确认 → 最终版」闭环。
+
+红线（严格保持）：
+- AI Recommendation ≠ Final：内容写入端点只允许 ai_draft / human_edit；
+  final 仅能经 `human_review(accept)` 由人工确认产生（服务层 write_content
+  已强制 source=human，本层进一步禁止直接写 final）。
+- 幂等：human_review 仅 awaiting_review 可确认；重复 accept/reject 拒绝。
+- 租户隔离沿用服务层 CrossTenantError，跨租户 → 404 不暴露存在性。
+
+端点：
+  Solution Workspace
+    GET    /api/tenants/{tid}/solutions                     列出租户方案
+    POST   /api/tenants/{tid}/solutions                     创建方案
+    GET    /api/solutions/{sid}                             方案详情（?tenant_id=）
+    GET    /api/solutions/{sid}/chapters                    章节+小节树（?tenant_id=）
+    POST   /api/solutions/{sid}/chapters                    新增章节
+    POST   /api/chapters/{cid}/sections                     新增小节
+    GET    /api/solutions/{sid}/mappings                    要求映射（?tenant_id=）
+    POST   /api/solutions/{sid}/mappings                    建立要求映射
+    POST   /api/solutions/{sid}/sections/{sec}/content      写入版本化内容（ai_draft/human_edit）
+    GET    /api/solutions/{sid}/versions                    方案版本（?tenant_id=）
+    GET    /api/solutions/{sid}/sections/{sec}/versions     小节版本（?tenant_id=）
+  AI Review
+    POST   /api/solutions/{sid}/review                      发起 AI 评审
+    GET    /api/solutions/{sid}/reviews                     评审列表（?tenant_id=）
+    GET    /api/reviews/{rid}                               评审详情（?tenant_id=）
+  Score Simulation
+    POST   /api/solutions/{sid}/simulate                    评分模拟
+    POST   /api/solutions/{sid}/rescore                     重新模拟
+    GET    /api/solutions/{sid}/simulations                 模拟列表（?tenant_id=）
+    GET    /api/simulations/{sim_id}                        模拟详情（?tenant_id=）
+  Result Pipeline（人工确认）
+    POST   /api/jobs/{job_id}/process                       处理外部结果（Review+Simulation）
+    POST   /api/jobs/{job_id}/review                        人工确认（accept/reject/revise）
+    GET    /api/jobs/{job_id}/reviews                       确认记录（?tenant_id=）
+"""
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from database import get_db, serialize
+from enterprise import CrossTenantError
+from tender import TenderNotFoundError
+from models import SolutionChapter, SolutionSection
+from solution import (
+    SolutionError,
+    SolutionNotFoundError,
+    RequirementMappingError,
+    VersionError,
+    add_chapter,
+    add_section,
+    create_solution,
+    get_solution,
+    list_mappings,
+    list_section_versions,
+    list_solutions,
+    list_solution_versions,
+    map_requirement,
+    write_content,
+)
+from review import (
+    ReviewError,
+    ReviewNotFoundError,
+    ai_review,
+    analyze_solution,
+    get_review_result,
+    list_reviews,
+    review_detail,
+)
+from simulation import (
+    SimulationError,
+    SimulationNotFoundError,
+    get_simulation,
+    list_simulations,
+    re_score,
+    simulate_scores,
+    simulation_detail,
+)
+from result_pipeline import (
+    ResultPipelineError,
+    ResultNotReadyError,
+    DecisionError,
+    human_review,
+    list_result_reviews,
+    process_result,
+)
+
+router = APIRouter(prefix="/api", tags=["bidops-workspace"])
+
+# 内容写入只允许草稿与人工编辑；final 只能走 human_review(accept)，AI 不得直接产 final
+WRITABLE_CONTENT_TYPES = ("ai_draft", "human_edit")
+
+_NOT_FOUND = (SolutionNotFoundError, ReviewNotFoundError,
+              SimulationNotFoundError, TenderNotFoundError)
+
+
+def _err(e: Exception) -> HTTPException:
+    if isinstance(e, CrossTenantError):
+        return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    if isinstance(e, _NOT_FOUND):
+        return HTTPException(status_code=404, detail=str(e))
+    if isinstance(e, (SolutionError, ReviewError, SimulationError,
+                      ResultPipelineError, RequirementMappingError,
+                      VersionError, DecisionError, ResultNotReadyError)):
+        return HTTPException(status_code=400, detail=str(e))
+    return HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------- Solution
+
+@router.get("/tenants/{tenant_id}/solutions")
+def list_solution_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        return [serialize(s) for s in list_solutions(db, tenant_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/tenants/{tenant_id}/solutions")
+def create_solution_api(tenant_id: int, payload: dict = Body(...),
+                        db: Session = Depends(get_db)):
+    try:
+        s = create_solution(
+            db, tenant_id,
+            tender_id=payload.get("tender_id"),
+            name=payload.get("name", ""),
+            description=payload.get("description", ""),
+            strategy_id=payload.get("strategy_id"),
+        )
+        return serialize(s)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}")
+def get_solution_api(solution_id: int, tenant_id: int = Query(...),
+                     db: Session = Depends(get_db)):
+    try:
+        s = get_solution(db, solution_id)
+        if s.tenant_id != tenant_id:
+            raise CrossTenantError("方案不属于该租户")
+        return serialize(s)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/chapters")
+def list_chapters_api(solution_id: int, tenant_id: int = Query(...),
+                      db: Session = Depends(get_db)):
+    try:
+        s = get_solution(db, solution_id)
+        if s.tenant_id != tenant_id:
+            raise CrossTenantError("方案不属于该租户")
+        chapters = (db.query(SolutionChapter)
+                    .filter(SolutionChapter.solution_id == solution_id,
+                            SolutionChapter.tenant_id == tenant_id)
+                    .order_by(SolutionChapter.order_index).all())
+        sections = (db.query(SolutionSection)
+                    .filter(SolutionSection.tenant_id == tenant_id,
+                            SolutionSection.chapter_id.in_([ch.id for ch in chapters]))
+                    .order_by(SolutionSection.order_index).all())
+        by_chapter = {}
+        for sec in sections:
+            by_chapter.setdefault(sec.chapter_id, []).append(serialize(sec))
+        return [dict(serialize(ch), sections=by_chapter.get(ch.id, []))
+                for ch in chapters]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/solutions/{solution_id}/chapters")
+def add_chapter_api(solution_id: int, payload: dict = Body(...),
+                    db: Session = Depends(get_db)):
+    try:
+        ch = add_chapter(
+            db, payload.get("tenant_id"), solution_id,
+            title=payload.get("title", ""),
+            order_index=payload.get("order_index", 0),
+        )
+        return serialize(ch)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/chapters/{chapter_id}/sections")
+def add_section_api(chapter_id: int, payload: dict = Body(...),
+                    db: Session = Depends(get_db)):
+    try:
+        sec = add_section(
+            db, payload.get("tenant_id"), chapter_id,
+            title=payload.get("title", ""),
+            order_index=payload.get("order_index", 0),
+        )
+        return serialize(sec)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/mappings")
+def list_mappings_api(solution_id: int, tenant_id: int = Query(...),
+                      db: Session = Depends(get_db)):
+    try:
+        return [serialize(m) for m in list_mappings(db, tenant_id, solution_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/solutions/{solution_id}/mappings")
+def map_requirement_api(solution_id: int, payload: dict = Body(...),
+                        db: Session = Depends(get_db)):
+    try:
+        m = map_requirement(
+            db, payload.get("tenant_id"), solution_id,
+            section_id=payload.get("section_id"),
+            requirement_id=payload.get("requirement_id"),
+            score_item_id=payload.get("score_item_id"),
+        )
+        return serialize(m)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/solutions/{solution_id}/sections/{section_id}/content")
+def write_content_api(solution_id: int, section_id: int,
+                      payload: dict = Body(...), db: Session = Depends(get_db)):
+    try:
+        content_type = payload.get("content_type", "ai_draft")
+        if content_type not in WRITABLE_CONTENT_TYPES:
+            raise VersionError(
+                "content_type 仅支持 ai_draft / human_edit；final 只能由人工确认产生")
+        return write_content(
+            db, payload.get("tenant_id"), solution_id, section_id,
+            content=payload.get("content", ""),
+            content_type=content_type,
+            source=payload.get("source", "human" if content_type == "human_edit" else "ai"),
+            note=payload.get("note", ""),
+        )
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/versions")
+def list_solution_versions_api(solution_id: int, tenant_id: int = Query(...),
+                               db: Session = Depends(get_db)):
+    try:
+        return [serialize(v) for v in list_solution_versions(db, tenant_id, solution_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/sections/{section_id}/versions")
+def list_section_versions_api(solution_id: int, section_id: int,
+                              tenant_id: int = Query(...),
+                              db: Session = Depends(get_db)):
+    try:
+        return [serialize(v) for v in list_section_versions(db, tenant_id, solution_id, section_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- AI Review
+
+@router.post("/solutions/{solution_id}/review")
+def review_api(solution_id: int, payload: dict = Body(...),
+               db: Session = Depends(get_db)):
+    try:
+        tenant_id = payload.get("tenant_id")
+        if payload.get("ai", False):
+            rv = ai_review(db, tenant_id, solution_id,
+                           user_prompt=payload.get("user_prompt", ""))
+        else:
+            rv = analyze_solution(db, tenant_id, solution_id,
+                                  execution_mode=payload.get("execution_mode", "simulated"),
+                                  summary=payload.get("summary", ""))
+        return serialize(rv)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/reviews")
+def list_reviews_api(solution_id: int, tenant_id: int = Query(...),
+                     db: Session = Depends(get_db)):
+    try:
+        return [serialize(r) for r in list_reviews(db, tenant_id, solution_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/reviews/{review_id}")
+def review_detail_api(review_id: int, tenant_id: int = Query(...),
+                      db: Session = Depends(get_db)):
+    try:
+        r = get_review_result(db, review_id)
+        if r.tenant_id != tenant_id:
+            raise CrossTenantError("评审不属于该租户")
+        return review_detail(db, review_id)
+    except Exception as e:
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- Simulation
+
+@router.post("/solutions/{solution_id}/simulate")
+def simulate_api(solution_id: int, payload: dict = Body(...),
+                 db: Session = Depends(get_db)):
+    try:
+        sim = simulate_scores(
+            db, payload.get("tenant_id"), solution_id,
+            review_id=payload.get("review_id"),
+            execution_mode=payload.get("execution_mode", "simulated"),
+        )
+        return serialize(sim)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/solutions/{solution_id}/rescore")
+def rescore_api(solution_id: int, payload: dict = Body(...),
+                db: Session = Depends(get_db)):
+    try:
+        sim = re_score(db, payload.get("tenant_id"), solution_id,
+                       review_id=payload.get("review_id"))
+        return serialize(sim)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/solutions/{solution_id}/simulations")
+def list_simulations_api(solution_id: int, tenant_id: int = Query(...),
+                         db: Session = Depends(get_db)):
+    try:
+        return [serialize(s) for s in list_simulations(db, tenant_id, solution_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/simulations/{sim_id}")
+def simulation_detail_api(sim_id: int, tenant_id: int = Query(...),
+                          db: Session = Depends(get_db)):
+    try:
+        s = get_simulation(db, sim_id)
+        if s.tenant_id != tenant_id:
+            raise CrossTenantError("模拟结果不属于该租户")
+        return simulation_detail(db, sim_id)
+    except Exception as e:
+        raise _err(e)
+
+
+# ---------------------------------------------------------------- Result Pipeline
+
+@router.post("/jobs/{job_id}/process")
+def process_result_api(job_id: int, payload: dict = Body(...),
+                       db: Session = Depends(get_db)):
+    try:
+        return process_result(db, payload.get("tenant_id"), job_id)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/jobs/{job_id}/review")
+def human_review_api(job_id: int, payload: dict = Body(...),
+                     db: Session = Depends(get_db)):
+    """人工确认（Accept → Final / Reject / Revise）。幂等，仅 awaiting_review 可执行。"""
+    try:
+        rr = human_review(
+            db, payload.get("tenant_id"), job_id,
+            decision=payload.get("decision", ""),
+            note=payload.get("note", ""),
+            reviewed_by=payload.get("reviewed_by", ""),
+        )
+        return serialize(rr)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/jobs/{job_id}/reviews")
+def list_result_reviews_api(job_id: int, tenant_id: int = Query(...),
+                            db: Session = Depends(get_db)):
+    try:
+        return [serialize(r) for r in list_result_reviews(db, tenant_id, job_id)]
+    except Exception as e:
+        raise _err(e)
