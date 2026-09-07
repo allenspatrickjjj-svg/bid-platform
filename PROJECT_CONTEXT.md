@@ -287,6 +287,7 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | V1.0-03 | 真实 AI Provider 运行时 + 真实 MCP stdio 传输 + 可观测性接线 | 完成 |
 | V1.0-03-R | 实环境验证（starsea/deepseek-v4-flash，execution_mode=real） | 通过；WorkBuddy 会话侧 BLOCKED（缺客户端环境） |
 | **V1.0-04** | **修复 MCP stdio 认证通道：新增 launcher 进程级受信通道，打通标准 MCP Client（WorkBuddy）真实工具调用** | **完成** |
+| **V1.0-05** | **修复测试清空真实库的严重缺陷（test_tenant/test_rbac drop_all）+ 新增测试隔离红线** | **完成** |
 
 ### V1.0-04 要点
 
@@ -303,3 +304,20 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
   均正确 -32001。
 - **遗留待用户操作**：改完 `~/.workbuddy/mcp.json` 后需**完全退出 WorkBuddy
   再启动**，MCP 进程才会注入新 env（详见 `docs/MCP-WORKBUDDY-SETUP.md`）。
+
+### V1.0-05 测试隔离修复（2026-09-07）
+
+- **真实缺陷**：`backend/tests/test_tenant.py` / `test_rbac.py` 原实现对
+  `database.engine`（真实 `bid_platform.db`）执行 `Base.metadata.drop_all(bind=engine)`
+  —— **跑一次完整回归就把真实库清空**。这解释了历史现象「真实 db 一直是 0 表」。
+- **修复**：两文件全部改用独立临时 SQLite `:memory:` + `StaticPool`（强制单连接
+  共享，否则 FastAPI 端点用新连接查不到 seed 数据），API 测试经
+  `app.dependency_overrides[get_db]` 指向临时库，绝不触碰真实引擎。
+- **新增红线** `backend/tests/test_test_isolation.py`：
+  静态扫描（测试不得把真实 engine 绑到 create_all/drop_all、不得 import 真实
+  engine）+ 运行期断言（回归结束后真实库必须仍有表）。
+- **新基线**：严格模式 `-W error` **515 passed**（511 + 4 修复项）；compileall exit 0。
+- **真实验证复核**：真实库重新 seed 后 52 表 / 6 项目 / 3 用户；MCP launcher
+  通道 initialize → tools/list(9) → get_task_package → submit_result(真实回写)
+  全链路 OK，负向（无 token / token 通道）均 -32001。
+- 提交：`99d805d fix: prevent tests from wiping the real bid_platform.db (V1.0-05)`
