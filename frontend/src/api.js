@@ -163,4 +163,5 @@ export const api = {
   humanReviewJob: (jobId, decision, reviewedBy) =>
     request(`/api/jobs/${jobId}/review`, body({ tenant_id: 1, decision, reviewed_by: reviewedBy })),
   listJobReviews: (jobId, tenantId = 1) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
+  listJobs: (tenantId = 1, status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
 }
