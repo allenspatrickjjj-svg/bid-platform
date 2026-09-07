@@ -180,8 +180,16 @@ def set_job_result(db: Session, job_id: int, result: dict) -> AIJob:
     if job.status not in (COMPLETED, AWAITING_REVIEW):
         raise JobResultError(
             f"只能在 completed / awaiting_review 状态写入结果，当前: {job.status}")
-    job.result_json = json.dumps(result, ensure_ascii=False)
-    db.commit()
+    # 【V1.0-05 修复】外部 AI（如 WorkBuddy）经 MCP 传入的 result 可能含
+    # 非 ASCII / surrogate 字符，ensure_ascii=False 在写库时对 surrogate 报
+    # "surrogates not allowed"。统一 ensure_ascii=True：非 ASCII 全部转义为
+    # \uXXXX 存储（语义不变，json.loads 读取时天然还原），绝不触发编码错误。
+    try:
+        job.result_json = json.dumps(result, ensure_ascii=True)
+        db.commit()
+    except Exception:
+        db.rollback()  # flush 失败后回滚会话，避免脏事务连锁（可安全重试）
+        raise
     db.refresh(job)
     return job
 
