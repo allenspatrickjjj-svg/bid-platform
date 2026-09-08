@@ -41,12 +41,32 @@ app = FastAPI(
     default_response_class=SafeJSONResponse,
 )
 
+# CORS（TD-02 安全加固）：前端由本服务单端口同源托管（frontend/dist），生产
+# 不需要跨域通配。来源完全由环境驱动：
+#   - CORS_ORIGINS 显式设置（逗号分隔）时，使用该白名单（可安全携带凭证）；
+#   - 未设置且生产环境（APP_ENV=prod）：不放行任何跨域来源（同源前端不受影响）；
+#   - 未设置且开发环境：仅放行本机 Vite/HMR 常用端口，便于前后端分离调试。
+def _cors_origins() -> list[str]:
+    explicit = os.getenv("CORS_ORIGINS", "").strip()
+    if explicit:
+        return [o.strip() for o in explicit.split(",") if o.strip()]
+    if os.getenv("APP_ENV", "dev").lower() in ("prod", "production"):
+        return []
+    return [
+        "http://localhost:18080", "http://127.0.0.1:18080",
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:3000", "http://127.0.0.1:3000",
+    ]
+
+
+_cors_allowed = _cors_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # 白名单为空时同源访问照常工作，只是不发任何跨域许可（生产默认）。
+    allow_origins=_cors_allowed,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）

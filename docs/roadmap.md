@@ -104,8 +104,8 @@
 
 | 任务 | 内容 | 优先级 |
 | --- | --- | --- |
-| 4.1 | CORS 收紧：`allow_origins=["*"]` → 白名单 | **P0** |
-| 4.2 | 默认密码治理：首次登录强制改密 / 启动告警 | **P0** |
+| 4.1 | CORS 收紧：`allow_origins=["*"]` → 白名单 | **P0** | ✅ V1.0-33（环境驱动白名单，prod 默认同源） |
+| 4.2 | 默认密码治理：首次登录强制改密 / 启动告警 | **P0** | ◑ V1.0-33 已做 env 注入+随机口令+演示账号不建；**首登强制改密仍待做** |
 | 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 |
 | 4.4 | Registry 只存 `api_key_ref`，不落明文 | P1 |
 | 4.5 | Token 过期与刷新机制 | P2 |
@@ -269,15 +269,15 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 已知技术债
 
-| 编号 | 债务 | 关联 Phase |
-| --- | --- | --- |
-| TD-01 | `llm.py` OpenAI 协议硬绑定（3 处） | Phase 1 |
-| TD-02 | CORS `*` + `allow_credentials=True` | Phase 4 |
-| TD-03 | 默认弱口令 `123456` 自动写入 | Phase 4 |
-| TD-04 | 无 DB 迁移工具，靠 `ensure_columns()` 手工 ALTER | Phase 5 |
-| TD-05 | 依赖全部未锁版本 | Phase 4 |
-| TD-06 | 无测试框架 | Phase 11 |
-| TD-07 | 临时文件 `_smoke.py` / `_fake_llm_server.py` 已入库 | Phase 0 之后清理 |
-| TD-08 | 无远程仓库，代码仅存本地 | Phase 12 |
-| TD-09 | 无容器化，环境不可复现 | Phase 6 |
-| TD-10 | 无结构化日志与监控 | Phase 11 |
+| 编号 | 债务 | 关联 Phase | 状态 |
+| --- | --- | --- | --- |
+| TD-01 | `llm.py` OpenAI 协议硬绑定（3 处） | Phase 1 | 已由 Provider Adapter Runtime 消解 |
+| TD-02 | CORS `*` + `allow_credentials=True` | Phase 4 | ✅ V1.0-33 已清（环境驱动白名单，prod 默认同源） |
+| TD-03 | 默认弱口令 `123456` 自动写入 | Phase 4 | ✅ V1.0-33 已清（prod 仅建 admin + `ADMIN_PASSWORD`/随机兜底，演示账号不建） |
+| TD-04 | 无 DB 迁移工具，靠 `ensure_columns()` 手工 ALTER | Phase 5 | ✅ V1.0-31 已清（Alembic 52 表 baseline + 状态机） |
+| TD-05 | 依赖全部未锁版本 | Phase 4 | ✅ V1.0-33 已清（`requirements.lock` 精确锁定，镜像用锁安装） |
+| TD-06 | 无测试框架 | Phase 11 | ✅ 已建（pytest，588 全过） |
+| TD-07 | 临时文件 `_smoke.py` / `_fake_llm_server.py` 已入库 | Phase 0 之后清理 | ⬜ 待清理 |
+| TD-08 | 无远程仓库，代码仅存本地 | Phase 12 | ✅ V1.0-30 已清（GitHub 私有仓 + Actions） |
+| TD-09 | 无容器化，环境不可复现 | Phase 6 | ✅ 已清（多阶段全栈镜像 + compose，V1.0-33 前端入镜像） |
+| TD-10 | 无结构化日志与监控 | Phase 11 | ◑ 部分（Observability trace/audit + /api/ops 已建） |

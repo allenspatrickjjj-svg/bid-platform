@@ -1,43 +1,61 @@
-# TASK-027 / V1.0-31 — docker-compose
-# 默认（SQLite，零依赖）：docker compose up
-# PostgreSQL（Alembic 迁移）：docker compose --profile pg up
-#   pg profile 会额外启动 postgres:16；后端启动时 init_db() 自动 alembic upgrade head。
-#   此时需给后端注入 DATABASE_URL 指向 postgres 服务：
-#     DATABASE_URL=postgresql://bid:bid@postgres:5432/bid docker compose --profile pg up
+# 投标作战管控大数据一张图平台 —— 本地一键部署（compose）
+#
+# 默认（SQLite，零外部依赖，数据持久化到卷 appdata）：
+#   docker compose up -d            # 构建并后台启动，浏览器访问 http://localhost:8000
+#
+# PostgreSQL（V1.0-31，Alembic 自动迁移）：
+#   POSTGRES_PASSWORD=强密码 \
+#   DATABASE_URL=postgresql://bid:强密码@postgres:5432/bid \
+#   docker compose --profile pg up -d --build
+#
+# 首次部署建议注入 ADMIN_PASSWORD（否则见启动日志中一次性生成的管理员口令）。
 # Redis / Worker 为 roadmap 方向，默认不启用。
 version: "3.9"
 
 services:
   backend:
     build: .
+    image: bid-platform:local
     ports:
       - "8000:8000"
+    restart: unless-stopped
     depends_on:
-      # required:false —— 默认（无 pg profile）不启动 postgres；启用 pg 时
-      # 后端等 postgres 健康后再启动（init_db 跑迁移前库已就绪）。
+      # required:false：默认（无 pg profile）不启动 postgres；启用 pg 时
+      # 后端等 postgres 健康后再启动（init_db 跑 Alembic 迁移前库已就绪）。
       postgres:
         condition: service_healthy
         required: false
     environment:
       APP_ENV: prod
-      # 默认留空 -> SQLite 零配置；pg profile 下由调用方注入 PG 连接串。
-      DATABASE_URL: ${DATABASE_URL:-}
+      # 默认 SQLite 落到持久化卷 /data；pg profile 下由调用方注入 PG 连接串覆盖。
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/bid_platform.db}
+      # 安全配置（本地部署可留空 SECRET_KEY；session token 为不透明随机串、不依赖它签名）
       SECRET_KEY: ${SECRET_KEY:-}
+      # 跨域白名单：同源前端（本服务 8000 端口）无需配置；仅在前后端分离部署时设置，
+      # 逗号分隔，如 CORS_ORIGINS=http://localhost:5173,https://ops.example.com
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # 管理员口令：注入后首次启动用它创建 admin；未注入则生成随机口令并在日志打印一次。
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      # SQLite 数据库 + 本地上传/备份等持久化数据（容器重建不丢）
+      - appdata:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 10s
       timeout: 5s
       retries: 6
+      start_period: 15s
 
   # ---- PostgreSQL（V1.0-31）：仅 `--profile pg` 时启动 ----
   postgres:
     image: postgres:16
     profiles: ["pg"]
+    restart: unless-stopped
     environment:
       POSTGRES_DB: bid
       POSTGRES_USER: bid
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bid}
-      # 容器内本地免密（trust），便于本地/CI 联调；生产务必用强密码 + 网络隔离。
+      # 本地/CI 联调可设 trust 免密；默认 scram-sha-256（生产强密码）。
       POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_HOST_AUTH_METHOD:-scram-sha-256}
     ports:
       - "5432:5432"
@@ -61,4 +79,5 @@ services:
   #     - redis
 
 volumes:
+  appdata:
   pgdata:

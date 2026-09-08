@@ -1,4 +1,8 @@
 """种子数据：一个重点示范项目（含完整业务数据）+ 若干历史项目 + 默认演示账号。"""
+import os
+import secrets
+
+from config import get_settings
 from database import SessionLocal, init_db
 from models import (
     Project, ScoreItem, Product, ProductSpec, BidTask,
@@ -156,12 +160,59 @@ DEFAULT_USERS = [
     {"username": "member", "name": "李娜", "role": "member", "title": "商务专员"},
 ]
 
+DEMO_PASSWORD = "123456"
+
+
+def _resolve_admin_password() -> tuple[str, bool]:
+    """生产环境解析管理员初始口令。
+
+    返回 (password, generated)：
+      - 设置了 ADMIN_PASSWORD 环境变量 → 使用该口令（generated=False）；
+      - 未设置 → 生成一次性随机口令（generated=True），调用方负责在启动日志打印一次。
+    """
+    injected = os.getenv("ADMIN_PASSWORD", "").strip()
+    if injected:
+        return injected, False
+    return secrets.token_urlsafe(16), True
+
 
 def ensure_default_users():
-    """检查并补充默认演示账号（admin/manager/member），密码统一为 123456。
-    与业务 seed() 解耦，即使已有数据的库也能获得默认账号。"""
+    """按运行环境装配启动账号。
+
+    - 开发/演示（APP_ENV 非 prod）：补齐 admin/manager/member 三个演示账号，
+      统一口令 123456（测试与本地演示依赖此行为，勿改）。
+    - 生产（APP_ENV=prod）：只确保 admin 存在，绝不创建 manager/member 演示账号；
+      其初始口令来自 ADMIN_PASSWORD 环境变量，未注入则生成随机口令并在日志打印一次。
+    与业务 seed() 解耦，即使已有数据的库也能获得启动账号。
+    """
     db = SessionLocal()
     try:
+        if get_settings().is_production:
+            admin_meta = DEFAULT_USERS[0]
+            if not db.query(User).filter(User.username == "admin").first():
+                password, generated = _resolve_admin_password()
+                db.add(User(
+                    username=admin_meta["username"],
+                    name=admin_meta["name"],
+                    role=admin_meta["role"],
+                    title=admin_meta["title"],
+                    password_hash=hash_password(password),
+                ))
+                db.commit()
+                if generated:
+                    # 仅此一次（账号首次创建）打印；重启不会重复。
+                    print("=" * 64)
+                    print("[安全] 生产环境未设置 ADMIN_PASSWORD，已为 admin 生成一次性口令：")
+                    print(f"      用户名: admin")
+                    print(f"      初始口令: {password}")
+                    print("      请立即记录并用该口令登录、随后修改；本口令不会再次显示。")
+                    print("      下次部署建议通过环境变量 ADMIN_PASSWORD 注入。")
+                    print("=" * 64)
+                else:
+                    print("[安全] 生产环境：已用注入的 ADMIN_PASSWORD 创建 admin 账号。")
+            return
+
+        # —— 开发 / 演示：保持三个演示账号、统一演示口令（测试基线依赖）——
         for u in DEFAULT_USERS:
             existing = db.query(User).filter(User.username == u["username"]).first()
             if existing:
@@ -171,7 +222,7 @@ def ensure_default_users():
                 name=u["name"],
                 role=u["role"],
                 title=u["title"],
-                password_hash=hash_password("123456"),
+                password_hash=hash_password(DEMO_PASSWORD),
             ))
         db.commit()
         if db.query(User).count() == len(DEFAULT_USERS):
