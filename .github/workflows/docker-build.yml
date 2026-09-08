@@ -1,0 +1,66 @@
+# 投标作战管控大数据一张图平台 — Docker 镜像构建验证 CI
+#
+# 触发：push 到 master、或任意 Pull Request。
+# 范围（V1.0-CI）：仅验证镜像【可构建】且【可启动】。
+#   - 不推送镜像到任何 Registry（push: false）；
+#   - 不部署、不发布；
+#   - 不注入任何密钥：packages/config/*.json 只含 `api_key_ref: env:...` 引用，
+#     构建与启动均不调用外部 AI，故 CI 无需 STARSEA_API_KEY 等真实凭据。
+#
+# 为什么除了 build 还要冒烟起容器：V1.0-20 曾出现 .dockerignore 误排
+# __init__.py 导致「镜像构建成功、运行时 ImportError」的静默故障。
+# 纯 `docker build` 拦不住这类回归，必须真正把容器跑起来、打通 /api/health。
+name: docker-build
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (build only, no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          # load:true 让构建产物进入本地 docker 镜像库，供下一步 docker run 冒烟。
+          load: true
+          tags: bid-platform-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test — container starts and /api/health returns 200
+        run: |
+          set -euo pipefail
+          # BID_SKIP_DEMO=1：跳过飞轮示范数据播种，加快启动、避免无关写库。
+          # 容器内默认 SQLite 零依赖；不注入任何真实密钥。
+          docker run -d --name bid-ci -p 8000:8000 -e BID_SKIP_DEMO=1 bid-platform-api:ci
+
+          # 轮询健康检查（最多约 60s）。/api/health 为免鉴权端点，
+          # 校验 DB 连通性 + 配置装配（含 packages/config Provider/Model 加载）。
+          ok=0
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health || true)
+            echo "health attempt ${i}: HTTP ${code}"
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            sleep 2
+          done
+
+          echo "----- container logs (tail) -----"
+          docker logs bid-ci 2>&1 | tail -30 || true
+
+          if [ "$ok" != "1" ]; then
+            echo "::error::/api/health 未在超时内返回 200，镜像构建成功但运行时不可用"
+            exit 1
+          fi
+          echo "Smoke test PASSED: image builds and /api/health = 200"

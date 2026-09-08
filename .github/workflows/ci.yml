@@ -40,17 +40,5 @@ jobs:
         working-directory: backend
         run: python -m compileall .
 
-  # 每次提交/PR 校验镜像可构建（防止 .dockerignore 误排包文件导致
-  # "build 成功但镜像不可用"的静默故障回归）。
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          tags: bid-platform-api:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+  # 镜像构建 + 容器启动冒烟（/api/health=200）已拆到独立 workflow：
+  # .github/workflows/docker-build.yml（单一入口，避免重复触发）。
