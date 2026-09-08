@@ -308,6 +308,8 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-23** | **飞轮复盘→知识回流 REST（`routers/flywheel.py`）**：`POST /flywheel/run`（编排 Ops/Review/Simulation，**不沉淀**）、`POST /tenders/{id}/deposit-knowledge`（须显式 `confirmed=true`，缺省/false 一律 400，Knowledge Gate）、`GET /knowledge/bases`（含文档/复盘计数）、`GET /knowledge/bases/{id}/documents`（跨租户 404） | **完成（8 项测试 + 回归 564 + 真实 HTTP）** |
 | **V1.0-24** | **飞轮复盘回流前端页 `/retrospective`**：KPI（在库招标/经验库/复盘文档/知识库）+ 每招标「飞轮编排」与「人工确认并沉淀」+ 经验库复盘文档列表；内联标注 Knowledge Gate（编排不沉淀、人工确认才回流） | **完成（vite build 65 modules + 真实浏览器）** |
 | **V1.0-25** | **修复孤立代理字符导致接口 500**：外部 AI/历史 job 结果含 lone surrogate（U+D800-DFFF），FastAPI 默认 JSONResponse UTF-8 编码抛 `UnicodeEncodeError`，`GET /jobs` 500、AI 确收页取不到数据。新增 `safe_json.SafeJSONResponse`（正常路径与默认零差异，仅编码失败时递归替换 U+FFFD 重试），设为 FastAPI 默认响应类全局生效。**真实验证 `/jobs` 500→200（8 jobs）** | **完成（2 项测试 + 回归 566 + 真实 HTTP）** |
+| **V1.0-26** | **复盘页 CDP 点击级全链路 E2E（验证型，无代码改动）**：CDP 驱动真实 headless Chrome 在 `/retrospective` 上点「飞轮编排」（计数不变=不沉淀）→「人工确认并沉淀」（自动过 confirm 弹窗，复盘文档 4→5，经验库新增 flywheel-retrospective 文档）。Knowledge Gate 三重印证：UI 计数不变、API 无 confirmed→400、跨租户→404。编排真实执行（ops completed/job12、逐阶段 step_results）。脚本 `_retro_click.mjs`（调试端口 9878 避开保留段） | **完成（真实浏览器点击 PASS；无 commit）** |
+| **V1.0-27** | **飞轮编排自动挂接方案，打通 Ops→评审→仿真产物链**：复盘页只传 `tender_id`，而编排阶段2/3 硬性 gate 在 `solution_id 非 None`，导致 UI 路径 review/simulation 恒 None。`run()` 在 `solution_id` 缺省时自动解析该招标最新方案（同租户/同招标/max id）：有方案→Ops+评审+仿真全跑返回真实 id；无方案→退化为仅 Ops（None，零回归）；显式 solution_id 优先。评审/仿真仍为确定性 10 维规则检查（无额外 LLM 成本），Knowledge Gate 不变。**真实 HTTP：只传 tender_id 时招标1 返回 solution_id=2/review=6/sim=6；招标2 无方案全 None 但 ops 仍 completed。前端零改动**（toast 本就渲染 review/sim id） | **完成（3 项测试 + 回归 569 + 真实 HTTP，commit `db8ac0f`）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
