@@ -301,6 +301,7 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-16** | **可观测性前端页（`/observability`）：KPI（调用数/Token/成本/成功失败/平均延迟）+ 三维分组 + Trace 明细表 + 审计日志 + 过滤器，真实消费 V1.0-15 REST** | **完成（vite build 64 modules + 真实 HTTP E2E）** |
 | **V1.0-17** | **真实浏览器验证（Chrome 152 headless + CDP）与登录跳转缺陷修复**：11/11 路由真实渲染并加载实时数据；修复「登录成功但界面停留登录页需手动刷新」（authState 仅挂载时校验一次） | **完成（真实浏览器 E2E 通过）** |
 | **V1.0-18** | **容器配置路径缺陷修复 + 镜像分发补齐**：`ai/config_loader` 固定 `parents[2]` 在容器 `/app` 布局下必然缺失 packages/config（AI 装配失败）；改为 环境变量 `BID_CONFIG_DIR` + 向上查找；Dockerfile 补 `COPY packages/`、新增 `.dockerignore` | **完成（3 项新测试 + 容器布局模拟验证）** |
+| **V1.0-19** | **生产化缺口修复：DATABASE_URL 真实生效 + CI 严格步骤修正**：`database.py` 原硬编码 SQLite，docker-compose 宣称的 DATABASE_URL 注入实际不被采纳；改为环境变量优先（未设保持 SQLite 零配置）；CI `-W error` 补第三方基线告警过滤 | **完成（2 项新测试 + CI 三步本地实测 exit=0）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 

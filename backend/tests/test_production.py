@@ -107,3 +107,52 @@ class TestBoundary:
         src = inspect.getsource(database)
         # database.py 未硬编码 PostgreSQL（保留 SQLite 连接）
         assert "sqlite:///" in src or "sqlite" in src
+
+
+# =====================================================================
+# 数据库切换（V1.0-19）
+# =====================================================================
+
+class TestDatabaseUrlSwitch:
+    """DATABASE_URL 必须被 database.py 真实采纳（docker-compose 生产切换路径）。
+
+    用子进程隔离验证：engine 在 import 时创建，reload 会污染测试会话。
+    """
+
+    @staticmethod
+    def _run(code, env_extra=None):
+        import os
+        import subprocess
+        import sys
+        import database as db_mod
+
+        # database.py 所在目录即 backend/（只需一层 dirname）
+        backend_dir = os.path.dirname(os.path.abspath(db_mod.__file__))
+        env = dict(os.environ)
+        env.pop("DATABASE_URL", None)
+        if env_extra:
+            env.update(env_extra)
+        return subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True, text=True, env=env, cwd=backend_dir,
+        )
+
+    def test_default_is_sqlite(self):
+        r = self._run("import database; print(database.engine.url)")
+        assert r.returncode == 0, r.stderr
+        assert str(r.stdout).strip().startswith("sqlite:///")
+        assert "bid_platform.db" in r.stdout
+
+    def test_database_url_env_is_honored(self, tmp_path):
+        target = tmp_path / "external.db"
+        url = "sqlite:///" + target.as_posix()
+        code = (
+            "import database;"
+            "from sqlalchemy import text;"
+            "print(database.engine.url);"
+            "print(database.engine.connect().execute(text('select 1')).scalar())"
+        )
+        r = self._run(code, {"DATABASE_URL": url})
+        assert r.returncode == 0, r.stderr
+        assert target.name in r.stdout, r.stdout
+        assert r.stdout.strip().endswith("1")   # 连通性

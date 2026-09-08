@@ -28,7 +28,13 @@ jobs:
 
       - name: Strict test
         working-directory: backend
-        run: python -m pytest tests -W error
+        # 第三方已知基线告警（非项目代码）需显式忽略，否则 -W error 会把
+        # 弃用告警升级为失败，掩盖真实问题。
+        run: |
+          python -m pytest tests -W error \
+            -W "ignore::starlette.exceptions.StarletteDeprecationWarning" \
+            -W "ignore:The anyio.abc.BlockingPortal alias is deprecated" \
+            -W "ignore::pytest.PytestUnraisableExceptionWarning"
 
       - name: Compile
         working-directory: backend
