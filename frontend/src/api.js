@@ -191,4 +191,14 @@ export const api = {
     const qs = q.toString()
     return request(`/api/tenants/${tenantId}/audits${qs ? `?${qs}` : ''}`)
   },
+
+  // V1.0-23 飞轮复盘 → 知识回流
+  runFlywheel: (tenantId, tenderId, extra = {}) =>
+    request(`/api/tenants/${tenantId}/flywheel/run`, body({ tenant_id: tenantId, tender_id: tenderId, ...extra })),
+  depositKnowledge: (tenantId, tenderId, extra = {}) =>
+    request(`/api/tenants/${tenantId}/tenders/${tenderId}/deposit-knowledge`,
+      body({ tenant_id: tenantId, confirmed: true, ...extra })),
+  listKnowledgeBases: (tenantId = 1) => request(`/api/tenants/${tenantId}/knowledge/bases`),
+  listKbDocuments: (kbId, tenantId = 1) =>
+    request(`/api/tenants/${tenantId}/knowledge/bases/${kbId}/documents`),
 }
