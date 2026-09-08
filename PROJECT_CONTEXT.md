@@ -303,6 +303,7 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-18** | **容器配置路径缺陷修复 + 镜像分发补齐**：`ai/config_loader` 固定 `parents[2]` 在容器 `/app` 布局下必然缺失 packages/config（AI 装配失败）；改为 环境变量 `BID_CONFIG_DIR` + 向上查找；Dockerfile 补 `COPY packages/`、新增 `.dockerignore` | **完成（3 项新测试 + 容器布局模拟验证）** |
 | **V1.0-19** | **生产化缺口修复：DATABASE_URL 真实生效 + CI 严格步骤修正**：`database.py` 原硬编码 SQLite，docker-compose 宣称的 DATABASE_URL 注入实际不被采纳；改为环境变量优先（未设保持 SQLite 零配置）；CI `-W error` 补第三方基线告警过滤 | **完成（2 项新测试 + CI 三步本地实测 exit=0）** |
 | **V1.0-20** | **Docker 镜像运行时修复 + PostgreSQL 驱动分发**：`.dockerignore` 的 `**/_*` 误排所有 `__init__.py`（build 成功但运行时 ImportError）；修正排除规则并加防护测试；`requirements.txt` 补 `psycopg2-binary`（否则 DATABASE_URL=postgresql:// 在全新安装 import 即失败）。**真实镜像+容器+PG 联调**：health 200、零宿主机挂载、11 provider/13 model 装载、容器内 DATABASE_URL→PG 生效、52 张表、未登录 401 | **完成（2 项防回归测试 + 回归 552）** |
+| **V1.0-21** | **Ops 运维 REST（admin 门禁）**：`backup_snapshot()`/`monitoring_metrics()` 服务层补 HTTP 面（`routers/ops.py`）—— `GET /api/ops/status`（健康）、`GET /api/ops/metrics`（监控指标）、`POST /api/ops/backup`（备份快照）；仅 admin（member 403 / 未登录 401） | **完成（4 项测试 + 回归 556 + 真实 HTTP）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
