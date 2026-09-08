@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from auth import get_current_user
 from database import Base, SessionLocal, engine, ensure_columns
+from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel
 from routers import auth as auth_router
 from seed import ensure_default_users
@@ -33,6 +34,7 @@ app = FastAPI(
     title="投标作战管控大数据一张图平台",
     version="1.0.0",
     description="企业级投标全过程智能作战与数据资产平台 · AI 定位：企业投标智能中枢",
+    default_response_class=SafeJSONResponse,
 )
 
 app.add_middleware(
