@@ -1,0 +1,170 @@
+"""TASK-025 — 投标作战飞轮 / 复盘知识回流 HTTP 面（V1.0-23）。
+
+服务层 flywheel.py 此前只有编排能力、无 REST 访问面。本路由补齐：
+
+    POST /api/tenants/{tenant_id}/flywheel/run
+        执行一次飞轮编排（Ops Loop → AI Review → Score Simulation）。
+        注意：run() 【不沉淀知识】——知识沉淀只能在人工 Accept 之后，
+        由 deposit 端点显式触发（Knowledge Gate）。
+
+    POST /api/tenants/{tenant_id}/tenders/{tender_id}/deposit-knowledge
+        复盘 → 知识回流（写入 RAG 投标经验库）。
+        【Knowledge Gate】请求体必须显式 confirmed=true（表示已人工 Accept）；
+        confirmed 缺省 / false 一律 400 拒绝，绝不提前沉淀。
+
+    GET  /api/tenants/{tenant_id}/knowledge/bases
+        列出租户知识库（含文档数）。
+    GET  /api/tenants/{tenant_id}/knowledge/bases/{kb_id}/documents
+        列出知识库内复盘文档（跨租户 / 非本租户库 → 404）。
+
+红线：
+- 全部按路径 tenant_id 隔离，跨租户默认 404（不暴露存在性）。
+- 知识沉淀走 RAG，不在本层直写库表。
+- 绝不提供 AI → Knowledge 的无人工确认捷径。
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from database import get_db, serialize
+from tenant import get_tenant
+from tender import get_tender, CrossTenantError
+import flywheel as fw_service
+from models import KnowledgeBase, KnowledgeDocument
+
+router = APIRouter(tags=["flywheel"])
+
+
+def _err(e: Exception) -> HTTPException:
+    if isinstance(e, CrossTenantError):
+        return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    # 领域内的“找不到”统一 404，不区分存在性
+    if e.__class__.__name__ in ("NotFoundError", "TenderNotFound",
+                                "TenantNotFound", "SolutionNotFound"):
+        return HTTPException(status_code=404, detail=str(e))
+    msg = str(e)
+    if "不存在" in msg or "不属于" in msg:
+        return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    if e.__class__.__name__ in ("FlywheelError", "ValueError",
+                                "ResultNotReadyError", "DecisionError"):
+        return HTTPException(status_code=400, detail=msg)
+    return HTTPException(status_code=500, detail=msg)
+
+
+# ----------------------------------------------------------------------
+# 飞轮编排
+# ----------------------------------------------------------------------
+@router.post("/api/tenants/{tenant_id}/flywheel/run")
+def run_flywheel(
+    tenant_id: int,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+):
+    """执行一次飞轮编排（阶段 1~3）。
+
+    body: {tender_id, project_id?, solution_id?}
+    返回各阶段产物 id（ops_loop / review_id / simulation_id）。
+    【不沉淀知识】——knowledge_document_ids 恒为空，沉淀走 deposit 端点。
+    """
+    tender_id = payload.get("tender_id")
+    if not tender_id:
+        raise HTTPException(status_code=400, detail="tender_id 必填")
+    try:
+        fw = fw_service.build_flywheel()
+        result = fw.run(
+            db, tenant_id, int(tender_id),
+            project_id=payload.get("project_id"),
+            solution_id=payload.get("solution_id"),
+        )
+        return result
+    except Exception as e:  # noqa: BLE001 — 统一映射
+        raise _err(e)
+
+
+# ----------------------------------------------------------------------
+# 复盘 → 知识回流（Knowledge Gate）
+# ----------------------------------------------------------------------
+@router.post("/api/tenants/{tenant_id}/tenders/{tender_id}/deposit-knowledge")
+def deposit_knowledge(
+    tenant_id: int,
+    tender_id: int,
+    payload: dict = Body(default={}),
+    db: Session = Depends(get_db),
+):
+    """把复盘经验沉淀到企业投标经验库（RAG）。
+
+    【Knowledge Gate】body 必须显式 {"confirmed": true}，表示该结果已经过
+    人工 Accept。confirmed 缺省或为 false → 400，绝不提前沉淀。
+    可选：project_id / review_id / simulation_id（用于复盘内容组装）。
+    """
+    confirmed = bool(payload.get("confirmed", False))
+    if not confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="知识沉淀必须在人工 Accept 之后：请求体需显式 confirmed=true",
+        )
+    try:
+        # 租户 / 招标归属校验（跨租户 404）
+        get_tenant(db, tenant_id)
+        t = get_tender(db, tender_id)
+        if t.tenant_id != tenant_id:
+            raise CrossTenantError("招标不属于该租户")
+
+        fw = fw_service.build_flywheel()
+        doc_ids = fw.deposit_knowledge(
+            db, tenant_id, tender_id,
+            project_id=payload.get("project_id"),
+            review_id=payload.get("review_id"),
+            simulation_id=payload.get("simulation_id"),
+            confirmed=True,
+        )
+        return {
+            "tender_id": tender_id,
+            "knowledge_document_ids": doc_ids,
+            "deposited": len(doc_ids) > 0,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+# ----------------------------------------------------------------------
+# 知识库 / 复盘文档读取
+# ----------------------------------------------------------------------
+@router.get("/api/tenants/{tenant_id}/knowledge/bases")
+def list_knowledge_bases(tenant_id: int, db: Session = Depends(get_db)):
+    """列出租户知识库（含文档数与来源分布）。"""
+    try:
+        get_tenant(db, tenant_id)
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+    bases = (db.query(KnowledgeBase)
+             .filter(KnowledgeBase.tenant_id == tenant_id)
+             .order_by(KnowledgeBase.id).all())
+    out = []
+    for kb in bases:
+        docs = (db.query(KnowledgeDocument)
+                .filter(KnowledgeDocument.knowledge_base_id == kb.id).all())
+        item = serialize(kb)
+        item["document_count"] = len(docs)
+        item["retrospective_count"] = sum(
+            1 for d in docs if d.source == "flywheel-retrospective")
+        out.append(item)
+    return out
+
+
+@router.get("/api/tenants/{tenant_id}/knowledge/bases/{kb_id}/documents")
+def list_kb_documents(tenant_id: int, kb_id: int, db: Session = Depends(get_db)):
+    """列出知识库内文档（跨租户 / 非本租户库 → 404）。"""
+    kb = (db.query(KnowledgeBase)
+          .filter(KnowledgeBase.id == kb_id,
+                  KnowledgeBase.tenant_id == tenant_id).first())
+    if not kb:
+        raise HTTPException(status_code=404, detail="知识库不存在或无权访问")
+    docs = (db.query(KnowledgeDocument)
+            .filter(KnowledgeDocument.knowledge_base_id == kb_id,
+                    KnowledgeDocument.tenant_id == tenant_id)
+            .order_by(KnowledgeDocument.id.desc()).all())
+    return [serialize(d) for d in docs]
