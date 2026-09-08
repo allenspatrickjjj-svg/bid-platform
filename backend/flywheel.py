@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 from tender import get_tender, CrossTenantError
 from tenant import get_tenant
 import tender_ops as ops
+import solution as solution_service
 import review as review_service
 import simulation as sim_service
 import result_pipeline as rp
@@ -81,6 +82,12 @@ class TenderFlywheel:
         if t.tenant_id != tenant_id:
             raise CrossTenantError("招标不属于该租户")
 
+        # 未显式指定方案时，自动挂接该招标名下的最新方案：
+        # 复盘页/上层调用通常只给 tender_id；若该招标已有方案，则让编排完整
+        # 跑过 AI Review 与 Score Simulation；无方案时保持原行为（仅 Ops Loop）。
+        if solution_id is None:
+            solution_id = self._latest_solution_id(db, tenant_id, tender_id)
+
         # 阶段1: Tender Analysis → Strategy → Solution → AI Execution（TASK-018 Ops Loop）
         ops_result = self._run_ops_loop(db, tenant_id, tender_id, solution_id)
 
@@ -114,6 +121,20 @@ class TenderFlywheel:
     # ------------------------------------------------------------------
     # 阶段1：Ops Loop（复用 TASK-018）
     # ------------------------------------------------------------------
+
+    def _latest_solution_id(self, db: Session, tenant_id: int,
+                            tender_id: int) -> Optional[int]:
+        """解析该招标名下的最新方案 id（同租户、同招标，id 最大）。
+
+        无方案时返回 None，编排退化为仅 Ops Loop（评审/仿真无方案可挂，跳过）。
+        """
+        from models import Solution
+        sol = (db.query(Solution)
+               .filter(Solution.tenant_id == tenant_id,
+                       Solution.tender_id == tender_id)
+               .order_by(Solution.id.desc())
+               .first())
+        return sol.id if sol is not None else None
 
     def _run_ops_loop(self, db, tenant_id, tender_id, solution_id) -> dict:
         job_id = self._ops.create(db, tenant_id, tender_id,

@@ -70,6 +70,48 @@ class TestFlywheel:
         assert out["simulation_id"] is not None      # Score Simulation 已执行
         assert out["knowledge_document_ids"] == []   # run() 不沉淀（等待人工确认）
 
+    def test_run_auto_resolves_latest_solution_when_only_tender(self, db):
+        """复盘页只传 tender_id 时，自动挂接该招标最新方案 → 评审/仿真有产物。"""
+        t = _make_tenant(db)
+        tdr = tender_service.create_tender(db, t.id, "智慧城市招标")
+        sol_old = solution_service.create_solution(db, t.id, tdr.id, "旧方案")
+        sol_new = solution_service.create_solution(db, t.id, tdr.id, "最新方案")
+
+        fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
+        out = fw.run(db, t.id, tdr.id)   # 不传 solution_id
+
+        assert out["solution_id"] == sol_new.id       # 自动选 id 最大（最新）
+        assert out["review_id"] is not None           # AI Review 已执行
+        assert out["simulation_id"] is not None       # Score Simulation 已执行
+        assert out["knowledge_document_ids"] == []    # run() 不沉淀
+
+    def test_run_without_solution_skips_review_simulation(self, db):
+        """招标名下无方案时，编排退化为仅 Ops Loop（review/sim 为 None，不报错）。"""
+        t = _make_tenant(db)
+        tdr = tender_service.create_tender(db, t.id, "无方案招标")
+
+        fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
+        out = fw.run(db, t.id, tdr.id)   # 无方案、不传 solution_id
+
+        assert out["solution_id"] is None
+        assert out["review_id"] is None
+        assert out["simulation_id"] is None
+        assert out["ops_loop"]["status"] == "completed"   # Ops 仍真实执行
+        assert out["knowledge_document_ids"] == []
+
+    def test_run_explicit_solution_id_takes_precedence(self, db):
+        """显式传 solution_id 时优先使用该方案（不被自动解析覆盖）。"""
+        t = _make_tenant(db)
+        tdr = tender_service.create_tender(db, t.id, "招标")
+        sol_a = solution_service.create_solution(db, t.id, tdr.id, "方案A")
+        sol_b = solution_service.create_solution(db, t.id, tdr.id, "方案B")
+
+        fw = fw_service.TenderFlywheel(ops_loop=FakeOpsLoop())
+        out = fw.run(db, t.id, tdr.id, solution_id=sol_a.id)
+
+        assert out["solution_id"] == sol_a.id   # 显式指定 A，而非自动选 B
+        assert out["review_id"] is not None
+
     def test_no_knowledge_without_human_accept(self, db):
         """【Knowledge Gate】run() 未沉淀；未经确认 deposit 不沉淀。"""
         t = _make_tenant(db)
