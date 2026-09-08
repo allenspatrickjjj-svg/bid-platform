@@ -3,7 +3,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-05（TASK-027，roadmap 全部完成）
+> 最后更新：2026-09-08（V1.0-30，GitHub Actions docker-build CI 已在真实 runner 验收通过）
 
 ---
 
@@ -312,6 +312,7 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-27** | **飞轮编排自动挂接方案，打通 Ops→评审→仿真产物链**：复盘页只传 `tender_id`，而编排阶段2/3 硬性 gate 在 `solution_id 非 None`，导致 UI 路径 review/simulation 恒 None。`run()` 在 `solution_id` 缺省时自动解析该招标最新方案（同租户/同招标/max id）：有方案→Ops+评审+仿真全跑返回真实 id；无方案→退化为仅 Ops（None，零回归）；显式 solution_id 优先。评审/仿真仍为确定性 10 维规则检查（无额外 LLM 成本），Knowledge Gate 不变。**真实 HTTP：只传 tender_id 时招标1 返回 solution_id=2/review=6/sim=6；招标2 无方案全 None 但 ops 仍 completed。前端零改动**（toast 本就渲染 review/sim id） | **完成（3 项测试 + 回归 569 + 真实 HTTP，commit `db8ac0f`）** |
 | **V1.0-28** | **复盘页点击级印证「自动挂接方案」产物链（验证型，无代码改动）**：CDP headless Chrome（端口 9879）在 `/retrospective` 真实点击「飞轮编排」，toast 高频轮询捕获（toast 仅存活 2.6s，V1.0-26 脚本 sleep 5s 抓空的根因）→ 实时显示 **`飞轮编排完成：评审#8 · 模拟#8 · 未沉淀知识（待人工确认）`**，计数 5→5（Gate 守住）；确认沉淀后 toast `文档 #6`、计数 5→6、经验库出 flywheel-retrospective 文档。7/7 判定全绿。脚本 `_retro_chain.mjs`、报告 `_retro_chain_report.txt` | **完成（真实浏览器点击 PASS；无 commit）** |
 | **V1.0-29** | **飞轮评审/仿真富数据示范种子**：demo 方案 sol1/2 是空壳（无正文/无映射），评审只产占位 issue、仿真 expected_score=0。新增 `backend/demo_flywheel.py`（幂等 `ensure_flywheel_demo()`，接线 main 启动，`BID_SKIP_DEMO=1` 可关）：在 mcp-demo 租户造自包含示范招标（招标+6 要求+评分卡/5 权重评分项 current_score+方案 3 章 5 节真实正文+要求/评分项映射）。内容诚实不人为造高危：正文覆盖 5/6 要求名、独缺业绩要求 → 评审**恰 1 条 medium**（业绩未体现）；自主可控/售后两个低分评分项 → 仿真 **expected=15.0、区间[13,17]、2 失分项、2 提升建议**（分数可核对 Σmin(cur,max)×weight=15.0）。全部走服务层 + 租户隔离；核心为 `build_flywheel_demo(db)`，测试注入内存 SQLite 不碰真实库。**真实 HTTP（重启后）：招标3 启动自动出现，编排 review/sim 非空、评审 1 medium、仿真 15.0/2 失分** | **完成（3 项测试 + 回归 572 + 真实 HTTP，commit `7786a76`）** |
+| **V1.0-30** | **CI 生产化 — GitHub Actions docker-build 真实 runner 验收**：新增专用 `.github/workflows/docker-build.yml`（checkout@v4 → setup-buildx@v3 → build-push-action@v6，`push:false`/`load:true`/gha cache → **起容器轮询 `/api/health`=200 的运行时冒烟**，30×2s，失败打 logs 并 exit 1）；从 `ci.yml` 移除 V1.0-22 内嵌的重复 docker-build job（只 build 不 run，拦不住 .dockerignore 误排 `__init__.py` 那类「build 成功但镜像不可用」回归），镜像验证归一单一入口。push(master)/PR 触发；**零密钥**（packages/config 仅 `api_key_ref:env:`，build/启动不调外部 AI）。**本地真实复现**：docker build exit=0、容器 /api/health=200；**真实 GitHub Actions runner（ubuntu-latest）双 workflow 全绿**：CI（Python 全量回归）success、docker-build 全步骤 ✓（日志 `health attempt 2: HTTP 200` + `Smoke test PASSED`）。远程私有仓 `github.com/allenspatrickjjj-svg/bid-platform`，分支 master | **完成（真实 Actions RUNNER 验收 success，commit `fa832b8`）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
