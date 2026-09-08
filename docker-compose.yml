@@ -10,7 +10,7 @@
 #
 # 首次部署建议注入 ADMIN_PASSWORD（否则见启动日志中一次性生成的管理员口令）。
 # Redis / Worker 为 roadmap 方向，默认不启用。
-version: "3.9"
+# 注：不写顶层 version（Compose v2/独立 compose v5 已忽略该属性，写了会告警）。
 
 services:
   backend:
