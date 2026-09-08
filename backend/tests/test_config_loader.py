@@ -130,3 +130,93 @@ def test_routing_invalid_execution_mode_rejected(tmp_path):
     path = write_config(tmp_path, "routing.json", data)
     with pytest.raises(InvalidConfigurationError):
         load_routing(path)
+
+
+# ---------- 13. 配置目录解析（V1.0-18 容器布局修复） ----------
+
+def test_find_config_dir_container_layout(tmp_path):
+    """模拟容器布局：backend 拷到 /app，packages 在 /app/packages。
+
+    旧写法固定 parents[2] 会解析到 <sim>/packages/config（不存在）→
+    镜像内 AI Provider/Model 装配失败。修复后应命中 <sim>/app/packages/config。
+    """
+    from ai.config_loader import _find_config_dir
+
+    app = tmp_path / "app"
+    (app / "ai").mkdir(parents=True)
+    fake_module = app / "ai" / "config_loader.py"
+    fake_module.write_text("", encoding="utf-8")
+
+    cfg = app / "packages" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "providers.example.json").write_text("[]", encoding="utf-8")
+
+    resolved = _find_config_dir(fake_module.resolve())
+    assert resolved == cfg.resolve()
+
+    # 旧写法的解析结果必须确实不存在（证明缺陷真实存在）
+    assert not (fake_module.resolve().parents[2] / "packages" / "config").is_dir()
+
+
+def test_find_config_dir_repo_layout_unchanged():
+    """仓库布局（backend/ai/...）解析结果不变：仍指向 <repo>/packages/config。"""
+    from ai.config_loader import _default_config_dir
+
+    resolved = _default_config_dir()
+    assert resolved.is_dir()
+    assert (resolved / "providers.example.json").is_file()
+
+
+def test_default_config_dir_env_override(tmp_path, monkeypatch):
+    """生产部署可用 BID_CONFIG_DIR 显式指定配置目录。"""
+    from ai.config_loader import _default_config_dir
+
+    cfg = tmp_path / "custom-config"
+    cfg.mkdir()
+    monkeypatch.setenv("BID_CONFIG_DIR", str(cfg))
+    assert _default_config_dir() == cfg
+
+
+# ---------- 13. 配置目录解析（V1.0-18 容器布局修复） ----------
+
+def test_find_config_dir_container_layout(tmp_path):
+    """模拟容器布局：backend 拷到 /app，packages 在 /app/packages。
+
+    旧写法固定 parents[2] 会解析到 <sim>/packages/config（不存在）→
+    镜像内 AI Provider/Model 装配失败。修复后应命中 <sim>/app/packages/config。
+    """
+    from ai.config_loader import _find_config_dir
+
+    app = tmp_path / "app"
+    (app / "ai").mkdir(parents=True)
+    fake_module = app / "ai" / "config_loader.py"
+    fake_module.write_text("", encoding="utf-8")
+
+    cfg = app / "packages" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "providers.example.json").write_text("[]", encoding="utf-8")
+
+    resolved = _find_config_dir(fake_module.resolve())
+    assert resolved == cfg.resolve()
+
+    # 旧写法的解析结果必须确实不存在（证明缺陷真实存在）
+    assert not (fake_module.resolve().parents[2] / "packages" / "config").is_dir()
+
+
+def test_find_config_dir_repo_layout_unchanged():
+    """仓库布局（backend/ai/...）解析结果不变：仍指向 <repo>/packages/config。"""
+    from ai.config_loader import _default_config_dir
+
+    resolved = _default_config_dir()
+    assert resolved.is_dir()
+    assert (resolved / "providers.example.json").is_file()
+
+
+def test_default_config_dir_env_override(tmp_path, monkeypatch):
+    """生产部署可用 BID_CONFIG_DIR 显式指定配置目录。"""
+    from ai.config_loader import _default_config_dir
+
+    cfg = tmp_path / "custom-config"
+    cfg.mkdir()
+    monkeypatch.setenv("BID_CONFIG_DIR", str(cfg))
+    assert _default_config_dir() == cfg

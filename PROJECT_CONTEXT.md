@@ -299,6 +299,8 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-14** | **AI 任务与结果确收前端（Phase C）：列出 AI Job、Recommendation 预览、人工 accept/reject 生成 Final，补全 §22 用户闭环最后一环** | **完成（vite build 63 modules）** |
 | **V1.0-15** | **Observability REST（`routers/traces.py`）：AITrace 多维过滤（tenant/project/agent/provider/model/execution_mode/success）+ Cost·Token 聚合（trace_summary）+ AuditLog 查询；跨租户 404，输出无敏感字段** | **完成（6 项测试 + 全量 545）** |
 | **V1.0-16** | **可观测性前端页（`/observability`）：KPI（调用数/Token/成本/成功失败/平均延迟）+ 三维分组 + Trace 明细表 + 审计日志 + 过滤器，真实消费 V1.0-15 REST** | **完成（vite build 64 modules + 真实 HTTP E2E）** |
+| **V1.0-17** | **真实浏览器验证（Chrome 152 headless + CDP）与登录跳转缺陷修复**：11/11 路由真实渲染并加载实时数据；修复「登录成功但界面停留登录页需手动刷新」（authState 仅挂载时校验一次） | **完成（真实浏览器 E2E 通过）** |
+| **V1.0-18** | **容器配置路径缺陷修复 + 镜像分发补齐**：`ai/config_loader` 固定 `parents[2]` 在容器 `/app` 布局下必然缺失 packages/config（AI 装配失败）；改为 环境变量 `BID_CONFIG_DIR` + 向上查找；Dockerfile 补 `COPY packages/`、新增 `.dockerignore` | **完成（3 项新测试 + 容器布局模拟验证）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 

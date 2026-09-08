@@ -6,6 +6,11 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
+# AI Provider / Model / Routing 配置（packages/config）
+# 【V1.0-18】必须随镜像分发：backend/ai/config_loader.py 需要 packages/config，
+# 缺失会导致 AI Provider/Model 装配失败。容器内可用 BID_CONFIG_DIR 覆盖。
+COPY packages/ /app/packages/
+
 # 后端依赖
 COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt

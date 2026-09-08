@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -182,6 +183,34 @@ def register_models(registry: ModelRegistry, models: List[Model]) -> None:
         registry.register(model)
 
 
+def _find_config_dir(start: Path) -> Path:
+    """自 start 向上逐级查找 `packages/config`（可独立测试，便于覆盖容器布局）。"""
+    for parent in start.parents:
+        cand = parent / "packages" / "config"
+        if cand.is_dir():
+            return cand
+    return start.parents[2] / "packages" / "config"
+
+
+def _default_config_dir() -> Path:
+    """定位 packages/config 目录。
+
+    【V1.0-18】原实现固定用 `parents[2] / packages / config`，仅在
+    `<repo>/backend/ai/config_loader.py` 布局下成立。容器镜像把 backend 拷到
+    /app 后，parents[2] 变成 `/`，配置目录必然缺失 → AI Provider/Model 装配失败。
+
+    解析顺序（保持默认布局行为不变，仅新增容器/自定义场景能力）：
+      1. 环境变量 BID_CONFIG_DIR（生产部署显式指定）；
+      2. 自本文件向上逐级查找 `packages/config`（兼容 /app/ai/... 布局）；
+      3. 回退到原约定路径，让错误保持可预期。
+    """
+    env_dir = os.environ.get("BID_CONFIG_DIR")
+    if env_dir:
+        return Path(env_dir)
+    here = Path(__file__).resolve()
+    return _find_config_dir(here)
+
+
 def load_all(
     config_dir: Optional[Union[str, Path]] = None,
     providers_file: str = "providers.example.json",
@@ -194,8 +223,8 @@ def load_all(
     返回 (provider_registry, model_registry, routing_config)。
     """
     if config_dir is None:
-        # 默认：<repo>/packages/config（backend/ai/config_loader.py → 上两级）
-        config_dir = Path(__file__).resolve().parents[2] / "packages" / "config"
+        # 默认：<repo>/packages/config（兼容容器内 /app 布局，见 _default_config_dir）
+        config_dir = _default_config_dir()
     config_dir = Path(config_dir)
 
     provider_registry = ProviderRegistry()

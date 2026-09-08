@@ -1,0 +1,25 @@
+# 避免把开发期产物 / 依赖 / 密钥带入镜像
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.git
+**/.github
+**/.venv
+**/venv
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/.env
+**/.env.*
+**/*.log
+**/_*
+docs/
+frontend/
+.workbuddy/
+
+# 说明：packages/config/*.json 只含 `api_key_ref: env:...` 引用，不含密钥，
+# 需随镜像分发（或用 BID_CONFIG_DIR / 挂载覆盖），否则容器内无真实 Provider。
+# 但本地 .env 等变量文件绝不入镜像。
