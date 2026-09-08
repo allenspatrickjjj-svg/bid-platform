@@ -304,6 +304,10 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-19** | **生产化缺口修复：DATABASE_URL 真实生效 + CI 严格步骤修正**：`database.py` 原硬编码 SQLite，docker-compose 宣称的 DATABASE_URL 注入实际不被采纳；改为环境变量优先（未设保持 SQLite 零配置）；CI `-W error` 补第三方基线告警过滤 | **完成（2 项新测试 + CI 三步本地实测 exit=0）** |
 | **V1.0-20** | **Docker 镜像运行时修复 + PostgreSQL 驱动分发**：`.dockerignore` 的 `**/_*` 误排所有 `__init__.py`（build 成功但运行时 ImportError）；修正排除规则并加防护测试；`requirements.txt` 补 `psycopg2-binary`（否则 DATABASE_URL=postgresql:// 在全新安装 import 即失败）。**真实镜像+容器+PG 联调**：health 200、零宿主机挂载、11 provider/13 model 装载、容器内 DATABASE_URL→PG 生效、52 张表、未登录 401 | **完成（2 项防回归测试 + 回归 552）** |
 | **V1.0-21** | **Ops 运维 REST（admin 门禁）**：`backup_snapshot()`/`monitoring_metrics()` 服务层补 HTTP 面（`routers/ops.py`）—— `GET /api/ops/status`（健康）、`GET /api/ops/metrics`（监控指标）、`POST /api/ops/backup`（备份快照）；仅 admin（member 403 / 未登录 401） | **完成（4 项测试 + 回归 556 + 真实 HTTP）** |
+| **V1.0-22** | **CI 增 Docker 镜像构建 Job**：每次 push/PR 用 build-push-action（push:false）构建镜像，守住「build 成功但镜像运行时损坏」类回归（如 .dockerignore 误排 `__init__.py`） | **完成（CI 配置）** |
+| **V1.0-23** | **飞轮复盘→知识回流 REST（`routers/flywheel.py`）**：`POST /flywheel/run`（编排 Ops/Review/Simulation，**不沉淀**）、`POST /tenders/{id}/deposit-knowledge`（须显式 `confirmed=true`，缺省/false 一律 400，Knowledge Gate）、`GET /knowledge/bases`（含文档/复盘计数）、`GET /knowledge/bases/{id}/documents`（跨租户 404） | **完成（8 项测试 + 回归 564 + 真实 HTTP）** |
+| **V1.0-24** | **飞轮复盘回流前端页 `/retrospective`**：KPI（在库招标/经验库/复盘文档/知识库）+ 每招标「飞轮编排」与「人工确认并沉淀」+ 经验库复盘文档列表；内联标注 Knowledge Gate（编排不沉淀、人工确认才回流） | **完成（vite build 65 modules + 真实浏览器）** |
+| **V1.0-25** | **修复孤立代理字符导致接口 500**：外部 AI/历史 job 结果含 lone surrogate（U+D800-DFFF），FastAPI 默认 JSONResponse UTF-8 编码抛 `UnicodeEncodeError`，`GET /jobs` 500、AI 确收页取不到数据。新增 `safe_json.SafeJSONResponse`（正常路径与默认零差异，仅编码失败时递归替换 U+FFFD 重试），设为 FastAPI 默认响应类全局生效。**真实验证 `/jobs` 500→200（8 jobs）** | **完成（2 项测试 + 回归 566 + 真实 HTTP）** |
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）
 
