@@ -29,6 +29,14 @@ try:
     ensure_system_rbac(_rbac_db)
 finally:
     _rbac_db.close()
+# 飞轮评审/仿真示范数据（幂等；设置环境变量 BID_SKIP_DEMO=1 可关闭，便于生产）
+if os.environ.get("BID_SKIP_DEMO") not in ("1", "true", "True"):
+    try:
+        from demo_flywheel import ensure_flywheel_demo
+        ensure_flywheel_demo()
+    except Exception as _demo_err:  # noqa: BLE001
+        # 示范数据失败不应阻断服务启动
+        print(f"[startup] 飞轮示范数据初始化跳过：{_demo_err}")
 
 app = FastAPI(
     title="投标作战管控大数据一张图平台",
