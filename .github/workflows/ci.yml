@@ -51,6 +51,9 @@ jobs:
           POSTGRES_USER: bid
           POSTGRES_PASSWORD: bid
           POSTGRES_DB: bid
+          # CI 一次性临时库：容器内免密（trust），避免 scram 密码认证在
+          # localhost 上失败（与本地联调、RUNBOOK 一致）。生产勿用 trust。
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -59,7 +62,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://bid:bid@localhost:5432/bid
+      DATABASE_URL: postgresql://bid@localhost:5432/bid
     steps:
       - uses: actions/checkout@v4
 
