@@ -6,21 +6,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from auth import get_current_user
-from database import Base, SessionLocal, engine, ensure_columns
+from database import SessionLocal, init_db
 from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel
 from routers import auth as auth_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
 
-# 初始化数据库表（幂等）
-Base.metadata.create_all(bind=engine)
-# 补齐历史库缺失的新增列
-ensure_columns(engine, "bid_documents", {
-    "engine": "VARCHAR",
-    "content": "TEXT",
-    "parsed_json": "TEXT",
-})
+# 初始化数据库（Alembic 迁移状态机：全新库 upgrade / 旧库 stamp / 受管库 upgrade；
+# 幂等、不删数据。BID_AUTO_MIGRATE=0 可关闭并退回手动迁移。）
+_db_action = init_db()
+print(f"[startup] 数据库初始化：{_db_action}")
 # 创建默认演示账号（已有则跳过）
 ensure_default_users()
 # 初始化系统级 RBAC（platform_admin 角色 + 权限点，幂等）

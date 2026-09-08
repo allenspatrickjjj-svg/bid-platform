@@ -1,5 +1,5 @@
 """种子数据：一个重点示范项目（含完整业务数据）+ 若干历史项目 + 默认演示账号。"""
-from database import SessionLocal, Base, engine
+from database import SessionLocal, init_db
 from models import (
     Project, ScoreItem, Product, ProductSpec, BidTask,
     Inquiry, SchemeModule, CostQuote, BidResult, BidDocument,
@@ -12,7 +12,7 @@ STAGES = ["获取招标文件", "招标分析", "评审分析", "投标策略", 
 
 
 def seed():
-    Base.metadata.create_all(bind=engine)
+    init_db()
     db = SessionLocal()
 
     if db.query(Project).count() > 0:

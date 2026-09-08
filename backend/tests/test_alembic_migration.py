@@ -1,0 +1,179 @@
+"""V1.0-31 — Alembic 迁移落地与 init_db 状态机测试。
+
+覆盖：
+- baseline 迁移 upgrade head 建出全部 52 张业务表 + alembic_version；
+- downgrade base 清空、再 upgrade 重建（回滚路径真实成立）；
+- 迁移产物与 ORM metadata 零漂移（表集合 / 每表列集合一致）；
+- init_db() 状态机四分支：全新库 created / 旧库 stamped（不删数据）/
+  受管库 upgraded / BID_AUTO_MIGRATE=0 退回 skipped；
+- alembic.ini 不硬编码连接串（密钥红线）。
+
+隔离纪律：全部使用临时文件 SQLite（迁移经 NullPool 自建连接，内存库会丢表），
+绝不 ``from database import engine``、绝不触碰真实 bid_platform.db
+（遵循 tests/test_test_isolation.py 红线）。
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.pool import StaticPool
+
+from alembic import command
+from alembic.config import Config
+
+import database
+from database import Base
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+INI_PATH = BACKEND_DIR / "alembic.ini"
+
+
+def _alembic_cfg_for(url: str) -> Config:
+    """构造指向指定连接串的 Alembic 配置（复用 database 的脚本定位逻辑）。"""
+    cfg = Config(str(INI_PATH))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    return cfg
+
+
+def _biz_table_names(eng) -> set[str]:
+    insp = inspect(eng)
+    return {t for t in insp.get_table_names()
+            if t != "alembic_version" and not t.startswith("sqlite_")}
+
+
+@pytest.fixture()
+def tmp_url(tmp_path):
+    """临时文件 SQLite 的连接串（每个测试独立空库文件）。"""
+    db_file = tmp_path / "mig_test.db"
+    return f"sqlite:///{db_file.as_posix()}"
+
+
+@pytest.fixture()
+def tmp_engine(tmp_url):
+    eng = create_engine(
+        tmp_url,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    yield eng
+    eng.dispose()
+
+
+class TestBaselineMigration:
+    """baseline 迁移在空库上 upgrade/downgrade 的真实行为。"""
+
+    def test_upgrade_head_creates_all_tables(self, tmp_url, tmp_engine):
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "head")
+
+        assert inspect(tmp_engine).has_table("alembic_version")
+        biz = _biz_table_names(tmp_engine)
+        assert len(biz) == 52, f"baseline 应建 52 张业务表，实际 {len(biz)}"
+
+    def test_downgrade_base_clears_then_reupgrade(self, tmp_url, tmp_engine):
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "head")
+        assert len(_biz_table_names(tmp_engine)) == 52
+
+        # 回滚到 base：所有业务表都应消失。alembic_version 表由 Alembic 自管，
+        # base 时保留但清空（标准行为），不作为业务表判定。
+        command.downgrade(cfg, "base")
+        assert _biz_table_names(tmp_engine) == set(), "downgrade base 后业务表应清空"
+        # 版本表即使保留，也必须没有任何版本行
+        if inspect(tmp_engine).has_table("alembic_version"):
+            with tmp_engine.connect() as conn:
+                from sqlalchemy import text
+                rows = conn.execute(text("SELECT COUNT(*) FROM alembic_version")).scalar()
+            assert rows == 0, f"base 时 alembic_version 应为空，实际 {rows} 行"
+
+        # 再升级：回滚路径可逆
+        command.upgrade(cfg, "head")
+        assert len(_biz_table_names(tmp_engine)) == 52
+        assert inspect(tmp_engine).has_table("alembic_version")
+
+    def test_migration_matches_metadata_zero_drift(self, tmp_url, tmp_engine):
+        """迁移建成的 schema 必须与 ORM metadata 零漂移（表 + 每表列集合）。"""
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "head")
+
+        insp = inspect(tmp_engine)
+        migrated_tables = _biz_table_names(tmp_engine)
+        metadata_tables = set(Base.metadata.tables.keys())
+
+        assert migrated_tables == metadata_tables, (
+            "表集合漂移：\n"
+            f"  仅迁移有：{sorted(migrated_tables - metadata_tables)}\n"
+            f"  仅 ORM 有：{sorted(metadata_tables - migrated_tables)}"
+        )
+
+        drift = []
+        for tbl in sorted(metadata_tables):
+            meta_cols = {c.name for c in Base.metadata.tables[tbl].columns}
+            db_cols = {c["name"] for c in insp.get_columns(tbl)}
+            missing = meta_cols - db_cols
+            extra = db_cols - meta_cols
+            if missing or extra:
+                drift.append(f"{tbl}: 缺列={sorted(missing)} 多列={sorted(extra)}")
+        assert not drift, "列漂移：\n" + "\n".join(drift)
+
+
+class TestInitDbStateMachine:
+    """init_db() 四种库状态的分支选择（幂等、不删数据）。"""
+
+    def test_fresh_db_created(self, tmp_url, tmp_engine):
+        action = database.init_db(target_engine=tmp_engine)
+        assert action == "created"
+        assert inspect(tmp_engine).has_table("alembic_version")
+        assert len(_biz_table_names(tmp_engine)) == 52
+
+    def test_managed_db_upgraded(self, tmp_url, tmp_engine):
+        assert database.init_db(target_engine=tmp_engine) == "created"
+        # 已受 Alembic 管理：再次初始化走 upgrade（幂等升到 head）
+        assert database.init_db(target_engine=tmp_engine) == "upgraded"
+        assert len(_biz_table_names(tmp_engine)) == 52
+
+    def test_legacy_db_stamped_without_data_loss(self, tmp_url, tmp_engine):
+        # 模拟 Alembic 接管前的旧库：create_all 建表但无 alembic_version
+        Base.metadata.create_all(bind=tmp_engine)
+        assert not inspect(tmp_engine).has_table("alembic_version")
+
+        action = database.init_db(target_engine=tmp_engine)
+        assert action == "stamped"
+        # stamp 只写版本号，不重建/不删表
+        assert inspect(tmp_engine).has_table("alembic_version")
+        assert len(_biz_table_names(tmp_engine)) == 52
+
+    def test_automigrate_off_falls_back_to_create_all(self, tmp_url, tmp_engine,
+                                                      monkeypatch):
+        monkeypatch.setenv("BID_AUTO_MIGRATE", "0")
+        action = database.init_db(target_engine=tmp_engine)
+        assert action == "skipped"
+        # 回退行为是裸 create_all：有业务表但不受 Alembic 管理
+        assert len(_biz_table_names(tmp_engine)) == 52
+        assert not inspect(tmp_engine).has_table("alembic_version")
+
+
+class TestNoHardcodedSecrets:
+    """连接串单一事实来源 = database 模块；alembic.ini 不得写死凭据。"""
+
+    def test_ini_does_not_hardcode_connection_url(self):
+        text = INI_PATH.read_text(encoding="utf-8")
+        assert "postgresql://" not in text, "alembic.ini 不得硬编码 PG 连接串"
+        assert "postgresql+psycopg2://" not in text
+        assert "password" not in text.lower()
+        # sqlalchemy.url 若存在必须留空（实际 URL 由 env.py 注入）
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("sqlalchemy.url"):
+                key, _, val = stripped.partition("=")
+                assert val.strip() == "", f"sqlalchemy.url 必须留空，实际：{val!r}"
+
+    def test_env_py_sources_url_from_database_module(self):
+        env_py = (BACKEND_DIR / "alembic" / "env.py").read_text(encoding="utf-8")
+        assert "database.SQLALCHEMY_DATABASE_URL" in env_py, (
+            "env.py 必须从 database 模块取连接串（单一事实来源）"
+        )

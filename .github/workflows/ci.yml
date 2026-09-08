@@ -40,5 +40,41 @@ jobs:
         working-directory: backend
         run: python -m compileall .
 
+  # V1.0-31 — PostgreSQL 迁移链路：在真实 Postgres 服务上验证
+  # alembic upgrade/downgrade + init_db 状态机 + 种子/演示数据重建（含 PG 强制外键）。
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bid
+          POSTGRES_PASSWORD: bid
+          POSTGRES_DB: bid
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bid -d bid"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://bid:bid@localhost:5432/bid
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: PostgreSQL migration + runtime + seed smoke
+        working-directory: backend
+        run: python pg_smoke.py
+
   # 镜像构建 + 容器启动冒烟（/api/health=200）已拆到独立 workflow：
   # .github/workflows/docker-build.yml（单一入口，避免重复触发）。

@@ -1,7 +1,10 @@
-# TASK-027 — Production / SaaS docker-compose 骨架
-# 默认后端用 SQLite 运行（零依赖）。
-# 生产接入 PostgreSQL / Redis / Worker 时取消对应服务注释，
-# 并通过环境变量注入（DATABASE_URL / REDIS_URL / WORKER_ENABLED）。
+# TASK-027 / V1.0-31 — docker-compose
+# 默认（SQLite，零依赖）：docker compose up
+# PostgreSQL（Alembic 迁移）：docker compose --profile pg up
+#   pg profile 会额外启动 postgres:16；后端启动时 init_db() 自动 alembic upgrade head。
+#   此时需给后端注入 DATABASE_URL 指向 postgres 服务：
+#     DATABASE_URL=postgresql://bid:bid@postgres:5432/bid docker compose --profile pg up
+# Redis / Worker 为 roadmap 方向，默认不启用。
 version: "3.9"
 
 services:
@@ -9,28 +12,44 @@ services:
     build: .
     ports:
       - "8000:8000"
+    depends_on:
+      # required:false —— 默认（无 pg profile）不启动 postgres；启用 pg 时
+      # 后端等 postgres 健康后再启动（init_db 跑迁移前库已就绪）。
+      postgres:
+        condition: service_healthy
+        required: false
     environment:
       APP_ENV: prod
-      # DATABASE_URL: postgresql://bid:bid@postgres:5432/bid   # 生产切换 PostgreSQL
-      # REDIS_URL: redis://redis:6379/0                          # Worker 依赖
-      # WORKER_ENABLED: "false"
+      # 默认留空 -> SQLite 零配置；pg profile 下由调用方注入 PG 连接串。
+      DATABASE_URL: ${DATABASE_URL:-}
       SECRET_KEY: ${SECRET_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
-      interval: 30s
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 6
+
+  # ---- PostgreSQL（V1.0-31）：仅 `--profile pg` 时启动 ----
+  postgres:
+    image: postgres:16
+    profiles: ["pg"]
+    environment:
+      POSTGRES_DB: bid
+      POSTGRES_USER: bid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bid}
+      # 容器内本地免密（trust），便于本地/CI 联调；生产务必用强密码 + 网络隔离。
+      POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_HOST_AUTH_METHOD:-scram-sha-256}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bid -d bid"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # ---- 生产基础设施（方向性骨架，默认不启用） ----
-  # postgres:
-  #   image: postgres:16
-  #   environment:
-  #     POSTGRES_DB: bid
-  #     POSTGRES_USER: bid
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-  #   volumes:
-  #     - pgdata:/var/lib/postgresql/data
-
   # redis:
   #   image: redis:7
 
@@ -41,5 +60,5 @@ services:
   #     - backend
   #     - redis
 
-# volumes:
-#   pgdata:
+volumes:
+  pgdata:

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 
-from database import Base, SessionLocal, engine
+from database import SessionLocal, init_db
 from models import BizScoreItem
 import tenant as tenant_service
 import tender as tender_service
@@ -213,7 +213,7 @@ def build_flywheel_demo(db) -> dict:
 
 def ensure_flywheel_demo() -> dict:
     """启动/脚本入口：建表并在默认引擎上幂等创建飞轮示范数据。"""
-    Base.metadata.create_all(bind=engine)
+    init_db()
     db = SessionLocal()
     try:
         return build_flywheel_demo(db)

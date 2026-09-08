@@ -11,6 +11,9 @@ python-docx>=1.1.0
 jsonschema>=4.20
 pytest>=8.0
 
+# 数据库迁移（V1.0-31）：启动时由 init_db() 驱动 alembic upgrade/stamp
+alembic>=1.19
+
 # PostgreSQL 驱动（V1.0-20）
 # 仅在使用 DATABASE_URL=postgresql://... 时才需要；默认 SQLite 路径不加载。
 # 缺失会导致生产切换在 import 阶段失败（ModuleNotFoundError）。

@@ -51,6 +51,84 @@ def ensure_columns(engine, table: str, columns: dict):
                 conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
 
 
+# 历史库（Alembic 接管前由 create_all 建表）可能缺失的列，stamp 前幂等补齐。
+_LEGACY_PATCH_COLUMNS = {
+    "bid_documents": {"engine": "VARCHAR", "content": "TEXT", "parsed_json": "TEXT"},
+}
+
+
+def _alembic_config(eng=None):
+    """构造指向 backend/alembic 的 Alembic 配置（URL 由 env.py 从本模块读取）。
+
+    若传入 ``eng``，则把其连接串注入 ``sqlalchemy.url``，使 stamp/upgrade 精确
+    作用到该引擎（env.py 优先读注入值，命令行无注入时回退到全局 URL）。
+    """
+    from alembic.config import Config
+
+    ini_path = os.path.join(BASE_DIR, "alembic.ini")
+    cfg = Config(ini_path)
+    # 显式给绝对路径，避免调用方工作目录不同导致找不到 script_location。
+    cfg.set_main_option("script_location", os.path.join(BASE_DIR, "alembic"))
+    if eng is not None:
+        cfg.set_main_option("sqlalchemy.url", str(eng.url))
+    return cfg
+
+
+def _inspect_schema(eng) -> tuple[bool, list[str]]:
+    """返回 (是否已有 alembic_version 表, 业务表名列表)。"""
+    from sqlalchemy import inspect
+
+    insp = inspect(eng)
+    tables = [n for n in insp.get_table_names()
+              if n != "alembic_version" and not n.startswith("sqlite_")]
+    return insp.has_table("alembic_version"), tables
+
+
+def init_db(target_engine=None) -> str:
+    """启动时数据库初始化：从「裸 create_all」演进为「Alembic 迁移状态机」。
+
+    根据库的当前状态选择动作（幂等、不删数据）：
+
+    - 全新库（无 alembic_version、无业务表）：``alembic upgrade head`` 建全部表；
+    - 旧库（无 alembic_version、但已有业务表，如历史 SQLite / V1.0-20 联调库）：
+      先幂等补历史缺列（ensure_columns），再 ``alembic stamp head`` 标记为基线，
+      **不重建、不删除任何数据**；
+    - 受管库（已有 alembic_version）：``alembic upgrade head`` 升到最新。
+
+    环境变量 ``BID_AUTO_MIGRATE=0``（或 false/no）关闭自动迁移，退回原始
+    ``Base.metadata.create_all`` 行为（运维选择手动 ``alembic upgrade`` 时使用）。
+
+    返回动作标记："created" / "stamped" / "upgraded" / "skipped"。
+    """
+    eng = target_engine or engine
+
+    if os.environ.get("BID_AUTO_MIGRATE", "1").lower() in ("0", "false", "no"):
+        Base.metadata.create_all(bind=eng)
+        return "skipped"
+
+    from alembic import command
+
+    has_version, biz_tables = _inspect_schema(eng)
+    cfg = _alembic_config(eng)
+
+    if has_version:
+        # 已受 Alembic 管理：升级到最新 revision。
+        command.upgrade(cfg, "head")
+        return "upgraded"
+
+    if not biz_tables:
+        # 全新库：用基线迁移建立全部表（PG / SQLite 均由 Alembic 渲染方言 DDL）。
+        command.upgrade(cfg, "head")
+        return "created"
+
+    # 旧库：补齐历史缺列后，把当前 schema 标记为基线 head（后续增量迁移从此演进）。
+    for table, cols in _LEGACY_PATCH_COLUMNS.items():
+        ensure_columns(eng, table, cols)
+    command.stamp(cfg, "head")
+    return "stamped"
+
+
+
 def serialize(obj, exclude=None):
     """把单个 ORM 对象转成 dict（只含列字段）。"""
     from sqlalchemy import inspect
