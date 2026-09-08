@@ -15,10 +15,12 @@
 **/.env
 **/.env.*
 **/*.log
-**/_*
 docs/
 frontend/
 .workbuddy/
+
+# 注意：不要写 `**/_*` —— 那会连带排除所有 __init__.py，
+# 导致镜像构建成功但运行时 ImportError。
 
 # 说明：packages/config/*.json 只含 `api_key_ref: env:...` 引用，不含密钥，
 # 需随镜像分发（或用 BID_CONFIG_DIR / 挂载覆盖），否则容器内无真实 Provider。

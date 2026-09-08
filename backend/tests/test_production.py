@@ -156,3 +156,49 @@ class TestDatabaseUrlSwitch:
         assert r.returncode == 0, r.stderr
         assert target.name in r.stdout, r.stdout
         assert r.stdout.strip().endswith("1")   # 连通性
+
+
+class TestDockerignoreSafety:
+    """防止 .dockerignore 误排除包文件（构建成功但镜像不可用的静默故障）。
+
+    事故复盘：曾加入 `**/_*` 意图排除临时文件，结果把所有 __init__.py 一并排除，
+    镜像构建成功但运行时 ImportError（ai.adapters unknown location）。
+    """
+
+    @staticmethod
+    def _patterns():
+        from pathlib import Path
+        repo = Path(__file__).resolve().parents[2]
+        f = repo / ".dockerignore"
+        if not f.is_file():
+            return []
+        out = []
+        for line in f.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                out.append(s)
+        return out
+
+    def test_dockerignore_does_not_exclude_package_files(self):
+        import fnmatch
+
+        patterns = self._patterns()
+        must_keep = ["__init__.py", "ai/__init__.py",
+                     "ai/adapters/__init__.py", "routers/__init__.py"]
+        for pat in patterns:
+            for path in must_keep:
+                assert not fnmatch.fnmatch(path, pat), (
+                    f".dockerignore 模式 {pat!r} 会排除 {path} —— "
+                    "将导致镜像构建成功但导入失败"
+                )
+                assert not fnmatch.fnmatch(path.rsplit("/", 1)[-1], pat), (
+                    f".dockerignore 模式 {pat!r} 会按文件名排除 {path}"
+                )
+
+    def test_dockerignore_does_not_exclude_packages_config(self):
+        import fnmatch
+
+        for pat in self._patterns():
+            assert not fnmatch.fnmatch("packages/config/providers.example.json", pat), (
+                f".dockerignore 模式 {pat!r} 会排除 packages/config（容器内 AI 装配依赖）"
+            )
