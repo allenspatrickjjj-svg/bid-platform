@@ -80,6 +80,10 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        # sqlite3 legacy transaction mode does not BEGIN for DDL. Explicit BEGIN
+        # makes expand/backfill/verify/enforce atomic, including Alembic version.
+        if connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN")
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
@@ -88,6 +92,8 @@ def run_migrations_online() -> None:
         )
         with context.begin_transaction():
             context.run_migrations()
+        if connection.dialect.name == "sqlite":
+            connection.commit()
 
 
 if context.is_offline_mode():

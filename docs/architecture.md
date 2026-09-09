@@ -69,11 +69,11 @@
 
 | 项 | 值 |
 | --- | --- |
-| 入口文件 | `backend/main.py`（67 行） |
+| 入口文件 | `backend/main.py`（FastAPI + lifespan 初始化） |
 | 框架 | FastAPI，title = 投标作战管控大数据一张图平台 |
 | 端口 | **18080**（注：8123 被系统占用，历史遗留） |
 | 启动命令 | `cd backend && uvicorn main:app --host 127.0.0.1 --port 18080` |
-| 数据库初始化 | 启动时 `Base.metadata.create_all()` + `ensure_columns()` + `ensure_default_users()` |
+| 数据库初始化 | ASGI lifespan 中执行 Alembic `init_db()` + 幂等 seed；模块 import 不触库 |
 
 ### 3.2 路由清单
 
@@ -110,6 +110,17 @@
 | `BidDocument` | `bid_documents` | 招标文件解析历史 |
 
 共 98 个 `Column()` 定义。
+
+### 3.3.1 Legacy 业务租户边界（V1.0-38）
+
+`Project`、`ScoreItem`、`Product`、`ProductSpec`、`BidTask`、`Inquiry`、
+`SchemeModule`、`CostQuote`、`BidResult`、`BidDocument` 均持有强制 `tenant_id`。
+子表同时以 `(parent_id, tenant_id)` 复合外键约束父子必须同租户。
+
+历史 `User` 仍是唯一身份主体，通过 `LegacyUserMembership` 加入租户，不复制为
+`TenantUser`。legacy HTTP 路由使用成员关系解析租户上下文；SQLAlchemy loader
+criteria 统一过滤读取，flush guard 统一校验新增、修改、删除的租户归属。未绑定
+租户的内部 job/MCP 保持各自既有显式 tenant 边界，不由该兼容层隐式扩权。
 
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 

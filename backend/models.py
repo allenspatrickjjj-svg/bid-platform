@@ -6,7 +6,7 @@ TASK-007 新增租户域模型（Tenant / Organization / TenantUser / Membership
 """
 import datetime
 
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean, UniqueConstraint, CheckConstraint, Index
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -23,6 +23,23 @@ class User(Base):
     # V1.0-35：是否要求下次登录先改密（首登强制 / admin 重置他人密码后置 True；自助改密成功置 False）
     must_change_password = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    legacy_memberships = relationship("LegacyUserMembership", back_populates="user", cascade="all, delete-orphan")
+
+
+
+class LegacyUserMembership(Base):
+    """Membership of the existing User identity; never duplicates TenantUser."""
+    __tablename__ = "legacy_user_memberships"
+    __table_args__ = (
+        UniqueConstraint("user_id", "tenant_id", name="uq_legacy_user_tenant"),
+        CheckConstraint("role_code = 'member'", name="ck_legacy_membership_no_admin"),
+        Index("ix_legacy_membership_tenant", "tenant_id"),
+    )
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    role_code = Column(String, nullable=False, default="member", server_default="member")
+    user = relationship("User", back_populates="legacy_memberships")
 
 
 class SessionToken(Base):
@@ -37,7 +54,12 @@ class SessionToken(Base):
     last_seen_at = Column(String)                        # 最近一次成功认证时间（滑动续期基准）
 
 
-class Project(Base):
+class LegacyTenantOwned:
+    """Legacy business ownership. Existing owner/assignee fields remain descriptive."""
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False, index=True)
+
+
+class Project(LegacyTenantOwned, Base):
     __tablename__ = "projects"
 
     id = Column(Integer, primary_key=True)
@@ -67,7 +89,7 @@ class Project(Base):
     cost = relationship("CostQuote", back_populates="project", uselist=False, cascade="all, delete-orphan")
 
 
-class ScoreItem(Base):
+class ScoreItem(LegacyTenantOwned, Base):
     __tablename__ = "score_items"
 
     id = Column(Integer, primary_key=True)
@@ -84,7 +106,7 @@ class ScoreItem(Base):
     project = relationship("Project", back_populates="scores")
 
 
-class Product(Base):
+class Product(LegacyTenantOwned, Base):
     __tablename__ = "products"
 
     id = Column(Integer, primary_key=True)
@@ -104,7 +126,7 @@ class Product(Base):
     specs = relationship("ProductSpec", back_populates="product", cascade="all, delete-orphan")
 
 
-class ProductSpec(Base):
+class ProductSpec(LegacyTenantOwned, Base):
     __tablename__ = "product_specs"
 
     id = Column(Integer, primary_key=True)
@@ -118,7 +140,7 @@ class ProductSpec(Base):
     product = relationship("Product", back_populates="specs")
 
 
-class BidTask(Base):
+class BidTask(LegacyTenantOwned, Base):
     __tablename__ = "bid_tasks"
 
     id = Column(Integer, primary_key=True)
@@ -131,7 +153,7 @@ class BidTask(Base):
     project = relationship("Project", back_populates="tasks")
 
 
-class Inquiry(Base):
+class Inquiry(LegacyTenantOwned, Base):
     __tablename__ = "inquiries"
 
     id = Column(Integer, primary_key=True)
@@ -145,7 +167,7 @@ class Inquiry(Base):
     project = relationship("Project", back_populates="inquiries")
 
 
-class SchemeModule(Base):
+class SchemeModule(LegacyTenantOwned, Base):
     __tablename__ = "scheme_modules"
 
     id = Column(Integer, primary_key=True)
@@ -157,7 +179,7 @@ class SchemeModule(Base):
     project = relationship("Project", back_populates="schemes")
 
 
-class CostQuote(Base):
+class CostQuote(LegacyTenantOwned, Base):
     __tablename__ = "cost_quotes"
 
     id = Column(Integer, primary_key=True)
@@ -170,7 +192,7 @@ class CostQuote(Base):
     project = relationship("Project", back_populates="cost")
 
 
-class BidResult(Base):
+class BidResult(LegacyTenantOwned, Base):
     __tablename__ = "bid_results"
 
     id = Column(Integer, primary_key=True)
@@ -186,7 +208,7 @@ class BidResult(Base):
     project = relationship("Project", back_populates="result")
 
 
-class BidDocument(Base):
+class BidDocument(LegacyTenantOwned, Base):
     __tablename__ = "bid_documents"
 
     id = Column(Integer, primary_key=True)
@@ -1070,3 +1092,7 @@ class AuditLog(Base):
     action = Column(String)                                  # 操作（create/modify/accept/reject/revise）
     detail = Column(Text)                                    # 操作详情
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+# Install legacy-only session guards after model registration (no AI/MCP changes).
+from legacy_tenant_access import install_guards
+install_guards()

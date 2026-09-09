@@ -181,6 +181,8 @@ def test_admin_reset_password_sets_force_flag(client):
 def test_prod_seed_admin_is_forced_and_no_demo_accounts(client, monkeypatch):
     c, db = client
     # 清空 dev seed，切到 prod 分支重建
+    from models import LegacyUserMembership
+    db.query(LegacyUserMembership).delete()
     db.query(User).delete()
     db.commit()
     monkeypatch.setenv("APP_ENV", "prod")

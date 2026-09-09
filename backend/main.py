@@ -1,5 +1,6 @@
 """FastAPI 主应用：挂载路由、CORS、认证保护、静态前端（构建产物）。"""
 import os
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -14,40 +15,49 @@ from routers import auth as auth_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
 
-# 初始化数据库（Alembic 迁移状态机：全新库 upgrade / 旧库 stamp / 受管库 upgrade；
-# 幂等、不删数据。BID_AUTO_MIGRATE=0 可关闭并退回手动迁移。）
-_db_action = init_db()
-print(f"[startup] 数据库初始化：{_db_action}")
-# 创建默认演示账号（已有则跳过）
-ensure_default_users()
-# 清理已过期会话（V1.0-36：会话 TTL；清理失败不阻断启动）
-_purge_db = SessionLocal()
-try:
-    _purged = purge_expired_sessions(_purge_db)
-    if _purged:
-        print(f"[startup] 清理过期会话：{_purged} 条")
-finally:
-    _purge_db.close()
-# 初始化系统级 RBAC（platform_admin 角色 + 权限点，幂等）
-_rbac_db = SessionLocal()
-try:
-    ensure_system_rbac(_rbac_db)
-finally:
-    _rbac_db.close()
-# 飞轮评审/仿真示范数据（幂等；设置 BID_SKIP_DEMO=1 可关闭，便于生产）
-if get_settings().bid_skip_demo not in ("1", "true", "True"):
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Run database mutations only when the ASGI application really starts.
+
+    Importing ``main`` is intentionally side-effect free.  This preserves test
+    isolation and prevents collection-time imports from migrating the real DB.
+    """
+    # Alembic migration state machine: fresh upgrade / legacy stamp / managed
+    # upgrade. BID_AUTO_MIGRATE=0 keeps the existing manual-operation option.
+    db_action = init_db()
+    print(f"[startup] 数据库初始化：{db_action}")
+    ensure_default_users()
+
+    purge_db = SessionLocal()
     try:
-        from demo_flywheel import ensure_flywheel_demo
-        ensure_flywheel_demo()
-    except Exception as _demo_err:  # noqa: BLE001
-        # 示范数据失败不应阻断服务启动
-        print(f"[startup] 飞轮示范数据初始化跳过：{_demo_err}")
+        purged = purge_expired_sessions(purge_db)
+        if purged:
+            print(f"[startup] 清理过期会话：{purged} 条")
+    finally:
+        purge_db.close()
+
+    rbac_db = SessionLocal()
+    try:
+        ensure_system_rbac(rbac_db)
+    finally:
+        rbac_db.close()
+
+    if get_settings().bid_skip_demo not in ("1", "true", "True"):
+        try:
+            from demo_flywheel import ensure_flywheel_demo
+            ensure_flywheel_demo()
+        except Exception as demo_err:  # noqa: BLE001
+            # Demo data failure must not prevent the service from starting.
+            print(f"[startup] 飞轮示范数据初始化跳过：{demo_err}")
+    yield
 
 app = FastAPI(
     title="投标作战管控大数据一张图平台",
     version="1.0.0",
     description="企业级投标全过程智能作战与数据资产平台 · AI 定位：企业投标智能中枢",
     default_response_class=SafeJSONResponse,
+    lifespan=lifespan,
 )
 
 # CORS（TD-02 安全加固）：前端由本服务单端口同源托管（frontend/dist），生产
@@ -77,7 +87,7 @@ app.add_middleware(
     allow_origins=_cors_allowed,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Tenant-ID"],
 )
 
 # 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）
@@ -85,8 +95,17 @@ app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
 PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel]
+from legacy_tenant_access import LegacyTenantDenied
+from legacy_tenant_http import require_legacy_tenant
+
+@app.exception_handler(LegacyTenantDenied)
+async def legacy_tenant_denied(request, exc):
+    return SafeJSONResponse(status_code=404, content={"detail": "资源不存在或不属于当前租户"})
+
+LEGACY_ROUTERS = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]
 for r in PROTECTED:
-    app.include_router(r.router, dependencies=[Depends(require_password_current)])
+    dependency = require_legacy_tenant if r in LEGACY_ROUTERS else require_password_current
+    app.include_router(r.router, dependencies=[Depends(dependency)])
 
 
 @app.get("/api/health")

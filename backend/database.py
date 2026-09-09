@@ -26,6 +26,15 @@ else:
         SQLALCHEMY_DATABASE_URL,
         connect_args={"check_same_thread": False},
     )
+# Enforce SQLite FKs on application connections, not only in PostgreSQL.
+if engine.dialect.name == "sqlite":
+    from sqlalchemy import event
+    @event.listens_for(engine, "connect")
+    def _sqlite_foreign_keys(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -99,8 +108,8 @@ def init_db(target_engine=None) -> str:
 
     - 全新库（无 alembic_version、无业务表）：``alembic upgrade head`` 建全部表；
     - 旧库（无 alembic_version、但已有业务表，如历史 SQLite / V1.0-20 联调库）：
-      先幂等补历史缺列（ensure_columns），再 ``alembic stamp head`` 标记为基线，
-      **不重建、不删除任何数据**；
+      先幂等补历史缺列（ensure_columns），stamp 到最后一个兼容基线，再执行后续
+      增量迁移，**不重建、不删除任何业务数据**；
     - 受管库（已有 alembic_version）：``alembic upgrade head`` 升到最新。
 
     环境变量 ``BID_AUTO_MIGRATE=0``（或 false/no）关闭自动迁移，退回原始
@@ -130,10 +139,11 @@ def init_db(target_engine=None) -> str:
         command.upgrade(cfg, "head")
         return "created"
 
-    # 旧库：补齐历史缺列后，把当前 schema 标记为基线 head（后续增量迁移从此演进）。
+    # 旧库：补齐历史缺列后标记到 7.2 前基线，再执行可审计的增量迁移。
     for table, cols in _LEGACY_PATCH_COLUMNS.items():
         ensure_columns(eng, table, cols)
-    command.stamp(cfg, "head")
+    command.stamp(cfg, "3f1c0b7a9d24")
+    command.upgrade(cfg, "head")
     return "stamped"
 
 

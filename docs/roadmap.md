@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**V1.0-37，Phase 4 完成；Phase 7 租户化待架构裁决**
+> 当前位置：**V1.0-38，Phase 7 旧业务租户化完成；下一项为 Phase 8.1 legacy 知识源切片与向量化**
 
 ---
 
@@ -15,10 +15,10 @@
 | Phase 2 | AI Gateway | ✅ 完成（`ai/gateway.py`：鉴权/限流/日志/降级） | 低 |
 | Phase 3 | Model Router | ✅ 完成（`ai/router.py` + Provider/Model Registry，配置驱动） | 中 |
 | Phase 4 | 配置中心与安全 | ✅ 完成（4.3 集中配置由 V1.0-37 完成，验收见 V1.0-37-settings.md） | 中 |
-| Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31：52 表 baseline + 状态机；CI 双库验证） | **高** |
+| Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31 baseline；V1.0-38 为 53 表并完成 legacy 租户迁移链） | **高** |
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
-| Phase 7 | 组织 / 租户 | ◑ 部分（Tenant/Org/TenantUser 已建；**无租户登录认证、业务表未加租户维度**） | **高** |
-| Phase 8 | RAG | ⬜ 未开始 | 中 |
+| Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
+| Phase 8 | RAG | ◑ 部分（RAG Foundation 已建；legacy 文档/方案/产品尚未接入） | 中 |
 | Phase 9 | AI Agent | ◑ 部分（`ai/agent/` + 业务 Agent 已用；无工具注册框架） | 中 |
 | Phase 10 | Workflow | ⬜ 未开始（仅有 job/trace 基础设施） | 中 |
 | Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
@@ -146,10 +146,10 @@
 
 | 任务 | 内容 |
 | --- | --- |
-| 7.1 | 新增 `Organization` / `Tenant` 模型 |
-| 7.2 | 12 张业务表增加租户维度（**涉及全表改造，风险最高**） |
-| 7.3 | 权限模型升级：RBAC → 组织级 RBAC |
-| 7.4 | 数据隔离与查询拦截器 |
+| 7.1 | ✅ 新增 `Organization` / `Tenant` 模型（TASK-007） |
+| 7.2 | ✅ 10 张 legacy 业务表增加租户维度；User 保留身份并补成员关系，Session 继承 User |
+| 7.3 | ✅ 权限模型升级：RBAC → 组织级 RBAC（TASK-008） |
+| 7.4 | ✅ 请求租户解析 + ORM 查询拦截 + 写入归属校验（V1.0-38） |
 
 **建议**：放在 Phase 5（PostgreSQL）之后，利用其迁移能力降低风险。
 
@@ -254,10 +254,11 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 7 — 旧业务租户化（ARCHITECTURE BLOCKER）
+### Phase 8.1 — legacy 知识源切片与向量化
 
-Phase 1 已完成，原推荐过时。7.1 的 Tenant/Organization 模型已有实现；下一未完成的 7.2 涉及 legacy 业务表和认证契约。
-需先确定 User/TenantUser 映射、存量数据归属及迁移/回滚规格，详见 [V1.0-37 接管记录](V1.0-37-settings.md)。在裁决前保持模型和旧业务冻结。
+Phase 7 已按 Expand → Backfill → Verify → Enforce 完成，迁移与隔离验收见
+[V1.0-38 记录](V1.0-38-legacy-tenancy.md)。下一项是把 `BidDocument`、
+`SchemeModule`、`Product` 接入既有 RAG Foundation；必须继续保持 tenant filter 在检索数据路径层生效。
 
 ---
 
