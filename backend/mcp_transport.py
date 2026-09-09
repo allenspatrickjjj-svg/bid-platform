@@ -46,6 +46,7 @@ from typing import Any, Callable, Optional
 
 from sqlalchemy.orm import Session
 
+from config import get_settings
 from mcp_tools import MCPAuthContext, MCPTools, MCPError
 
 # JSON-RPC 2.0 错误码
@@ -75,12 +76,12 @@ def _default_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
     凭证携带服务端签发的 token（ENV：MCP_AUTH_TOKEN 对照校验）。
     若未配置，视为认证不可用（拒绝一切受保护工具调用）。
     """
-    import os
     token = (credential or {}).get("token")
     if not token:
         return None
-    expected = os.getenv("MCP_AUTH_TOKEN", "")
-    if not expected or token != expected:
+    # V1.0-37 — 集中配置：MCP_AUTH_TOKEN 由 Settings 提供
+    expected = get_settings().mcp_auth_token
+    if not expected.strip() or token != expected:
         return None
     # token 有效 → 解析出身份（这里用占位 tenant=1；真实部署应从 token 解码）
     tenant_id = (credential or {}).get("tenant_id")
@@ -143,13 +144,13 @@ def _launcher_auth_provider(credential: Optional[dict] = None) -> Optional[tuple
 
     返回 (tenant_id, user_id, task_id)；未满足条件返回 None。
     """
-    import os
-    expected = os.getenv("MCP_AUTH_TOKEN", "")
-    if not expected:
+    _s = get_settings()
+    expected = _s.mcp_auth_token
+    if not expected.strip():
         return None          # 未配置 → 认证不可用 → deny
-    tenant = os.getenv("MCP_LAUNCHER_TENANT_ID", "")
-    user = os.getenv("MCP_LAUNCHER_USER_ID", "")
-    task = os.getenv("MCP_LAUNCHER_TASK_ID", "") or None
+    tenant = _s.mcp_launcher_tenant_id
+    user = _s.mcp_launcher_user_id
+    task = _s.mcp_launcher_task_id or None
     try:
         tenant_id = int(str(tenant).strip())
     except (TypeError, ValueError):
@@ -167,8 +168,7 @@ def _launcher_auth_provider(credential: Optional[dict] = None) -> Optional[tuple
 
 def resolve_auth_provider() -> AuthProvider:
     """按 MCP_AUTH_MODE 选择认证通道（默认 token，保持既有默认拒绝行为）。"""
-    import os
-    mode = os.getenv("MCP_AUTH_MODE", "token").strip().lower()
+    mode = get_settings().mcp_auth_mode.strip().lower()
     if mode == "launcher":
         return _launcher_auth_provider
     return _token_auth_provider
@@ -380,9 +380,8 @@ def _token_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
     真实部署时 MCP_AUTH_TOKEN 由 WorkBuddy 配置注入（不入 Git/代码/日志）。
     未配置 token → 拒绝一切受保护调用（默认 deny）。
     """
-    import os
-    expected = os.getenv("MCP_AUTH_TOKEN", "")
-    if not expected:
+    expected = get_settings().mcp_auth_token
+    if not expected.strip():
         return None
     token = (credential or {}).get("token")
     if not token or token != expected:

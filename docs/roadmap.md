@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 0（基线保护）**
+> 当前位置：**V1.0-37，Phase 4 完成；Phase 7 租户化待架构裁决**
 
 ---
 
@@ -14,7 +14,7 @@
 | Phase 1 | AI Provider 抽象 | ✅ 完成（`ai/adapters/`，零硬绑定） | 低 |
 | Phase 2 | AI Gateway | ✅ 完成（`ai/gateway.py`：鉴权/限流/日志/降级） | 低 |
 | Phase 3 | Model Router | ✅ 完成（`ai/router.py` + Provider/Model Registry，配置驱动） | 中 |
-| Phase 4 | 配置中心与安全 | ◑ 部分（4.1 CORS / 4.2 首登改密 / 4.4 api_key_ref / 4.5 会话过期已完成；**4.3 `.env`+pydantic-settings 未做**） | 中 |
+| Phase 4 | 配置中心与安全 | ✅ 完成（4.3 集中配置由 V1.0-37 完成，验收见 V1.0-37-settings.md） | 中 |
 | Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31：52 表 baseline + 状态机；CI 双库验证） | **高** |
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
 | Phase 7 | 组织 / 租户 | ◑ 部分（Tenant/Org/TenantUser 已建；**无租户登录认证、业务表未加租户维度**） | **高** |
@@ -108,7 +108,7 @@
 | --- | --- | --- |
 | 4.1 | CORS 收紧：`allow_origins=["*"]` → 白名单 | **P0** | ✅ V1.0-33（环境驱动白名单，prod 默认同源） |
 | 4.2 | 默认密码治理：首次登录强制改密 / 启动告警 | **P0** | ✅ V1.0-33 env 注入+随机口令+演示账号不建；**V1.0-35 首登强制改密已做完**（`must_change_password` 字段+Alembic 增量迁移+业务路由 403 门禁+`POST /change-password`+全屏强制界面；prod 新建 admin / admin 新建用户 / admin 重置他人密码三类置强制，dev 演示三账号豁免） |
-| 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 | ◑ 未做（当前为 env 直读 + `packages/config/*.json`，密钥已不落库不入库；仅缺统一配置对象与启动校验） |
+| 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 | ✅ V1.0-37（统一 Settings、稳定 .env 路径、生产校验；631 回归通过） |
 | 4.4 | Registry 只存 `api_key_ref`，不落明文 | P1 | ✅ 已达（`ai/adapters/secrets.py` 解析 `env:NAME`，运行时取环境变量） |
 | 4.5 | Token 过期与刷新机制 | P2 | ✅ V1.0-36（`SESSION_TTL_HOURS` 默认 12h、`expires_at`/`last_seen_at` + 增量迁移、过期即删并 401、滑动续期节流、`POST /api/auth/refresh`、启动与登录清理；`=0` 可关闭以便长时演示） |
 
@@ -254,18 +254,10 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### 🥇 首推：Phase 1 — AI Provider 抽象
+### Phase 7 — 旧业务租户化（ARCHITECTURE BLOCKER）
 
-**理由**：
-1. 风险最低 — 纯新增代码，业务 Router 零改动
-2. 收益最高 — 直接解除 OpenAI 协议硬绑定，是 Phase 2/3 的地基
-3. 验证成本低 — 3 处调用点行为对比即可确认无回归
-4. 不改变任何用户可见行为
-
-**预计改动**：
-- 新增：`backend/ai/{__init__,types,exceptions}.py`、`backend/ai/adapters/{__init__,base,openai_compat}.py`
-- 修改：`backend/llm.py`（仅内部实现，对外签名不变）
-- **不触碰**：`routers/*`、`models.py`、`database.py`、前端任何文件
+Phase 1 已完成，原推荐过时。7.1 的 Tenant/Organization 模型已有实现；下一未完成的 7.2 涉及 legacy 业务表和认证契约。
+需先确定 User/TenantUser 映射、存量数据归属及迁移/回滚规格，详见 [V1.0-37 接管记录](V1.0-37-settings.md)。在裁决前保持模型和旧业务冻结。
 
 ---
 

@@ -49,6 +49,8 @@ from .errors import (
 )
 from .gateway import DefaultAIGateway
 from .router import DefaultModelRouter
+
+from config import get_settings
 from .adapters import (
     EnvSecretResolver,
     HttpxTransport,
@@ -366,13 +368,10 @@ def build_default_service(
     指向 packages/config 下的真实配置文件（如 providers.json，含
     api_key_ref=env:... 的密钥引用，明文密钥禁止入库）。缺省回退 example。
     """
-    import os as _os
-    providers_file = providers_file or _os.getenv(
-        "AI_PROVIDERS_FILE", "providers.example.json")
-    models_file = models_file or _os.getenv(
-        "AI_MODELS_FILE", "models.example.json")
-    routing_file = routing_file or _os.getenv(
-        "AI_ROUTING_FILE", "routing.example.json")
+    settings = get_settings()
+    providers_file = providers_file or settings.ai_providers_file
+    models_file = models_file or settings.ai_models_file
+    routing_file = routing_file or settings.ai_routing_file
 
     providers, models, routing = load_all(
         config_dir=config_dir,

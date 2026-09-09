@@ -1,10 +1,15 @@
 """TASK-027 — Production / SaaS 环境管理配置（Phase G）。
+V1.0-37（roadmap 4.3）— 升级为 pydantic-settings BaseSettings：
+- 自动加载 `backend/.env`（基于配置模块绝对路径），并自动从 OS 环境变量读入；
+- OS 环境变量优先级高于 .env（pydantic-settings 默认行为，便于容器/部署覆盖）；
+- 启动校验：APP_ENV=prod 时 SECRET_KEY 必填，否则抛 ValidationError；
+- 字段名/默认值与 dataclass 版本完全一致，V1.0-33/35/36 不破。
 
-提供生产化环境变量管理。设计原则：
+设计原则：
 - 【保留可运行】默认 DATABASE_URL 指向 SQLite（本地零安装即可运行，
-  现有 454 项测试/业务不依赖任何生产基础设施）。
+  现有 610+ 项测试/业务不依赖任何生产基础设施）。
 - 【配置化目标】通过环境变量 DATABASE_URL 可切换 PostgreSQL；
-  通过 ENV 区分 dev / prod；通过 REDIS_URL / WORKER_ENABLED 等预留
+  通过 APP_ENV 区分 dev / prod；通过 REDIS_URL / WORKER_ENABLED 等预留
   Redis / Worker / Object Storage 接入方向。
 - 不强制切换基础设施：PostgreSQL / Redis / Worker / 云部署是"配置化
   目标 + 骨架"，真实生产化由运维按此配置接入，不破坏现有架构。
@@ -13,34 +18,98 @@
 """
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-@dataclass
-class Settings:
-    """平台运行配置（从环境变量读取，提供安全默认值）。"""
+# 默认 SQLite 路径：<backend/>bid_platform.db（与历史一致，便于本地零安装启动）
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+_DEFAULT_SQLITE_PATH = str(_BACKEND_DIR / "bid_platform.db")
+_DEFAULT_SQLITE_URL = "sqlite:///" + _DEFAULT_SQLITE_PATH.replace("\\", "/")
 
-    env: str = field(default_factory=lambda: os.getenv("APP_ENV", "dev"))
-    # 数据库：默认 SQLite（可运行）；配置 DATABASE_URL 可切换 PostgreSQL
-    database_url: str = field(default_factory=lambda: os.getenv(
-        "DATABASE_URL",
-        "sqlite:///" + os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "bid_platform.db")))
-    # 预留生产基础设施接入方向（不强制）
-    redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", ""))
-    worker_enabled: str = field(default_factory=lambda: os.getenv("WORKER_ENABLED", "false"))
-    object_storage_bucket: str = field(
-        default_factory=lambda: os.getenv("OBJECT_STORAGE_BUCKET", ""))
-    # 服务配置
-    host: str = field(default_factory=lambda: os.getenv("HOST", "0.0.0.0"))
-    port: int = field(default_factory=lambda: int(os.getenv("PORT", "8000")))
-    # 安全：密钥必须由环境注入（生产不允许默认密钥）
-    secret_key: str = field(default_factory=lambda: os.getenv("SECRET_KEY", ""))
-    # 可观测性：是否记录 AI Trace / Audit
-    observability_enabled: str = field(
-        default_factory=lambda: os.getenv("OBSERVABILITY_ENABLED", "true"))
+
+class Settings(BaseSettings):
+    """平台运行配置（pydantic-settings BaseSettings）。"""
+
+    model_config = SettingsConfigDict(
+        # 自动加载 backend/.env；优先级 OS env > .env
+        env_file=str(_BACKEND_DIR / ".env"),
+        env_file_encoding="utf-8",
+        # 字段名大小写不敏感，便于运维习惯
+        case_sensitive=False,
+        # 允许额外未声明 env 通过；不抛 ValidationError
+        extra="ignore",
+        populate_by_name=True,
+        hide_input_in_errors=True,
+    )
+
+    # === 运行环境 ===
+    # 保留 APP_ENV 环境变量名；构造时支持字段名 env
+    env: str = Field(default="dev", alias="APP_ENV", description="dev / staging / prod")
+    host: str = Field(default="0.0.0.0", alias="HOST")
+    port: int = Field(default=8000, alias="PORT")
+
+    # === 数据库 ===
+    database_url: str = Field(default=_DEFAULT_SQLITE_URL, alias="DATABASE_URL")
+
+    # === 安全 ===
+    # 生产强制非空（model_validator 校验）；dev 默认空字符串不抛
+    secret_key: str = Field(default="", repr=False, alias="SECRET_KEY")
+    # 会话 TTL（小时），≤0 表示不限制；V1.0-36 引入
+    session_ttl_hours: float = Field(default=12.0, alias="SESSION_TTL_HOURS")
+
+    # === CORS / 前端 ===
+    # 显式 origin 列表（逗号分隔），留空走默认（CORS 环境化见 main.py）
+    cors_origins: str = Field(default="", alias="CORS_ORIGINS")
+
+    # === 数据库迁移 / 种子 ===
+    # 0 / false / no 跳过自动 Alembic upgrade
+    bid_auto_migrate: str = Field(default="1", alias="BID_AUTO_MIGRATE")
+    # 1 / true / True 跳过 demo 数据导入（测试/CI 用）
+    bid_skip_demo: str = Field(default="", alias="BID_SKIP_DEMO")
+    # admin 种子口令（仅当 prod 首次启动且 admin 不存在时使用）
+    admin_password: str = Field(default="", repr=False, alias="ADMIN_PASSWORD")
+
+    # === AI / 配置目录 ===
+    # 显式指定 packages/config 目录（容器部署时覆盖）
+    bid_config_dir: str = Field(default="", alias="BID_CONFIG_DIR")
+    # 已知平台字段；Provider env: 引用仍由独立 SecretResolver 读取 OS env
+    starsea_api_key: str = Field(default="", repr=False, alias="STARSEA_API_KEY")
+
+    ai_providers_file: str = Field(default="providers.example.json", alias="AI_PROVIDERS_FILE")
+    ai_models_file: str = Field(default="models.example.json", alias="AI_MODELS_FILE")
+    ai_routing_file: str = Field(default="routing.example.json", alias="AI_ROUTING_FILE")
+
+    # === LLM 直接调用（V1.0-03 起的轻量入口）===
+    llm_base_url: str = Field(default="", alias="LLM_BASE_URL")
+    llm_api_key: str = Field(default="", repr=False, alias="LLM_API_KEY")
+    llm_model: str = Field(default="", alias="LLM_MODEL")
+    llm_enabled: str = Field(default="", alias="LLM_ENABLED")
+
+    # === MCP transport（stdio）===
+    mcp_auth_token: str = Field(default="", repr=False, alias="MCP_AUTH_TOKEN")
+    mcp_auth_mode: str = Field(default="token", alias="MCP_AUTH_MODE")
+    mcp_launcher_tenant_id: str = Field(default="", alias="MCP_LAUNCHER_TENANT_ID")
+    mcp_launcher_user_id: str = Field(default="", alias="MCP_LAUNCHER_USER_ID")
+    mcp_launcher_task_id: str = Field(default="", alias="MCP_LAUNCHER_TASK_ID")
+
+    # === 预留生产基础设施接入方向（不强制）===
+    redis_url: str = Field(default="", alias="REDIS_URL")
+    worker_enabled: str = Field(default="false", alias="WORKER_ENABLED")
+    object_storage_bucket: str = Field(default="", alias="OBJECT_STORAGE_BUCKET")
+    observability_enabled: str = Field(default="true", alias="OBSERVABILITY_ENABLED")
+
+    @model_validator(mode="after")
+    def _validate_production(self) -> "Settings":
+        """APP_ENV=prod 时 SECRET_KEY 必须非空。"""
+        if self.env.lower() in ("prod", "production") and not self.secret_key.strip():
+            raise ValueError(
+                "APP_ENV=prod 必须设置 SECRET_KEY（非空）。请通过环境变量或 .env 注入。"
+            )
+        return self
 
     @property
     def is_production(self) -> bool:
@@ -55,7 +124,21 @@ class Settings:
         """Worker 就绪标志：Redis 已配置且启用。"""
         return bool(self.redis_url) and self.worker_enabled.lower() == "true"
 
+    @property
+    def auto_migrate_disabled(self) -> bool:
+        """Alembic 自动迁移开关（V1.0-31+）。"""
+        return self.bid_auto_migrate.lower() in ("0", "false", "no")
 
+
+# 进程级单例（lru_cache(maxsize=1)）。tests/conftest.py 提供 autouse fixture
+# 环境变化需显式 reload_settings()；已创建的数据库引擎需重启进程。
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """获取平台配置（每次调用读取当前环境）。"""
+    """获取平台配置（首次调用时构造并缓存）。"""
     return Settings()
+
+
+def reload_settings() -> Settings:
+    """强制重新加载（单测 / 进程内切环境）。"""
+    get_settings.cache_clear()
+    return get_settings()

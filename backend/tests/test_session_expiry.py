@@ -83,6 +83,8 @@ def _set_expiry(db, token, moment: datetime.datetime):
 
 def test_login_returns_expiry(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     j = _login(c)
     assert j["expires_at"], "登录响应应回传 expires_at"
@@ -92,6 +94,8 @@ def test_login_returns_expiry(client, monkeypatch):
 
 def test_valid_session_ok_then_expired_401_and_purged(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     assert c.get("/api/home", headers=_h(tok)).status_code == 200
@@ -106,6 +110,8 @@ def test_valid_session_ok_then_expired_401_and_purged(client, monkeypatch):
 def test_legacy_session_created_at_fallback(client, monkeypatch):
     """历史会话（expires_at 为空）按 created_at + TTL 兜底，而不是永久有效。"""
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     st = _row(db, tok)
@@ -120,6 +126,8 @@ def test_legacy_session_created_at_fallback(client, monkeypatch):
 def test_real_time_expiry_with_tiny_ttl(client, monkeypatch):
     """极小 TTL（≈2.2s）下真实等待过期，验证时间维度而非仅改数据。"""
     monkeypatch.setenv("SESSION_TTL_HOURS", "0.0006")
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     assert c.get("/api/home", headers=_h(tok)).status_code == 200
@@ -131,6 +139,8 @@ def test_real_time_expiry_with_tiny_ttl(client, monkeypatch):
 
 def test_sliding_renewal_when_half_life_left(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", "2")
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     _set_expiry(db, tok, datetime.datetime.now() + datetime.timedelta(minutes=10))  # < TTL/2 = 1h
@@ -142,6 +152,8 @@ def test_sliding_renewal_when_half_life_left(client, monkeypatch):
 def test_no_rewrite_when_enough_life_left(client, monkeypatch):
     """剩余寿命超过半个 TTL 时不动 expires_at（写库节流）。"""
     monkeypatch.setenv("SESSION_TTL_HOURS", "2")
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     moment = datetime.datetime.now() + datetime.timedelta(minutes=90)          # > TTL/2 = 1h
@@ -155,6 +167,8 @@ def test_no_rewrite_when_enough_life_left(client, monkeypatch):
 
 def test_ttl_zero_never_expires(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", "0")
+    from config import reload_settings
+    reload_settings()
     c, db = client
     j = _login(c)
     assert j["expires_at"] is None
@@ -168,6 +182,8 @@ def test_ttl_zero_never_expires(client, monkeypatch):
 
 def test_refresh_extends_session(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     _set_expiry(db, tok, datetime.datetime.now() + datetime.timedelta(minutes=2))
@@ -179,6 +195,8 @@ def test_refresh_extends_session(client, monkeypatch):
 
 def test_refresh_requires_valid_session(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     assert c.post("/api/auth/refresh").status_code == 401          # 无凭证
     tok = _login(c)["token"]
@@ -190,6 +208,8 @@ def test_refresh_requires_valid_session(client, monkeypatch):
 
 def test_expiry_401_precedes_must_change_403(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     u = db.query(User).filter(User.username == "admin").first()
@@ -205,6 +225,8 @@ def test_expiry_401_precedes_must_change_403(client, monkeypatch):
 
 def test_purge_expired_sessions(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     now = datetime.datetime.now()
@@ -221,6 +243,8 @@ def test_purge_expired_sessions(client, monkeypatch):
 
 def test_logout_still_invalidates(client, monkeypatch):
     monkeypatch.setenv("SESSION_TTL_HOURS", TTL_1H)
+    from config import reload_settings
+    reload_settings()
     c, db = client
     tok = _login(c)["token"]
     assert c.post("/api/auth/logout", headers=_h(tok)).status_code == 200

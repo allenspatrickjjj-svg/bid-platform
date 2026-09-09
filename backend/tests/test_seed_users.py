@@ -61,6 +61,7 @@ class TestDevDemoAccounts:
 class TestProductionAdmin:
     def test_prod_with_injected_password(self, tmp_db, monkeypatch):
         monkeypatch.setenv("APP_ENV", "prod")
+        monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
         monkeypatch.setenv("ADMIN_PASSWORD", "Str0ng!Injected-2026")
         seed_mod.ensure_default_users()
         users = _users_by_name(tmp_db)
@@ -73,6 +74,7 @@ class TestProductionAdmin:
         self, tmp_db, monkeypatch, capsys
     ):
         monkeypatch.setenv("APP_ENV", "prod")
+        monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
         monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
         seed_mod.ensure_default_users()
         admin = _users_by_name(tmp_db)["admin"]
@@ -84,6 +86,7 @@ class TestProductionAdmin:
 
     def test_prod_random_password_is_distinct_across_runs(self, tmp_db, monkeypatch):
         monkeypatch.setenv("APP_ENV", "prod")
+        monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
         monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
         seed_mod.ensure_default_users()
         first = _users_by_name(tmp_db)["admin"].password_hash
@@ -108,6 +111,7 @@ class TestProductionAdmin:
         self, tmp_db, monkeypatch, capsys
     ):
         monkeypatch.setenv("APP_ENV", "prod")
+        monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
         # 预置一个 admin（模拟升级/重启，账号已存在）
         existing_hash = seed_mod.hash_password("PreExisting!9")
         tmp_db.add(User(username="admin", name="管理员",
@@ -127,6 +131,7 @@ class TestProductionAdmin:
 
     def test_production_marker_accepts_production_alias(self, tmp_db, monkeypatch):
         monkeypatch.setenv("APP_ENV", "PRODUCTION")
+        monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
         monkeypatch.setenv("ADMIN_PASSWORD", "Alias!Prod-1")
         seed_mod.ensure_default_users()
         assert set(_users_by_name(tmp_db)) == {"admin"}

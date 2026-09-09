@@ -23,6 +23,8 @@ from jsonschema import Draft7Validator
 from .entities import AdapterType, Model, Provider
 from .errors import InvalidConfigurationError
 from .model_registry import ModelRegistry
+
+from config import get_settings
 from .provider_registry import ProviderRegistry
 
 # Schema 文件名（与 packages/config/schema/ 保持一致）
@@ -204,7 +206,8 @@ def _default_config_dir() -> Path:
       2. 自本文件向上逐级查找 `packages/config`（兼容 /app/ai/... 布局）；
       3. 回退到原约定路径，让错误保持可预期。
     """
-    env_dir = os.environ.get("BID_CONFIG_DIR")
+    # V1.0-37 — 集中配置：BID_CONFIG_DIR 由 Settings 提供
+    env_dir = get_settings().bid_config_dir
     if env_dir:
         return Path(env_dir)
     here = Path(__file__).resolve()

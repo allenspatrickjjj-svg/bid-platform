@@ -170,7 +170,7 @@ def _resolve_admin_password() -> tuple[str, bool]:
       - 设置了 ADMIN_PASSWORD 环境变量 → 使用该口令（generated=False）；
       - 未设置 → 生成一次性随机口令（generated=True），调用方负责在启动日志打印一次。
     """
-    injected = os.getenv("ADMIN_PASSWORD", "").strip()
+    injected = get_settings().admin_password.strip()
     if injected:
         return injected, False
     return secrets.token_urlsafe(16), True

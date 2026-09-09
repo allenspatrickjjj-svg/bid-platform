@@ -1,5 +1,8 @@
 # PROJECT_CONTEXT.md — 投标作战管控大数据一张图平台
 
+> 2026-09-09 V1.0-37：pydantic-settings 集中配置已实施；OS env > backend/.env > defaults，统一缓存/重载及生产密钥校验，保留 MCP 和 Provider/Model/SecretResolver 契约。全量 631 passed；接管与验收详见 [V1.0-37-settings](docs/V1.0-37-settings.md)。下一 Phase 7 的旧业务租户化存在架构裁决前置条件。
+
+
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。

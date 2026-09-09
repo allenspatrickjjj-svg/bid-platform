@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from auth import get_current_user, purge_expired_sessions, require_password_current
+from config import get_settings
 from database import SessionLocal, init_db
 from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel
@@ -33,8 +34,8 @@ try:
     ensure_system_rbac(_rbac_db)
 finally:
     _rbac_db.close()
-# 飞轮评审/仿真示范数据（幂等；设置环境变量 BID_SKIP_DEMO=1 可关闭，便于生产）
-if os.environ.get("BID_SKIP_DEMO") not in ("1", "true", "True"):
+# 飞轮评审/仿真示范数据（幂等；设置 BID_SKIP_DEMO=1 可关闭，便于生产）
+if get_settings().bid_skip_demo not in ("1", "true", "True"):
     try:
         from demo_flywheel import ensure_flywheel_demo
         ensure_flywheel_demo()
@@ -55,10 +56,12 @@ app = FastAPI(
 #   - 未设置且生产环境（APP_ENV=prod）：不放行任何跨域来源（同源前端不受影响）；
 #   - 未设置且开发环境：仅放行本机 Vite/HMR 常用端口，便于前后端分离调试。
 def _cors_origins() -> list[str]:
-    explicit = os.getenv("CORS_ORIGINS", "").strip()
+    # V1.0-37 — 集中配置：APP_ENV / CORS_ORIGINS 由 Settings 读取
+    settings = get_settings()
+    explicit = settings.cors_origins.strip()
     if explicit:
         return [o.strip() for o in explicit.split(",") if o.strip()]
-    if os.getenv("APP_ENV", "dev").lower() in ("prod", "production"):
+    if settings.is_production:
         return []
     return [
         "http://localhost:18080", "http://127.0.0.1:18080",

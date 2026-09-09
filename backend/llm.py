@@ -11,6 +11,8 @@ import os
 
 import httpx
 
+from config import get_settings
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "llm_config.json")
 
@@ -46,12 +48,13 @@ def load_config():
                 cfg.update(json.load(f) or {})
         except Exception:
             pass
-    # 环境变量优先
+    # V1.0-37 — 集中配置：LLM_* 由 Settings 提供（OS env 优先）
+    _s = get_settings()
     env_map = {
-        "base_url": os.getenv("LLM_BASE_URL"),
-        "api_key": os.getenv("LLM_API_KEY"),
-        "model": os.getenv("LLM_MODEL"),
-        "enabled": os.getenv("LLM_ENABLED"),
+        "base_url": _s.llm_base_url,
+        "api_key": _s.llm_api_key,
+        "model": _s.llm_model,
+        "enabled": _s.llm_enabled,
     }
     for k, v in env_map.items():
         if v:

@@ -8,11 +8,15 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
+# V1.0-37 — 集中配置（roadmap 4.3）：DATABASE_URL 从 Settings 读取，
+# 保留向后兼容：未设置时回落 SQLite 默认路径。
+from config import get_settings as _get_settings
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "bid_platform.db")
 
 # 生产切换：DATABASE_URL=postgresql://... （docker-compose 中已按此约定预留）
-DATABASE_URL = os.environ.get("DATABASE_URL")
+DATABASE_URL = _get_settings().database_url or None
 SQLALCHEMY_DATABASE_URL = DATABASE_URL or f"sqlite:///{DB_PATH}"
 
 if DATABASE_URL:
@@ -106,7 +110,8 @@ def init_db(target_engine=None) -> str:
     """
     eng = target_engine or engine
 
-    if os.environ.get("BID_AUTO_MIGRATE", "1").lower() in ("0", "false", "no"):
+    # V1.0-37 — 从统一缓存读取；进程内环境改变需 reload_settings()
+    if _get_settings().auto_migrate_disabled:
         Base.metadata.create_all(bind=eng)
         return "skipped"
 

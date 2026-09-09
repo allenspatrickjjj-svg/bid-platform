@@ -184,7 +184,10 @@ def test_prod_seed_admin_is_forced_and_no_demo_accounts(client, monkeypatch):
     db.query(User).delete()
     db.commit()
     monkeypatch.setenv("APP_ENV", "prod")
+    monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
     monkeypatch.setenv("ADMIN_PASSWORD", "InitProdPass1")
+    from config import reload_settings
+    reload_settings()
     seed_mod.ensure_default_users()
 
     users = {u.username: u for u in db.query(User).all()}

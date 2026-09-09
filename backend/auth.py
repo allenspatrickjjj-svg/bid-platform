@@ -9,6 +9,8 @@ import datetime
 import hashlib
 import hmac
 import os
+
+from config import get_settings
 import secrets
 
 from fastapi import Depends, HTTPException
@@ -31,9 +33,8 @@ _EXPIRY_FMT = "%Y-%m-%d %H:%M"          # 历史 created_at 的格式（分钟�
 
 def session_ttl_hours() -> float:
     """当前生效的会话有效期（小时）；<=0 表示不限制。"""
-    raw = os.environ.get("SESSION_TTL_HOURS")
-    if raw is None or str(raw).strip() == "":
-        return DEFAULT_SESSION_TTL_HOURS
+    # V1.0-37 — 集中配置（roadmap 4.3）
+    raw = get_settings().session_ttl_hours
     try:
         return float(raw)
     except (TypeError, ValueError):

@@ -34,7 +34,9 @@ def _biz_tables(eng) -> set[str]:
 
 
 def main() -> None:
-    url = os.environ.get("DATABASE_URL", "")
+    # V1.0-37 — 集中配置：DATABASE_URL 由 Settings 提供（OS env 优先）
+    from config import get_settings
+    url = get_settings().database_url
     if not url.startswith(("postgresql://", "postgresql+psycopg2://")):
         _fail("DATABASE_URL 必须指向 PostgreSQL（postgresql://...），当前未设置或非 PG")
 
