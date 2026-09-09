@@ -277,7 +277,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 | TD-04 | 无 DB 迁移工具，靠 `ensure_columns()` 手工 ALTER | Phase 5 | ✅ V1.0-31 已清（Alembic 52 表 baseline + 状态机） |
 | TD-05 | 依赖全部未锁版本 | Phase 4 | ✅ V1.0-33 已清（`requirements.lock` 精确锁定，镜像用锁安装） |
 | TD-06 | 无测试框架 | Phase 11 | ✅ 已建（pytest，588 全过） |
-| TD-07 | 临时文件 `_smoke.py` / `_fake_llm_server.py` 已入库 | Phase 0 之后清理 | ⬜ 待清理 |
+| TD-07 | 临时探针脚本散落（早期 `_smoke.py`/`_fake_llm_server.py` 等） | Phase 0 之后清理 | ✅ V1.0-34（审计：git 仓本就干净、这两个从未入 D 盘仓；外层工作区 73 项 `_*` 杂物送回收站（可恢复），11 个真实跑通过的 CDP/MCP/审计脚本去机器化后归档 `scripts/`） |
 | TD-08 | 无远程仓库，代码仅存本地 | Phase 12 | ✅ V1.0-30 已清（GitHub 私有仓 + Actions） |
 | TD-09 | 无容器化，环境不可复现 | Phase 6 | ✅ 已清（多阶段全栈镜像 + compose，V1.0-33 前端入镜像） |
 | TD-10 | 无结构化日志与监控 | Phase 11 | ◑ 部分（Observability trace/audit + /api/ops 已建） |
