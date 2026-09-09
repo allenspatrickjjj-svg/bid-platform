@@ -10,20 +10,22 @@
 
 | Phase | 主题 | 状态 | 风险 |
 | --- | --- | --- | --- |
-| **Phase 0** | 基线保护与文档 | ✅ **进行中（本阶段）** | 无 |
-| Phase 1 | AI Provider 抽象 | ⬜ 未开始 | 低 |
-| Phase 2 | AI Gateway | ⬜ 未开始 | 低 |
-| Phase 3 | Model Router | ⬜ 未开始 | 中 |
-| Phase 4 | 配置中心与安全 | ⬜ 未开始 | 中 |
-| Phase 5 | PostgreSQL + Alembic | ⬜ 未开始 | **高** |
-| Phase 6 | Docker | ⬜ 未开始 | 中 |
-| Phase 7 | 组织 / 租户 | ⬜ 未开始 | **高** |
+| **Phase 0** | 基线保护与文档 | ✅ 完成 | 无 |
+| Phase 1 | AI Provider 抽象 | ✅ 完成（`ai/adapters/`，零硬绑定） | 低 |
+| Phase 2 | AI Gateway | ✅ 完成（`ai/gateway.py`：鉴权/限流/日志/降级） | 低 |
+| Phase 3 | Model Router | ✅ 完成（`ai/router.py` + Provider/Model Registry，配置驱动） | 中 |
+| Phase 4 | 配置中心与安全 | ◑ 部分（4.1 CORS / 4.2 首登改密 / 4.4 api_key_ref / 4.5 会话过期已完成；**4.3 `.env`+pydantic-settings 未做**） | 中 |
+| Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31：52 表 baseline + 状态机；CI 双库验证） | **高** |
+| Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
+| Phase 7 | 组织 / 租户 | ◑ 部分（Tenant/Org/TenantUser 已建；**无租户登录认证、业务表未加租户维度**） | **高** |
 | Phase 8 | RAG | ⬜ 未开始 | 中 |
-| Phase 9 | AI Agent | ⬜ 未开始 | 中 |
-| Phase 10 | Workflow | ⬜ 未开始 | 中 |
-| Phase 11 | Observability | ⬜ 未开始 | 低 |
-| Phase 12 | 云端部署 | ⬜ 未开始 | 中 |
-| Phase 13 | 前端平台化 | ⬜ 未开始 | 中 |
+| Phase 9 | AI Agent | ◑ 部分（`ai/agent/` + 业务 Agent 已用；无工具注册框架） | 中 |
+| Phase 10 | Workflow | ⬜ 未开始（仅有 job/trace 基础设施） | 中 |
+| Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
+| Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
+| Phase 13 | 前端平台化 | ⬜ 未开始（仍为 JS，无 TS/状态库/前端测试） | 中 |
+
+> 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
 ---
 
@@ -106,9 +108,9 @@
 | --- | --- | --- |
 | 4.1 | CORS 收紧：`allow_origins=["*"]` → 白名单 | **P0** | ✅ V1.0-33（环境驱动白名单，prod 默认同源） |
 | 4.2 | 默认密码治理：首次登录强制改密 / 启动告警 | **P0** | ✅ V1.0-33 env 注入+随机口令+演示账号不建；**V1.0-35 首登强制改密已做完**（`must_change_password` 字段+Alembic 增量迁移+业务路由 403 门禁+`POST /change-password`+全屏强制界面；prod 新建 admin / admin 新建用户 / admin 重置他人密码三类置强制，dev 演示三账号豁免） |
-| 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 |
-| 4.4 | Registry 只存 `api_key_ref`，不落明文 | P1 |
-| 4.5 | Token 过期与刷新机制 | P2 |
+| 4.3 | 引入 `.env` + `pydantic-settings`，密钥移出代码 | P1 | ◑ 未做（当前为 env 直读 + `packages/config/*.json`，密钥已不落库不入库；仅缺统一配置对象与启动校验） |
+| 4.4 | Registry 只存 `api_key_ref`，不落明文 | P1 | ✅ 已达（`ai/adapters/secrets.py` 解析 `env:NAME`，运行时取环境变量） |
+| 4.5 | Token 过期与刷新机制 | P2 | ✅ V1.0-36（`SESSION_TTL_HOURS` 默认 12h、`expires_at`/`last_seen_at` + 增量迁移、过期即删并 401、滑动续期节流、`POST /api/auth/refresh`、启动与登录清理；`=0` 可关闭以便长时演示） |
 
 ---
 
@@ -276,8 +278,10 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 | TD-03 | 默认弱口令 `123456` 自动写入 | Phase 4 | ✅ V1.0-33 已清（prod 仅建 admin + `ADMIN_PASSWORD`/随机兜底，演示账号不建） |
 | TD-04 | 无 DB 迁移工具，靠 `ensure_columns()` 手工 ALTER | Phase 5 | ✅ V1.0-31 已清（Alembic 52 表 baseline + 状态机） |
 | TD-05 | 依赖全部未锁版本 | Phase 4 | ✅ V1.0-33 已清（`requirements.lock` 精确锁定，镜像用锁安装） |
-| TD-06 | 无测试框架 | Phase 11 | ✅ 已建（pytest，588 全过） |
+| TD-06 | 无测试框架 | Phase 11 | ✅ 已建（pytest，**610 全过**，V1.0-36 基线） |
 | TD-07 | 临时探针脚本散落（早期 `_smoke.py`/`_fake_llm_server.py` 等） | Phase 0 之后清理 | ✅ V1.0-34（审计：git 仓本就干净、这两个从未入 D 盘仓；外层工作区 73 项 `_*` 杂物送回收站（可恢复），11 个真实跑通过的 CDP/MCP/审计脚本去机器化后归档 `scripts/`） |
 | TD-08 | 无远程仓库，代码仅存本地 | Phase 12 | ✅ V1.0-30 已清（GitHub 私有仓 + Actions） |
 | TD-09 | 无容器化，环境不可复现 | Phase 6 | ✅ 已清（多阶段全栈镜像 + compose，V1.0-33 前端入镜像） |
 | TD-10 | 无结构化日志与监控 | Phase 11 | ◑ 部分（Observability trace/audit + /api/ops 已建） |
+| TD-11 | 相对 `base: './'` 致子路径白屏（深链接 / 子路径刷新 / 过期回登录） | Phase 13 | ✅ V1.0-36 已清（vite `base: '/'` + `gotoLogin` 回根路径；CDP 实测 `/project/1` 正常渲染） |
+| TD-12 | 会话 token 永久有效，无过期与续期 | Phase 4 | ✅ V1.0-36 已清（见 4.5） |
