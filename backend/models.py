@@ -31,6 +31,10 @@ class SessionToken(Base):
     token = Column(String, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # V1.0-36 会话生命周期：ISO 字符串（与 created_at 同为文本列，避免方言差异）。
+    # expires_at 为空 = 该会话不强制过期（TTL=0 模式，或历史会话走 created_at 兜底）。
+    expires_at = Column(String)
+    last_seen_at = Column(String)                        # 最近一次成功认证时间（滑动续期基准）
 
 
 class Project(Base):

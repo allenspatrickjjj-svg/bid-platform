@@ -13,6 +13,14 @@ export default function LoginPage({ onLoggedIn }) {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // V1.0-36：由 api.js 在收到「会话已过期」401 时写入，登录页一次性提示后清除
+  const [expired] = useState(() => {
+    try {
+      const hit = sessionStorage.getItem('sessionExpired') === '1'
+      sessionStorage.removeItem('sessionExpired')
+      return hit
+    } catch { return false }
+  })
   const navigate = useNavigate()
 
   const handleLogin = async (u, p) => {
@@ -55,6 +63,7 @@ export default function LoginPage({ onLoggedIn }) {
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
+          {expired && <div className="login-err">会话已过期，请重新登录</div>}
           {error && <div className="login-err">{error}</div>}
 
           <div className="field">

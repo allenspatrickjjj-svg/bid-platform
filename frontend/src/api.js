@@ -12,8 +12,10 @@ function setToken(t) {
 
 function gotoLogin() {
   setToken(null)
-  window.location.hash = '#/login'
-  window.location.reload()
+  // V1.0-36：项目使用 BrowserRouter，写 hash 不会切换路由；且在子路径
+  // （如 /project/1）reload 会因相对资源路径白屏。统一回根路径重新加载，
+  // 由 App 的 authState 渲染登录页。
+  window.location.href = '/'
 }
 
 async function request(path, options = {}) {
@@ -23,6 +25,12 @@ async function request(path, options = {}) {
 
   const res = await fetch(`${BASE}${path}`, { ...options, headers })
   if (res.status === 401) {
+    // V1.0-36：区分「会话过期」与「未登录」，登录页据此给出提示
+    let detail = ''
+    try { detail = (await res.json())?.detail || '' } catch { /* 忽略解析失败 */ }
+    try {
+      if (String(detail).includes('过期')) sessionStorage.setItem('sessionExpired', '1')
+    } catch { /* 隐私模式下 sessionStorage 不可用时忽略 */ }
     gotoLogin()
     throw new Error('未登录或会话已过期')
   }

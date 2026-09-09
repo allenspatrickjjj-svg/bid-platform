@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from auth import get_current_user, require_password_current
+from auth import get_current_user, purge_expired_sessions, require_password_current
 from database import SessionLocal, init_db
 from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel
@@ -19,6 +19,14 @@ _db_action = init_db()
 print(f"[startup] 数据库初始化：{_db_action}")
 # 创建默认演示账号（已有则跳过）
 ensure_default_users()
+# 清理已过期会话（V1.0-36：会话 TTL；清理失败不阻断启动）
+_purge_db = SessionLocal()
+try:
+    _purged = purge_expired_sessions(_purge_db)
+    if _purged:
+        print(f"[startup] 清理过期会话：{_purged} 条")
+finally:
+    _purge_db.close()
 # 初始化系统级 RBAC（platform_admin 角色 + 权限点，幂等）
 _rbac_db = SessionLocal()
 try:

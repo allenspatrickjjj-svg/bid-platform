@@ -5,8 +5,10 @@
 - manager 项目经理：全部业务读写
 - member  成员：只读 + 允许 PATCH 更新（如任务状态流转），不允许新建/删除
 """
+import datetime
 import hashlib
 import hmac
+import os
 import secrets
 
 from fastapi import Depends, HTTPException
@@ -20,6 +22,59 @@ TOKEN_HEADER = HTTPBearer(auto_error=False)
 
 # 角色等级：数值越大权限越高
 ROLE_LEVEL = {"member": 1, "manager": 2, "admin": 3}
+
+# ---------------------------------------------------------------- 会话生命周期（V1.0-36）
+# 会话有效期（小时）。SESSION_TTL_HOURS<=0 表示不限制（长时演示 / 自动化脚本可用）。
+DEFAULT_SESSION_TTL_HOURS = 12.0
+_EXPIRY_FMT = "%Y-%m-%d %H:%M"          # 历史 created_at 的格式（分钟精度）
+
+
+def session_ttl_hours() -> float:
+    """当前生效的会话有效期（小时）；<=0 表示不限制。"""
+    raw = os.environ.get("SESSION_TTL_HOURS")
+    if raw is None or str(raw).strip() == "":
+        return DEFAULT_SESSION_TTL_HOURS
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_SESSION_TTL_HOURS
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def _parse_dt(value) -> "datetime.datetime | None":
+    """解析会话时间文本：先 ISO（新写入），失败再按 created_at 的老格式。"""
+    if not value:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(str(value))
+    except ValueError:
+        pass
+    try:
+        return datetime.datetime.strptime(str(value), _EXPIRY_FMT)
+    except ValueError:
+        return None
+
+
+def session_expiry(st: SessionToken, ttl_hours: "float | None" = None) -> "datetime.datetime | None":
+    """会话到期时刻；None = 不强制过期。
+
+    历史会话（expires_at 为空）按 created_at + TTL 兜底，保证升级前签发的
+    老 token 也会在 TTL 之后失效，而不是永久有效。
+    """
+    ttl = session_ttl_hours() if ttl_hours is None else ttl_hours
+    if ttl <= 0:
+        return None
+    if st.expires_at:
+        parsed = _parse_dt(st.expires_at)
+        if parsed is not None:
+            return parsed
+    base = _parse_dt(st.created_at)
+    if base is None:
+        return None
+    return base + datetime.timedelta(hours=ttl)
 
 
 # ---------------------------------------------------------------- 密码哈希（零额外依赖）
@@ -40,8 +95,16 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def create_session(db: Session, user_id: int) -> str:
+    """签发会话 token；TTL>0 时写入 expires_at。"""
+    ttl = session_ttl_hours()
+    now = datetime.datetime.now()
     token = secrets.token_hex(32)
-    db.add(SessionToken(token=token, user_id=user_id))
+    db.add(SessionToken(
+        token=token,
+        user_id=user_id,
+        expires_at=(now + datetime.timedelta(hours=ttl)).isoformat(timespec="seconds") if ttl > 0 else None,
+        last_seen_at=now.isoformat(timespec="seconds"),
+    ))
     db.commit()
     return token
 
@@ -49,6 +112,45 @@ def create_session(db: Session, user_id: int) -> str:
 def destroy_session(db: Session, token: str):
     db.query(SessionToken).filter(SessionToken.token == token).delete()
     db.commit()
+
+
+def extend_session(db: Session, token: str):
+    """把指定会话顺延一个完整 TTL（显式续期通道）；返回新的 expires_at（None=不限制）。"""
+    st = db.query(SessionToken).filter(SessionToken.token == token).first()
+    if not st:
+        return None
+    ttl = session_ttl_hours()
+    now = datetime.datetime.now()
+    st.last_seen_at = now.isoformat(timespec="seconds")
+    st.expires_at = (now + datetime.timedelta(hours=ttl)).isoformat(timespec="seconds") if ttl > 0 else None
+    db.commit()
+    return st.expires_at
+
+
+def purge_expired_sessions(db: Session, user_id: "int | None" = None) -> int:
+    """物理清理已过期会话（默认全库；指定 user_id 时只清该用户）。"""
+    ttl = session_ttl_hours()
+    if ttl <= 0:
+        return 0
+    now = datetime.datetime.now()
+    q = db.query(SessionToken)
+    if user_id is not None:
+        q = q.filter(SessionToken.user_id == user_id)
+    removed = 0
+    for st in q.all():
+        exp = session_expiry(st, ttl)
+        if exp is not None and now >= exp:
+            db.delete(st)
+            removed += 1
+    if removed:
+        db.commit()
+    return removed
+
+
+def session_expiry_of(db: Session, token: str):
+    """查询会话到期时刻文本（供登录响应回传；None=不限制）。"""
+    st = db.query(SessionToken).filter(SessionToken.token == token).first()
+    return st.expires_at if st else None
 
 
 # ---------------------------------------------------------------- FastAPI 依赖
@@ -63,9 +165,30 @@ def get_current_user(
     st = db.query(SessionToken).filter(SessionToken.token == cred.credentials).first()
     if not st:
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+
+    # 过期判定（含历史会话 created_at + TTL 兜底）：过期即删除并 401，
+    # 前端 401 拦截器会跳登录页，用户重新登录后获得新会话。
+    ttl = session_ttl_hours()
+    now = datetime.datetime.now()
+    exp = session_expiry(st, ttl)
+    if exp is not None and now >= exp:
+        db.delete(st)
+        db.commit()
+        raise HTTPException(status_code=401, detail="会话已过期，请重新登录")
+
     user = db.query(User).filter(User.id == st.user_id).first()
     if not user:
         raise HTTPException(status_code=401, detail="用户不存在")
+
+    # 滑动续期（节流）：仅当剩余寿命不足半个 TTL 时顺延，避免每次请求都写库。
+    if ttl > 0:
+        try:
+            st.last_seen_at = now.isoformat(timespec="seconds")
+            if exp is None or (exp - now) < datetime.timedelta(hours=ttl) / 2:
+                st.expires_at = (now + datetime.timedelta(hours=ttl)).isoformat(timespec="seconds")
+            db.commit()
+        except Exception:      # 续期失败不影响本次请求（会话仍然有效）
+            db.rollback()
     return user
 
 

@@ -2,6 +2,7 @@
 
 - POST /api/auth/login    登录（返回 token + 用户信息）
 - POST /api/auth/logout   登出（销毁 token）
+- POST /api/auth/refresh  显式续期当前会话（滑动续期之外的人工保活通道）
 - GET  /api/auth/me       当前用户信息
 - POST /api/auth/change-password  自助修改密码（首登/被重置强制时唯一可达的写通道）
 - GET  /api/auth/users    用户列表（admin）
@@ -13,8 +14,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from auth import (
-    create_session, destroy_session, get_current_user,
-    hash_password, require_admin, user_public, verify_password,
+    create_session, destroy_session, extend_session, get_current_user,
+    hash_password, purge_expired_sessions, require_admin, session_expiry_of,
+    user_public, verify_password,
     TOKEN_HEADER,
 )
 from database import get_db
@@ -34,8 +36,24 @@ def login(payload: dict = Body(...), db: Session = Depends(get_db)):
     if not user or not verify_password(password, user.password_hash):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
 
+    purge_expired_sessions(db, user_id=user.id)      # 顺带清理该用户的历史过期会话
     token = create_session(db, user.id)
-    return {"token": token, "user": user_public(user)}
+    return {"token": token, "user": user_public(user), "expires_at": session_expiry_of(db, token)}
+
+
+@router.post("/refresh")
+def refresh(
+    cred=Depends(TOKEN_HEADER),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """显式续期：把当前会话有效期顺延一个完整 TTL。
+
+    除「活跃请求自动滑动续期」外提供的人工通道，供前端长时间停留的页面
+    （如投标作战大屏）主动保活；已过期的会话会在 get_current_user 处被 401 拒绝。
+    """
+    expires_at = extend_session(db, cred.credentials) if cred and cred.credentials else None
+    return {"ok": True, "user": user_public(user), "expires_at": expires_at}
 
 
 @router.post("/logout")
@@ -77,7 +95,7 @@ def change_password(
     db.commit()
     db.refresh(user)
     token = create_session(db, user.id)
-    return {"token": token, "user": user_public(user)}
+    return {"token": token, "user": user_public(user), "expires_at": session_expiry_of(db, token)}
 
 
 # ---------------------------------------------------------------- 用户管理（admin）

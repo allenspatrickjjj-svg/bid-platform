@@ -56,6 +56,8 @@ _LEGACY_PATCH_COLUMNS = {
     "bid_documents": {"engine": "VARCHAR", "content": "TEXT", "parsed_json": "TEXT"},
     # V1.0-35：历史 SQLite stamp 到新 head 前补首登强制改密标记（NOT NULL 需带默认值）。
     "users": {"must_change_password": "BOOLEAN NOT NULL DEFAULT 0"},
+    # V1.0-36：会话过期字段（可空，历史会话走 created_at + TTL 兜底）。
+    "session_tokens": {"expires_at": "VARCHAR", "last_seen_at": "VARCHAR"},
 }
 
 
