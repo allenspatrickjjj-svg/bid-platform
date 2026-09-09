@@ -3,6 +3,7 @@
 - POST /api/auth/login    登录（返回 token + 用户信息）
 - POST /api/auth/logout   登出（销毁 token）
 - GET  /api/auth/me       当前用户信息
+- POST /api/auth/change-password  自助修改密码（首登/被重置强制时唯一可达的写通道）
 - GET  /api/auth/users    用户列表（admin）
 - POST /api/auth/users    新建用户（admin）
 - PATCH /api/auth/users/{id}   更新用户（admin，可重置密码）
@@ -49,6 +50,36 @@ def me(user: User = Depends(get_current_user)):
     return user_public(user)
 
 
+# 自助改密：处于"首登/被重置需改密"状态时，前端只能到达此通道（业务路由已被 403 拦截）。
+NEW_PASSWORD_MIN_LEN = 8
+
+
+@router.post("/change-password")
+def change_password(
+    payload: dict = Body(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_password = payload.get("current_password") or ""
+    new_password = payload.get("new_password") or ""
+
+    if not verify_password(current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="原密码不正确")
+    if len(new_password) < NEW_PASSWORD_MIN_LEN:
+        raise HTTPException(status_code=400, detail=f"新密码至少 {NEW_PASSWORD_MIN_LEN} 位")
+    if verify_password(new_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="新密码不能与原密码相同")
+
+    user.password_hash = hash_password(new_password)
+    user.must_change_password = False
+    # 踢掉该用户全部旧会话（含当前 token），随后签发新 token，改密后以新会话继续。
+    db.query(SessionToken).filter(SessionToken.user_id == user.id).delete()
+    db.commit()
+    db.refresh(user)
+    token = create_session(db, user.id)
+    return {"token": token, "user": user_public(user)}
+
+
 # ---------------------------------------------------------------- 用户管理（admin）
 
 def _get_user_or_404(db, user_id: int) -> User:
@@ -81,6 +112,7 @@ def create_user(payload: dict = Body(...), admin: User = Depends(require_admin),
         role=role,
         title=payload.get("title") or "",
         password_hash=hash_password(password),
+        must_change_password=True,  # admin 设定的是初始口令，强制本人首登改密
     )
     db.add(u)
     db.commit()
@@ -108,6 +140,9 @@ def update_user(user_id: int, payload: dict = Body(...), admin: User = Depends(r
         if len(new_pwd) < 4:
             raise HTTPException(status_code=400, detail="新密码至少 4 位")
         u.password_hash = hash_password(new_pwd)
+        # 管理员重置他人密码 → 置强制改密标记，本人下次登录必须自设新密码。
+        # 若 admin 连自己的口令一并重置（罕见），也同样要求其重登改密，语义一致。
+        u.must_change_password = True
         # 重置密码后踢掉该用户全部会话，强制重新登录
         db.query(SessionToken).filter(SessionToken.user_id == u.id).delete()
 

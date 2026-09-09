@@ -54,6 +54,8 @@ def ensure_columns(engine, table: str, columns: dict):
 # 历史库（Alembic 接管前由 create_all 建表）可能缺失的列，stamp 前幂等补齐。
 _LEGACY_PATCH_COLUMNS = {
     "bid_documents": {"engine": "VARCHAR", "content": "TEXT", "parsed_json": "TEXT"},
+    # V1.0-35：历史 SQLite stamp 到新 head 前补首登强制改密标记（NOT NULL 需带默认值）。
+    "users": {"must_change_password": "BOOLEAN NOT NULL DEFAULT 0"},
 }
 
 

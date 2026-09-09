@@ -197,6 +197,8 @@ def ensure_default_users():
                     role=admin_meta["role"],
                     title=admin_meta["title"],
                     password_hash=hash_password(password),
+                    # 生产：初始口令（注入或一次性生成）均强制首登改密。
+                    must_change_password=True,
                 ))
                 db.commit()
                 if generated:

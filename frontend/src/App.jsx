@@ -18,6 +18,7 @@ import ResultsCenter from './pages/ResultsCenter.jsx'
 import TemplatesCenter from './pages/TemplatesCenter.jsx'
 import AnalyticsCenter from './pages/AnalyticsCenter.jsx'
 import LoginPage from './pages/LoginPage.jsx'
+import ForceChangePassword from './pages/ForceChangePassword.jsx'
 import Users from './pages/Users.jsx'
 import EnterpriseCenter from './pages/EnterpriseCenter.jsx'
 import BidProjectCenter from './pages/BidProjectCenter.jsx'
@@ -124,7 +125,7 @@ function Sidebar({ user, onLogout }) {
 
 export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
-  const [authState, setAuthState] = useState('loading') // loading | login | ready
+  const [authState, setAuthState] = useState('loading') // loading | login | force-change | ready
   const [user, setUser] = useState(null)
 
   // 校验登录态（挂载时 + 登录成功后复用）
@@ -135,7 +136,8 @@ export default function App() {
     }
     api.me().then((u) => {
       setUser(u)
-      setAuthState('ready')
+      // 首登 / 被重置需改密：进入全屏强制改密界面，不渲染业务界面
+      setAuthState(u.must_change_password ? 'force-change' : 'ready')
     }).catch(() => {
       setAuthState('login')
     })
@@ -148,13 +150,19 @@ export default function App() {
   // （否则 authState 停留在 'login'，需手动刷新才能进入系统）
   const handleLoggedIn = useCallback(() => { validateAuth() }, [validateAuth])
 
+  // 强制改密成功：后端返回更新后的用户与新 token，直接进入系统
+  const handlePasswordChanged = useCallback((updatedUser) => {
+    setUser(updatedUser || null)
+    setAuthState('ready')
+  }, [])
+
   const handleLogout = useCallback(async () => {
     await api.logout().catch(() => {})
     setUser(null)
     setAuthState('login')
   }, [])
 
-  // 未登录 → 渲染登录页
+  // 未就绪 → 登录页 / 强制改密页
   if (authState !== 'ready') {
     if (authState === 'loading') {
       return (
@@ -162,6 +170,9 @@ export default function App() {
           <div className="spin dark" style={{ width: 28, height: 28 }} />
         </div>
       )
+    }
+    if (authState === 'force-change') {
+      return <ForceChangePassword user={user} onChanged={handlePasswordChanged} onLogout={handleLogout} />
     }
     return <LoginPage onLoggedIn={handleLoggedIn} />
   }

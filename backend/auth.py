@@ -87,6 +87,18 @@ require_write = require_role("manager")
 require_admin = require_role("admin")
 
 
+def require_password_current(user: User = Depends(get_current_user)) -> User:
+    """业务路由门禁：已登录但处于"首登/被重置需改密"状态时，一律拒绝（403）。
+
+    仅挂在 PROTECTED 业务路由上；/api/auth/me、/logout、/change-password 不在
+    受限列表，故改密动作本身始终可达。用 403（而非 401）避免前端 401 拦截器
+    自动跳登录形成死循环。前端另以全屏强制改密界面做体验层强制，此处为安全兜底。
+    """
+    if getattr(user, "must_change_password", False):
+        raise HTTPException(status_code=403, detail="首次登录或密码已被重置，请先修改密码")
+    return user
+
+
 def user_public(user: User) -> dict:
     """对外安全的用户信息（不含密码哈希）。"""
     return {
@@ -95,5 +107,6 @@ def user_public(user: User) -> dict:
         "name": user.name,
         "role": user.role,
         "title": user.title,
+        "must_change_password": bool(getattr(user, "must_change_password", False)),
         "created_at": user.created_at,
     }

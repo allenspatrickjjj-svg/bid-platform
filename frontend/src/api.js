@@ -48,6 +48,11 @@ export const api = {
       return r
     }),
   logout: () => request('/api/auth/logout', { method: 'POST' }).finally(() => setToken(null)),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/auth/change-password', body({ current_password: currentPassword, new_password: newPassword })).then((r) => {
+      setToken(r.token) // 后端改密后轮换会话，写入新 token
+      return r
+    }),
   me: () => request('/api/auth/me'),
   getUsers: () => request('/api/auth/users'),
   createUser: (data) => request('/api/auth/users', body(data)),

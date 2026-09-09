@@ -20,6 +20,8 @@ class User(Base):
     role = Column(String, default="member")                 # admin / manager / member
     password_hash = Column(String, nullable=False)          # pbkdf2:salt$hash
     title = Column(String)                                  # 岗位（如：投标项目经理）
+    # V1.0-35：是否要求下次登录先改密（首登强制 / admin 重置他人密码后置 True；自助改密成功置 False）
+    must_change_password = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 

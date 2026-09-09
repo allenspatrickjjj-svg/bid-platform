@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from auth import get_current_user
+from auth import get_current_user, require_password_current
 from database import SessionLocal, init_db
 from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel
@@ -72,10 +72,10 @@ app.add_middleware(
 # 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）
 app.include_router(auth_router.router)
 
-# 业务路由：全部要求登录
+# 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
 PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel]
 for r in PROTECTED:
-    app.include_router(r.router, dependencies=[Depends(get_current_user)])
+    app.include_router(r.router, dependencies=[Depends(require_password_current)])
 
 
 @app.get("/api/health")
