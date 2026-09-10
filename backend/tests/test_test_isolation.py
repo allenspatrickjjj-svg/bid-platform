@@ -57,10 +57,11 @@ class TestRealDatabaseSurvives:
     def test_real_db_still_has_tables(self):
         """运行期：经历前面所有测试后，真实库的表必须还在。
 
-        ``main`` 在导入时会对真实库执行 create_all（幂等），
+        真实库的初始化由 conftest 的会话级 fixture 在会话开始时完成
+        （等价于应用启动，V1.0-38 起建表只发生在 ASGI lifespan）。
         因此若此处为空，说明有测试清了真实库。
         """
-        import main  # noqa: F401  —— 触发幂等建表（应用启动行为）
+        import main  # noqa: F401  —— 断言 main 仍可导入且无顶层迁移副作用
         tables = inspect(database.engine).get_table_names()
         assert tables, (
             "真实数据库 bid_platform.db 被清空 —— 测试不得对真实 engine 执行 drop_all"
