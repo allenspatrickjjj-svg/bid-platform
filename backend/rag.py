@@ -15,7 +15,7 @@
 - Embedding 采用可注入的 EmbeddingProvider（不硬编码具体模型，遵守架构红线）；
   默认提供关键词检索 fallback（零外部依赖），可注入向量 provider 增强。
 - 分块策略：按固定字符长度 + 重叠切分（可配置），不依赖外部服务。
-- 本阶段不实现 Workflow（TASK-012）；不访问真实向量库（SQLite 存 embedding JSON）。
+- VectorStore 可替换；当前选择跨 SQLite/PostgreSQL 可用的 JSON 精确余弦后端。
 
 安全：
 - 检索必须显式传入 allowed_document_ids（授权文档集合），跨租户 / 未授权文档
@@ -39,6 +39,7 @@ from models import (
     KnowledgeDocument,
 )
 from tenant import get_tenant
+from vector_store import VectorStore, cosine_similarity, get_vector_store
 
 
 # ----------------------------------------------------------------------
@@ -140,16 +141,6 @@ class HashEmbedding(EmbeddingProvider):
         return [self._vec(t) for t in texts]
 
 
-def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
-    """余弦相似度。"""
-    if not a or not b or len(a) != len(b):
-        return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a)) or 1.0
-    nb = math.sqrt(sum(x * x for x in b)) or 1.0
-    return dot / (na * nb)
-
-
 # ----------------------------------------------------------------------
 # 知识库 / 文档 CRUD（租户归属 + 隔离）
 # ----------------------------------------------------------------------
@@ -214,13 +205,6 @@ def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
     return doc
 
 
-def _parse_embedding(chunk: KnowledgeChunk) -> list[float]:
-    try:
-        return json.loads(chunk.embedding) if chunk.embedding else []
-    except Exception:
-        return []
-
-
 # ----------------------------------------------------------------------
 # 检索 + Permission Filter（红线）
 # ----------------------------------------------------------------------
@@ -235,6 +219,7 @@ def search_knowledge(
     top_k: int = 5,
     min_score: float = 0.0,
     embedding_provider: Optional[EmbeddingProvider] = None,
+    vector_store: VectorStore | None = None,
 ) -> list[dict]:
     """检索授权文档范围内的知识 chunk，返回按相似度降序的结果。
 
@@ -256,25 +241,10 @@ def search_knowledge(
     provider = embedding_provider or HashEmbedding()
     q_vec = provider.embed([query])[0]
 
-    allowed = set(int(i) for i in allowed_document_ids)
-    q = (db.query(KnowledgeChunk)
-         .join(KnowledgeDocument, KnowledgeChunk.document_id == KnowledgeDocument.id)
-         .filter(KnowledgeChunk.tenant_id == tenant_id,
-                 KnowledgeDocument.tenant_id == tenant_id,
-                 KnowledgeChunk.document_id.in_(allowed)))
-    if kb_ids:
-        q = q.filter(KnowledgeDocument.knowledge_base_id.in_(
-            int(i) for i in kb_ids))
-    candidates = q.all()
-
-    scored = []
-    for ch in candidates:
-        cvec = _parse_embedding(ch)
-        score = cosine_similarity(q_vec, cvec) if cvec else 0.0
-        if score >= min_score:
-            scored.append((score, ch))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    scored = scored[:top_k]
+    store = vector_store or get_vector_store()
+    scored = store.search(
+        db, tenant_id, q_vec, allowed_document_ids,
+        kb_ids=kb_ids, top_k=top_k, min_score=min_score)
 
     # 补文档标题
     doc_ids = {ch.document_id for _, ch in scored}

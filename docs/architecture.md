@@ -133,6 +133,17 @@ criteria 统一过滤读取，flush guard 统一校验新增、修改、删除�
 检索边界不变：SQL 数据路径必须同时满足 tenant_id 与显式
 `allowed_document_ids`，空 allowlist 仍是 DENY ALL。
 
+### 3.3.3 VectorStore 选型（V1.0-40）
+
+`rag.search_knowledge()` 不再直接承担存储查询，而是委托 `VectorStore`。
+当前 `RAG_VECTOR_BACKEND=json_exact`：embedding 继续存在 KnowledgeChunk Text JSON，
+SQL 先按 tenant/document allowlist/KB 过滤，随后只对授权候选做精确 cosine。
+未知 backend 启动使用时明确失败，不静默回退。
+
+当前选择避免本地 SQLite、CI PostgreSQL 和容器镜像产生三套 schema/extension 分支。
+当真实语料或延迟指标证明精确扫描不再满足要求时，可在该边界实现 sqlite-vec
+或 pgvector adapter；迁移时仍必须把租户/授权过滤放在候选生成之前。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：

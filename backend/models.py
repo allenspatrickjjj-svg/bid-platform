@@ -418,7 +418,7 @@ class KnowledgeDocument(Base):
 class KnowledgeChunk(Base):
     """文档分块，附带嵌入向量（由 EmbeddingProvider 生成）。
 
-    embedding 以 JSON 数组文本存储（SQLite 环境，避免引入向量库基础设施）。
+    embedding 以 JSON 数组文本存储（跨 SQLite/PostgreSQL 的精确检索基线）。
     """
     __tablename__ = "knowledge_chunks"
 

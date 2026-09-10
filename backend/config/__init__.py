@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     ai_models_file: str = Field(default="models.example.json", alias="AI_MODELS_FILE")
     ai_routing_file: str = Field(default="routing.example.json", alias="AI_ROUTING_FILE")
 
+    # === RAG vector storage ===
+    # Phase 8.2 selected exact JSON vectors for the current small SQLite-first
+    # corpus. Unknown/unavailable backends fail closed in vector_store.py.
+    rag_vector_backend: str = Field(default="json_exact", alias="RAG_VECTOR_BACKEND")
+
     # === LLM 直接调用（V1.0-03 起的轻量入口）===
     llm_base_url: str = Field(default="", alias="LLM_BASE_URL")
     llm_api_key: str = Field(default="", repr=False, alias="LLM_API_KEY")
