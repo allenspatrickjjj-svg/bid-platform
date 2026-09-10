@@ -49,15 +49,20 @@ class AgentDefinition:
     description：Agent 职责说明。
     capabilities：Agent 能调用的能力集合（frozen set of AgentCapability）。
     system_prompt：Agent 的基础系统提示（可为空，业务按需覆盖）。
+    tool_names：Agent 被允许发现和调用的工具名 allowlist。
     """
     agent_id: str
     name: str
     description: str = ""
     capabilities: frozenset[AgentCapability] = frozenset()
     system_prompt: str = ""
+    tool_names: frozenset[str] = frozenset()
 
     def has_capability(self, capability: str) -> bool:
         return any(c.capability == capability for c in self.capabilities)
+
+    def has_tool(self, tool_name: str) -> bool:
+        return tool_name in self.tool_names
 
 
 # ----------------------------------------------------------------------

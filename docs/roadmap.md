@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**V1.0-42，Phase 8 RAG 已完成；下一项为 Phase 9.1 Tool Registry**
+> 当前位置：**V1.0-43，Phase 9.1 Tool Registry 已完成；下一项为 Phase 9.2 投标场景工具集**
 
 ---
 
@@ -19,7 +19,7 @@
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
 | Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
 | Phase 8 | RAG | ✅ 完成（8.1~8.4：legacy 索引、VectorStore、授权增强、服务端引用溯源） | 中 |
-| Phase 9 | AI Agent | ◑ 部分（`ai/agent/` + 业务 Agent 已用；无工具注册框架） | 中 |
+| Phase 9 | AI Agent | ◑ 部分（9.1 Tool Registry 已完成；下一项 9.2 投标场景工具集） | 中 |
 | Phase 10 | Workflow | ⬜ 未开始（仅有 job/trace 基础设施） | 中 |
 | Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
 | Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
@@ -170,7 +170,7 @@
 
 | 任务 | 内容 |
 | --- | --- |
-| 9.1 | Agent 框架：工具注册（Tool Registry） |
+| 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务 |
 | 9.3 | 对话式投标助手（复用现有「企业投标智能中枢」入口） |
 | 9.4 | 人工确认机制（写操作需二次确认） |
@@ -254,12 +254,12 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 9.1 — Agent Tool Registry
+### Phase 9.2 — 投标场景工具集
 
-Phase 8 已由 V1.0-42 收官：模型引用必须经服务端按本次授权召回集合校验，合法来源可
-定位并在前端展开。验收见 [V1.0-42 记录](V1.0-42-citation-traceability.md)。下一项按
-既定顺序进入 Agent 框架的工具注册能力；工具定义与执行必须继续经过 Agent / AI 主链，
-写操作与外部边界不得绕过既有 Authentication、Authorization、Task Scope 和 Human Accept。
+Phase 9.1 已由 V1.0-43 完成：Tool Registry 提供模型中立定义、Agent allowlist、JSON
+Schema 参数校验及 fail-closed 的身份、授权、Task Scope、人工确认门禁。验收见
+[V1.0-43 记录](V1.0-43-agent-tool-registry.md)。下一项按既定顺序实现查项目、查产品库、
+算成本、生成任务；具体处理器必须调用既有业务服务，禁止直连数据库或绕过 Registry。
 
 ---
 

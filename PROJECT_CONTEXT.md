@@ -2,6 +2,8 @@
 
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 
+> 2026-09-11 V1.0-43：Phase 9.1 Tool Registry 完成。Agent 可声明工具 allowlist；模型中立工具定义支持 JSON Schema 注册/发现，执行默认拒绝缺失 tenant/user 身份、Authorization、Task Scope 的请求。write/external 工具还必须经可信人工确认校验器，未装配确认机制时 fail closed。Registry 只调用注入的业务处理器，不接数据库/SQL/Provider/Model/HTTP。详见 [V1.0-43-agent-tool-registry](docs/V1.0-43-agent-tool-registry.md)。下一项 Phase 9.2 投标场景工具集。
+
 > 2026-09-11 V1.0-42：Phase 8.4 引用溯源完成，Phase 8 RAG 收官。生成内容使用 `[cite:chunk_id]`，服务端只保留本次授权召回集合内的引用并返回带字段路径/偏移/标题/片段的 `citations[]`；伪造引用剔除，空召回无 verified citation。招标解析与方案中心支持显式来源选择、点击角标展开原文片段。详见 [V1.0-42-citation-traceability](docs/V1.0-42-citation-traceability.md)。下一项 Phase 9.1 Tool Registry。
 
 > 2026-09-10 V1.0-41：Phase 8.3 完成。招标解析 `/api/biddoc/analyze` 与 legacy 方案生成 `/api/ai/rewrite` 接入授权 RAG；调用方必须显式给 `allowed_document_ids`，缺省/空值不召回，跨租户/不存在文档在 SQL 层排除。片段限 4000 字并标记为不可信数据，system prompt 禁止服从引用中的指令或把历史事实当本次原文；响应回传实际 doc/chunk 审计元数据。详见 [V1.0-41-rag-augmentation](docs/V1.0-41-rag-augmentation.md)。下一项 Phase 8.4。
@@ -192,7 +194,7 @@ WorkBuddy / Executor
 | TASK-006 Business AI Service | ✅ IMPLEMENTED（`backend/ai/service.py` 能力驱动业务门面：AIService.generate / generate_with_fallback 三级桥 / is_available；3 处 legacy AI 调用点迁移到新执行链；42 项新增测试；legacy 回退兼容；零真实网络） |
 | TASK-007 Tenant / Organization Foundation | ✅ IMPLEMENTED（`backend/tenant.py` 租户域服务层 + `backend/routers/tenant.py` 管理 API；Tenant/Organization/TenantUser/Membership 模型 + ResourceOwnership 资源归属；Tenant Data Isolation 红线——未归属/跨租户资源访问默认拒绝，跨租户成员绑定拒绝；口令哈希不外泄；12 项新增测试） |
 | TASK-008 RBAC / Authorization | ✅ IMPLEMENTED（`backend/rbac.py` RBAC 服务层 + `backend/routers/rbac.py` 管理 API；Role/Permission/RolePermission 模型 + Membership.role_code→Role→Permission 授权；Tenant scope 参与授权，跨租户默认拒绝；【红线】租户自定义角色即使 code=platform_admin 也因 is_system=False 不获系统级权限，且系统独占权限 rbac.manage/tenant.manage 不可授予租户自定义角色（防 Self-Escalation）；16 项新增测试） |
-| TASK-009 Agent Runtime | ✅ IMPLEMENTED（`backend/ai/agent/` Agent 层：AgentDefinition / AgentCapability / AgentRegistry / AgentRuntime / AgentExecutionContext；Agent 位于 AI 主链 Business→Agent→Gateway 之间，通过执行器（默认 AIService.generate 能力驱动门面）委托执行，不硬编码模型/Provider；本阶段仅 Runtime，未实现具体业务 Agent；16 项新增测试） |
+| TASK-009 Agent Runtime | ✅ IMPLEMENTED（`backend/ai/agent/` Agent 层：AgentDefinition / AgentCapability / AgentRegistry / AgentRuntime / AgentExecutionContext；V1.0-43 增加模型中立 AgentToolRegistry、Agent allowlist、JSON Schema 与身份/授权/Task Scope/可信确认门禁；Agent 位于 AI 主链 Business→Agent→Gateway 之间，不硬编码模型/Provider，不直连数据库；Runtime + Tool Registry 共 41 项测试） |
 | TASK-010 Context Runtime | ✅ IMPLEMENTED（`backend/ai/context/` 统一 Context Package 容器 + Tenant/Project/Tender/Score/Strategy/Product/Knowledge 子上下文 + ContextRuntime 组装/合并/校验；本阶段仅结构与组装，不实现 RAG 检索（TASK-011）/业务域数据模型（TASK-013+）；Knowledge 仅为引用占位，无 DB 访问；16 项新增测试） |
 | TASK-011 RAG Foundation | ✅ IMPLEMENTED（`backend/rag.py`：KnowledgeBase/Document/Chunk 模型 + 分块 + EmbeddingProvider 抽象 + search_knowledge 检索；【红线】Permission Filter 在 SQL 数据路径层过滤（tenant + document_id.in_(allowed)），未授权 Document/Chunk 绝不进入 Retrieval Context，空授权/未授权=None 均 DENY ALL；与 TASK-010 KnowledgeContext 衔接（build_knowledge_context 双保险拒绝未授权检索）；embedding 不硬编码模型（HashEmbedding 可注入替换）；20 项新增测试） |
 | TASK-012 Workflow / AI Job Core | ✅ IMPLEMENTED（`backend/job.py`：统一 AIJob 模型 + 状态机 pending/running/completed/failed/cancelled/awaiting_review + 合法迁移校验；tenant 归属隔离；Job 结果暂存为 AI Recommendation ≠ Final Version（人工确认在 TASK-024）；error_message 白名单化；本阶段仅 Job 核心，未实现具体业务工作流；14 项新增测试） |

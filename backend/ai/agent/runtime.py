@@ -21,6 +21,13 @@ from typing import Any, Callable, Optional
 
 from .entities import AgentDefinition, AgentExecutionContext
 from .registry import AgentRegistry
+from .tools import (
+    AgentToolAuthorizer,
+    AgentToolConfirmationVerifier,
+    AgentToolExecutionContext,
+    AgentToolNotAllowedError,
+    AgentToolRegistry,
+)
 
 
 # 执行器类型：接收能力与执行上下文，返回业务 dict（与 AIService.generate 签名对齐）
@@ -49,14 +56,26 @@ class AgentRuntime:
         self,
         registry: Optional[AgentRegistry] = None,
         executor: Optional[AgentExecutor] = None,
+        tool_registry: Optional[AgentToolRegistry] = None,
+        tool_authorizer: Optional[AgentToolAuthorizer] = None,
+        tool_confirmation_verifier: Optional[AgentToolConfirmationVerifier] = None,
     ) -> None:
         self._registry = registry if registry is not None else AgentRegistry()
         # 默认执行器：委托 AIService.generate（能力驱动，走完整 AI 主链）
         self._executor = executor if executor is not None else self._default_execute
+        self._tool_registry = (
+            tool_registry if tool_registry is not None else AgentToolRegistry()
+        )
+        self._tool_authorizer = tool_authorizer
+        self._tool_confirmation_verifier = tool_confirmation_verifier
 
     @property
     def registry(self) -> AgentRegistry:
         return self._registry
+
+    @property
+    def tool_registry(self) -> AgentToolRegistry:
+        return self._tool_registry
 
     def register(self, agent: AgentDefinition) -> None:
         self._registry.register(agent)
@@ -84,6 +103,24 @@ class AgentRuntime:
     def is_capability_supported(self, agent_id: str, capability: str) -> bool:
         a = self._registry.get_or_none(agent_id)
         return bool(a and a.has_capability(capability))
+
+    def list_tools(self, agent_id: str) -> list:
+        """返回 Agent allowlist 与当前注册中心的交集。"""
+        agent = self._registry.get(agent_id)
+        return self._tool_registry.list_for_agent(agent.tool_names)
+
+    def execute_tool(self, ctx: AgentToolExecutionContext) -> dict:
+        """通过 Tool Registry 安全门禁执行 Agent 已声明的工具。"""
+        agent = self._registry.get(ctx.agent_id)
+        if not agent.has_tool(ctx.tool_name):
+            raise AgentToolNotAllowedError(
+                f"Agent {ctx.agent_id!r} 未声明工具 {ctx.tool_name!r}")
+        return self._tool_registry.execute(
+            ctx,
+            allowed_tool_names=agent.tool_names,
+            authorizer=self._tool_authorizer,
+            confirmation_verifier=self._tool_confirmation_verifier,
+        )
 
     # ---------- 默认执行器：委托 AIService.generate ----------
 

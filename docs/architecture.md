@@ -166,6 +166,19 @@ simulated 回退使用同一服务端校验路径。前端通过当前 legacy te
 显式授权文档（默认不选），在招标解析和方案中心把合法 marker 渲染为可点击角标并展开
 片段；来源列表不返回 chunk 内容，也不改变 SQL 层 tenant/document Permission Filter。
 
+### 3.3.6 Agent Tool Registry（V1.0-43）
+
+`ai.agent.AgentToolRegistry` 提供模型/Provider 中立的工具定义、注册、Agent allowlist 发现与
+受控执行。工具参数使用 JSON Schema；实际处理器由业务服务层注入，Registry 不直接访问
+数据库、SQL、Provider、Model 或外部网络，因此工具调用仍处于
+`Business → Agent → AI Gateway → Model Router → Provider Registry → Model Registry → Adapter`
+主链的 Agent 边界内。
+
+执行默认拒绝：必须同时具备 tenant/user 身份、注入的 Authorization 判定与声明所需的
+Task Scope；Agent 未声明的工具不可发现或执行。`write` / `external` 工具强制要求 Task
+Scope，并必须经注入的可信人工确认校验器放行；Phase 9.4 确认机制未装配时保持拒绝，
+不能用调用方自报布尔值绕过 Human Accept。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：

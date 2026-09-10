@@ -28,6 +28,23 @@ from .runtime import (
     AgentRuntime,
     AgentRuntimeError,
 )
+from .tools import (
+    AgentToolAlreadyExistsError,
+    AgentToolAuthenticationError,
+    AgentToolAuthorizationError,
+    AgentToolConfirmationRequiredError,
+    AgentToolDefinition,
+    AgentToolDefinitionError,
+    AgentToolError,
+    AgentToolExecutionContext,
+    AgentToolExecutionError,
+    AgentToolInputValidationError,
+    AgentToolNotAllowedError,
+    AgentToolNotFoundError,
+    AgentToolRegistry,
+    AgentToolRisk,
+    AgentToolScopeError,
+)
 
 __all__ = [
     "AgentCapability",
@@ -40,4 +57,11 @@ __all__ = [
     "AgentNotFoundError",
     "AgentCapabilityNotSupportedError",
     "AgentRuntimeError",
+    "AgentToolDefinition", "AgentToolExecutionContext", "AgentToolRegistry",
+    "AgentToolRisk", "AgentToolError", "AgentToolDefinitionError",
+    "AgentToolAlreadyExistsError", "AgentToolNotFoundError",
+    "AgentToolNotAllowedError", "AgentToolAuthenticationError",
+    "AgentToolAuthorizationError", "AgentToolScopeError",
+    "AgentToolConfirmationRequiredError", "AgentToolInputValidationError",
+    "AgentToolExecutionError",
 ]
