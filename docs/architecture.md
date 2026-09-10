@@ -122,6 +122,17 @@
 criteria 统一过滤读取，flush guard 统一校验新增、修改、删除的租户归属。未绑定
 租户的内部 job/MCP 保持各自既有显式 tenant 边界，不由该兼容层隐式扩权。
 
+### 3.3.2 Legacy RAG 索引（V1.0-39）
+
+`legacy_rag.sync_legacy_sources()` 把当前租户的 `BidDocument`、`SchemeModule`、
+`Product`（含 `ProductSpec`）转换为 KnowledgeDocument/Chunk。来源以
+`(tenant_id, source_type, source_id)` 唯一约束，`content_hash` 实现差量重建；
+同步查询显式携带 tenant_id，跨租户 KnowledgeBase 写入也由服务层拒绝。
+
+默认 HashEmbedding 使用 SHA-256 稳定分桶，库存向量可跨进程/重启复用。
+检索边界不变：SQL 数据路径必须同时满足 tenant_id 与显式
+`allowed_document_ids`，空 allowlist 仍是 DENY ALL。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：

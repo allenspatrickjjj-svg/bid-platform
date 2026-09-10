@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import re
 from typing import Optional, Sequence
@@ -109,6 +110,8 @@ class HashEmbedding(EmbeddingProvider):
     生产环境可替换为真实模型 Provider（不硬编码，配置化注入）。
     """
 
+    version = "hash-sha256-v1"
+
     def __init__(self, dim: int = 128) -> None:
         self.dim = dim
 
@@ -123,7 +126,11 @@ class HashEmbedding(EmbeddingProvider):
         if not toks:
             return vec
         for t in toks:
-            idx = abs(hash(t)) % self.dim
+            # Python's built-in hash is randomized per process and cannot be
+            # persisted safely. SHA-256 keeps stored/query vectors compatible
+            # across restarts and workers.
+            digest = hashlib.sha256(t.encode("utf-8")).digest()
+            idx = int.from_bytes(digest[:8], "big") % self.dim
             vec[idx] += 1.0
         # L2 归一化（避免长文本权重过高）
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
@@ -176,7 +183,10 @@ def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
                  chunk_size: int = 600, overlap: int = 80,
                  embedding_provider: Optional[EmbeddingProvider] = None) -> KnowledgeDocument:
     """新增文档并自动分块 + 生成嵌入。"""
-    get_knowledge_base(db, kb_id)
+    kb = get_knowledge_base(db, kb_id)
+    if kb.tenant_id != tenant_id:
+        raise UnauthorizedKnowledgeAccessError(
+            "知识库与文档租户不一致，拒绝跨租户写入")
     title = (title or "").strip()
     if not title:
         raise RagError("文档标题不能为空")
@@ -187,10 +197,17 @@ def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
     db.flush()
     pieces = chunk_text(content, chunk_size, overlap)
     embeddings = provider.embed(pieces) if pieces else []
+    if len(embeddings) != len(pieces):
+        db.rollback()
+        raise RagError("EmbeddingProvider 返回向量数量与分块数量不一致")
     for i, (piece, emb) in enumerate(zip(pieces, embeddings)):
         db.add(KnowledgeChunk(
             document_id=doc.id, tenant_id=tenant_id, chunk_index=i,
             content=piece, embedding=json.dumps(emb),
+            metadata_json=json.dumps({
+                "embedding_provider": provider.__class__.__name__,
+                "embedding_version": getattr(provider, "version", None),
+            }, ensure_ascii=False),
         ))
     db.commit()
     db.refresh(doc)

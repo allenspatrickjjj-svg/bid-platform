@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**V1.0-38，Phase 7 旧业务租户化完成；下一项为 Phase 8.1 legacy 知识源切片与向量化**
+> 当前位置：**V1.0-39，Phase 8.1 legacy 知识源切片与向量化完成；下一项为 Phase 8.2 向量存储选型**
 
 ---
 
@@ -18,7 +18,7 @@
 | Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31 baseline；V1.0-38 为 53 表并完成 legacy 租户迁移链） | **高** |
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
 | Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
-| Phase 8 | RAG | ◑ 部分（RAG Foundation 已建；legacy 文档/方案/产品尚未接入） | 中 |
+| Phase 8 | RAG | ◑ 部分（8.1 已完成：legacy 文档/方案/产品租户化索引；8.2~8.4 待推进） | 中 |
 | Phase 9 | AI Agent | ◑ 部分（`ai/agent/` + 业务 Agent 已用；无工具注册框架） | 中 |
 | Phase 10 | Workflow | ⬜ 未开始（仅有 job/trace 基础设施） | 中 |
 | Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
@@ -159,7 +159,7 @@
 
 | 任务 | 内容 |
 | --- | --- |
-| 8.1 | 文档切片与向量化（`BidDocument` / `SchemeModule` / `Product` 为知识源） |
+| 8.1 | ✅ 文档切片与稳定向量化（`BidDocument` / `SchemeModule` / `Product`，V1.0-39） |
 | 8.2 | 向量存储选型（先 SQLite 扩展 `sqlite-vec` 或独立文件，避免过早引入 PGVector） |
 | 8.3 | 检索增强：招标解析、方案生成接入知识召回 |
 | 8.4 | 引用溯源（回答标注来源文档） |
@@ -254,11 +254,12 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 8.1 — legacy 知识源切片与向量化
+### Phase 8.2 — 向量存储选型
 
-Phase 7 已按 Expand → Backfill → Verify → Enforce 完成，迁移与隔离验收见
-[V1.0-38 记录](V1.0-38-legacy-tenancy.md)。下一项是把 `BidDocument`、
-`SchemeModule`、`Product` 接入既有 RAG Foundation；必须继续保持 tenant filter 在检索数据路径层生效。
+Phase 8.1 已把 `BidDocument`、`SchemeModule`、`Product` 接入既有 RAG Foundation，
+实现稳定来源标识、SHA-256 HashEmbedding、幂等增量更新与租户隔离；验收见
+[V1.0-39 记录](V1.0-39-legacy-rag.md)。下一项需评估继续使用 SQLite JSON 向量、
+接入 `sqlite-vec`，或在 PostgreSQL 环境启用独立向量能力；不得绕过 Permission Filter。
 
 ---
 

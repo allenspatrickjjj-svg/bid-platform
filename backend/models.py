@@ -392,12 +392,21 @@ class KnowledgeBase(Base):
 
 class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "source_type", "source_id",
+                         name="uq_knowledge_document_legacy_source"),
+        Index("ix_knowledge_document_legacy_source",
+              "tenant_id", "source_type", "source_id"),
+    )
 
     id = Column(Integer, primary_key=True)
     knowledge_base_id = Column(Integer, ForeignKey("knowledge_bases.id"), nullable=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     title = Column(String, nullable=False)
     source = Column(String)          # 来源（如上传文件 / 链接）
+    source_type = Column(String)     # legacy source type; NULL for ordinary documents
+    source_id = Column(Integer)      # legacy source primary key; NULL for ordinary documents
+    content_hash = Column(String)    # stable fingerprint for idempotent re-indexing
     status = Column(String, default="active")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 

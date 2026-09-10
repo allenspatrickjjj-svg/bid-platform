@@ -120,6 +120,49 @@ class TestBaselineMigration:
                 drift.append(f"{tbl}: 缺列={sorted(missing)} 多列={sorted(extra)}")
         assert not drift, "列漂移：\n" + "\n".join(drift)
 
+    def test_phase_81_source_identity_upgrade_and_downgrade(self, tmp_url, tmp_engine):
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "72a003")
+        from sqlalchemy import text
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) VALUES (901, 'embedding-test', 'Embedding Test')"
+            ))
+            conn.execute(text(
+                "INSERT INTO knowledge_bases (id, tenant_id, code, name) "
+                "VALUES (901, 901, 'embedding-test', 'Embedding Test')"
+            ))
+            conn.execute(text(
+                "INSERT INTO knowledge_documents (id, knowledge_base_id, tenant_id, title) "
+                "VALUES (901, 901, 901, 'Embedding Test')"
+            ))
+            conn.execute(text(
+                "INSERT INTO knowledge_chunks "
+                "(id, document_id, tenant_id, chunk_index, content, embedding, metadata_json) "
+                "VALUES (901, 901, 901, 0, 'stable abc', '[0.0]', '{\"keep\":\"yes\"}')"
+            ))
+        before = {c["name"] for c in inspect(tmp_engine).get_columns("knowledge_documents")}
+        assert not {"source_type", "source_id", "content_hash"} & before
+
+        command.upgrade(cfg, "head")
+        after = {c["name"] for c in inspect(tmp_engine).get_columns("knowledge_documents")}
+        assert {"source_type", "source_id", "content_hash"} <= after
+        uniques = inspect(tmp_engine).get_unique_constraints("knowledge_documents")
+        assert any(set(item["column_names"]) == {"tenant_id", "source_type", "source_id"}
+                   for item in uniques)
+        with tmp_engine.connect() as conn:
+            embedding, metadata = conn.execute(text(
+                "SELECT embedding, metadata_json FROM knowledge_chunks WHERE id=901"
+            )).one()
+        assert len(__import__("json").loads(embedding)) == 128
+        metadata = __import__("json").loads(metadata)
+        assert metadata["keep"] == "yes"
+        assert metadata["embedding_version"] == "hash-sha256-v1"
+
+        command.downgrade(cfg, "72a003")
+        restored = {c["name"] for c in inspect(tmp_engine).get_columns("knowledge_documents")}
+        assert not {"source_type", "source_id", "content_hash"} & restored
+
 
 class TestInitDbStateMachine:
     """init_db() 四种库状态的分支选择（幂等、不删数据）。"""
