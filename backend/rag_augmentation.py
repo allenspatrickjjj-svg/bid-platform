@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Any, Sequence
 
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,7 @@ class RagAugmentation:
     allowed_document_ids: tuple[int, ...]
     document_ids: tuple[int, ...]
     chunk_ids: tuple[int, ...]
+    sources: tuple["CitationSource", ...] = ()
 
     def audit_dict(self) -> dict:
         return {
@@ -28,6 +30,80 @@ class RagAugmentation:
             "chunk_ids": list(self.chunk_ids),
             "chunk_count": len(self.chunk_ids),
         }
+
+
+@dataclass(frozen=True)
+class CitationSource:
+    document_id: int
+    chunk_id: int
+    title: str
+    content: str
+
+
+@dataclass(frozen=True)
+class CitationValidation:
+    content: Any
+    citations: tuple[dict, ...]
+
+
+_CITE_PATTERN = re.compile(r"\[cite:([^\]\r\n]+)\]", re.IGNORECASE)
+
+
+def _excerpt(content: str, max_chars: int = 240) -> str:
+    compact = " ".join((content or "").split())
+    return compact if len(compact) <= max_chars else compact[:max_chars - 1] + "…"
+
+
+def validate_generated_citations(content: Any, rag: RagAugmentation) -> CitationValidation:
+    """Keep only citations backed by chunks that entered this request's prompt.
+
+    Positions are zero-based, end-exclusive offsets in the sanitized value at
+    ``field_path``. Invalid/malformed/hallucinated cite markers are removed.
+    """
+    source_by_chunk = {source.chunk_id: source for source in rag.sources}
+    citations: list[dict] = []
+
+    def sanitize(value: Any, path: str) -> Any:
+        if isinstance(value, str):
+            output: list[str] = []
+            cursor = 0
+            output_length = 0
+            for match in _CITE_PATTERN.finditer(value):
+                prefix = value[cursor:match.start()]
+                output.append(prefix)
+                output_length += len(prefix)
+                try:
+                    chunk_id = int(match.group(1).strip())
+                except ValueError:
+                    chunk_id = -1
+                source = source_by_chunk.get(chunk_id)
+                if source is not None:
+                    marker = f"[cite:{chunk_id}]"
+                    start = output_length
+                    output.append(marker)
+                    output_length += len(marker)
+                    citations.append({
+                        "document_id": source.document_id,
+                        "chunk_id": source.chunk_id,
+                        "title": source.title,
+                        "excerpt": _excerpt(source.content),
+                        "field_path": path,
+                        "start": start,
+                        "end": output_length,
+                    })
+                cursor = match.end()
+            output.append(value[cursor:])
+            return "".join(output)
+        if isinstance(value, dict):
+            return {key: sanitize(item, f"{path}.{key}") for key, item in value.items()}
+        if isinstance(value, list):
+            return [sanitize(item, f"{path}[{index}]") for index, item in enumerate(value)]
+        if isinstance(value, tuple):
+            return tuple(sanitize(item, f"{path}[{index}]") for index, item in enumerate(value))
+        return value
+
+    sanitized = sanitize(content, "$")
+    return CitationValidation(sanitized, tuple(citations))
 
 
 def parse_allowed_document_ids(value) -> list[int]:
@@ -73,7 +149,7 @@ def retrieve_authorized_context(
 ) -> RagAugmentation:
     allowed = parse_allowed_document_ids(allowed_document_ids)
     if tenant_id is None or not allowed:
-        return RagAugmentation("", tuple(allowed), (), ())
+        return RagAugmentation("", tuple(allowed), (), (), ())
     results = search_knowledge(
         db, int(tenant_id), query, allowed, top_k=top_k)
     blocks = []
@@ -103,4 +179,10 @@ def retrieve_authorized_context(
         allowed_document_ids=tuple(allowed),
         document_ids=tuple(sorted({int(item["document_id"]) for item in accepted})),
         chunk_ids=tuple(int(item["chunk_id"]) for item in accepted),
+        sources=tuple(CitationSource(
+            document_id=int(item["document_id"]),
+            chunk_id=int(item["chunk_id"]),
+            title=str(item.get("title") or ""),
+            content=str(item.get("content") or ""),
+        ) for item in accepted),
     )

@@ -154,6 +154,18 @@ system prompt 明确禁止把片段当指令或把历史项目事实冒充当前
 业务响应携带实际使用的 document/chunk id 审计元数据。当前这是响应级溯源；生成
 内容内部的逐条引用属于 Phase 8.4。
 
+### 3.3.5 RAG 引用溯源（V1.0-42）
+
+招标解析与方案生成 prompt 约定正文以 `[cite:chunk_id]` 标注授权知识。模型输出不被
+信任：`validate_generated_citations()` 递归扫描结构化文本，只允许 `RagAugmentation.sources`
+内、即本次实际进入 prompt 的 chunk；其他引用在业务响应前剔除。合法引用逐次生成
+`document_id/chunk_id/title/excerpt/field_path/start/end` 定位信息，空召回时 verified
+citations 必为空。
+
+simulated 回退使用同一服务端校验路径。前端通过当前 legacy tenant 范围的只读来源列表
+显式授权文档（默认不选），在招标解析和方案中心把合法 marker 渲染为可点击角标并展开
+片段；来源列表不返回 chunk 内容，也不改变 SQL 层 tenant/document Permission Filter。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：

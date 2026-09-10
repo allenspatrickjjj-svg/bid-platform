@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
+import CitationText from '../CitationText.jsx'
+import KnowledgeSourcePicker from '../KnowledgeSourcePicker.jsx'
 import {
   PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
   useReload, FormModal, Modal, notify, confirmDelete,
@@ -21,13 +23,14 @@ export default function SchemeCenter() {
   const [rw, setRw] = useState(null)      // { module, data }
   const [busy, setBusy] = useState(null)
   const [batchBusy, setBatchBusy] = useState(false)
+  const [sourceIds, setSourceIds] = useState([])
 
   if (!d) return <div className="empty">加载中…</div>
 
   const rewrite = async (s) => {
     setBusy(s.id)
     try {
-      const data = await api.rewriteModule(id, s.name, s.category)
+      const data = await api.rewriteModule(id, s.name, s.category, sourceIds)
       setRw({ module: s, data })
     } catch (e) {
       notify(e.message || '生成失败', 'err')
@@ -42,7 +45,7 @@ export default function SchemeCenter() {
     let last = null
     try {
       for (const s of d.schemes) {
-        last = { module: s, data: await api.rewriteModule(id, s.name, s.category) }
+        last = { module: s, data: await api.rewriteModule(id, s.name, s.category, sourceIds) }
       }
       setRw(last)
       notify(`已完成 ${d.schemes.length} 个模块的重写`)
@@ -97,6 +100,7 @@ export default function SchemeCenter() {
           <button className="btn" onClick={() => setEditing('new')}>＋ 新增模块</button>
         </div>
       </div>
+      <KnowledgeSourcePicker value={sourceIds} onChange={setSourceIds} disabled={batchBusy || busy !== null} />
 
       {d.schemes.length === 0 && <div className="panel"><div className="empty-row">暂无方案模块，点击「＋ 新增模块」按评审标准拆分</div></div>}
 
@@ -125,7 +129,7 @@ export default function SchemeCenter() {
 
       {rw && (
         <Modal
-          title={`✦ ${rw.data.title || rw.module.name}`}
+          title={<><span>✦ </span><CitationText text={rw.data.title || rw.module.name} citations={rw.data.citations} fieldPath="$.title" /></>}
           onClose={() => setRw(null)}
           width={760}
           footer={
@@ -146,17 +150,19 @@ export default function SchemeCenter() {
             <>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>内容大纲</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-                {rw.data.outline.map((o, i) => <Tag key={i} tone="blue">{o}</Tag>)}
+                {rw.data.outline.map((o, i) => <Tag key={i} tone="blue"><CitationText text={o} citations={rw.data.citations} fieldPath={`$.outline[${i}]`} /></Tag>)}
               </div>
             </>
           )}
           <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>方案内容</div>
-          <div style={{ fontSize: 13, lineHeight: 1.85, whiteSpace: 'pre-wrap', color: 'var(--text-2)' }}>{rw.data.content}</div>
+          <div style={{ fontSize: 13, lineHeight: 1.85, whiteSpace: 'pre-wrap', color: 'var(--text-2)' }}>
+            <CitationText text={rw.data.content} citations={rw.data.citations} fieldPath="$.content" />
+          </div>
           {rw.data.key_points?.length > 0 && (
             <>
               <div style={{ fontWeight: 600, fontSize: 13, margin: '14px 0 6px' }}>关键量化承诺</div>
               <ul style={{ paddingLeft: 18, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.8 }}>
-                {rw.data.key_points.map((k, i) => <li key={i}>{k}</li>)}
+                {rw.data.key_points.map((k, i) => <li key={i}><CitationText text={k} citations={rw.data.citations} fieldPath={`$.key_points[${i}]`} /></li>)}
               </ul>
             </>
           )}
@@ -164,7 +170,7 @@ export default function SchemeCenter() {
             <>
               <div style={{ fontWeight: 600, fontSize: 13, margin: '14px 0 6px' }}>需补充材料</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {rw.data.materials_needed.map((m, i) => <Tag key={i} tone="amber">{m}</Tag>)}
+                {rw.data.materials_needed.map((m, i) => <Tag key={i} tone="amber"><CitationText text={m} citations={rw.data.citations} fieldPath={`$.materials_needed[${i}]`} /></Tag>)}
               </div>
             </>
           )}

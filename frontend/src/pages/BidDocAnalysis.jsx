@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
+import CitationText from '../CitationText.jsx'
+import KnowledgeSourcePicker from '../KnowledgeSourcePicker.jsx'
 import { ProjectSelect, useProjects, notify, AISettingsModal, EngineBadge, Tag } from '../components.jsx'
 
 const catColor = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
@@ -22,6 +24,7 @@ export default function BidDocAnalysis() {
   const [rawText, setRawText] = useState('')
   const [aiCfg, setAiCfg] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [sourceIds, setSourceIds] = useState([])
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -37,7 +40,7 @@ export default function BidDocAnalysis() {
       else if (text) fd.append('text', text)
       else fd.append('filename', '某市政务云项目_招标文件.pdf')
       setFileName(file ? file.name : (text ? '粘贴的招标文件原文' : '某市政务云项目_招标文件.pdf'))
-      const r = await api.analyzeDoc(fd)
+      const r = await api.analyzeDoc(fd, sourceIds)
       setResult(r)
       setTab('全部')
     } catch (e) {
@@ -62,6 +65,9 @@ export default function BidDocAnalysis() {
   const items = result ? (tab === '全部' ? result.score_items : result.score_items.filter((s) => s.category === tab)) : []
   const tid = targetId ?? projects[0]?.id
   const realEngine = aiCfg?.enabled && aiCfg?.configured
+  const cited = (text, fieldPath) => (
+    <CitationText text={text} citations={result?.citations} fieldPath={fieldPath} />
+  )
 
   const applyToProject = async () => {
     if (!tid) { notify('请先选择目标项目', 'err'); return }
@@ -146,6 +152,7 @@ export default function BidDocAnalysis() {
             </div>
           )}
         </div>
+        <KnowledgeSourcePicker value={sourceIds} onChange={setSourceIds} disabled={loading} />
       </div>
 
       {showSample && (
@@ -169,13 +176,18 @@ export default function BidDocAnalysis() {
               <div style={{ fontSize: 12.5, color: 'var(--text-2)', marginBottom: 12 }}>
                 {result.note}{result.source_chars ? `（原文 ${result.source_chars} 字）` : ''}
               </div>
+              {result.reference_summary && (
+                <div className="citation-summary">
+                  {cited(result.reference_summary, '$.reference_summary')}
+                </div>
+              )}
               <div className="info-grid">
-                <div className="it"><div className="l">项目名称</div><div className="v">{result.project_info.project_name || '—'}</div></div>
-                <div className="it"><div className="l">项目编号</div><div className="v">{result.project_info.project_code || '—'}</div></div>
-                <div className="it"><div className="l">招标单位</div><div className="v">{result.project_info.tenderer || '—'}</div></div>
-                <div className="it"><div className="l">代理机构</div><div className="v">{result.project_info.agency || '—'}</div></div>
-                <div className="it"><div className="l">预算金额</div><div className="v">{result.project_info.budget || '—'}</div></div>
-                <div className="it"><div className="l">投标截止</div><div className="v">{result.project_info.deadline || '—'}</div></div>
+                <div className="it"><div className="l">项目名称</div><div className="v">{cited(result.project_info.project_name || '—', '$.project_info.project_name')}</div></div>
+                <div className="it"><div className="l">项目编号</div><div className="v">{cited(result.project_info.project_code || '—', '$.project_info.project_code')}</div></div>
+                <div className="it"><div className="l">招标单位</div><div className="v">{cited(result.project_info.tenderer || '—', '$.project_info.tenderer')}</div></div>
+                <div className="it"><div className="l">代理机构</div><div className="v">{cited(result.project_info.agency || '—', '$.project_info.agency')}</div></div>
+                <div className="it"><div className="l">预算金额</div><div className="v">{cited(result.project_info.budget || '—', '$.project_info.budget')}</div></div>
+                <div className="it"><div className="l">投标截止</div><div className="v">{cited(result.project_info.deadline || '—', '$.project_info.deadline')}</div></div>
               </div>
             </div>
           </div>
@@ -209,9 +221,9 @@ export default function BidDocAnalysis() {
                   {items.map((s, i) => (
                     <tr key={i}>
                       <td><span className={`tag ${catColor[s.category]}`}>{s.category}</span></td>
-                      <td style={{ fontWeight: 600 }}>{s.name}</td>
+                      <td style={{ fontWeight: 600 }}>{cited(s.name, `$.score_items[${result.score_items.indexOf(s)}].name`)}</td>
                       <td>{s.max} 分</td>
-                      <td style={{ color: 'var(--text-2)' }}>{s.requirement}</td>
+                      <td style={{ color: 'var(--text-2)' }}>{cited(s.requirement, `$.score_items[${result.score_items.indexOf(s)}].requirement`)}</td>
                       <td><span className="tag gray">待生成</span></td>
                     </tr>
                   ))}
@@ -231,7 +243,7 @@ export default function BidDocAnalysis() {
                 {result.abolishments.map((a, i) => (
                   <div className="risk-item" key={i}>
                     <div className="r-ic" style={{ background: 'var(--ic-red)' }}>🚫</div>
-                    <div className="r-txt"><div className="r-t">{a}</div></div>
+                    <div className="r-txt"><div className="r-t">{cited(a, `$.abolishments[${i}]`)}</div></div>
                     <span className="tag red">需规避</span>
                   </div>
                 ))}
@@ -244,7 +256,7 @@ export default function BidDocAnalysis() {
                 {result.risks.map((r, i) => (
                   <div className="risk-item" key={i}>
                     <div className="r-ic" style={{ background: 'var(--ic-amber)' }}>❓</div>
-                    <div className="r-txt"><div className="r-t">[{r.type}] {r.desc}</div></div>
+                    <div className="r-txt"><div className="r-t">[{cited(r.type, `$.risks[${i}].type`)}] {cited(r.desc, `$.risks[${i}].desc`)}</div></div>
                     <span className="tag amber">待确认</span>
                   </div>
                 ))}
@@ -260,9 +272,9 @@ export default function BidDocAnalysis() {
                 <tbody>
                   {result.tasks.map((t, i) => (
                     <tr key={i}>
-                      <td style={{ fontWeight: 600 }}>{t.name}</td>
-                      <td>{t.assignee}</td>
-                      <td>{t.deadline}</td>
+                      <td style={{ fontWeight: 600 }}>{cited(t.name, `$.tasks[${i}].name`)}</td>
+                      <td>{cited(t.assignee, `$.tasks[${i}].assignee`)}</td>
+                      <td>{cited(t.deadline, `$.tasks[${i}].deadline`)}</td>
                       <td><span className={`tag ${taskTag[t.status] || 'gray'}`}>{t.status}</span></td>
                     </tr>
                   ))}

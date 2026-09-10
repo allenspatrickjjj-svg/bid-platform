@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,13 @@ import tenant as tenant_service
 from auth import create_session, hash_password
 from database import Base, get_db
 from models import LegacyUserMembership, Project, User
-from rag_augmentation import parse_allowed_document_ids, retrieve_authorized_context
+from rag_augmentation import (
+    CitationSource,
+    RagAugmentation,
+    parse_allowed_document_ids,
+    retrieve_authorized_context,
+    validate_generated_citations,
+)
 from routers import ai as ai_router
 from routers import biddoc as biddoc_router
 
@@ -26,6 +33,8 @@ class FakeAIService:
 
     def generate_with_fallback(self, capability, **kwargs):
         self.calls.append((capability, kwargs))
+        match = re.search(r"chunk #(\d+)", kwargs["user_prompt"])
+        valid = int(match.group(1)) if match else 999998
         if capability == "bid_doc_parse":
             return {
                 "project_info": {"project_name": "测试招标"},
@@ -33,11 +42,14 @@ class FakeAIService:
                 "abolishments": [],
                 "risks": [],
                 "tasks": [],
+                "reference_summary": (
+                    f"术语参考 [cite:{valid}]，伪造来源 [cite:999999]"
+                ),
             }
         return {
             "title": "增强方案",
             "outline": ["一、方案"],
-            "content": "已使用授权知识生成",
+            "content": f"已使用授权知识生成 [cite:{valid}]，伪造 [cite:999999]",
             "key_points": [],
             "materials_needed": [],
         }
@@ -107,6 +119,49 @@ def test_retrieval_excludes_cross_tenant_even_if_allowlisted(client):
     assert "CROSS_MARK" not in context.text
 
 
+def test_knowledge_source_picker_endpoint_is_tenant_scoped(client):
+    http, _db, _fake, _tenant, _project, allowed, denied, cross, headers = client
+    response = http.get("/api/ai/knowledge-sources", headers=headers)
+    assert response.status_code == 200
+    ids = {item["id"] for item in response.json()}
+    assert ids == {allowed.id, denied.id}
+    assert cross.id not in ids
+
+
+def test_citation_validator_keeps_retrieved_chunks_and_indexes_each_occurrence():
+    rag = RagAugmentation(
+        text="context",
+        allowed_document_ids=(7,),
+        document_ids=(7,),
+        chunk_ids=(11,),
+        sources=(CitationSource(7, 11, "授权标题", "授权片段正文"),),
+    )
+    raw = {"content": "甲 [cite:11] 乙 [cite:999]", "items": ["丙 [cite:11]"]}
+    result = validate_generated_citations(raw, rag)
+
+    assert result.content == {"content": "甲 [cite:11] 乙 ", "items": ["丙 [cite:11]"]}
+    assert [item["field_path"] for item in result.citations] == [
+        "$.content", "$.items[0]"]
+    assert result.citations[0] == {
+        "document_id": 7,
+        "chunk_id": 11,
+        "title": "授权标题",
+        "excerpt": "授权片段正文",
+        "field_path": "$.content",
+        "start": 2,
+        "end": 11,
+    }
+
+
+def test_citation_validator_removes_all_cites_when_retrieval_is_empty():
+    result = validate_generated_citations(
+        {"content": "无来源 [cite:1] / [cite:not-an-id]"},
+        RagAugmentation("", (), (), ()),
+    )
+    assert result.content["content"] == "无来源  / "
+    assert result.citations == ()
+
+
 def test_module_rewrite_injects_only_authorized_reference(client):
     http, _db, fake, _tenant, project, allowed, denied, cross, headers = client
     response = http.post("/api/ai/rewrite", headers=headers, json={
@@ -118,6 +173,10 @@ def test_module_rewrite_injects_only_authorized_reference(client):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["rag"]["document_ids"] == [allowed.id]
+    assert payload["content"].count(f"[cite:{payload['rag']['chunk_ids'][0]}]") == 1
+    assert "[cite:999999]" not in payload["content"]
+    assert payload["citations"][0]["document_id"] == allowed.id
+    assert payload["citations"][0]["field_path"] == "$.content"
     capability, call = fake.calls[-1]
     assert capability == "module_rewrite"
     assert "AUTHORIZED_MARK" in call["user_prompt"]
@@ -135,6 +194,8 @@ def test_empty_allowlist_keeps_rewrite_prompt_unaugmented(client):
     })
     assert response.status_code == 200
     assert response.json()["rag"]["chunk_count"] == 0
+    assert response.json()["citations"] == []
+    assert "[cite:" not in response.json()["content"]
     assert "授权知识参考" not in fake.calls[-1][1]["user_prompt"]
 
 
@@ -147,6 +208,11 @@ def test_bid_document_parse_uses_form_allowlist_and_audits_sources(client):
     })
     assert response.status_code == 200, response.text
     assert response.json()["rag"]["document_ids"] == [allowed.id]
+    payload = response.json()
+    assert payload["reference_summary"].endswith(
+        f"[cite:{payload['rag']['chunk_ids'][0]}]，伪造来源 ")
+    assert payload["citations"][0]["field_path"] == "$.reference_summary"
+    assert payload["citations"][0]["document_id"] == allowed.id
     capability, call = fake.calls[-1]
     assert capability == "bid_doc_parse"
     assert "AUTHORIZED_MARK" in call["user_prompt"]

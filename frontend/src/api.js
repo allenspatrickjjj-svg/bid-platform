@@ -92,6 +92,7 @@ export const api = {
 
   // ---- AI 能力 ----
   getAIConfig: () => request('/api/ai/config'),
+  getAIKnowledgeSources: () => request('/api/ai/knowledge-sources'),
   saveAIConfig: (data) => request('/api/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
   testAI: () => request('/api/ai/test', body({})),
   rewriteModule: (projectId, module, category, allowedDocumentIds = []) =>

@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**V1.0-41，Phase 8.3 检索增强接入完成；下一项为 Phase 8.4 引用溯源**
+> 当前位置：**V1.0-42，Phase 8 RAG 已完成；下一项为 Phase 9.1 Tool Registry**
 
 ---
 
@@ -18,7 +18,7 @@
 | Phase 5 | PostgreSQL + Alembic | ✅ 完成（V1.0-31 baseline；V1.0-38 为 53 表并完成 legacy 租户迁移链） | **高** |
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
 | Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
-| Phase 8 | RAG | ◑ 部分（8.1~8.3 完成：legacy 索引、VectorStore、解析/方案 RAG；8.4 待推进） | 中 |
+| Phase 8 | RAG | ✅ 完成（8.1~8.4：legacy 索引、VectorStore、授权增强、服务端引用溯源） | 中 |
 | Phase 9 | AI Agent | ◑ 部分（`ai/agent/` + 业务 Agent 已用；无工具注册框架） | 中 |
 | Phase 10 | Workflow | ⬜ 未开始（仅有 job/trace 基础设施） | 中 |
 | Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
@@ -162,7 +162,7 @@
 | 8.1 | ✅ 文档切片与稳定向量化（`BidDocument` / `SchemeModule` / `Product`，V1.0-39） |
 | 8.2 | ✅ 向量存储选型：当前 `json_exact`，VectorStore 可替换，暂不绑定扩展（V1.0-40） |
 | 8.3 | ✅ 检索增强：招标解析、方案生成接入显式 allowlist 知识召回（V1.0-41） |
-| 8.4 | 引用溯源（回答标注来源文档） |
+| 8.4 | ✅ 引用溯源：服务端校验 `[cite:chunk_id]` + 可定位 citations + 前端展开（V1.0-42） |
 
 ---
 
@@ -254,12 +254,12 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 8.4 — 引用溯源
+### Phase 9.1 — Agent Tool Registry
 
-Phase 8.3 已把显式 document allowlist 检索接入招标解析与 legacy 方案模块生成；
-检索片段作为限长、不可信参考进入 prompt，空授权不召回，实际使用的 doc/chunk id
-随响应返回。验收见 [V1.0-41 记录](V1.0-41-rag-augmentation.md)。下一项需把引用
-从响应级审计元数据推进为生成内容中的可定位引用，不得伪造未被召回的来源。
+Phase 8 已由 V1.0-42 收官：模型引用必须经服务端按本次授权召回集合校验，合法来源可
+定位并在前端展开。验收见 [V1.0-42 记录](V1.0-42-citation-traceability.md)。下一项按
+既定顺序进入 Agent 框架的工具注册能力；工具定义与执行必须继续经过 Agent / AI 主链，
+写操作与外部边界不得绕过既有 Authentication、Authorization、Task Scope 和 Human Accept。
 
 ---
 
