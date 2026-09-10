@@ -78,7 +78,8 @@ export const api = {
   getStats: () => request('/api/stats'),
   getKnowledge: (q = '') => request(`/api/knowledge/products?q=${encodeURIComponent(q)}`),
   search: (q = '') => request(`/api/search?q=${encodeURIComponent(q)}`),
-  analyzeDoc: (formData) => {
+  analyzeDoc: (formData, allowedDocumentIds = []) => {
+    if (allowedDocumentIds.length) formData.set('allowed_document_ids', JSON.stringify(allowedDocumentIds))
     const headers = {}
     const token = getToken()
     if (token) headers['Authorization'] = `Bearer ${token}`
@@ -93,8 +94,8 @@ export const api = {
   getAIConfig: () => request('/api/ai/config'),
   saveAIConfig: (data) => request('/api/ai/config', { method: 'PUT', body: JSON.stringify(data) }),
   testAI: () => request('/api/ai/test', body({})),
-  rewriteModule: (projectId, module, category) =>
-    request('/api/ai/rewrite', body({ project_id: projectId, module, category })),
+  rewriteModule: (projectId, module, category, allowedDocumentIds = []) =>
+    request('/api/ai/rewrite', body({ project_id: projectId, module, category, allowed_document_ids: allowedDocumentIds })),
   suggestStrategy: (projectId, item) =>
     request('/api/ai/strategy', body({ project_id: projectId, ...item })),
   getDocHistory: () => request('/api/ai/documents'),

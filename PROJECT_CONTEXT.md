@@ -1,5 +1,7 @@
 # PROJECT_CONTEXT.md — 投标作战管控大数据一张图平台
 
+> 2026-09-10 V1.0-41：Phase 8.3 完成。招标解析 `/api/biddoc/analyze` 与 legacy 方案生成 `/api/ai/rewrite` 接入授权 RAG；调用方必须显式给 `allowed_document_ids`，缺省/空值不召回，跨租户/不存在文档在 SQL 层排除。片段限 4000 字并标记为不可信数据，system prompt 禁止服从引用中的指令或把历史事实当本次原文；响应回传实际 doc/chunk 审计元数据。详见 [V1.0-41-rag-augmentation](docs/V1.0-41-rag-augmentation.md)。下一项 Phase 8.4。
+
 > 2026-09-10 V1.0-40：Phase 8.2 完成。当前真实语料 18 chunks，选择 `json_exact`（数据库 Text JSON + 授权候选集内精确 cosine）为默认向量后端；新增 VectorStore 抽象与 `RAG_VECTOR_BACKEND` 配置，未知后端 fail closed。tenant/document allowlist/KB filter 在 SQL 层先执行，拒绝数据不进入向量解析。暂不引入 sqlite-vec alpha ANN 或强绑 pgvector；达到性能门槛时可在同一边界替换。详见 [V1.0-40-vector-store](docs/V1.0-40-vector-store.md)。下一项 Phase 8.3。
 
 > 2026-09-10 V1.0-39：Phase 8.1 完成。`BidDocument` / `SchemeModule` / `Product(+ProductSpec)` 可按租户幂等同步到既有 KnowledgeDocument/Chunk；稳定 `(tenant_id, source_type, source_id)` 防重复，内容指纹只重建变化来源，删除源会清理索引。HashEmbedding 改为跨进程稳定 SHA-256，迁移同时重建既有默认哈希向量；Permission Filter 仍为显式 allowlist/deny-all。真实库 revision `81a001`，legacy tenant 12 来源同步、二次 0 写入。详见 [V1.0-39-legacy-rag](docs/V1.0-39-legacy-rag.md)。下一项 Phase 8.2。
@@ -333,6 +335,7 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 | **V1.0-38** | **Phase 7.2 legacy 业务租户化**：三段 Alembic revision 实现 Expand→Backfill/Verify→Enforce；10 张旧业务表增加 tenant_id 与同租户父子 FK，55 行按显式归属/强 FK/default 确定性回填；3 个历史 User 保留身份并各获一个 member 成员关系，不复制 TenantUser、不授予 system role；Legacy 路由统一解析 X-Tenant-ID/唯一成员关系，ORM loader criteria 隔离读取、flush guard 校验归属和父子一致性；修复 main import 顶层迁移副作用，数据库初始化移入 ASGI lifespan，守住测试隔离。 | **完成（验收见 docs/V1.0-38-legacy-tenancy.md）** |
 | **V1.0-39** | **Phase 8.1 legacy 知识源切片与向量化**：KnowledgeDocument 增稳定 source_type/source_id/content_hash；`legacy_rag.sync_legacy_sources()` 按 tenant 显式读取 BidDocument/SchemeModule/Product+ProductSpec，幂等创建、差量重建、源删除清理；`POST /api/knowledge/rag/sync` 受 legacy membership scope + manager 写权限保护；修复 add_document 可跨租户挂 KB 的缺口；HashEmbedding 从进程随机 hash 改 SHA-256 稳定向量，81a001 迁移重建既有 6 chunks 并保留 metadata。 | **完成（验收见 docs/V1.0-39-legacy-rag.md）** |
 | **V1.0-40** | **Phase 8.2 向量存储选型**：新增 `vector_store.VectorStore`/`JsonExactVectorStore`，`rag.search_knowledge` 委托可注入 backend；集中配置 `RAG_VECTOR_BACKEND=json_exact`，未知值明确失败而非静默降级；JSON exact 在 SQL 层先做 tenant + document allowlist + KB filter，再解析/精确 cosine，保留安全边界与确定性排序。基于真实 18 chunks 与跨 SQLite/PostgreSQL 部署，暂不增加 native extension。 | **完成（验收见 docs/V1.0-40-vector-store.md）** |
+| **V1.0-41** | **Phase 8.3 检索增强接入**：新增 `rag_augmentation`，严格解析/去重 document allowlist（最多 100），只在当前 tenant 检索 top-k，prompt context 限 4000 字；`biddoc/analyze` multipart 与 `ai/rewrite` JSON 契约均支持 allowed_document_ids，空值 deny-all；system prompt 把知识片段定义为不可信参考，输出 `rag` 审计 doc/chunk ids；前端 API 保持旧调用兼容并支持可选 allowlist。 | **完成（验收见 docs/V1.0-41-rag-augmentation.md）** |
 
 
 ### V1.0-07 / V1.0-08 要点（2026-09-07）

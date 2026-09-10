@@ -144,6 +144,16 @@ SQL 先按 tenant/document allowlist/KB 过滤，随后只对授权候选做精�
 当真实语料或延迟指标证明精确扫描不再满足要求时，可在该边界实现 sqlite-vec
 或 pgvector adapter；迁移时仍必须把租户/授权过滤放在候选生成之前。
 
+### 3.3.4 RAG 业务增强（V1.0-41）
+
+招标解析与 legacy 方案模块生成可接收显式 `allowed_document_ids`。请求先经 legacy
+membership 解析 tenant，再由 RAG SQL tenant/allowlist filter 检索；空 allowlist 不召回。
+`rag_augmentation` 将 top-k 片段限制在 4000 字内，用清晰边界标为不可信参考数据，
+system prompt 明确禁止把片段当指令或把历史项目事实冒充当前招标原文。
+
+业务响应携带实际使用的 document/chunk id 审计元数据。当前这是响应级溯源；生成
+内容内部的逐条引用属于 Phase 8.4。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：
