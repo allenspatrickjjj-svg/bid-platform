@@ -15,7 +15,11 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
-> 2026-09-11 Phase 9.3 ARCHITECTURE BLOCKER：现有 UI 会话主体是 legacy User，Agent Tool RBAC 主体是 TenantUser，仓库不存在可信映射。禁止把两类 id 直接等同、按名称猜测或静默创建 Membership。9.3 与依赖同一可信身份链的 9.4 暂停，详见 [phase-9.3-identity-blocker](docs/phase-9.3-identity-blocker.md)；继续独立 Phase 10.1。
+> 2026-09-11 V1.0-47：Phase 10.2 可视化流程编排完成。新增 `backend/workflow_runtime.py`（可信装配层：把确定性、无副作用的编排原语注册进 10.1 引擎）与 `backend/routers/workflow.py`（`GET /api/workflow/catalog`、`POST /api/workflow/validate`、`POST /api/workflow/run`）；前端新增「流程编排工作台」（`/workflow`，拓扑分层画布 + SVG 连线 + 节点属性编辑 + 校验 / 试运行 / JSON 导入导出）。请求体中的定义不被信任，一律经引擎重新构造校验；执行身份取服务端会话与租户成员关系，请求体身份字段被忽略；未注册动作一律 400。定义体不落库（不改 schema）。新增 27 项测试，全量 733 passed，真实 HTTP E2E 17 项全过。详见 [V1.0-47-visual-orchestration](docs/V1.0-47-visual-orchestration.md)。下一项 Phase 10.3 投标流程模板。
+
+> 2026-09-11 V1.0-46：建立 Codex + WorkBuddy「双热备、单写入」执行协议。任意时刻仅一个 ACTIVE WRITER 可改 working tree，另一个为 HOT STANDBY；切换通过 `WORK_HANDOFF.md` 恢复现场，本机锁 `.agent/ACTIVE_WRITER`（不提交 Git）。新增 [docs/DUAL_AGENT_PROTOCOL.md](docs/DUAL_AGENT_PROTOCOL.md)、[WORK_HANDOFF.md](WORK_HANDOFF.md)、[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)，并接入 WORK_AUTONOMY / PROJECT_CONTEXT。现场优先级：真实 Git / working tree 最高。
+
+> 2026-09-11 Phase 9.3 ARCHITECTURE BLOCKER：现有 UI 会话主体是 legacy User，Agent Tool RBAC 主体是 TenantUser，仓库不存在可信映射。禁止把两类 id 直接等同、按名称猜测或静默创建 Membership。9.3 与依赖同一可信身份链的 9.4 暂停，详见 [phase-9.3-identity-blocker](docs/phase-9.3-identity-blocker.md)；该阻塞不影响独立 Phase 10.x。
 
 > 2026-09-11 V1.0-44：Phase 9.2 投标场景工具集完成。新增 `bid.project.lookup`、`bid.product.search`、`bid.cost.calculate`、`bid.task.create`；全部经过 Agent allowlist、真实 RBAC、Tenant/Task Scope，任务包还绑定指定 Agent。产品只来自 allowed_context 授权快照；任务创建需可信确认，只生成 pending AI Job 并明确 `final=false`。业务适配器不直连 SQL。详见 [V1.0-44-bid-agent-tools](docs/V1.0-44-bid-agent-tools.md)。下一项 Phase 9.3 对话式投标助手。
 
@@ -37,7 +41,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-09（V1.0-36，会话过期与刷新（roadmap 4.5）：`SESSION_TTL_HOURS` 默认 12h、session_tokens 增 `expires_at`/`last_seen_at` + 增量迁移 `3f1c0b7a9d24`、过期即删并 401、滑动续期（半程节流）、`POST /api/auth/refresh`、启动与登录清理；顺带修掉相对 `base: './'` 导致的子路径白屏（TD-11）；610 回归全过 + 真实 HTTP 10 步 + 真实 Chrome 点击 7 项全过）
+> 最后更新：2026-09-11（V1.0-47，Phase 10.2 可视化流程编排：可信装配层 `workflow_runtime.py` + 服务端权威 `catalog/validate/run` + 前端「流程编排工作台」；定义体不落库、身份取服务端、未注册动作 400；733 回归全过 + 真实 HTTP E2E 17 项全过；同日 V1.0-46 建立双执行器协议）
 >
 > （V1.0-35 历史条目：首登强制改密：users.must_change_password + Alembic 增量迁移 + 业务路由 403 门禁 + /change-password 自助改密 + 全屏强制改密界面；598 回归全过 + 真实服务器 15 步 HTTP 链路 + 真实 Chrome 点击 E2E 全过）
 

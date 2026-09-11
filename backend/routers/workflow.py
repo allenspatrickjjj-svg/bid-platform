@@ -1,0 +1,213 @@
+"""Phase 10.2 / V1.0-46 — 可视化流程编排 HTTP 面（catalog / validate / run）。
+
+10.1 引擎是纯编排内核、没有 HTTP 面；10.2 为「可视化编排」补上三件事：
+
+- GET  /api/workflow/catalog  —— 可用动作 / 条件目录（前端调色板，服务端权威）
+- POST /api/workflow/validate —— 服务端 DAG 校验（循环 / 缺失依赖 / 重复 id / 未注册动作）
+- POST /api/workflow/run      —— 确定性试运行（条件跳过 + 失败 fail closed，无副作用）
+
+【红线】
+- 定义体**不落库**（不改任何 schema）；请求体中的定义**不被信任**，
+  一律经 10.1 引擎重新构造 `WorkflowDefinition` 校验通过后才运行——
+  前端无法绕过服务端校验。
+- 执行上下文的 tenant / user 身份取自**服务端会话与租户成员关系**，
+  请求体里的任何身份字段一律忽略，杜绝跨租户伪造。
+- 节点动作 / 条件只能来自 `workflow_runtime` 的可信注册表；未注册动作直接 400。
+- 试运行是纯内存、无副作用：不写数据库、不调外部 HTTP / Provider / MCP。
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+
+from auth import require_password_current
+from legacy_tenant_http import require_legacy_tenant
+from workflow import (
+    WorkflowDefinition,
+    WorkflowDefinitionError,
+    WorkflowEngine,
+    WorkflowExecutionContext,
+    WorkflowNode,
+    WorkflowRegistrationError,
+)
+from workflow_runtime import (
+    ACTION_SPECS,
+    CONDITION_SPECS,
+    MAX_INPUT_CHARS,
+    build_registry,
+)
+
+router = APIRouter(prefix="/api/workflow", tags=["workflow"])
+
+MAX_NODES = 50
+OUTPUT_PREVIEW_CHARS = 2000
+
+
+# --------------------------------------------------------------------------- #
+# 请求体解析与校验（不信任前端输入）
+# --------------------------------------------------------------------------- #
+
+def _parse_definition(payload: Any) -> WorkflowDefinition:
+    """把不可信请求体解析为引擎定义；任何非法输入一律 400，绝不 500。"""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+
+    raw_nodes = payload.get("nodes")
+    if not isinstance(raw_nodes, list):
+        raise HTTPException(status_code=400, detail="nodes 必须是数组")
+    if not raw_nodes:
+        raise HTTPException(status_code=400, detail="workflow 至少需要一个节点")
+    if len(raw_nodes) > MAX_NODES:
+        raise HTTPException(status_code=400, detail=f"节点数超过上限 {MAX_NODES}")
+
+    nodes: list[WorkflowNode] = []
+    try:
+        for index, item in enumerate(raw_nodes, start=1):
+            if not isinstance(item, dict):
+                raise HTTPException(status_code=400, detail=f"第 {index} 个节点必须是对象")
+            node_id = item.get("node_id")
+            action = item.get("action")
+            if not isinstance(node_id, str) or not node_id.strip():
+                raise HTTPException(status_code=400, detail=f"第 {index} 个节点缺少合法 node_id")
+            if not isinstance(action, str) or not action.strip():
+                raise HTTPException(status_code=400, detail=f"节点 {node_id} 缺少合法 action")
+
+            raw_deps = item.get("depends_on")
+            if raw_deps is None:
+                raw_deps = []
+            if not isinstance(raw_deps, list) or any(
+                not isinstance(dep, str) or not dep.strip() for dep in raw_deps
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"节点 {node_id} 的 depends_on 必须是字符串数组")
+
+            condition = item.get("condition")
+            if condition is None or (isinstance(condition, str) and not condition.strip()):
+                condition = None
+            elif not isinstance(condition, str):
+                raise HTTPException(
+                    status_code=400, detail=f"节点 {node_id} 的 condition 必须是字符串")
+
+            nodes.append(WorkflowNode(
+                node_id.strip(),
+                action.strip(),
+                tuple(dep.strip() for dep in raw_deps),
+                condition,
+            ))
+        return WorkflowDefinition(
+            str(payload.get("workflow_id") or "").strip(),
+            str(payload.get("name") or "").strip(),
+            tuple(nodes),
+        )
+    except WorkflowDefinitionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _ensure_registered(definition: WorkflowDefinition) -> None:
+    """节点动作 / 条件必须来自可信注册表；未注册一律 400。"""
+    registry = build_registry()
+    try:
+        for node in definition.nodes:
+            registry.action(node.action)
+            if node.condition:
+                registry.condition(node.condition)
+    except WorkflowRegistrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _preview(output: Any) -> dict:
+    """输出可能来自任意动作；统一转文本并截断，避免超大响应体。"""
+    if output is None:
+        return {"json": "null", "truncated": False}
+    text = json.dumps(output, ensure_ascii=False, default=str)
+    return {"json": text[:OUTPUT_PREVIEW_CHARS], "truncated": len(text) > OUTPUT_PREVIEW_CHARS}
+
+
+def _runnable_definition(payload: Any) -> WorkflowDefinition:
+    definition = _parse_definition(payload)
+    _ensure_registered(definition)
+    return definition
+
+
+# --------------------------------------------------------------------------- #
+# 端点
+# --------------------------------------------------------------------------- #
+
+@router.get("/catalog")
+def workflow_catalog(
+    _tenant_id: int = Depends(require_legacy_tenant),
+    _user=Depends(require_password_current),
+):
+    """可用动作 / 条件目录（前端调色板的数据来源，服务端权威）。"""
+    return {
+        "actions": [dict(spec) for spec in ACTION_SPECS],
+        "conditions": [dict(spec) for spec in CONDITION_SPECS],
+        "limits": {"max_nodes": MAX_NODES, "max_input_chars": MAX_INPUT_CHARS},
+    }
+
+
+@router.post("/validate")
+def workflow_validate(
+    payload: Any = Body(default=None),
+    _tenant_id: int = Depends(require_legacy_tenant),
+    _user=Depends(require_password_current),
+):
+    """服务端权威 DAG 校验：返回拓扑分层与执行顺序，或 400 + 原因。"""
+    definition = _runnable_definition(payload)
+    layers = definition.topological_layers()
+    return {
+        "valid": True,
+        "workflow_id": definition.workflow_id,
+        "name": definition.name,
+        "node_count": len(definition.nodes),
+        "layers": [[node.node_id for node in layer] for layer in layers],
+        "order": [node.node_id for layer in layers for node in layer],
+    }
+
+
+@router.post("/run")
+def workflow_run(
+    payload: Any = Body(default=None),
+    tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
+):
+    """确定性试运行：条件跳过、依赖结果传递、失败 fail closed。
+
+    执行身份取自服务端（会话用户 + 已校验租户），忽略请求体中的身份字段。
+    """
+    definition = _runnable_definition(payload)
+
+    raw_input = payload.get("input") if isinstance(payload, dict) else None
+    if raw_input is None:
+        raw_input = {}
+    if not isinstance(raw_input, dict):
+        raise HTTPException(status_code=400, detail="input 必须是 JSON 对象")
+    encoded = json.dumps(raw_input, ensure_ascii=False, default=str)
+    if len(encoded) > MAX_INPUT_CHARS:
+        raise HTTPException(
+            status_code=400, detail=f"input 超过 {MAX_INPUT_CHARS} 字符上限")
+
+    context = WorkflowExecutionContext(
+        tenant_id=tenant_id,
+        user_id=user.id,
+        task_id=f"workflow:{definition.workflow_id}",
+        input=raw_input,
+    )
+    result = WorkflowEngine(build_registry()).execute(definition, context)
+    return {
+        "workflow_id": result.workflow_id,
+        "run_id": result.run_id,
+        "succeeded": result.succeeded,
+        "nodes": [
+            {
+                "node_id": node.node_id,
+                "status": node.status.value,
+                "error": node.error,
+                "output": _preview(node.output),
+            }
+            for node in result.nodes
+        ],
+    }

@@ -1,0 +1,404 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api.js'
+import { PageTitle, Panel, Tag, notify } from '../components.jsx'
+
+/* ------------------------------------------------------------------
+ * Phase 10.2 — 可视化流程编排工作台
+ *
+ * 画布布局仅为「展示」用途（按当前连边做容错分层）。
+ * 权威校验与试运行一律走服务端 /api/workflow/validate|run —— 前端不复制
+ * DAG 规则，也绕不过服务端校验。
+ * ------------------------------------------------------------------ */
+
+const CARD_W = 186
+const CARD_H = 98
+const COL_GAP = 254
+const ROW_GAP = 130
+const PAD = 26
+
+const STATUS_TONE = { completed: 'green', skipped: 'gray', failed: 'red', blocked: 'amber' }
+const STATUS_LABEL = { completed: '完成', skipped: '跳过', failed: '失败', blocked: '阻断' }
+
+const DEFAULT_INPUT = JSON.stringify(
+  { text: 'hello', flag: true, required: ['a'], fields: { a: '1' } }, null, 2)
+
+function emptyWorkflow() {
+  return {
+    workflow_id: 'wf-demo',
+    name: '未命名流程',
+    nodes: [{ node_id: 'start', action: 'input.echo', depends_on: [], condition: null }],
+  }
+}
+
+/** 容错分层：缺失依赖按已满足处理（服务端会给出真实报错），出现环则余下归为一层。 */
+function computeLayers(nodes) {
+  const byId = new Map(nodes.map((n) => [n.node_id, n]))
+  const remaining = new Set(nodes.map((n) => n.node_id))
+  const done = new Set()
+  const layers = []
+  let guard = 0
+  while (remaining.size && guard++ <= nodes.length + 1) {
+    const ready = [...remaining]
+      .filter((id) => (byId.get(id).depends_on || []).every((d) => done.has(d) || !byId.has(d)))
+      .sort()
+    if (!ready.length) { layers.push([...remaining].sort()); break }
+    layers.push(ready)
+    ready.forEach((id) => { remaining.delete(id); done.add(id) })
+  }
+  return layers
+}
+
+function uniqueId(nodes, prefix = 'node') {
+  let i = nodes.length + 1
+  const used = new Set(nodes.map((n) => n.node_id))
+  let id = `${prefix}${i}`
+  while (used.has(id)) { i += 1; id = `${prefix}${i}` }
+  return id
+}
+
+function download(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export default function WorkflowDesigner() {
+  const [catalog, setCatalog] = useState(null)
+  const [wf, setWf] = useState(emptyWorkflow)
+  const [selected, setSelected] = useState('start')
+  const [inputText, setInputText] = useState(DEFAULT_INPUT)
+  const [check, setCheck] = useState(null)
+  const [run, setRun] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const fileRef = useRef(null)
+
+  useEffect(() => {
+    api.getWorkflowCatalog().then(setCatalog).catch((e) => setErr(e.message))
+  }, [])
+
+  const actionMap = useMemo(() => {
+    const m = {}
+    ;(catalog?.actions || []).forEach((a) => { m[a.name] = a })
+    return m
+  }, [catalog])
+
+  const actionOptions = useMemo(() => (catalog?.actions || []).map((a) => a.name), [catalog])
+  const conditionOptions = useMemo(() => (catalog?.conditions || []).map((c) => c.name), [catalog])
+
+  const layers = useMemo(() => computeLayers(wf.nodes), [wf.nodes])
+
+  const layout = useMemo(() => {
+    const pos = {}
+    layers.forEach((layer, li) => layer.forEach((id, ri) => {
+      pos[id] = { x: PAD + li * COL_GAP, y: PAD + ri * ROW_GAP }
+    }))
+    return pos
+  }, [layers])
+
+  const canvasW = PAD * 2 + Math.max(layers.length, 1) * COL_GAP
+  const canvasH = PAD * 2 + Math.max(1, ...layers.map((l) => l.length)) * ROW_GAP
+
+  const statusOf = useMemo(() => {
+    const m = {}
+    ;(run?.nodes || []).forEach((n) => { m[n.node_id] = n })
+    return m
+  }, [run])
+
+  const setNode = useCallback((id, patch) => {
+    setWf((w) => ({ ...w, nodes: w.nodes.map((n) => (n.node_id === id ? { ...n, ...patch } : n)) }))
+  }, [])
+
+  const addNode = useCallback((action) => {
+    setWf((w) => {
+      const id = uniqueId(w.nodes)
+      setSelected(id)
+      return { ...w, nodes: [...w.nodes, { node_id: id, action, depends_on: [], condition: null }] }
+    })
+  }, [])
+
+  const removeNode = useCallback((id) => {
+    setWf((w) => {
+      const nodes = w.nodes
+        .filter((n) => n.node_id !== id)
+        .map((n) => ({ ...n, depends_on: (n.depends_on || []).filter((d) => d !== id) }))
+      return { ...w, nodes: nodes.length ? nodes : emptyWorkflow().nodes }
+    })
+    setSelected((s) => (s === id ? null : s))
+    setRun(null)
+    setCheck(null)
+  }, [])
+
+  const renameNode = useCallback((oldId, rawId) => {
+    const id = String(rawId || '').trim()
+    if (!id || id === oldId) return
+    setWf((w) => ({
+      ...w,
+      nodes: w.nodes.map((n) => {
+        if (n.node_id === oldId) return { ...n, node_id: id }
+        return { ...n, depends_on: (n.depends_on || []).map((d) => (d === oldId ? id : d)) }
+      }),
+    }))
+    setSelected(id)
+  }, [])
+
+  const payload = useCallback(() => ({
+    workflow_id: wf.workflow_id.trim(),
+    name: wf.name.trim(),
+    nodes: wf.nodes.map((n) => ({
+      node_id: n.node_id,
+      action: n.action,
+      depends_on: n.depends_on || [],
+      condition: n.condition || null,
+    })),
+  }), [wf])
+
+  const doValidate = async () => {
+    setErr(''); setCheck(null); setBusy('validate')
+    try {
+      const r = await api.validateWorkflow(payload())
+      setCheck(r)
+      notify(`校验通过 · ${r.node_count} 个节点 · ${r.layers.length} 层`)
+    } catch (e) {
+      setErr(e.message)
+      notify('校验失败', 'err')
+    } finally { setBusy('') }
+  }
+
+  const doRun = async () => {
+    setErr(''); setBusy('run')
+    let input
+    try {
+      input = inputText.trim() ? JSON.parse(inputText) : {}
+    } catch {
+      setBusy(''); setErr('运行入参不是合法 JSON'); notify('运行入参不是合法 JSON', 'err'); return
+    }
+    try {
+      const r = await api.runWorkflow({ ...payload(), input })
+      setRun(r)
+      setCheck(null)
+      notify(r.succeeded ? '试运行完成' : '试运行存在失败节点', r.succeeded ? 'ok' : 'err')
+    } catch (e) {
+      setErr(e.message)
+      notify('试运行失败', 'err')
+    } finally { setBusy('') }
+  }
+
+  const doExport = () => {
+    download(`${wf.workflow_id || 'workflow'}.json`, JSON.stringify(payload(), null, 2))
+    notify('已导出流程定义')
+  }
+
+  const doImport = (file) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result))
+        if (!data || typeof data !== 'object' || !Array.isArray(data.nodes) || !data.nodes.length) {
+          throw new Error('缺少 nodes 数组')
+        }
+        const nodes = data.nodes.map((n) => ({
+          node_id: String(n.node_id || ''),
+          action: String(n.action || ''),
+          depends_on: Array.isArray(n.depends_on) ? n.depends_on.map(String) : [],
+          condition: n.condition || null,
+        }))
+        if (nodes.some((n) => !n.node_id || !n.action)) throw new Error('节点缺少 node_id 或 action')
+        setWf({ workflow_id: String(data.workflow_id || 'wf-imported'),
+          name: String(data.name || '导入的流程'), nodes })
+        setSelected(nodes[0].node_id)
+        setRun(null); setCheck(null); setErr('')
+        notify('已导入流程定义')
+      } catch (e) {
+        notify(`导入失败：${e.message}`, 'err')
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  const doClear = () => { setWf(emptyWorkflow()); setSelected('start'); setRun(null); setCheck(null); setErr('') }
+
+  const node = wf.nodes.find((n) => n.node_id === selected) || null
+
+  return (
+    <div>
+      <PageTitle
+        title="流程编排工作台"
+        sub="Phase 10.2 · 拖拽式 DAG 编排（服务端权威校验 + 确定性试运行）"
+        extra={
+          <>
+            <button className="btn ghost" onClick={doExport}>导出 JSON</button>
+            <button className="btn ghost" onClick={() => fileRef.current?.click()}>导入 JSON</button>
+            <button className="btn ghost" onClick={doClear}>清空</button>
+            <button className="btn ghost" onClick={doValidate} disabled={!!busy}>
+              {busy === 'validate' && <span className="spin" />}校验
+            </button>
+            <button className="btn" onClick={doRun} disabled={!!busy}>
+              {busy === 'run' && <span className="spin" />}试运行
+            </button>
+            <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = '' }} />
+          </>
+        }
+      />
+
+      {err && <div className="wf-banner err">✕ {err}</div>}
+      {check && (
+        <div className="wf-banner ok">
+          ✓ 服务端校验通过 · 节点 {check.node_count} · 执行分层：
+          {check.layers.map((l, i) => <span key={i} className="wf-layer-chip">L{i + 1} {l.join(' → ')}</span>)}
+        </div>
+      )}
+
+      <div className="wf-layout">
+        {/* 调色板 */}
+        <Panel title="动作调色板" style={{ width: 236, flexShrink: 0 }}>
+          {!catalog && <div className="empty">加载中…</div>}
+          {catalog && actionOptions.map((name) => (
+            <button key={name} className="wf-palette" onClick={() => addNode(name)} title={actionMap[name]?.description}>
+              <span className="wf-palette-name">{actionMap[name]?.label || name}</span>
+              <code>{name}</code>
+            </button>
+          ))}
+          <div className="wf-hint">点击动作即新增节点；连线由「上游依赖」决定。</div>
+        </Panel>
+
+        {/* 画布 */}
+        <Panel title="编排画布" style={{ flex: 1, minWidth: 0 }}
+          extra={<span className="wf-hint">{wf.nodes.length} 节点 / {layers.length} 层</span>}>
+          <div className="wf-canvas-wrap">
+            <div className="wf-canvas" style={{ width: canvasW, height: canvasH }}>
+              <svg className="wf-edges" width={canvasW} height={canvasH}>
+                <defs>
+                  <marker id="wf-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                    <path d="M0,0 L10,5 L0,10 z" fill="var(--primary)" />
+                  </marker>
+                </defs>
+                {wf.nodes.flatMap((n) => (n.depends_on || []).map((dep) => {
+                  const from = layout[dep]
+                  const to = layout[n.node_id]
+                  if (!from || !to) return null
+                  const x1 = from.x + CARD_W
+                  const y1 = from.y + CARD_H / 2
+                  const x2 = to.x
+                  const y2 = to.y + CARD_H / 2
+                  const mx = (x1 + x2) / 2
+                  return (
+                    <path key={`${dep}->${n.node_id}`}
+                      d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`}
+                      fill="none" stroke="var(--primary)" strokeWidth="1.6"
+                      strokeOpacity="0.65" markerEnd="url(#wf-arrow)" />
+                  )
+                }))}
+              </svg>
+
+              {wf.nodes.map((n) => {
+                const p = layout[n.node_id]
+                if (!p) return null
+                const st = statusOf[n.node_id]
+                return (
+                  <button key={n.node_id}
+                    className={`wf-node${selected === n.node_id ? ' sel' : ''}${st ? ` st-${st.status}` : ''}`}
+                    style={{ left: p.x, top: p.y, width: CARD_W, height: CARD_H }}
+                    onClick={() => setSelected(n.node_id)}>
+                    <div className="wf-node-top">
+                      <span className="wf-node-id">{n.node_id}</span>
+                      {st && <Tag tone={STATUS_TONE[st.status] || 'gray'}>{STATUS_LABEL[st.status] || st.status}</Tag>}
+                    </div>
+                    <div className="wf-node-action">{actionMap[n.action]?.label || n.action}</div>
+                    <div className="wf-node-meta">
+                      {n.condition ? `条件 ${n.condition}` : '无条件'}
+                      {(n.depends_on || []).length ? ` · ↑${n.depends_on.length}` : ''}
+                    </div>
+                  </button>
+                )
+              })}
+              {!wf.nodes.length && <div className="empty">点击左侧动作新增节点</div>}
+            </div>
+          </div>
+        </Panel>
+
+        {/* 属性 / 结果 */}
+        <div style={{ width: 320, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <Panel title={node ? `节点属性 · ${node.node_id}` : '节点属性'}>
+            {!node && <div className="empty">在画布中选择一个节点</div>}
+            {node && (
+              <div className="wf-form">
+                <label className="field">
+                  <span className="f-label">节点 ID</span>
+                  <input defaultValue={node.node_id} key={node.node_id}
+                    onBlur={(e) => renameNode(node.node_id, e.target.value)} />
+                </label>
+                <label className="field">
+                  <span className="f-label">动作 Action</span>
+                  <select value={node.action} onChange={(e) => setNode(node.node_id, { action: e.target.value })}>
+                    {actionOptions.map((a) => <option key={a} value={a}>{actionMap[a]?.label || a}（{a}）</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  <span className="f-label">条件 Condition（可选）</span>
+                  <select value={node.condition || ''} onChange={(e) => setNode(node.node_id, { condition: e.target.value || null })}>
+                    <option value="">无条件（总是执行）</option>
+                    {conditionOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <div className="field">
+                  <span className="f-label">上游依赖（执行顺序）</span>
+                  <div className="wf-deps">
+                    {wf.nodes.filter((n) => n.node_id !== node.node_id).map((n) => {
+                      const on = (node.depends_on || []).includes(n.node_id)
+                      return (
+                        <label key={n.node_id} className={`wf-dep${on ? ' on' : ''}`}>
+                          <input type="checkbox" checked={on} onChange={() => {
+                            const next = on
+                              ? (node.depends_on || []).filter((d) => d !== n.node_id)
+                              : [...(node.depends_on || []), n.node_id]
+                            setNode(node.node_id, { depends_on: next })
+                          }} />
+                          {n.node_id}
+                        </label>
+                      )
+                    })}
+                    {wf.nodes.length < 2 && <div className="wf-hint">暂无可依赖的其他节点</div>}
+                  </div>
+                </div>
+                <button className="btn ghost" onClick={() => removeNode(node.node_id)}>删除该节点</button>
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="运行入参（JSON）">
+            <textarea className="wf-input" rows={6} value={inputText} spellCheck={false}
+              onChange={(e) => setInputText(e.target.value)} />
+            <div className="wf-hint">试运行时作为 input 传给全部节点；服务端会校验大小与类型。</div>
+          </Panel>
+
+          <Panel title="运行结果">
+            {!run && <div className="empty">尚未试运行</div>}
+            {run && (
+              <div className="wf-results">
+                <div className="wf-run-head">
+                  <Tag tone={run.succeeded ? 'green' : 'red'}>{run.succeeded ? '全部通过' : '存在失败/阻断'}</Tag>
+                  <code>run {String(run.run_id).slice(0, 8)}</code>
+                </div>
+                {run.nodes.map((n) => (
+                  <div key={n.node_id} className="wf-result-row">
+                    <div className="wf-result-top">
+                      <b>{n.node_id}</b>
+                      <Tag tone={STATUS_TONE[n.status] || 'gray'}>{STATUS_LABEL[n.status] || n.status}</Tag>
+                    </div>
+                    {n.error && <div className="wf-result-err">{n.error}</div>}
+                    {n.output && <pre className="wf-result-out">{n.output.json}</pre>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+        </div>
+      </div>
+    </div>
+  )
+}

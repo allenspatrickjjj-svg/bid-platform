@@ -216,4 +216,10 @@ export const api = {
   listKnowledgeBases: (tenantId = 1) => request(`/api/tenants/${tenantId}/knowledge/bases`),
   listKbDocuments: (kbId, tenantId = 1) =>
     request(`/api/tenants/${tenantId}/knowledge/bases/${kbId}/documents`),
+
+  // ---- 可视化流程编排（V1.0-46 / Phase 10.2）----
+  // 校验与试运行以服务端为准：前端只提交定义，DAG 规则由 10.1 引擎裁决。
+  getWorkflowCatalog: () => request('/api/workflow/catalog'),
+  validateWorkflow: (definition) => request('/api/workflow/validate', body(definition)),
+  runWorkflow: (definition) => request('/api/workflow/run', body(definition)),
 }
