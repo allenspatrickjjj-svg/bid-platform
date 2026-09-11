@@ -80,3 +80,18 @@ RAG 引用必须由服务端校验。模型生成的 citation 一律视为不可
 正常成功时只输出简洁摘要，包括完成内容、验证结果、commit/HEAD、工作树状态和下一 roadmap 指针，不粘贴大段日志。
 
 失败时只汇报：失败测试、关键 traceback、根因、采取的修复和复测结果；不得用冗长无关日志淹没关键信息。
+
+## 6. Dual-Agent Execution
+
+本项目采用 **Codex + WorkBuddy「双热备、单写入」** 模式：任意时刻只有一个 ACTIVE WRITER 修改
+working tree，另一个为 HOT STANDBY（只读待命）。
+
+- 详细协议见 [`docs/DUAL_AGENT_PROTOCOL.md`](DUAL_AGENT_PROTOCOL.md)。
+- 执行器每次接棒前**必须先读取仓库根 `WORK_HANDOFF.md`**，并读取本协议、roadmap 与
+  `PROJECT_CONTEXT.md`；现场以**真实 Git / working tree 为最高优先级**。
+- 不允许两个执行器同时修改同一 working tree；本机锁为 `.agent/ACTIVE_WRITER`（不提交 Git）。
+- 用户只需一句 `你现在从 Codex 接棒` 或 `你现在从 WorkBuddy 接棒` 即可切换，接棒者从
+  `WORK_HANDOFF.md → Next Exact Step` 继续，不得重新规划整个项目。
+- 每个重要 checkpoint（开始新 TASK、子阶段完成、migration 后、全量回归后、commit 后、切换执行器前）
+  都必须更新 `WORK_HANDOFF.md`。
+- 项目状态不以聊天历史为唯一来源；以 Git + HANDOFF + roadmap + `PROJECT_CONTEXT.md` 为准。

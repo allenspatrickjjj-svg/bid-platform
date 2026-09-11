@@ -50,3 +50,6 @@ vite.config.js.timestamp-*
 .env.*
 !backend/.env.example
 .pytest_cache/
+
+# Local single-writer lock (dual-agent protocol; must never be committed)
+.agent/ACTIVE_WRITER

@@ -2,6 +2,19 @@
 
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 
+## Dual-Agent Engineering Execution
+
+本项目采用 **Codex + WorkBuddy「双热备、单写入」** 执行模式：任何时刻仅一个 **ACTIVE WRITER**
+可修改 working tree，另一个为 **HOT STANDBY**（只读待命，随时准备接棒）。
+
+- 长期规则：[docs/DUAL_AGENT_PROTOCOL.md](docs/DUAL_AGENT_PROTOCOL.md)
+- 自主执行规则：[docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)
+- 实时交接现场：仓库根 [`WORK_HANDOFF.md`](WORK_HANDOFF.md)
+- 本机单写入锁：`.agent/ACTIVE_WRITER`（**不提交 Git**，已 gitignore）
+
+执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
+**以后不得依赖聊天历史作为唯一项目状态源。**
+
 > 2026-09-11 Phase 9.3 ARCHITECTURE BLOCKER：现有 UI 会话主体是 legacy User，Agent Tool RBAC 主体是 TenantUser，仓库不存在可信映射。禁止把两类 id 直接等同、按名称猜测或静默创建 Membership。9.3 与依赖同一可信身份链的 9.4 暂停，详见 [phase-9.3-identity-blocker](docs/phase-9.3-identity-blocker.md)；继续独立 Phase 10.1。
 
 > 2026-09-11 V1.0-44：Phase 9.2 投标场景工具集完成。新增 `bid.project.lookup`、`bid.product.search`、`bid.cost.calculate`、`bid.task.create`；全部经过 Agent allowlist、真实 RBAC、Tenant/Task Scope，任务包还绑定指定 Agent。产品只来自 allowed_context 授权快照；任务创建需可信确认，只生成 pending AI Job 并明确 `final=false`。业务适配器不直连 SQL。详见 [V1.0-44-bid-agent-tools](docs/V1.0-44-bid-agent-tools.md)。下一项 Phase 9.3 对话式投标助手。
