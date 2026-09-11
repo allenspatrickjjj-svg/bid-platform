@@ -15,8 +15,7 @@ Reason:
 normal
 
 > 注：git author 均为 `Louka <louka@workbuddy.ai>`，无法从提交元数据区分执行器。
-> 本 HANDOFF 由 WorkBuddy 在双执行器协议初始化（V1.0-46 协议 TASK）并完成
-> V1.0-45 收口后写入。
+> 本 HANDOFF 由 WorkBuddy 在 V1.0-47（Phase 10.2 可视化流程编排）完成后写入。
 
 ## Repository
 
@@ -27,7 +26,7 @@ Branch:
 master
 
 HEAD:
-378d27a
+93e0f55
 
 Working Tree:
 clean
@@ -38,22 +37,30 @@ Phase:
 Phase 10 — Workflow
 
 Version / Task:
-V1.0-45 — Phase 10.1 Workflow Engine
+V1.0-47 — Phase 10.2 可视化流程编排
 
 Task Status:
 COMPLETED
 
-下一硬性未完成项：**Phase 10.2 可视化流程编排**
-（Phase 10 顺序：10.1 引擎 ✅ → 10.2 可视化 → 10.3 投标流程模板 → 10.4 与 AI Agent 联动）
+下一硬性未完成项：**Phase 10.3 投标流程模板**
+（Phase 10 顺序：10.1 引擎 ✅ V1.0-45 → 10.2 可视化 ✅ V1.0-47 → 10.3 模板 → 10.4 AI Agent 联动）
 
 ## Completed In Current Task
 
-- `backend/workflow.py`（250 行）：不可变 Workflow/Node 定义、注册中心、DAG 循环与缺失依赖校验、
-  确定性拓扑分层、条件判定与条件跳过、依赖结果传递、同层受控并行、失败 fail closed。
-- `backend/tests/test_workflow_engine.py`（166 行）：14 项全过。
-- `docs/V1.0-45-workflow-engine.md`：Scope / Frozen boundaries / Plan / **Acceptance record 已填写**。
-- 前一 TASK：`docs/DUAL_AGENT_PROTOCOL.md` 建立 + `WORK_HANDOFF.md` 初始化 + 三处引用接入
-  （`WORK_AUTONOMY.md` / `PROJECT_CONTEXT.md` / `docs/PROJECT_STATUS.md`）+ `.gitignore` 忽略本机锁。
+- `backend/workflow_runtime.py`（198 行）：可信装配层，把确定性、无副作用的编排原语
+  注册进 10.1 引擎 —— 动作 `input.echo` / `context.info` / `text.uppercase` /
+  `text.length` / `merge.dependencies` / `assert.required`；条件 `always` /
+  `input.flag` / `has.dependencies`；并导出目录元数据与 `build_registry()`。
+- `backend/routers/workflow.py`（213 行）：`GET /api/workflow/catalog`、
+  `POST /api/workflow/validate`、`POST /api/workflow/run`；不信任请求体、
+  未注册动作 400、畸形载荷 400（不 500）、节点 ≤50、入参 ≤20000 字符、输出截断预览；
+  身份取服务端会话 + 租户成员关系。
+- `backend/tests/test_workflow_api.py`（277 行）：**27 passed**。
+- 前端：`frontend/src/pages/WorkflowDesigner.jsx`（404 行，`/workflow` 工作台）、
+  `api.js` 3 个方法、`App.jsx` 路由与侧边栏入口、`styles.css` 编排样式段。
+- 文档：`docs/V1.0-47-visual-orchestration.md`；`docs/roadmap.md`（Phase 10 → ◑、
+  10.1/10.2 标 ✅）；`PROJECT_CONTEXT.md`（V1.0-46 / V1.0-47 条目 + 最后更新行）。
+- 前一 TASK：V1.0-46 双执行器协议（`463eb5d`）已建立，本 TASK 按该协议执行。
 
 ## Current Uncommitted Work
 
@@ -62,26 +69,31 @@ NONE
 ## Tests Already Run
 
 Focused:
-`pytest tests/test_workflow_engine.py` → **14 passed**（exit 0）
+`pytest tests/test_workflow_engine.py tests/test_workflow_api.py` → exit 0
 
 Full:
-**706 passed**（59 个测试文件），exit 0
+**733 passed**（60 个测试文件），exit 0（基线 706 → +27）
 
 Strict:
-**706 passed**（`-W error` + 三条例外），exit 0
+`-W error` + 三条例外 → exit 0
 
 Compile:
-`compileall workflow.py tests/test_workflow_engine.py` → exit 0
+`compileall workflow_runtime.py routers/workflow.py tests/test_workflow_api.py` → exit 0
 
 Security:
-`workflow.py` / 测试 / 文档无 API key、token、password、secret 泄漏
+新增文件无 API key / token / password / secret 泄漏；`git diff --check` exit 0
 
 Architecture:
-`workflow.py` 仅依赖标准库，不 import SQLAlchemy / requests / httpx / Provider / Model /
-Adapter / MCP；engine 不访问 DB、SQL、外部 HTTP
+`workflow_runtime.py` 仅依赖标准库与 `workflow`；`routers/workflow.py` 不 import
+SQLAlchemy / Session / httpx / Provider / Adapter / MCP，不写数据库
 
 Real E2E:
-N/A（workflow engine 为纯内存编排，不接触外部系统）
+独立临时库（`DATABASE_URL=sqlite:///<tmp>`）起 uvicorn → `/api/health` 200；
+真实 HTTP 17 项断言全过（目录 / 分层校验 / 循环 400 / 未注册动作 400 / 成功运行 /
+fail-closed 阻断 / 条件跳过 / 未登录 401 / 身份不可伪造）。真实开发库未被动（54 表、3/6/3）
+
+Frontend build:
+`vite build` → 69 modules，exit 0
 
 ## Known Failures
 
@@ -89,23 +101,25 @@ NONE
 
 ## Exact Resume Point
 
-V1.0-45（Phase 10.1 Workflow Engine）已完整实现、验证并 commit（`378d27a`），
-`docs/V1.0-45-workflow-engine.md` 的 Acceptance record 已填写，工作树 clean。
-当前停在 **Phase 10.1 完成、Phase 10.2 尚未开始**。
+V1.0-47（Phase 10.2 可视化流程编排）已完整实现、验证并 commit（`93e0f55`），
+工作树 clean。当前停在 **Phase 10.2 完成、Phase 10.3 尚未开始**。
 
 ## Next Exact Step
 
-启动 **Phase 10.2 可视化流程编排**：先只读审计前端现状与 workflow engine 对外契约，
-确定可视化编排的最小可用范围（画布/节点/连线/条件/保存与回放），再实现；
-不得绕过 10.1 引擎的 DAG 校验与 fail closed 语义，不得让前端绕过服务端校验。
+启动 **Phase 10.3 投标流程模板**：先只读审计现有投标业务链路与 `workflow_runtime`
+装配契约，确定「立项 → 解析 → 选型 → 报价 → 出稿 → 复核」模板的最小可用范围；
+真实动作必须通过 `workflow_runtime.build_registry()` 注册，涉及工具调用的动作
+**必须**经 Agent Tool Registry，不得在装配层直连数据库或外部 HTTP；
+不得绕过 10.1 引擎的 DAG 校验与 fail closed 语义。
 
 ## Suggested Next Command
 
 ```bash
 cd D:/bid-platform/bid-platform
 git log --oneline -5
-cat docs/roadmap.md        # Phase 10 表
-cat backend/workflow.py    # 引擎对外契约
+cat docs/roadmap.md              # Phase 10 表
+cat backend/workflow_runtime.py  # 装配契约
+cat backend/workflow.py          # 引擎契约
 ```
 
 Python 解释器绝对路径（如跑测试）：
@@ -113,21 +127,22 @@ Python 解释器绝对路径（如跑测试）：
 
 ## Files Currently In Scope
 
-- `backend/workflow.py`（10.1 已完成，10.2 会依赖其契约）
-- `frontend/src/**`（10.2 预计主要改动面）
-- `docs/V1.0-45-workflow-engine.md`
-- `docs/DUAL_AGENT_PROTOCOL.md`
+- `backend/workflow_runtime.py`（10.2 已建，10.3 会在此注册真实动作）
+- `backend/workflow.py`（引擎，10.1 已完成）
+- `backend/routers/workflow.py`
+- `frontend/src/pages/WorkflowDesigner.jsx`
+- `docs/V1.0-47-visual-orchestration.md`
 - `WORK_HANDOFF.md`
 
 ## Do Not Repeat
 
 - 已完成：workflow engine 实现与 14 项单测（V1.0-45，不要重写）
-- 已完成：双执行器协议建立（不要重写）
-- 已完成：V1.0-42 引用溯源（Phase 8.4，Phase 8 收官）
-- 已完成：V1.0-43 Agent Tool Registry、V1.0-44 投标场景工具集（Phase 9.1/9.2）
-- 已完成：V1.0-37 集中配置（roadmap 4.3）
+- 已完成：可视化编排工作台 + catalog/validate/run + 27 项 API 测试（V1.0-47，不要重写）
+- 已完成：双执行器协议建立（V1.0-46，不要重写）
+- 已完成：V1.0-42 引用溯源 / V1.0-43 Tool Registry / V1.0-44 投标工具集 / V1.0-37 集中配置
 - 不要启动 Phase 9.3/9.4：身份桥未裁决，属 ARCHITECTURE BLOCKER
-- 不要改数据库 schema、AIJob 状态机、Tenant/RBAC 或 legacy identity（10.1 frozen boundary 延续）
+- 不要改数据库 schema、AIJob 状态机、Tenant/RBAC 或 legacy identity
+  （10.1/10.2 frozen boundary 延续：编排定义体不落库）
 
 ## Blockers
 
@@ -138,13 +153,14 @@ Phase 9.3 对话式投标助手 = **ARCHITECTURE BLOCKER**
 
 ## Architecture / Security Notes
 
-- Engine 不访问数据库、SQL、Provider、Model、Adapter、MCP 或外部 HTTP。
-- 节点动作由可信装配层注入；未来工具动作必须通过 Agent Tool Registry，不得绕过。
-- 执行上下文强制 tenant / user / task 身份，不把跨租户决策交给节点自行猜测。
+- 引擎与装配层不访问数据库、SQL、Provider、Model、Adapter、MCP 或外部 HTTP。
+- 编排定义由前端持有（JSON 导入导出），服务端**无状态**：不落库、不改 schema。
+- 服务端权威：请求体定义一律重新构造校验；未注册动作 / 畸形载荷 400；身份不可由请求体伪造。
+- 未来工具动作必须通过 Agent Tool Registry，不得绕过。
 - 不改 Recommendation / Final / Human Accept 与 Knowledge Gate。
-- 全量回归稳定基线：**706 passed**（V1.0-45 时点，59 个测试文件）。
+- 全量回归稳定基线：**733 passed**（V1.0-47 时点，60 个测试文件）。
 - 双执行器：任意时刻单一 ACTIVE WRITER；本机锁 `.agent/ACTIVE_WRITER`（不提交 Git）。
 
 ## Handoff Timestamp
 
-2026-09-11 09:50 +08:00
+2026-09-11 10:46 +08:00
