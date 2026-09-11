@@ -15,15 +15,23 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
 - Baseline HEAD: `b26f624`（V1.0-51 身份解析器已提交）
-- Working tree: CLEAN（提交后）
+- Working tree: CLEAN（V1.0-52 提交后）
 
 ## Current Work
 
 - Task: Phase 10.4 — Identity / Agent linkage
 - Sub-stage: **10.4-C COMPLETE**；**10.4-D 第一步（解析器）COMPLETE**；
-  剩余 10.4-D 收尾 = 绑定签发 + 生命周期审计
+  **10.4-D 收尾（绑定签发 + 生命周期审计）COMPLETE（V1.0-52）**
 - Base HEAD: `84450f7`（承接时 Codex 的 dirty tree 已并入 `d3e8ecd`）
-- Last Successful Action: 10.4-D 解析器全量门禁通过并独立提交
+- Last Successful Action: V1.0-52 绑定签发 + 审计全量门禁通过（866 passed）并独立提交
+
+## Next Exact Step
+
+Phase 10.4 → AI Agent 联动前置已完成（身份桥 schema + 解析器 + 绑定签发/审计）。
+下一步 = 把 `resolve_principal` 接入 Workflow → Agent 工具身份上下文，且**不得**把
+TenantUser 语义塞进 `WorkflowExecutionContext.user_id`（该字段仍承载 legacy `User.id`）。
+绑定签发入口**必须**走 `identity_binding.py`，**不得**复用 `routers/tenant.py` /
+`routers/rbac.py` 现有入口（二者仅 `require_password_current`，越权面）。
 
 ## Completed In Current Task
 
@@ -38,6 +46,16 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
   `backend/identity_bridge.py` 纯只读——`resolve_principal()` /
   `require_principal()` / `principal_id()`，失败语义全量 fail closed；
   18 项测试。**解析 ≠ 授权**：不返回权限集合、不创建任何角色/成员关系。
+- **V1.0-52 committed（Phase 10.4-D 收尾：绑定签发 + 生命周期审计）**：
+  `backend/identity_binding.py`（写入侧，**唯一**允许写
+  `LegacyUserMembership.tenant_user_id` 的通道）：`bind_principal` /
+  `revoke_binding` / `binding_events`；授权 = 管理员 + 目标租户成员 + 重新认证口令 +
+  **禁自我签发（防提权）**；每次动作向 `identity_binding_events`（append-only，
+  `tenant_user_id` 故意不设 FK 以留存历史）追加审计行；撤销只新增 `revoke` 事件，
+  不删不覆盖。迁移 `104c002`：`legacy_user_memberships` 补 `bridge_bound_at` /
+  `bridge_bound_by`（含到 `users` 的 FK）+ 新审计表；**downgrade 对称**（drop 表 +
+  列 + FK），满足"downgrade base 清空全部业务表"不变式。基线表数 53 → 54。
+  **866 passed**（839 + 27 身份测试；65 文件；0 失败）。
 
 ## Validation
 
@@ -82,4 +100,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-11 +08:00 — Phase 10.4-D 第一步完成并提交；继续 10.4-D 收尾
+2026-09-12 +08:00 — V1.0-52（10.4-D 绑定签发 + 生命周期审计）完成并提交；下一步接入 Workflow→Agent 工具身份

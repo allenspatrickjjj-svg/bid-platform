@@ -10,7 +10,16 @@ branch_labels = depends_on = None
 
 
 def _constraint_columns(items):
+    """唯一约束的列组合（``get_unique_constraints`` 用 ``column_names``）。"""
     return {tuple(item.get("column_names") or ()) for item in items}
+
+
+def _foreign_key_columns(items):
+    """外键的列组合（``get_foreign_keys`` 用 ``constrained_columns``）。
+
+    注意：两者键名不同，用错会让幂等守卫恒判「缺失」而每次重建约束。
+    """
+    return {tuple(item.get("constrained_columns") or ()) for item in items}
 
 
 def upgrade():
@@ -30,7 +39,7 @@ def upgrade():
         "legacy_user_memberships")}
     uniques = _constraint_columns(
         inspector.get_unique_constraints("legacy_user_memberships"))
-    foreign_keys = _constraint_columns(
+    foreign_keys = _foreign_key_columns(
         inspector.get_foreign_keys("legacy_user_memberships"))
 
     with op.batch_alter_table("legacy_user_memberships") as batch:

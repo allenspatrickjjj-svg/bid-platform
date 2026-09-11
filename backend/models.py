@@ -35,7 +35,12 @@ class User(Base):
     # V1.0-35：是否要求下次登录先改密（首登强制 / admin 重置他人密码后置 True；自助改密成功置 False）
     must_change_password = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
-    legacy_memberships = relationship("LegacyUserMembership", back_populates="user", cascade="all, delete-orphan")
+    # 本表有两条到 users 的外键路径（user_id 与 bridge_bound_by），父侧同样必须
+    # 显式指定关系所用的列，否则关系初始化时无法确定 join 条件。
+    legacy_memberships = relationship(
+        "LegacyUserMembership", back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="LegacyUserMembership.user_id")
 
 
 
@@ -62,8 +67,41 @@ class LegacyUserMembership(Base):
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     tenant_user_id = Column(Integer, nullable=True)
     role_code = Column(String, nullable=False, default="member", server_default="member")
-    user = relationship("User", back_populates="legacy_memberships")
+    # 本表有两条到 users 的外键路径（user_id 与 bridge_bound_by），必须显式
+    # 指定关系所用的列，否则 SQLAlchemy 无法确定 join 条件。
+    user = relationship("User", back_populates="legacy_memberships",
+                        foreign_keys=[user_id])
     tenant_user = relationship("TenantUser")
+    # 当前绑定的签发溯源（撤销时清空；完整历史在 identity_binding_events）。
+    bridge_bound_at = Column(String)
+    bridge_bound_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+
+class IdentityBindingEvent(Base):
+    """身份绑定审计事件（append-only）。
+
+    只记录「谁在何时把哪个 User+租户 绑/解绑到哪个 TenantUser」。
+    事件行永不更新、永不删除——撤销以新增 revoke 事件表达，
+    不使用 DELETE 或覆盖历史。
+    """
+
+    __tablename__ = "identity_binding_events"
+    __table_args__ = (
+        CheckConstraint("action IN ('bind', 'revoke')", name="ck_identity_binding_action"),
+        Index("ix_identity_binding_scope", "user_id", "tenant_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    membership_id = Column(
+        Integer, ForeignKey("legacy_user_memberships.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, nullable=False)
+    tenant_id = Column(Integer, nullable=False)
+    # 不设外键：审计行必须能存活于 TenantUser 被删除之后。
+    tenant_user_id = Column(Integer, nullable=False)
+    action = Column(String, nullable=False)
+    actor_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reason = Column(Text)
+    created_at = Column(String, nullable=False)
 
 
 class SessionToken(Base):
