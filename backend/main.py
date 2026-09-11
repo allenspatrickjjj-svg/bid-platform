@@ -1,5 +1,7 @@
 """FastAPI 主应用：挂载路由、CORS、认证保护、静态前端（构建产物）。"""
 import os
+import logging
+import time
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +16,17 @@ from routers import home, projects, biddoc, results, stats, knowledge, crud, ai,
 from routers import auth as auth_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
+from structured_logging import (
+    bind_request_context,
+    configure_structured_logging,
+    normalize_id,
+    reset_request_context,
+)
+
+# Configure during module loading so Uvicorn's own startup records use the same
+# JSON sink. The lifespan call remains as an idempotent guard for embedded apps.
+configure_structured_logging(get_settings().log_level)
+logger = logging.getLogger("app")
 
 
 @asynccontextmanager
@@ -25,15 +38,21 @@ async def lifespan(_app: FastAPI):
     """
     # Alembic migration state machine: fresh upgrade / legacy stamp / managed
     # upgrade. BID_AUTO_MIGRATE=0 keeps the existing manual-operation option.
+    configure_structured_logging(get_settings().log_level)
     db_action = init_db()
-    print(f"[startup] 数据库初始化：{db_action}")
+    # Alembic applies its own CLI logging config during migration. Restore the
+    # application JSON sink before any application/startup record is emitted.
+    configure_structured_logging(get_settings().log_level)
+    logger.info("database initialized", extra={
+        "event": "startup.database", "outcome": db_action})
     ensure_default_users()
 
     purge_db = SessionLocal()
     try:
         purged = purge_expired_sessions(purge_db)
         if purged:
-            print(f"[startup] 清理过期会话：{purged} 条")
+            logger.info("expired sessions purged", extra={
+                "event": "startup.sessions_purged", "count": purged})
     finally:
         purge_db.close()
 
@@ -49,7 +68,10 @@ async def lifespan(_app: FastAPI):
             ensure_flywheel_demo()
         except Exception as demo_err:  # noqa: BLE001
             # Demo data failure must not prevent the service from starting.
-            print(f"[startup] 飞轮示范数据初始化跳过：{demo_err}")
+            logger.warning("flywheel demo initialization skipped", extra={
+                "event": "startup.demo_skipped",
+                "error_code": type(demo_err).__name__,
+            })
     yield
 
 app = FastAPI(
@@ -87,8 +109,40 @@ app.add_middleware(
     allow_origins=_cors_allowed,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Tenant-ID"],
+    allow_headers=[
+        "Authorization", "Content-Type", "X-Tenant-ID",
+        "X-Request-ID", "X-Trace-ID",
+    ],
+    expose_headers=["X-Request-ID", "X-Trace-ID"],
 )
+
+
+@app.middleware("http")
+async def request_trace_context(request, call_next):
+    """服务端权威 RequestID/TraceID；只记录安全 HTTP 元数据。"""
+    request_id = normalize_id(request.headers.get("X-Request-ID"), "req")
+    trace_id = normalize_id(request.headers.get("X-Trace-ID"), "trace")
+    request.state.request_id = request_id
+    request.state.trace_id = trace_id
+    tokens = bind_request_context(request_id, trace_id)
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Trace-ID"] = trace_id
+        return response
+    finally:
+        log_method = logger.error if status_code >= 500 else logger.info
+        log_method("http request completed", extra={
+            "event": "http.request",
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        })
+        reset_request_context(tokens)
 
 # 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）
 app.include_router(auth_router.router)

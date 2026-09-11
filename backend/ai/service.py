@@ -51,6 +51,7 @@ from .gateway import DefaultAIGateway
 from .router import DefaultModelRouter
 
 from config import get_settings
+from structured_logging import current_request_id, current_trace_id
 from .adapters import (
     EnvSecretResolver,
     HttpxTransport,
@@ -186,8 +187,8 @@ class AIService:
           业务层统一捕获后回退 simulated。
         """
         ctx = RequestContext(
-            request_id=request_id or str(uuid.uuid4()),
-            trace_id=trace_id,
+            request_id=request_id or current_request_id() or str(uuid.uuid4()),
+            trace_id=trace_id or current_trace_id() or None,
             source=self._default_source,
             metadata=dict(metadata or {}),
         )
@@ -287,7 +288,8 @@ class AIService:
         `legacy_chat_json` 的语义与 `llm.chat_json(system, user, max_tokens, temperature)`
         一致；legacy 通道失败视为不可用（不向上抛 legacy 异常原文）。
         """
-        ctx_request_id = request_id or str(uuid.uuid4())
+        ctx_request_id = request_id or current_request_id() or str(uuid.uuid4())
+        ctx_trace_id = trace_id or current_trace_id() or None
         # 1) 平台优先
         if self.is_available(capability):
             try:
@@ -298,7 +300,7 @@ class AIService:
                     max_tokens=max_tokens,
                     temperature=temperature,
                     request_id=ctx_request_id,
-                    trace_id=trace_id,
+                    trace_id=ctx_trace_id,
                 )
             except AIServiceError:
                 # 平台执行失败 → 落入 legacy 通道（若提供）

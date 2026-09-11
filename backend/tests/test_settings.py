@@ -15,7 +15,7 @@ def isolated_settings(monkeypatch):
 def test_defaults():
     s = Settings()
     assert s.env == "dev" and s.port == 8000
-    assert s.session_ttl_hours == 12 and s.is_sqlite
+    assert s.session_ttl_hours == 12 and s.is_sqlite and s.log_level == "INFO"
 
 
 def test_env_beats_dotenv_beats_defaults(tmp_path, monkeypatch):

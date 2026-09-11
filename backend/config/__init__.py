@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     env: str = Field(default="dev", alias="APP_ENV", description="dev / staging / prod")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8000, alias="PORT")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
     # === 数据库 ===
     database_url: str = Field(default=_DEFAULT_SQLITE_URL, alias="DATABASE_URL")
