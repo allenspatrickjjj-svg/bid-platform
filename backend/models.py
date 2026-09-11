@@ -6,7 +6,19 @@ TASK-007 新增租户域模型（Tenant / Organization / TenantUser / Membership
 """
 import datetime
 
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean, UniqueConstraint, CheckConstraint, Index
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Float,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -28,18 +40,30 @@ class User(Base):
 
 
 class LegacyUserMembership(Base):
-    """Membership of the existing User identity; never duplicates TenantUser."""
+    """Existing User-to-Tenant membership and explicit identity bridge.
+
+    ``tenant_user_id`` is server-owned and proves identity correspondence only.
+    It never grants a tenant role, system role, or tool authorization.
+    """
     __tablename__ = "legacy_user_memberships"
     __table_args__ = (
         UniqueConstraint("user_id", "tenant_id", name="uq_legacy_user_tenant"),
+        UniqueConstraint("tenant_user_id", name="uq_legacy_membership_tenant_user"),
+        ForeignKeyConstraint(
+            ["tenant_user_id", "tenant_id"],
+            ["tenant_users.id", "tenant_users.tenant_id"],
+            name="fk_legacy_membership_tenant_user_tenant",
+        ),
         CheckConstraint("role_code = 'member'", name="ck_legacy_membership_no_admin"),
         Index("ix_legacy_membership_tenant", "tenant_id"),
     )
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tenant_user_id = Column(Integer, nullable=True)
     role_code = Column(String, nullable=False, default="member", server_default="member")
     user = relationship("User", back_populates="legacy_memberships")
+    tenant_user = relationship("TenantUser")
 
 
 class SessionToken(Base):
@@ -267,6 +291,11 @@ class Organization(Base):
 class TenantUser(Base):
     """多租户用户实体（与历史 users 表并行，独立体系）。"""
     __tablename__ = "tenant_users"
+    __table_args__ = (
+        # Composite identity target lets the bridge enforce same-tenant linkage
+        # in both SQLite and PostgreSQL. ``id`` remains the primary key.
+        UniqueConstraint("id", "tenant_id", name="uq_tenant_user_id_tenant"),
+    )
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)

@@ -15,6 +15,10 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-11 V1.0-50：Phase 10.4-C 身份桥 schema 基础（append-only）。Phase 10.4 身份桥裁决已批准（**兼容性优先**：`User` 保留登录/会话身份、`TenantUser` 保留租户 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`）。`models.py` 为 `legacy_user_memberships` 增加**可空** `tenant_user_id` + `UNIQUE(tenant_user_id)` + **复合外键 `(tenant_user_id, tenant_id) → (tenant_users.id, tenant_users.tenant_id)`**（把「同租户」从应用约定提升为数据库级约束，SQLite/PG 均强制），并为 `tenant_users` 增加 `UNIQUE(id, tenant_id)` 作为引用目标；`role_code` 仍限 `member`——**桥只证明身份对应，不授予任何角色**。新增迁移 `104c001`（append-only、inspect 后幂等、`batch_alter_table` 兼容 SQLite、`downgrade` 刻意非破坏性保留列与历史绑定）。运行时零变化：不改任何既有外键指向、不接 Workflow/Agent/MCP/RBAC、不自动建 Organization/Membership/角色/TenantUser。新增 3 项测试（元数据契约 / 迁移行为：存量保留 + 同租户绑定 + 重复绑定拒绝 + 跨租户拒绝 + downgrade 保留 + 重跑幂等 + `memberships` 恒 0 / ORM 按复合外键解析且未绑定为 None）。全量 821 passed（V1.0-49 基线 818 → +3），strict exit 0。详见 [V1.0-50-identity-bridge-schema](docs/V1.0-50-identity-bridge-schema.md)。下一项 Phase 10.4-D：服务端身份解析器 + 绑定签发与吊销。
+
+> 2026-09-11 V1.0-49：Phase 11.1 结构化日志 + TraceID（在 10.4 身份桥阻塞期间的独立路线工作）。新增 `backend/structured_logging.py`（单行 JSON formatter + 环境驱动日志级别 + 上下文变量），HTTP 边界由服务端生成/校验 RequestID 与 TraceID 并写入响应头，使请求链内 Gateway/Router/Adapter 日志自动携带两类 id；只记录安全元信息（不记 Authorization、Cookie、正文、prompt、secret）。全量 818 passed（804 → +14）。详见 [V1.0-49-structured-logging](docs/V1.0-49-structured-logging.md)。
+
 > 2026-09-11 V1.0-48：Phase 10.3 投标流程模板完成。新增 `backend/bid_workflow.py`（声明式、无存储的模板目录：`bid.standard` 标准投标流程「立项 → 解析 → 选型 → 报价 → 出稿 → 复核 → 定稿交付」与 `bid.lean` 免复核快流程；导入即自检模板动作 / 条件必须在装配层注册）与 `routers/workflow.py` 的 `GET /api/workflow/templates`、`POST /api/workflow/templates/{id}/instantiate`（**服务端权威**：只接受 workflow_id / name 覆盖，节点结构由服务端蓝图决定）。`workflow_runtime.py` 注册六阶段**真实确定性动作** `bid.stage.*` + 条件 `bid.review.enabled`（入参校验 / 解析 / 稳定排序 / Decimal 到分测算 / 复核闸门 / 交付闸门；失败即 fail closed，下游 BLOCKED）。工具绑定仅**声明**并与 9.1/9.2 工具目录做一致性校验，**不执行**（前置：9.3 身份桥裁决）。新增 71 项测试。详见 [V1.0-48-bid-workflow-templates](docs/V1.0-48-bid-workflow-templates.md)。下一项 Phase 10.4 与 AI Agent 联动。
 
 > 2026-09-11 V1.0-47：Phase 10.2 可视化流程编排完成。新增 `backend/workflow_runtime.py`（可信装配层：把确定性、无副作用的编排原语注册进 10.1 引擎）与 `backend/routers/workflow.py`（`GET /api/workflow/catalog`、`POST /api/workflow/validate`、`POST /api/workflow/run`）；前端新增「流程编排工作台」（`/workflow`，拓扑分层画布 + SVG 连线 + 节点属性编辑 + 校验 / 试运行 / JSON 导入导出）。请求体中的定义不被信任，一律经引擎重新构造校验；执行身份取服务端会话与租户成员关系，请求体身份字段被忽略；未注册动作一律 400。定义体不落库（不改 schema）。新增 27 项测试，全量 733 passed，真实 HTTP E2E 17 项全过。详见 [V1.0-47-visual-orchestration](docs/V1.0-47-visual-orchestration.md)。
@@ -43,7 +47,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-11（V1.0-48，Phase 10.3 投标流程模板：`bid_workflow.py` 声明式模板目录（标准 / 免复核）+ `workflow_runtime.py` 六阶段真实确定性动作 `bid.stage.*` + 服务端权威 `templates/instantiate`；失败 fail closed、下游 BLOCKED；工具绑定仅声明不执行（待 9.3 身份桥）；同日 V1.0-47 可视化编排、V1.0-46 双执行器协议）
+> 最后更新：2026-09-11（V1.0-50，Phase 10.4-C 身份桥 schema 基础：裁决已批准 = User 登录身份 / TenantUser RBAC 身份 / `LegacyUserMembership.tenant_user_id` 可空桥；append-only 迁移 `104c001` 含同租户复合外键，桥不授予任何角色；运行时零变化，全量 821 passed、strict 0。同日 V1.0-49 结构化日志 + TraceID（Phase 11.1，818 passed）、V1.0-48 投标流程模板、V1.0-47 可视化编排、V1.0-46 双执行器协议）
 >
 > （V1.0-35 历史条目：首登强制改密：users.must_change_password + Alembic 增量迁移 + 业务路由 403 门禁 + /change-password 自助改密 + 全屏强制改密界面；598 回归全过 + 真实服务器 15 步 HTTP 链路 + 真实 Chrome 点击 E2E 全过）
 
