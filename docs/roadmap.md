@@ -172,8 +172,8 @@
 | --- | --- |
 | 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | ✅ 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务（V1.0-44） |
-| 9.3 | 对话式投标助手（复用现有「企业投标智能中枢」入口） |
-| 9.4 | 人工确认机制（写操作需二次确认） |
+| 9.3 | ⚠️ ARCHITECTURE BLOCKER：对话式投标助手需先裁决 legacy User → TenantUser 身份桥 |
+| 9.4 | ⏸ 人工确认机制（依赖 9.3 同一可信身份桥） |
 
 ---
 
@@ -254,12 +254,12 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 9.3 — 对话式投标助手
+### Phase 10.1 — Workflow Engine（Phase 9.3/9.4 身份桥阻塞期间的独立项）
 
-Phase 9.2 已由 V1.0-44 完成：四个投标工具全部经过 Registry、真实 RBAC、Tenant/Task
-Scope；产品只读任务包授权快照，创建任务需可信人工确认且只产 pending Job。验收见
-[V1.0-44 记录](V1.0-44-bid-agent-tools.md)。下一项复用现有「企业投标智能中枢」入口
-建设对话助手；仍需保持工具 allowlist，模型输出不得自行宣称工具已执行。
+Phase 9.2 已由 V1.0-44 完成。Phase 9.3 需要把当前 legacy User 会话安全映射到
+TenantUser/RBAC 主体；仓库没有可靠映射，禁止按 id/名称猜测或静默创建成员关系，详见
+[Phase 9.3 blocker](phase-9.3-identity-blocker.md)。9.3 与依赖同一可信确认身份的 9.4
+暂停；按自主执行契约继续独立的 10.1 Workflow Engine 基础设施。
 
 ---
 

@@ -2,6 +2,8 @@
 
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 
+> 2026-09-11 Phase 9.3 ARCHITECTURE BLOCKER：现有 UI 会话主体是 legacy User，Agent Tool RBAC 主体是 TenantUser，仓库不存在可信映射。禁止把两类 id 直接等同、按名称猜测或静默创建 Membership。9.3 与依赖同一可信身份链的 9.4 暂停，详见 [phase-9.3-identity-blocker](docs/phase-9.3-identity-blocker.md)；继续独立 Phase 10.1。
+
 > 2026-09-11 V1.0-44：Phase 9.2 投标场景工具集完成。新增 `bid.project.lookup`、`bid.product.search`、`bid.cost.calculate`、`bid.task.create`；全部经过 Agent allowlist、真实 RBAC、Tenant/Task Scope，任务包还绑定指定 Agent。产品只来自 allowed_context 授权快照；任务创建需可信确认，只生成 pending AI Job 并明确 `final=false`。业务适配器不直连 SQL。详见 [V1.0-44-bid-agent-tools](docs/V1.0-44-bid-agent-tools.md)。下一项 Phase 9.3 对话式投标助手。
 
 > 2026-09-11 V1.0-43：Phase 9.1 Tool Registry 完成。Agent 可声明工具 allowlist；模型中立工具定义支持 JSON Schema 注册/发现，执行默认拒绝缺失 tenant/user 身份、Authorization、Task Scope 的请求。write/external 工具还必须经可信人工确认校验器，未装配确认机制时 fail closed。Registry 只调用注入的业务处理器，不接数据库/SQL/Provider/Model/HTTP。详见 [V1.0-43-agent-tool-registry](docs/V1.0-43-agent-tool-registry.md)。下一项 Phase 9.2 投标场景工具集。
