@@ -198,6 +198,39 @@ def task_package_detail(db: Session, task_id: str) -> dict:
     return d
 
 
+def get_scoped_task_package(db: Session, tenant_id: int, task_id: str) -> AITaskPackage:
+    """加载当前租户的任务包；跨租户与不存在统一按范围错误拒绝。"""
+    try:
+        package = get_task_package(db, task_id)
+    except TaskPackageNotFoundError as exc:
+        raise TaskPackageError("Task Scope 不存在或未授权") from exc
+    if package.tenant_id != tenant_id:
+        raise TaskPackageError("Task Scope 不存在或未授权")
+    return package
+
+
+def list_allowed_products(db: Session, tenant_id: int, task_id: str,
+                          query: str = "", limit: int = 20) -> list[dict]:
+    """只从 Task Package 授权快照读取产品引用，不查询或扩展到全库。"""
+    package = get_scoped_task_package(db, tenant_id, task_id)
+    context = _load_json(package.allowed_context)
+    products = context.get("products", []) if isinstance(context, dict) else []
+    if not isinstance(products, list):
+        return []
+    needle = (query or "").strip().casefold()
+    safe: list[dict] = []
+    for product in products:
+        if not isinstance(product, dict):
+            continue
+        _check_no_sensitive(product)
+        if needle and needle not in " ".join(str(value) for value in product.values()).casefold():
+            continue
+        safe.append(dict(product))
+        if len(safe) >= max(1, min(int(limit), 50)):
+            break
+    return safe
+
+
 def _load_json(text: Optional[str]):
     if not text:
         return {}

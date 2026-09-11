@@ -179,6 +179,18 @@ Task Scope；Agent 未声明的工具不可发现或执行。`write` / `external
 Scope，并必须经注入的可信人工确认校验器放行；Phase 9.4 确认机制未装配时保持拒绝，
 不能用调用方自报布尔值绕过 Human Accept。
 
+### 3.3.7 投标场景 Agent 工具（V1.0-44）
+
+`ai.agent.bid_tools` 在 Tool Registry 之上注册四个业务工具：授权项目查询、Task
+Package 产品引用检索、Decimal 确定性成本测算、创建 pending AI Job。业务适配器只调用
+`enterprise`、`task_package`、`job`、`rbac` 服务，不构造 ORM 查询或 SQL；核心
+`ai.agent` 顶层不 eager import 业务模块，保持平台层依赖方向。
+
+每次调用必须绑定真实 tenant/user、RBAC permission、task id 和任务包指定 Agent。项目查询
+只能访问任务包绑定项目，产品检索只能返回 `allowed_context` 快照，不扩展到全库。
+任务创建属于 write 风险，必须经可信 Human Accept verifier 才产生 pending Job；返回显式
+`final=false`，不写 Solution Final，也不改变 MCP 边界。
+
 ### 3.4 业务联动重算机制（`crud.py` 核心逻辑）
 
 这是**平台最有价值的业务资产之一**，重构时必须完整保留：

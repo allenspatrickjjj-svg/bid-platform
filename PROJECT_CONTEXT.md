@@ -2,6 +2,8 @@
 
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 
+> 2026-09-11 V1.0-44：Phase 9.2 投标场景工具集完成。新增 `bid.project.lookup`、`bid.product.search`、`bid.cost.calculate`、`bid.task.create`；全部经过 Agent allowlist、真实 RBAC、Tenant/Task Scope，任务包还绑定指定 Agent。产品只来自 allowed_context 授权快照；任务创建需可信确认，只生成 pending AI Job 并明确 `final=false`。业务适配器不直连 SQL。详见 [V1.0-44-bid-agent-tools](docs/V1.0-44-bid-agent-tools.md)。下一项 Phase 9.3 对话式投标助手。
+
 > 2026-09-11 V1.0-43：Phase 9.1 Tool Registry 完成。Agent 可声明工具 allowlist；模型中立工具定义支持 JSON Schema 注册/发现，执行默认拒绝缺失 tenant/user 身份、Authorization、Task Scope 的请求。write/external 工具还必须经可信人工确认校验器，未装配确认机制时 fail closed。Registry 只调用注入的业务处理器，不接数据库/SQL/Provider/Model/HTTP。详见 [V1.0-43-agent-tool-registry](docs/V1.0-43-agent-tool-registry.md)。下一项 Phase 9.2 投标场景工具集。
 
 > 2026-09-11 V1.0-42：Phase 8.4 引用溯源完成，Phase 8 RAG 收官。生成内容使用 `[cite:chunk_id]`，服务端只保留本次授权召回集合内的引用并返回带字段路径/偏移/标题/片段的 `citations[]`；伪造引用剔除，空召回无 verified citation。招标解析与方案中心支持显式来源选择、点击角标展开原文片段。详见 [V1.0-42-citation-traceability](docs/V1.0-42-citation-traceability.md)。下一项 Phase 9.1 Tool Registry。
