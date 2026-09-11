@@ -59,16 +59,18 @@ TenantUser 语义塞进 `WorkflowExecutionContext.user_id`（该字段仍承载 
 
 ## Validation
 
-- 全量回归：**839 passed**（V1.0-50 基线 821 → +18），junit `failures=0 / errors=0 / skipped=0`。
+- 全量回归：**866 passed**（V1.0-51 基线 839 → +27 身份测试；65 文件；0 失败），junit `failures=0 / errors=0 / skipped=0`。
 - Strict（`-W error` + 3 例外）：exit 0。
 - `configure_mappers()` 无歧义；关系 JOIN 走复合外键两列。
 - `compileall` exit 0；`git diff --cached --check` exit 0；敏感扫描无匹配。
-- CI `34621764162`（V1.0-50）：test / test-postgres 均 success，日志实测 **821 passed**；
-  CI `34621763901`：docker-build success。**test-postgres 通过即证明复合外键在
-  PostgreSQL 上同样成立。**
-- 真实开发库：54 表不变，`alembic_version=104c001`，3 行存量
-  `tenant_user_id` **均为 NULL**（无自动绑定/授权）；迁移前备份
-  `backups/bid_platform.db.pre104c001`（含 sha256）。
+- **CI 三道门禁全绿（V1.0-52 + fix）**：
+  - `test` = success（SQLite 866 passed）
+  - `test-postgres` = success（PG 全新库 migration + schema/ORM 零漂移 + downgrade 重建 + 种子幂等）
+  - `docker-build` = success
+  - run `34659001714`（CI）/ `34659001721`（docker-build）。test-postgres 通过即证明
+    复合外键与 104c002 schema 在 PostgreSQL 上同样成立。
+- 真实开发库：54 表不变，`alembic_version=104c002`，存量 `tenant_user_id` **均为 NULL**
+  （无自动绑定/授权）。
 
 ## Exact Resume Point
 
