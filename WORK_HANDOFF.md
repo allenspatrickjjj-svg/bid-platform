@@ -3,7 +3,7 @@
 ## Ownership
 
 Previous Writer:
-Codex
+WorkBuddy
 
 Next Writer:
 UNASSIGNED
@@ -15,9 +15,8 @@ Reason:
 normal
 
 > 注：git author 均为 `Louka <louka@workbuddy.ai>`，无法从提交元数据区分执行器。
-> Previous Writer 按提交时间线推断：9/11 07:22–08:12 的 commit 系列
-> （`f8bded8` 自主执行契约 / `7be54f7` V1.0-42 / `059d536` V1.0-43 /
-> `0de4388` V1.0-44 / `e6c6832` Phase 9.3 blocker）及未跟踪的 V1.0-45 现场归 Codex。
+> 本 HANDOFF 由 WorkBuddy 在双执行器协议初始化（V1.0-46 协议 TASK）并完成
+> V1.0-45 收口后写入。
 
 ## Repository
 
@@ -28,49 +27,37 @@ Branch:
 master
 
 HEAD:
-e6c6832
+378d27a
 
 Working Tree:
-dirty
+clean
 
 ## Current Roadmap Position
 
 Phase:
-Phase 10 — Workflow（10.1 Workflow Engine）
-
-> roadmap 指针原为「下一项 Phase 9.3 对话式投标助手」，但 Phase 9.3 已判定为
-> ARCHITECTURE BLOCKER；其 blocker 文档明确「可继续不依赖身份桥的 Phase 10 Workflow
-> 基础设施」，故当前最高优先级可完成项为 Phase 10.1。
+Phase 10 — Workflow
 
 Version / Task:
 V1.0-45 — Phase 10.1 Workflow Engine
 
 Task Status:
-IN_PROGRESS
+COMPLETED
+
+下一硬性未完成项：**Phase 10.2 可视化流程编排**
+（Phase 10 顺序：10.1 引擎 ✅ → 10.2 可视化 → 10.3 投标流程模板 → 10.4 与 AI Agent 联动）
 
 ## Completed In Current Task
 
 - `backend/workflow.py`（250 行）：不可变 Workflow/Node 定义、注册中心、DAG 循环与缺失依赖校验、
   确定性拓扑分层、条件判定与条件跳过、依赖结果传递、同层受控并行、失败 fail closed。
-- `backend/tests/test_workflow_engine.py`（166 行）：成功 / 跳过 / 失败 / 循环 / 并行 /
-  上下文隔离等 14 项，**14 passed**。
-- `docs/V1.0-45-workflow-engine.md`：Scope、Frozen boundaries、Plan 已完成；
-  **Acceptance record 尚未填写**。
-- 当前 TASK（双执行器协议）：`docs/DUAL_AGENT_PROTOCOL.md` 已建立，本 HANDOFF 初始化。
+- `backend/tests/test_workflow_engine.py`（166 行）：14 项全过。
+- `docs/V1.0-45-workflow-engine.md`：Scope / Frozen boundaries / Plan / **Acceptance record 已填写**。
+- 前一 TASK：`docs/DUAL_AGENT_PROTOCOL.md` 建立 + `WORK_HANDOFF.md` 初始化 + 三处引用接入
+  （`WORK_AUTONOMY.md` / `PROJECT_CONTEXT.md` / `docs/PROJECT_STATUS.md`）+ `.gitignore` 忽略本机锁。
 
 ## Current Uncommitted Work
 
-- file: `backend/workflow.py`
-  purpose: Phase 10.1 workflow engine 实现
-  state: 实现完成，未跟踪（untracked）
-
-- file: `backend/tests/test_workflow_engine.py`
-  purpose: workflow engine 单元测试
-  state: 14 项通过，未跟踪（untracked）
-
-- file: `docs/V1.0-45-workflow-engine.md`
-  purpose: V1.0-45 验收文档
-  state: 正文已写，Acceptance record 待填，未跟踪（untracked）
+NONE
 
 ## Tests Already Run
 
@@ -78,19 +65,20 @@ Focused:
 `pytest tests/test_workflow_engine.py` → **14 passed**（exit 0）
 
 Full:
-NOT YET RUN in this checkpoint
+**706 passed**（59 个测试文件），exit 0
 
 Strict:
-NOT YET RUN in this checkpoint
+**706 passed**（`-W error` + 三条例外），exit 0
 
 Compile:
-NOT YET RUN in this checkpoint
+`compileall workflow.py tests/test_workflow_engine.py` → exit 0
 
 Security:
-NOT YET RUN in this checkpoint
+`workflow.py` / 测试 / 文档无 API key、token、password、secret 泄漏
 
 Architecture:
-未发现越界（engine 不访问 DB/SQL/Provider/Model/Adapter/MCP/外部 HTTP）
+`workflow.py` 仅依赖标准库，不 import SQLAlchemy / requests / httpx / Provider / Model /
+Adapter / MCP；engine 不访问 DB、SQL、外部 HTTP
 
 Real E2E:
 N/A（workflow engine 为纯内存编排，不接触外部系统）
@@ -101,60 +89,52 @@ NONE
 
 ## Exact Resume Point
 
-V1.0-45 workflow engine 的实现与 14 项单元测试**已完成并通过**；当前停在
-「尚未跑全量回归 / strict / compile / 安全与架构扫描，`docs/V1.0-45-workflow-engine.md`
-的 Acceptance record 尚未填写，三个文件均未 commit」。
+V1.0-45（Phase 10.1 Workflow Engine）已完整实现、验证并 commit（`378d27a`），
+`docs/V1.0-45-workflow-engine.md` 的 Acceptance record 已填写，工作树 clean。
+当前停在 **Phase 10.1 完成、Phase 10.2 尚未开始**。
 
 ## Next Exact Step
 
-完成 V1.0-45 收口：跑全量回归 + strict + compile + 安全/架构扫描 + `git diff --check`，
-填写 `docs/V1.0-45-workflow-engine.md` 的 Acceptance record，然后 commit
-（只提交这三个 V1.0-45 文件）。
+启动 **Phase 10.2 可视化流程编排**：先只读审计前端现状与 workflow engine 对外契约，
+确定可视化编排的最小可用范围（画布/节点/连线/条件/保存与回放），再实现；
+不得绕过 10.1 引擎的 DAG 校验与 fail closed 语义，不得让前端绕过服务端校验。
 
 ## Suggested Next Command
 
 ```bash
-cd D:/bid-platform/bid-platform/backend
-# full
-python -m pytest -q
-# strict
-python -m pytest tests -W error \
-  -W "ignore::starlette.exceptions.StarletteDeprecationWarning" \
-  -W "ignore:The anyio.abc.BlockingPortal alias is deprecated" \
-  -W "ignore::pytest.PytestUnraisableExceptionWarning" -q
+cd D:/bid-platform/bid-platform
+git log --oneline -5
+cat docs/roadmap.md        # Phase 10 表
+cat backend/workflow.py    # 引擎对外契约
 ```
 
-Python 解释器绝对路径：
+Python 解释器绝对路径（如跑测试）：
 `C:\Users\louka\.workbuddy\binaries\python\envs\default\Scripts\python.exe`
 
 ## Files Currently In Scope
 
-- `backend/workflow.py`
-- `backend/tests/test_workflow_engine.py`
+- `backend/workflow.py`（10.1 已完成，10.2 会依赖其契约）
+- `frontend/src/**`（10.2 预计主要改动面）
 - `docs/V1.0-45-workflow-engine.md`
 - `docs/DUAL_AGENT_PROTOCOL.md`
-- `docs/WORK_AUTONOMY.md`
-- `docs/PROJECT_STATUS.md`
-- `PROJECT_CONTEXT.md`
 - `WORK_HANDOFF.md`
-- `.gitignore`
-- `.agent/ACTIVE_WRITER`（本机锁，**不提交**）
 
 ## Do Not Repeat
 
-- 已完成：workflow engine 实现与 14 项单测（不要重写）
+- 已完成：workflow engine 实现与 14 项单测（V1.0-45，不要重写）
+- 已完成：双执行器协议建立（不要重写）
 - 已完成：V1.0-42 引用溯源（Phase 8.4，Phase 8 收官）
 - 已完成：V1.0-43 Agent Tool Registry、V1.0-44 投标场景工具集（Phase 9.1/9.2）
 - 已完成：V1.0-37 集中配置（roadmap 4.3）
 - 不要启动 Phase 9.3/9.4：身份桥未裁决，属 ARCHITECTURE BLOCKER
-- 不要重写双执行器协议（已建立）
+- 不要改数据库 schema、AIJob 状态机、Tenant/RBAC 或 legacy identity（10.1 frozen boundary 延续）
 
 ## Blockers
 
 Phase 9.3 对话式投标助手 = **ARCHITECTURE BLOCKER**
 （legacy `User` ↔ `TenantUser` 身份桥需架构裁决，见
-`docs/phase-9.3-identity-blocker.md`）。
-该阻塞**不影响** Phase 10.1 workflow engine 这一独立工作。
+`docs/phase-9.3-identity-blocker.md`；9.3 与依赖同一可信身份链的 9.4 暂停）。
+该阻塞**不影响** Phase 10.x 独立工作。
 
 ## Architecture / Security Notes
 
@@ -162,9 +142,9 @@ Phase 9.3 对话式投标助手 = **ARCHITECTURE BLOCKER**
 - 节点动作由可信装配层注入；未来工具动作必须通过 Agent Tool Registry，不得绕过。
 - 执行上下文强制 tenant / user / task 身份，不把跨租户决策交给节点自行猜测。
 - 不改 Recommendation / Final / Human Accept 与 Knowledge Gate。
-- 不改数据库 schema、AIJob 状态机、Tenant/RBAC 或 legacy identity。
-- 全量回归稳定基线：**653 passed**（V1.0-41 时点）；V1.0-42~44 后基线以实际跑测为准。
+- 全量回归稳定基线：**706 passed**（V1.0-45 时点，59 个测试文件）。
+- 双执行器：任意时刻单一 ACTIVE WRITER；本机锁 `.agent/ACTIVE_WRITER`（不提交 Git）。
 
 ## Handoff Timestamp
 
-2026-09-11 09:35 +08:00
+2026-09-11 09:50 +08:00
