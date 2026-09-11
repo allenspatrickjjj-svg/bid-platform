@@ -15,6 +15,8 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-11 V1.0-51：Phase 10.4-D 第一步 —— 服务端身份桥解析器。新增 `backend/identity_bridge.py`（**纯只读**）：`resolve_principal(db, user_id, tenant_id) -> TenantUser | None`、`require_principal()`（失败抛 `IdentityNotBoundError`）、`principal_id()`。失败语义全部 **fail closed**：入参非正整数；该 User 在该租户无 `LegacyUserMembership`；成员关系未绑定；绑定的 TenantUser 不存在/**租户不一致**/**非 active** —— 一律 None。租户一致性虽已由 10.4-C 复合外键在数据库层强制，仍显式重判（复合外键建立前的历史库可能残留跨租户绑定，已由关闭 SQLite 外键强制写入残留行的测试覆盖）。**解析 ≠ 授权**：不返回权限集合、不建 TenantUser/Organization/Membership/角色，是否具备权限仍须经 `rbac.has_permission`。不做绑定签发/吊销，不接运行时（除测试外无模块 import）。新增 18 项测试，全量 839 passed（821 → +18），strict exit 0。详见 [V1.0-51-identity-bridge-resolver](docs/V1.0-51-identity-bridge-resolver.md)。下一项 10.4-D 收尾：绑定签发（特权管理动作 + 重新认证 + 审计，不得复用 tenant/rbac 路由现有入口）与生命周期审计元数据。
+
 > 2026-09-11 V1.0-50：Phase 10.4-C 身份桥 schema 基础（append-only）。Phase 10.4 身份桥裁决已批准（**兼容性优先**：`User` 保留登录/会话身份、`TenantUser` 保留租户 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`）。`models.py` 为 `legacy_user_memberships` 增加**可空** `tenant_user_id` + `UNIQUE(tenant_user_id)` + **复合外键 `(tenant_user_id, tenant_id) → (tenant_users.id, tenant_users.tenant_id)`**（把「同租户」从应用约定提升为数据库级约束，SQLite/PG 均强制），并为 `tenant_users` 增加 `UNIQUE(id, tenant_id)` 作为引用目标；`role_code` 仍限 `member`——**桥只证明身份对应，不授予任何角色**。新增迁移 `104c001`（append-only、inspect 后幂等、`batch_alter_table` 兼容 SQLite、`downgrade` 刻意非破坏性保留列与历史绑定）。运行时零变化：不改任何既有外键指向、不接 Workflow/Agent/MCP/RBAC、不自动建 Organization/Membership/角色/TenantUser。新增 3 项测试（元数据契约 / 迁移行为：存量保留 + 同租户绑定 + 重复绑定拒绝 + 跨租户拒绝 + downgrade 保留 + 重跑幂等 + `memberships` 恒 0 / ORM 按复合外键解析且未绑定为 None）。全量 821 passed（V1.0-49 基线 818 → +3），strict exit 0。详见 [V1.0-50-identity-bridge-schema](docs/V1.0-50-identity-bridge-schema.md)。下一项 Phase 10.4-D：服务端身份解析器 + 绑定签发与吊销。
 
 > 2026-09-11 V1.0-49：Phase 11.1 结构化日志 + TraceID（在 10.4 身份桥阻塞期间的独立路线工作）。新增 `backend/structured_logging.py`（单行 JSON formatter + 环境驱动日志级别 + 上下文变量），HTTP 边界由服务端生成/校验 RequestID 与 TraceID 并写入响应头，使请求链内 Gateway/Router/Adapter 日志自动携带两类 id；只记录安全元信息（不记 Authorization、Cookie、正文、prompt、secret）。全量 818 passed（804 → +14）。详见 [V1.0-49-structured-logging](docs/V1.0-49-structured-logging.md)。
@@ -47,7 +49,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-11（V1.0-50，Phase 10.4-C 身份桥 schema 基础：裁决已批准 = User 登录身份 / TenantUser RBAC 身份 / `LegacyUserMembership.tenant_user_id` 可空桥；append-only 迁移 `104c001` 含同租户复合外键，桥不授予任何角色；运行时零变化，全量 821 passed、strict 0。同日 V1.0-49 结构化日志 + TraceID（Phase 11.1，818 passed）、V1.0-48 投标流程模板、V1.0-47 可视化编排、V1.0-46 双执行器协议）
+> 最后更新：2026-09-11（V1.0-51，Phase 10.4-D 第一步：`identity_bridge.py` 服务端身份解析器，纯只读 + 全量 fail closed + 解析≠授权；全量 839 passed、strict 0。此前 V1.0-50 Phase 10.4-C 身份桥 schema 基础：裁决已批准 = User 登录身份 / TenantUser RBAC 身份 / `LegacyUserMembership.tenant_user_id` 可空桥 + 同租户复合外键，迁移 `104c001` 非破坏性，全量 821 passed；同日 V1.0-49 结构化日志 + TraceID（Phase 11.1，818 passed）、V1.0-48 投标流程模板、V1.0-47 可视化编排、V1.0-46 双执行器协议）
 >
 > （V1.0-35 历史条目：首登强制改密：users.must_change_password + Alembic 增量迁移 + 业务路由 403 门禁 + /change-password 自助改密 + 全屏强制改密界面；598 回归全过 + 真实服务器 15 步 HTTP 链路 + 真实 Chrome 点击 E2E 全过）
 
