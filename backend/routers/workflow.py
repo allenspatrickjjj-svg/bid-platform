@@ -1,19 +1,26 @@
-"""Phase 10.2 / V1.0-46 — 可视化流程编排 HTTP 面（catalog / validate / run）。
+"""Phase 10.2 / 10.3 — 可视化流程编排 HTTP 面。
 
-10.1 引擎是纯编排内核、没有 HTTP 面；10.2 为「可视化编排」补上三件事：
+10.1 引擎是纯编排内核、没有 HTTP 面；10.2 为「可视化编排」补上动作目录、
+服务端 DAG 校验与确定性试运行；10.3 在此基础上补上**投标流程模板**：
 
-- GET  /api/workflow/catalog  —— 可用动作 / 条件目录（前端调色板，服务端权威）
-- POST /api/workflow/validate —— 服务端 DAG 校验（循环 / 缺失依赖 / 重复 id / 未注册动作）
-- POST /api/workflow/run      —— 确定性试运行（条件跳过 + 失败 fail closed，无副作用）
+- GET  /api/workflow/catalog                        —— 可用动作 / 条件目录
+- POST /api/workflow/validate                       —— 服务端 DAG 校验
+- POST /api/workflow/run                            —— 确定性试运行
+- GET  /api/workflow/templates                      —— 投标流程模板目录（10.3）
+- POST /api/workflow/templates/{id}/instantiate     —— 服务端实例化模板（10.3）
 
 【红线】
 - 定义体**不落库**（不改任何 schema）；请求体中的定义**不被信任**，
   一律经 10.1 引擎重新构造 `WorkflowDefinition` 校验通过后才运行——
   前端无法绕过服务端校验。
+- 模板实例化同样**服务端权威**：调用方只能指定 workflow_id 与 name，
+  节点结构由服务端蓝图决定，不能借模板注入自定义 DAG。
 - 执行上下文的 tenant / user 身份取自**服务端会话与租户成员关系**，
   请求体里的任何身份字段一律忽略，杜绝跨租户伪造。
 - 节点动作 / 条件只能来自 `workflow_runtime` 的可信注册表；未注册动作直接 400。
 - 试运行是纯内存、无副作用：不写数据库、不调外部 HTTP / Provider / MCP。
+- 模板的 `tool_binding` 只是**声明**；执行 Agent 工具需要可信的 legacy User ↔
+  TenantUser 身份桥（Phase 9.3 BLOCKER），属 Phase 10.4，本阶段不执行。
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from auth import require_password_current
+import bid_workflow
 from legacy_tenant_http import require_legacy_tenant
 from workflow import (
     WorkflowDefinition,
@@ -210,4 +218,63 @@ def workflow_run(
             }
             for node in result.nodes
         ],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.3 — 投标流程模板
+# --------------------------------------------------------------------------- #
+
+@router.get("/templates")
+def workflow_templates(
+    _tenant_id: int = Depends(require_legacy_tenant),
+    _user=Depends(require_password_current),
+):
+    """投标流程模板目录（服务端权威的声明式定义）。"""
+    return {"templates": [dict(item) for item in bid_workflow.list_templates()]}
+
+
+@router.post("/templates/{template_id}/instantiate")
+def workflow_template_instantiate(
+    template_id: str,
+    payload: Any = Body(default=None),
+    _tenant_id: int = Depends(require_legacy_tenant),
+    _user=Depends(require_password_current),
+):
+    """把模板实例化为可校验 / 可运行的定义体。
+
+    只接受 `workflow_id` 与 `name` 两个覆盖字段；节点结构由服务端蓝图决定。
+    返回的定义已通过 10.1 的 `WorkflowDefinition` 构造校验，可直接送入
+    `/api/workflow/validate` 或 `/api/workflow/run`。
+    """
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+
+    try:
+        definition = bid_workflow.instantiate(
+            template_id,
+            workflow_id=payload.get("workflow_id"),
+            name=payload.get("name"),
+        )
+    except bid_workflow.BidWorkflowTemplateNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except bid_workflow.BidWorkflowTemplateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        parsed = _parse_definition(definition)
+    except HTTPException:
+        # 服务端蓝图自身不可校验属于装配缺陷，不能用 400 掩盖。
+        raise HTTPException(status_code=500, detail="模板定义未通过服务端 DAG 校验")
+    layers = parsed.topological_layers()
+    return {
+        "template_id": template_id,
+        "workflow_id": parsed.workflow_id,
+        "name": parsed.name,
+        "definition": definition,
+        "node_count": len(parsed.nodes),
+        "layers": [[node.node_id for node in layer] for layer in layers],
+        "order": [node.node_id for layer in layers for node in layer],
     }

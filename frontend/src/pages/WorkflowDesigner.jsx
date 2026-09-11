@@ -74,10 +74,15 @@ export default function WorkflowDesigner() {
   const [run, setRun] = useState(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [templates, setTemplates] = useState([])
+  const [templateId, setTemplateId] = useState('')
   const fileRef = useRef(null)
 
   useEffect(() => {
     api.getWorkflowCatalog().then(setCatalog).catch((e) => setErr(e.message))
+    api.getWorkflowTemplates()
+      .then((r) => setTemplates(r.templates || []))
+      .catch(() => setTemplates([]))
   }, [])
 
   const actionMap = useMemo(() => {
@@ -221,13 +226,36 @@ export default function WorkflowDesigner() {
 
   const doClear = () => { setWf(emptyWorkflow()); setSelected('start'); setRun(null); setCheck(null); setErr('') }
 
+  // Phase 10.3：模板由服务端实例化，节点结构不可由前端篡改。
+  const doLoadTemplate = async (id) => {
+    setTemplateId(id)
+    if (!id) return
+    setErr(''); setBusy('template')
+    try {
+      const r = await api.instantiateWorkflowTemplate(id, {})
+      const nodes = r.definition.nodes.map((n) => ({
+        node_id: n.node_id,
+        action: n.action,
+        depends_on: n.depends_on || [],
+        condition: n.condition || null,
+      }))
+      setWf({ workflow_id: r.workflow_id, name: r.name, nodes })
+      setSelected(nodes[0]?.node_id || null)
+      setRun(null); setCheck(null)
+      notify(`已载入模板「${r.name}」· ${r.node_count} 个节点`)
+    } catch (e) {
+      setErr(e.message)
+      notify('载入模板失败', 'err')
+    } finally { setBusy('') }
+  }
+
   const node = wf.nodes.find((n) => n.node_id === selected) || null
 
   return (
     <div>
       <PageTitle
         title="流程编排工作台"
-        sub="Phase 10.2 · 拖拽式 DAG 编排（服务端权威校验 + 确定性试运行）"
+        sub="Phase 10.3 · 投标流程模板 + DAG 编排（服务端权威校验 + 确定性试运行）"
         extra={
           <>
             <button className="btn ghost" onClick={doExport}>导出 JSON</button>
@@ -256,6 +284,22 @@ export default function WorkflowDesigner() {
       <div className="wf-layout">
         {/* 调色板 */}
         <Panel title="动作调色板" style={{ width: 236, flexShrink: 0 }}>
+          <select
+            className="wf-template-select"
+            value={templateId}
+            disabled={!!busy || !templates.length}
+            onChange={(e) => doLoadTemplate(e.target.value)}
+            title="模板由服务端实例化，节点结构不可篡改"
+          >
+            <option value="">
+              {templates.length ? '从投标流程模板新建…' : '模板加载中…'}
+            </option>
+            {templates.map((t) => (
+              <option key={t.template_id} value={t.template_id}>
+                {t.name}（{t.node_count} 节点）
+              </option>
+            ))}
+          </select>
           {!catalog && <div className="empty">加载中…</div>}
           {catalog && actionOptions.map((name) => (
             <button key={name} className="wf-palette" onClick={() => addNode(name)} title={actionMap[name]?.description}>

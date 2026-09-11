@@ -9,15 +9,19 @@
 - 10.2 只注册**确定性、无副作用、不接触 DB / SQL / HTTP / Provider / Model /
   Adapter / MCP** 的编排原语，用于驱动可视化编排的 DAG 校验、条件跳过与
   fail-closed 语义演示。
-- 10.3「投标流程模板」与 10.4「与 AI Agent 联动」应继续通过本装配点注册真实
-  动作；其中涉及工具调用的动作**必须**经 Agent Tool Registry，不得在本模块
-  直连数据库或外部 HTTP。
+- 10.3「投标流程模板」在本模块注册投标六阶段的**真实确定性动作**
+  （`bid.stage.*`）：它们对运行入参做真实的校验、解析、排序、测算与闸门判定，
+  失败即抛错 → 引擎 fail-closed。这些动作**不**访问数据库 / 网络，因此不触碰
+  任何业务表，也不产生持久化副作用。
+- 10.4「与 AI Agent 联动」涉及工具调用的动作**必须**经 Agent Tool Registry，
+  不得在本模块直连数据库或外部 HTTP。本模块因此**不 import** 数据层。
 
-因此本模块中的动作是**编排原语**（pass-through / 断言 / 文本处理），
-不是对任何外部业务服务的替身。
+因此本模块中的动作分为两类：通用**编排原语**（pass-through / 断言 / 文本处理）
+与投标流程的**阶段动作**，二者都不访问外部业务服务。
 """
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from workflow import (
@@ -86,6 +90,261 @@ def action_assert_required(context: WorkflowNodeContext) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# Phase 10.3 — 投标流程模板的六阶段真实动作（确定性、无持久化副作用）
+#
+# 每个动作都对运行入参做**真实**的校验与计算：入参不合法即抛错 → 该节点 FAILED
+# → 依赖它的下游节点 BLOCKED（引擎 fail closed）。动作只读 `context.workflow.input`
+# 与上游 `dependency_results`，不写库、不发 HTTP。
+# --------------------------------------------------------------------------- #
+
+BID_INITIATE_REQUIRED = ("project_id", "project_name", "owner")
+BID_REVIEW_REQUIRED_STAGES = ("parse", "select", "quote", "draft")
+
+_MAX_PARSE_ITEMS = 200
+_MAX_SELECT_TOP_N = 20
+_BID_DRAFT_SECTIONS = (
+    "项目理解与需求响应",
+    "技术方案与产品选型",
+    "实施与服务保障",
+    "商务报价与付款条件",
+    "风险与合规说明",
+)
+
+
+def _bid_money(value: Decimal) -> Decimal:
+    """金额统一到分（四舍五入）。"""
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _bid_stage_outputs(context: WorkflowNodeContext) -> dict[str, dict]:
+    """按阶段名索引上游结果；非阶段输出（如通用原语）被忽略。"""
+    found: dict[str, dict] = {}
+    for output in context.dependency_results.values():
+        if isinstance(output, dict) and isinstance(output.get("stage"), str):
+            found[output["stage"]] = output
+    return found
+
+
+def action_bid_initiate(context: WorkflowNodeContext) -> dict:
+    """立项：校验投标项目基础信息齐备（缺项即失败 → fail closed）。"""
+    project = context.workflow.input.get("project") or {}
+    if not isinstance(project, dict):
+        raise WorkflowError("bid.stage.initiate 需要 input.project 对象")
+    missing = [name for name in BID_INITIATE_REQUIRED
+               if project.get(name) in (None, "")]
+    if missing:
+        raise WorkflowError(f"立项信息不完整，缺少: {missing}")
+    budget = project.get("budget")
+    if budget is not None:
+        try:
+            budget = float(budget)
+        except (TypeError, ValueError) as exc:
+            raise WorkflowError("input.project.budget 必须是数值") from exc
+        if budget < 0:
+            raise WorkflowError("input.project.budget 不能为负")
+    return {
+        "stage": "initiate",
+        "stage_label": "立项",
+        "project_id": project.get("project_id"),
+        "project_name": str(project["project_name"]),
+        "owner": str(project["owner"]),
+        "budget": budget,
+        "checked": list(BID_INITIATE_REQUIRED),
+        "ok": True,
+    }
+
+
+def action_bid_parse(context: WorkflowNodeContext) -> dict:
+    """解析：把招标要求文本切成结构化要点（空输入即失败）。"""
+    text = context.workflow.input.get("tender_text")
+    if not isinstance(text, str) or not text.strip():
+        raise WorkflowError("bid.stage.parse 需要非空 input.tender_text")
+    items: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("-•*·0123456789.、)） ").strip()
+        if not line:
+            continue
+        items.append(line[:200])
+        if len(items) >= _MAX_PARSE_ITEMS:
+            break
+    if not items:
+        raise WorkflowError("招标要求解析后为空")
+    return {
+        "stage": "parse",
+        "stage_label": "解析",
+        "item_count": len(items),
+        "items": items,
+        "char_count": len(text),
+    }
+
+
+def action_bid_select(context: WorkflowNodeContext) -> dict:
+    """选型：对候选产品确定性排序并取 Top N（无候选即失败）。"""
+    payload = context.workflow.input
+    candidates = payload.get("candidates") or []
+    if not isinstance(candidates, list) or not candidates:
+        raise WorkflowError("bid.stage.select 需要非空 input.candidates 列表")
+    top_n = payload.get("top_n", 3)
+    if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
+        raise WorkflowError("input.top_n 必须是正整数")
+    top_n = min(top_n, _MAX_SELECT_TOP_N)
+
+    normalized: list[dict] = []
+    for index, item in enumerate(candidates):
+        if not isinstance(item, dict):
+            raise WorkflowError("input.candidates 每一项都必须是对象")
+        name = str(item.get("name") or "").strip()
+        if not name:
+            raise WorkflowError("input.candidates 每项都需要 name")
+        try:
+            score = float(item.get("score", 0))
+        except (TypeError, ValueError) as exc:
+            raise WorkflowError("input.candidates.score 必须是数值") from exc
+        normalized.append({"name": name, "score": score, "index": index})
+    normalized.sort(key=lambda entry: (-entry["score"], entry["name"], entry["index"]))
+    selected = normalized[:top_n]
+    return {
+        "stage": "select",
+        "stage_label": "选型",
+        "selected": selected,
+        "selected_names": [entry["name"] for entry in selected],
+        "considered": len(normalized),
+    }
+
+
+def action_bid_quote(context: WorkflowNodeContext) -> dict:
+    """报价：按数量 / 成本单价 / 投标单价确定性测算成本与毛利（到分）。"""
+    payload = context.workflow.input
+    items = payload.get("items") or []
+    if not isinstance(items, list) or not items:
+        raise WorkflowError("bid.stage.quote 需要非空 input.items 列表")
+    currency = payload.get("currency", "CNY")
+    if currency != "CNY":
+        raise WorkflowError("bid.stage.quote 目前只支持 CNY")
+
+    rows: list[dict] = []
+    total_cost = Decimal("0")
+    total_quote = Decimal("0")
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise WorkflowError("input.items 每一项都必须是对象")
+        try:
+            quantity = Decimal(str(item["quantity"]))
+            unit_cost = Decimal(str(item["unit_cost"]))
+            unit_price = Decimal(str(item.get("unit_price", item["unit_cost"])))
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise WorkflowError(
+                "input.items 需要 quantity / unit_cost（可选 unit_price）") from exc
+        if quantity <= 0:
+            raise WorkflowError("input.items.quantity 必须为正数")
+        if unit_cost < 0 or unit_price < 0:
+            raise WorkflowError("input.items 单价不能为负")
+        line_cost = _bid_money(quantity * unit_cost)
+        line_quote = _bid_money(quantity * unit_price)
+        total_cost += line_cost
+        total_quote += line_quote
+        rows.append({
+            "index": index,
+            "name": str(item.get("name") or ""),
+            "quantity": float(quantity),
+            "line_cost": float(line_cost),
+            "line_quote": float(line_quote),
+        })
+
+    total_cost = _bid_money(total_cost)
+    total_quote = _bid_money(total_quote)
+    gross_profit = _bid_money(total_quote - total_cost)
+    gross_margin = (_bid_money(gross_profit / total_quote * Decimal("100"))
+                    if total_quote else Decimal("0.00"))
+    return {
+        "stage": "quote",
+        "stage_label": "报价",
+        "items": rows,
+        "estimated_cost": float(total_cost),
+        "current_quote": float(total_quote),
+        "gross_profit": float(gross_profit),
+        "gross_margin": float(gross_margin),
+        "currency": "CNY",
+    }
+
+
+def action_bid_draft(context: WorkflowNodeContext) -> dict:
+    """出稿：组装技术方案大纲，并汇总上游选型 / 报价摘要。"""
+    payload = context.workflow.input
+    title = str(payload.get("solution_title") or "").strip() or "投标技术方案"
+    extra = payload.get("sections") or []
+    if not isinstance(extra, list) or any(not isinstance(entry, str) for entry in extra):
+        raise WorkflowError("input.sections 必须是字符串数组")
+    outline = list(_BID_DRAFT_SECTIONS) + [
+        entry.strip() for entry in extra if entry.strip()]
+
+    upstream = _bid_stage_outputs(context)
+    selection = upstream.get("select") or {}
+    quote = upstream.get("quote") or {}
+    return {
+        "stage": "draft",
+        "stage_label": "出稿",
+        "title": title,
+        "outline": outline,
+        "summary": {
+            "selected_count": len(selection.get("selected_names") or []),
+            "quote_total": quote.get("current_quote"),
+            "currency": quote.get("currency"),
+        },
+    }
+
+
+def action_bid_review(context: WorkflowNodeContext) -> dict:
+    """复核闸门：上游阶段结果齐备 + 报价有效 + 复核清单全通过，否则失败。"""
+    checklist = context.workflow.input.get("review_checklist") or {}
+    if not isinstance(checklist, dict):
+        raise WorkflowError("input.review_checklist 必须是对象")
+
+    upstream = _bid_stage_outputs(context)
+    missing = [stage for stage in BID_REVIEW_REQUIRED_STAGES if stage not in upstream]
+    if missing:
+        raise WorkflowError(f"复核缺少上游阶段结果: {missing}")
+    if not upstream["draft"].get("outline"):
+        raise WorkflowError("方案大纲为空，复核不通过")
+    quote_total = upstream["quote"].get("current_quote")
+    if not isinstance(quote_total, (int, float)) or quote_total <= 0:
+        raise WorkflowError("报价总额无效，复核不通过")
+
+    failed = [str(name) for name, passed in checklist.items() if not passed]
+    if failed:
+        raise WorkflowError(f"复核清单未通过项: {failed}")
+    return {
+        "stage": "review",
+        "stage_label": "复核",
+        "passed": True,
+        "checked_stages": sorted(upstream),
+        "checked_items": len(checklist),
+    }
+
+
+def action_bid_deliver(context: WorkflowNodeContext) -> dict:
+    """定稿交付闸门：仅在复核通过（或按规则免复核）时放行。
+
+    本动作只**判定编排闸门**并返回可追溯的编排引用，不产生真实文件或数据库记录
+    （真实交付写库属后续 Phase 的业务动作，须另经可信装配层注册）。
+    """
+    upstream = _bid_stage_outputs(context)
+    review = upstream.get("review")
+    if review is None and context.workflow.input.get("review_required") is not False:
+        # 复核既未执行、又没有显式豁免 → 不允许放行（fail closed）
+        raise WorkflowError("缺少复核结果，不允许定稿交付")
+    return {
+        "stage": "deliver",
+        "stage_label": "定稿交付",
+        "gate_passed": True,
+        "review_passed": bool(review and review.get("passed")),
+        "review_skipped": review is None,
+        "package_ref": f"{context.workflow.tenant_id}/{context.workflow.task_id}"
+                       f"#{context.workflow.run_id}",
+    }
+
+
+# --------------------------------------------------------------------------- #
 # 条件（condition）：签名 Callable[[WorkflowNodeContext], bool]
 # --------------------------------------------------------------------------- #
 
@@ -101,6 +360,12 @@ def condition_input_flag(context: WorkflowNodeContext) -> bool:
 def condition_has_dependencies(context: WorkflowNodeContext) -> bool:
     """仅当该节点存在上游依赖时执行。"""
     return bool(context.node.depends_on)
+
+
+def condition_bid_review_enabled(context: WorkflowNodeContext) -> bool:
+    """复核闸门开关：`input.review_required` 显式为 false 时跳过复核（免复核项目）。"""
+    value = context.workflow.input.get("review_required")
+    return True if value is None else bool(value)
 
 
 # --------------------------------------------------------------------------- #
@@ -144,6 +409,55 @@ ACTION_SPECS: tuple[dict[str, Any], ...] = (
         "description": "校验 input.fields 覆盖 input.required；缺失则失败并阻断下游（fail closed）。",
         "category": "校验",
     },
+    {
+        "name": "bid.stage.initiate",
+        "label": "投标·立项",
+        "description": "校验投标项目基础信息（project_id / project_name / owner）齐备，缺项即失败。",
+        "category": "投标",
+        "stage_index": 1,
+    },
+    {
+        "name": "bid.stage.parse",
+        "label": "投标·解析",
+        "description": "把 input.tender_text 解析为结构化要点，空文本即失败。",
+        "category": "投标",
+        "stage_index": 2,
+    },
+    {
+        "name": "bid.stage.select",
+        "label": "投标·选型",
+        "description": "对 input.candidates 按得分确定性排序并取 Top N，无候选即失败。",
+        "category": "投标",
+        "stage_index": 3,
+    },
+    {
+        "name": "bid.stage.quote",
+        "label": "投标·报价",
+        "description": "按 input.items 确定性测算成本 / 报价 / 毛利（到分），空清单即失败。",
+        "category": "投标",
+        "stage_index": 4,
+    },
+    {
+        "name": "bid.stage.draft",
+        "label": "投标·出稿",
+        "description": "组装方案大纲并汇总上游选型 / 报价摘要。",
+        "category": "投标",
+        "stage_index": 5,
+    },
+    {
+        "name": "bid.stage.review",
+        "label": "投标·复核",
+        "description": "复核闸门：上游结果齐备 + 报价有效 + 复核清单全通过，否则失败阻断交付。",
+        "category": "投标",
+        "stage_index": 6,
+    },
+    {
+        "name": "bid.stage.deliver",
+        "label": "投标·定稿交付",
+        "description": "交付闸门：复核通过或按规则免复核才放行，否则失败（fail closed）。",
+        "category": "投标",
+        "stage_index": 7,
+    },
 )
 
 CONDITION_SPECS: tuple[dict[str, Any], ...] = (
@@ -162,6 +476,11 @@ CONDITION_SPECS: tuple[dict[str, Any], ...] = (
         "label": "存在上游依赖",
         "description": "仅当该节点配置了上游依赖时执行。",
     },
+    {
+        "name": "bid.review.enabled",
+        "label": "投标·需要复核",
+        "description": "默认执行复核；仅当运行入参 input.review_required 显式为 false 时跳过（免复核项目）。",
+    },
 )
 
 _ACTIONS = {
@@ -171,12 +490,20 @@ _ACTIONS = {
     "text.length": action_text_length,
     "merge.dependencies": action_merge_dependencies,
     "assert.required": action_assert_required,
+    "bid.stage.initiate": action_bid_initiate,
+    "bid.stage.parse": action_bid_parse,
+    "bid.stage.select": action_bid_select,
+    "bid.stage.quote": action_bid_quote,
+    "bid.stage.draft": action_bid_draft,
+    "bid.stage.review": action_bid_review,
+    "bid.stage.deliver": action_bid_deliver,
 }
 
 _CONDITIONS = {
     "always": condition_always,
     "input.flag": condition_input_flag,
     "has.dependencies": condition_has_dependencies,
+    "bid.review.enabled": condition_bid_review_enabled,
 }
 
 

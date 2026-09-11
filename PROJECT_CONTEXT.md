@@ -15,7 +15,9 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
-> 2026-09-11 V1.0-47：Phase 10.2 可视化流程编排完成。新增 `backend/workflow_runtime.py`（可信装配层：把确定性、无副作用的编排原语注册进 10.1 引擎）与 `backend/routers/workflow.py`（`GET /api/workflow/catalog`、`POST /api/workflow/validate`、`POST /api/workflow/run`）；前端新增「流程编排工作台」（`/workflow`，拓扑分层画布 + SVG 连线 + 节点属性编辑 + 校验 / 试运行 / JSON 导入导出）。请求体中的定义不被信任，一律经引擎重新构造校验；执行身份取服务端会话与租户成员关系，请求体身份字段被忽略；未注册动作一律 400。定义体不落库（不改 schema）。新增 27 项测试，全量 733 passed，真实 HTTP E2E 17 项全过。详见 [V1.0-47-visual-orchestration](docs/V1.0-47-visual-orchestration.md)。下一项 Phase 10.3 投标流程模板。
+> 2026-09-11 V1.0-48：Phase 10.3 投标流程模板完成。新增 `backend/bid_workflow.py`（声明式、无存储的模板目录：`bid.standard` 标准投标流程「立项 → 解析 → 选型 → 报价 → 出稿 → 复核 → 定稿交付」与 `bid.lean` 免复核快流程；导入即自检模板动作 / 条件必须在装配层注册）与 `routers/workflow.py` 的 `GET /api/workflow/templates`、`POST /api/workflow/templates/{id}/instantiate`（**服务端权威**：只接受 workflow_id / name 覆盖，节点结构由服务端蓝图决定）。`workflow_runtime.py` 注册六阶段**真实确定性动作** `bid.stage.*` + 条件 `bid.review.enabled`（入参校验 / 解析 / 稳定排序 / Decimal 到分测算 / 复核闸门 / 交付闸门；失败即 fail closed，下游 BLOCKED）。工具绑定仅**声明**并与 9.1/9.2 工具目录做一致性校验，**不执行**（前置：9.3 身份桥裁决）。新增 71 项测试。详见 [V1.0-48-bid-workflow-templates](docs/V1.0-48-bid-workflow-templates.md)。下一项 Phase 10.4 与 AI Agent 联动。
+
+> 2026-09-11 V1.0-47：Phase 10.2 可视化流程编排完成。新增 `backend/workflow_runtime.py`（可信装配层：把确定性、无副作用的编排原语注册进 10.1 引擎）与 `backend/routers/workflow.py`（`GET /api/workflow/catalog`、`POST /api/workflow/validate`、`POST /api/workflow/run`）；前端新增「流程编排工作台」（`/workflow`，拓扑分层画布 + SVG 连线 + 节点属性编辑 + 校验 / 试运行 / JSON 导入导出）。请求体中的定义不被信任，一律经引擎重新构造校验；执行身份取服务端会话与租户成员关系，请求体身份字段被忽略；未注册动作一律 400。定义体不落库（不改 schema）。新增 27 项测试，全量 733 passed，真实 HTTP E2E 17 项全过。详见 [V1.0-47-visual-orchestration](docs/V1.0-47-visual-orchestration.md)。
 
 > 2026-09-11 V1.0-46：建立 Codex + WorkBuddy「双热备、单写入」执行协议。任意时刻仅一个 ACTIVE WRITER 可改 working tree，另一个为 HOT STANDBY；切换通过 `WORK_HANDOFF.md` 恢复现场，本机锁 `.agent/ACTIVE_WRITER`（不提交 Git）。新增 [docs/DUAL_AGENT_PROTOCOL.md](docs/DUAL_AGENT_PROTOCOL.md)、[WORK_HANDOFF.md](WORK_HANDOFF.md)、[docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)，并接入 WORK_AUTONOMY / PROJECT_CONTEXT。现场优先级：真实 Git / working tree 最高。
 
@@ -41,7 +43,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-11（V1.0-47，Phase 10.2 可视化流程编排：可信装配层 `workflow_runtime.py` + 服务端权威 `catalog/validate/run` + 前端「流程编排工作台」；定义体不落库、身份取服务端、未注册动作 400；733 回归全过 + 真实 HTTP E2E 17 项全过；同日 V1.0-46 建立双执行器协议）
+> 最后更新：2026-09-11（V1.0-48，Phase 10.3 投标流程模板：`bid_workflow.py` 声明式模板目录（标准 / 免复核）+ `workflow_runtime.py` 六阶段真实确定性动作 `bid.stage.*` + 服务端权威 `templates/instantiate`；失败 fail closed、下游 BLOCKED；工具绑定仅声明不执行（待 9.3 身份桥）；同日 V1.0-47 可视化编排、V1.0-46 双执行器协议）
 >
 > （V1.0-35 历史条目：首登强制改密：users.must_change_password + Alembic 增量迁移 + 业务路由 403 门禁 + /change-password 自助改密 + 全屏强制改密界面；598 回归全过 + 真实服务器 15 步 HTTP 链路 + 真实 Chrome 点击 E2E 全过）
 

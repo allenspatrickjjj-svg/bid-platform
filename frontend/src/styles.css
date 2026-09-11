@@ -469,6 +469,9 @@ tr:last-child td { border-bottom: none; }
 .wf-palette:hover { border-color: rgba(47, 198, 247, .5); background: var(--primary-2); box-shadow: 0 0 14px rgba(47, 198, 247, .16); }
 .wf-palette-name { font-size: 13px; font-weight: 600; }
 .wf-palette code { font-size: 11px; color: var(--primary); }
+.wf-template-select { width: 100%; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text); font-size: 12.5px; cursor: pointer; transition: .15s; }
+.wf-template-select:hover:enabled { border-color: rgba(47, 198, 247, .5); }
+.wf-template-select:disabled { opacity: .6; cursor: default; }
 .wf-canvas-wrap { overflow: auto; max-height: 620px; border: 1px solid var(--border-2); border-radius: 12px; background:
   linear-gradient(rgba(56, 189, 248, .05) 1px, transparent 1px),
   linear-gradient(90deg, rgba(56, 189, 248, .05) 1px, transparent 1px), var(--bg);

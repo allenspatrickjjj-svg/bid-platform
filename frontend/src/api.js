@@ -222,4 +222,11 @@ export const api = {
   getWorkflowCatalog: () => request('/api/workflow/catalog'),
   validateWorkflow: (definition) => request('/api/workflow/validate', body(definition)),
   runWorkflow: (definition) => request('/api/workflow/run', body(definition)),
+
+  // ---- 投标流程模板（V1.0-48 / Phase 10.3）----
+  // 模板由服务端实例化：前端只能选模板，不能注入自定义节点结构。
+  getWorkflowTemplates: () => request('/api/workflow/templates'),
+  instantiateWorkflowTemplate: (templateId, overrides = {}) =>
+    request(`/api/workflow/templates/${encodeURIComponent(templateId)}/instantiate`,
+      body(overrides)),
 }
