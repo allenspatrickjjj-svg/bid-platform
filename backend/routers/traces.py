@@ -1,5 +1,8 @@
 """V1.0-15 — Observability（AITrace / AuditLog / Cost）REST 访问面。
 
+【V1.0-55 / Phase 11.2】新增 ``/tenants/{id}/ai/metrics``：
+时间窗口 + 分桶时间序列 + p50/p95 延迟 + 错误率 + provider/model/agent 多维分解。
+
 TASK-026 的 AITrace / AuditLog 服务层此前无 HTTP 面，前端无法查看
 AI 调用追踪、成本、审计与成功/失败统计。本文件补上。
 
@@ -20,6 +23,13 @@ Secret / raw prompt 存储，故无敏感信息泄漏面；跨租户读取由 te
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from ai_metrics import (
+    MAX_BUCKETS,
+    MAX_SAMPLES,
+    MAX_WINDOW_MINUTES,
+    MetricsValidationError,
+    ai_metrics,
+)
 from database import get_db, serialize
 from observability import (
     ObservabilityError,
@@ -69,6 +79,28 @@ def trace_summary_api(tenant_id: int,
         return trace_summary(db, tenant_id, project_id=project_id, agent=agent,
                              provider=provider, model=model,
                              execution_mode=execution_mode)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenants/{tenant_id}/ai/metrics")
+def ai_metrics_api(tenant_id: int,
+                   window_minutes: int = Query(1440),
+                   bucket_minutes: int = Query(60),
+                   project_id: int | None = Query(None),
+                   agent: str | None = Query(None),
+                   provider: str | None = Query(None),
+                   model: str | None = Query(None),
+                   execution_mode: str | None = Query(None),
+                   db: Session = Depends(get_db)):
+    """Phase 11.2 指标采集：窗口内调用量 / 延迟分位 / 成本 / 错误率 + 时间序列。"""
+    try:
+        return ai_metrics(
+            db, tenant_id, window_minutes=window_minutes,
+            bucket_minutes=bucket_minutes, project_id=project_id, agent=agent,
+            provider=provider, model=model, execution_mode=execution_mode)
+    except MetricsValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise _err(e)
 

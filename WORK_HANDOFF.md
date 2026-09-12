@@ -94,6 +94,19 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
     `AgentToolExecutionContext.user_id`，走完整安全门禁；非法 principal 直接
     `ValueError`，**绝不回退为 legacy `User.id`**。
   - 新增 `tests/test_workflow_agent_tools.py`（31 项）+ `docs/V1.0-54-workflow-agent-tools.md`。
+- **V1.0-55（Phase 11.2 指标采集）**：
+  - 新增 `backend/ai_metrics.py`：`ai_metrics(db, tenant_id, *, window_minutes=1440,
+    bucket_minutes=60, project_id/agent/provider/model/execution_mode)` →
+    totals（calls/failures/error_rate/tokens/cost/avg·p50·p95·max 延迟）+ `series`
+    分桶时间序列（**空桶补齐**）+ by_provider/by_model/by_agent 分解 + `data_quality`。
+  - 跨方言：`created_at` 定宽字符串字典序即时间序 → 窗口过滤用字符串比较，
+    **不依赖任何 SQLite/PG 日期函数**；分桶在 Python 侧（受 `MAX_SAMPLES`=50000 与
+    `MAX_BUCKETS`=720 双重约束）。
+  - 诚实边界：超样本置 `truncated=True`；`created_at` 为 NULL 的脏数据不计入但如实
+    回报 `excluded_without_timestamp`；参数非法一律 `MetricsValidationError` → HTTP 400。
+  - REST：`GET /api/tenants/{tenant_id}/ai/metrics`（挂 `routers/traces.py`，
+    observability 面归一；未登录 401、参数非法 400、跨租户空集）。
+  - 新增 `tests/test_ai_metrics.py`（22 项）+ `docs/V1.0-55-ai-metrics.md`。
 
 ## Validation
 
