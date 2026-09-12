@@ -105,9 +105,18 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   （`title`/`content`/`outline`/`key_points`/`materials_needed` 视图模型）+ `RewriteState { module, data }`。
   **新增契约 `CitationText.d.ts`**（与 `components.d.ts` 同模式）：为无类型声明的 `CitationText.jsx`
   补 `CitationItem` / `CitationTextProps`，消除 `SchemeCenter` 中 `citations` 被推断为 `never[] | undefined`
-  的问题。**tsc 抓出 1 处并修复**：`SchemeCenter` `RewriteData.citations?: unknown` 无法赋值给
+  的问题。  **tsc 抓出 1 处并修复**：`SchemeCenter` `RewriteData.citations?: unknown` 无法赋值给
   `CitationTextProps.citations?: CitationItem[]` → 改为 `CitationItem[]`（同时消除
   `CitationItem` 未使用告警）。本地 typecheck exit 0。
+  **⚠️ 提交后 CI `docker-build` 失败复盘（关键）**：首版提交 `722d0d2` 的 `App.jsx`
+  仍含 `import SchemeCenter from './pages/SchemeCenter.jsx'` / `CostCenter.jsx`（仅
+  `InquiryCenter` 去扩展名生效）——即 3 处去扩展名编辑中 **2 处因 D: 挂载闪断未落盘**，
+  但 `SchemeCenter.jsx`/`CostCenter.jsx` 已按 node 删文件法删除入 index →
+  vite build 报 `Could not resolve "./pages/SchemeCenter.jsx" from "src/App.jsx"`。
+  **修复（同批补交）**：以 node 直写 App.jsx 替换 2 处残留 `.jsx` 导入（`git show :file`
+  校验 staged blob 已修正），与已存在的 `InquiryCenter` 一致；另确认其余 `.jsx` 导入均指向
+  **尚未迁移**的页（ProjectDashboard / BidDocAnalysis / Users / TenderCenter / 三个 Workspace /
+  Observability / PlatformConsole / WorkflowDesigner），无同类隐患。
 - **V1.0-72（Phase 13.1 Batch C 第五小组：四页迁移 TSX，本次提交）**：
   `Home`(125) / `ProjectCenter`(135) / `SourcingCenter`(135) / `RetrospectiveCenter`(136) 由 `.jsx`
   迁移为 `.tsx`，`App.jsx` 四处导入去扩展名；沿用既有约定，视觉/HTTP/认证行为零改动。
