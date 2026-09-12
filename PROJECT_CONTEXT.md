@@ -15,7 +15,7 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
-> 2026-09-12 V1.0-65：Phase 13.1 API contract typing。保留 `frontend/src/api.js` 的运行时实现，新增相邻 `api.d.ts`，为现有 98 个 API 方法建立一一对应的编译期契约；认证、AI 指标、告警和平台配置响应提供窄接口，其余渐进迁移面使用 `unknown`/`Record<string, unknown>`，不使用 `any`。`authStore.ts` 已直接消费 `AuthUser` 与 `api.me()` 的返回类型，移除手工断言。前端安全扫描扩展到 `.ts/.tsx`，防止渐进迁移后新源码逃逸密钥/硬编码地址门禁。运行时 HTTP 行为、后端及架构边界均未改变。详见 [V1.0-65-api-contract-typing](docs/V1.0-65-api-contract-typing.md)。
+> 2026-09-12 V1.0-65：Phase 13.1 API contract typing（commit `b88b04f`）。保留 `frontend/src/api.js` 的运行时实现，新增相邻 `api.d.ts`，为现有 98 个 API 方法建立一一对应的编译期契约；认证、AI 指标、告警和平台配置响应提供窄接口，其余渐进迁移面使用 `unknown`/`Record<string, unknown>`，不使用 `any`。`authStore.ts` 已直接消费 `AuthUser` 与 `api.me()` 的返回类型，移除手工断言。前端安全扫描扩展到 `.ts/.tsx`，防止渐进迁移后新源码逃逸密钥/硬编码地址门禁。运行时 HTTP 行为、后端及架构边界均未改变；GitHub Actions 四道门禁全绿。详见 [V1.0-65-api-contract-typing](docs/V1.0-65-api-contract-typing.md)。
 
 > 2026-09-11 V1.0-51：Phase 10.4-D 第一步 —— 服务端身份桥解析器。新增 `backend/identity_bridge.py`（**纯只读**）：`resolve_principal(db, user_id, tenant_id) -> TenantUser | None`、`require_principal()`（失败抛 `IdentityNotBoundError`）、`principal_id()`。失败语义全部 **fail closed**：入参非正整数；该 User 在该租户无 `LegacyUserMembership`；成员关系未绑定；绑定的 TenantUser 不存在/**租户不一致**/**非 active** —— 一律 None。租户一致性虽已由 10.4-C 复合外键在数据库层强制，仍显式重判（复合外键建立前的历史库可能残留跨租户绑定，已由关闭 SQLite 外键强制写入残留行的测试覆盖）。**解析 ≠ 授权**：不返回权限集合、不建 TenantUser/Organization/Membership/角色，是否具备权限仍须经 `rbac.has_permission`。不做绑定签发/吊销，不接运行时（除测试外无模块 import）。新增 18 项测试，全量 839 passed（821 → +18），strict exit 0。详见 [V1.0-51-identity-bridge-resolver](docs/V1.0-51-identity-bridge-resolver.md)。下一项 10.4-D 收尾：绑定签发（特权管理动作 + 重新认证 + 审计，不得复用 tenant/rbac 路由现有入口）与生命周期审计元数据。
 

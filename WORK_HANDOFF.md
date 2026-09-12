@@ -14,12 +14,12 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `2959489`（V1.0-64 handoff checkpoint；核心实现 `c9067fe`，已推送且 CI 四道门禁全绿）
-- Working tree: CLEAN at Codex takeover
+- Baseline HEAD: `b88b04f`（V1.0-65 API contract typing，已推送且 CI 四道门禁全绿）
+- Working tree: CLEAN after V1.0-65 implementation commit
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch A API contract typing（V1.0-65）
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch B public components typing
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -79,10 +79,10 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 ## Next Exact Step
 
-**V1.0-65 Batch A 已完成本地验证，待 commit / push / CI。** 主线按小批次继续：
+**V1.0-65 Batch A 已提交 `b88b04f`、推送且 CI 四道门禁全绿。** 主线按小批次继续：
 
-1. **当前批次**：提交 API 声明契约、安全扫描扩展与文档，push 后确认四道 CI 门禁。
-2. **下一批建议**：审计 `components.jsx` → 最小 `.tsx` 迁移；同步 Vitest include 与 props / children / tone 类型，不改变视觉或行为。
+1. **当前批次**：审计 `components.jsx` → 最小 `.tsx` 迁移；同步 Vitest include 与 props / children / tone 类型，不改变视觉或行为。
+2. **验证门禁**：每个小步运行 typecheck、65+ tests、build，再检查安全扫描与 diff。
 3. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续按页抽离。
 4. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
 5. 回归基线：后端 968 passed；前端 65 passed。
@@ -93,6 +93,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-65 committed as `b88b04f`（Phase 13.1 API contract typing）**：
+  `api.js` 运行时零改动，`api.d.ts` 覆盖 98/98 方法；`authStore.ts` 消费认证类型；
+  安全扫描扩展至 TS/TSX。typecheck、65 tests、build 与 CI 四道门禁全绿。
 - V1.0-49 committed as `8966977`（结构化日志 + TraceID，Phase 11.1）。
 - Phase 10.4 discovery committed as `84450f7`。
 - **V1.0-50 committed as `d3e8ecd`（Phase 10.4-C 身份桥 schema 基础）**：
@@ -304,4 +307,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-64（Phase 13.1 TypeScript 渐进迁移首批）已提交 `c9067fe` 并推送 origin/master（`3fa546a..c9067fe`）；CI 四道门禁全绿（test / test-postgres / frontend-test（含新增 typecheck）/ docker-build），前端单测 65 passed、后端 968 不受影响。引入 typescript@^5.9.3 + tsconfig（allowJs/checkJs:false 增量策略），类型化 theme.ts 与三个 store（原 .js 删除、导入改无扩展名），新增 `npm run typecheck` 并接入 CI 门禁。文档已同步至真实状态。下一步：13.1 继续（api.js JSDoc → components.jsx → 页面）/ 内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — Codex 接棒并完成 V1.0-65（Phase 13.1 API contract typing）：commit `b88b04f` 已推送，CI run `34695539788` 与 docker-build `34695539802` 全绿；本地 typecheck、65 tests、77-module build 通过。下一步：Batch B `components.jsx` 类型化审计。
