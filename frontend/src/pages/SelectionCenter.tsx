@@ -1,14 +1,30 @@
-import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
+import {
+  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock,
+} from '../components'
+import type { Id } from '../api'
 
-const sourcingTag = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
-const WEIGHTS = [['技术指标符合度', 30], ['功能符合度', 20], ['性能', 15], ['成本', 15], ['品牌', 10], ['供货能力', 5], ['售后能力', 5]]
+const sourcingTag: Record<string, string> = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
+const WEIGHTS: [string, number][] = [
+  ['技术指标符合度', 30], ['功能符合度', 20], ['性能', 15], ['成本', 15], ['品牌', 10], ['供货能力', 5], ['售后能力', 5],
+]
+
+interface DashboardProduct {
+  id: Id
+  name: string
+  brand: string
+  model: string
+  manufacturer: string
+  sourcing_status: string
+  compared_count: number
+}
+
+interface Dashboard { products: DashboardProduct[] }
 
 export default function SelectionCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
   const id = pid ?? projects[0]?.id
-  const d = useDashboard(id)
+  const d = useDashboard(id) as Dashboard | null
 
   if (!d) return <LoadingBlock />
   const selected = d.products.filter((p) => p.sourcing_status === '已选型')

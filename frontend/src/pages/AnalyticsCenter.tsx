@@ -1,12 +1,28 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, StatCard, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Panel, StatCard, StatGrid, EmptyBlock, LoadingBlock } from '../components'
+import { api } from '../api'
 
-function TrendChart({ trend }) {
+interface TrendPoint { month: string; bids: number; wins: number }
+interface TopUnit { unit: string; amount: number }
+interface BrandUse { brand: string; count: number }
+interface LostReason { name: string; reason: string }
+
+interface StatsResponse {
+  win_rate: number
+  won_amount: number
+  won_count: number
+  lost_count: number
+  trend: TrendPoint[]
+  top_units: TopUnit[]
+  brands: BrandUse[]
+  lost_reasons: LostReason[]
+}
+
+function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const w = 560, h = 180, pad = 30, gap = 40
   const max = Math.max(1, ...trend.map((t) => t.bids))
   const bw = (w - pad * 2 - gap * (trend.length - 1)) / Math.max(1, trend.length)
-  const ys = (v) => h - pad - (v / max) * (h - pad * 2)
+  const ys = (v: number) => h - pad - (v / max) * (h - pad * 2)
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="180">
       {[0, 1, 2, 3].map((i) => {
@@ -29,8 +45,13 @@ function TrendChart({ trend }) {
 }
 
 export default function AnalyticsCenter() {
-  const [data, setData] = useState(null)
-  useEffect(() => { api.getStats().then(setData).catch(console.error) }, [])
+  const [data, setData] = useState<StatsResponse | null>(null)
+  useEffect(() => {
+    api.getStats()
+      .then((d) => setData(d as unknown as StatsResponse))
+      .catch(console.error)
+  }, [])
+
   if (!data) return <LoadingBlock />
 
   return (

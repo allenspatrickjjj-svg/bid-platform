@@ -1,17 +1,41 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, toneOf, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Panel, Tag, toneOf, EmptyBlock, LoadingBlock } from '../components'
+import { api, type Id } from '../api'
+
+interface Spec {
+  id: Id
+  spec_type: string
+  spec_name: string
+  our_value: string
+  match_status: string
+}
+
+interface Product {
+  id: Id
+  name: string
+  brand: string
+  model: string
+  project_name: string
+  category: string
+  manufacturer: string
+  quantity: number
+  specs: Spec[]
+}
 
 export default function KnowledgeBase() {
-  const [rows, setRows] = useState([])
+  const [rows, setRows] = useState<Product[]>([])
   const [q, setQ] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const search = async (kw) => {
+  const search = async (kw: string) => {
     setLoading(true)
-    try { setRows(await api.getKnowledge(kw)) } finally { setLoading(false) }
+    try {
+      setRows((await api.getKnowledge(kw)) as unknown as Product[])
+    } finally {
+      setLoading(false)
+    }
   }
-  useEffect(() => { search('') }, [])
+  useEffect(() => { void search('') }, [])
 
   return (
     <>
@@ -20,9 +44,9 @@ export default function KnowledgeBase() {
         <div className="panel-b" style={{ display: 'flex', gap: 10 }}>
           <input placeholder="搜索产品 / 品牌 / 型号 / 指标（如：交换机 40G、内存、国产化…）"
             value={q} onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && search(q)}
+            onKeyDown={(e) => e.key === 'Enter' && void search(q)}
             style={{ flex: 1, padding: '9px 12px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 13 }} />
-          <span className="btn" onClick={() => search(q)}>搜索</span>
+          <span className="btn" onClick={() => void search(q)}>搜索</span>
         </div>
       </div>
 

@@ -1,12 +1,48 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, StatGrid, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Tag, StatCard, StatGrid, LoadingBlock } from '../components'
+import { api, type Id } from '../api'
+
+interface ResultSummary {
+  total: number
+  in_progress: number
+  won: number
+  lost: number
+  won_amount: number
+  win_rate: number
+}
+
+interface ResultItem {
+  id: Id
+  name: string
+  tenderer?: string
+  agency?: string
+  budget?: number
+  result?: {
+    purchase_unit?: string
+    agency?: string
+    result?: string
+    rank?: number
+    bid_amount?: number
+    score?: number
+    reason?: string
+  } | null
+}
+
+interface ResultsResponse {
+  summary: ResultSummary
+  items: ResultItem[]
+}
 
 export default function ResultsCenter() {
-  const [data, setData] = useState(null)
+  const [data, setData] = useState<ResultsResponse | null>(null)
   const [filter, setFilter] = useState('全部')
 
-  useEffect(() => { api.getResults().then(setData).catch(console.error) }, [])
+  useEffect(() => {
+    api.getResults()
+      .then((d) => setData(d as unknown as ResultsResponse))
+      .catch(console.error)
+  }, [])
+
   if (!data) return <LoadingBlock />
 
   const { summary, items } = data

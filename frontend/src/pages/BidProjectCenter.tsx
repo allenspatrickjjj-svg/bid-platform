@@ -1,12 +1,26 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock,
+  type FormField,
+} from '../components'
+import { api, type Id, type UnknownRecord } from '../api'
+
+interface Enterprise { id: Id; name: string }
+interface BidProject {
+  id: Id
+  name: string
+  code?: string | null
+  enterprise_id?: Id
+  status: string
+  description?: string | null
+  created_at?: string
+}
 
 const TENANT = 1
 
 export default function BidProjectCenter() {
-  const [projects, setProjects] = useState(null)
-  const [enterprises, setEnterprises] = useState([])
+  const [projects, setProjects] = useState<BidProject[] | null>(null)
+  const [enterprises, setEnterprises] = useState<Enterprise[]>([])
   const [filterEnt, setFilterEnt] = useState('all')
   const [showAdd, setShowAdd] = useState(false)
   const [reloadKey, setReload] = useState(0)
@@ -15,18 +29,21 @@ export default function BidProjectCenter() {
 
   useEffect(() => {
     Promise.all([
-      api.listBidProjects(TENANT, filterEnt === 'all' ? null : Number(filterEnt)),
-      api.listEnterprises(TENANT),
+      api.listBidProjects(TENANT, filterEnt === 'all' ? null : Number(filterEnt)) as unknown as Promise<BidProject[]>,
+      api.listEnterprises(TENANT) as unknown as Promise<Enterprise[]>,
     ])
       .then(([ps, es]) => { setProjects(ps); setEnterprises(es) })
-      .catch((e) => { notify(e.message, 'err'); setProjects([]) })
+      .catch((e: unknown) => {
+        notify(e instanceof Error ? e.message : '加载失败', 'err')
+        setProjects([])
+      })
   }, [reloadKey, filterEnt])
 
   if (!projects) return <LoadingBlock />
 
-  const entName = (id) => enterprises.find((e) => e.id === id)?.name || '—'
+  const entName = (id?: Id) => enterprises.find((e) => e.id === id)?.name || '—'
 
-  const fields = [
+  const fields: FormField[] = [
     { key: 'name', label: '作战项目名称', required: true, placeholder: '如：XX 智慧政务平台投标' },
     { key: 'code', label: '项目编码', placeholder: '如：BID-2026-001' },
     { key: 'enterprise_id', label: '归属企业', type: 'select',
@@ -35,8 +52,8 @@ export default function BidProjectCenter() {
     { key: 'description', label: '项目说明', type: 'textarea', full: true },
   ]
 
-  const createProject = async (form) => {
-    const ent = enterprises.find((e) => e.name === form.enterprise_id)
+  const createProject = async (form: UnknownRecord) => {
+    const ent = enterprises.find((e) => e.name === (form.enterprise_id as string))
     await api.createBidProject(TENANT, {
       name: form.name,
       code: form.code,
@@ -68,7 +85,7 @@ export default function BidProjectCenter() {
           <select value={filterEnt} onChange={(e) => setFilterEnt(e.target.value)}
             style={{ padding: '6px 10px' }}>
             <option value="all">全部企业</option>
-            {enterprises.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+            {enterprises.map((e) => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
           </select>
         }
       >

@@ -14,12 +14,12 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `825de88`（V1.0-68 最小页面功能组 TSX，已推送 origin/master；CI 四道门禁全绿）
-- Working tree: CLEAN（V1.0-68 已提交 `825de88` 并推送 `ca09cb1..825de88`）
+- Baseline HEAD: `e72df71`（V1.0-69 Phase 13.3 配置台写入收口，已推送，CI 四道门禁全绿；后端全量 968 passed）
+- Working tree: V1.0-70 已提交（Phase 13.1 Batch C 第三小组：5 页迁移 TSX，待推送）
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C 第二小组：最小页面功能组（V1.0-68，WorkBuddy 接续）
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C 第三小组：V1.0-70 五页迁移（WorkBuddy）
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -79,17 +79,18 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-65 Batch A 已提交 `b88b04f`、推送且 CI 四道门禁全绿。** 主线按小批次继续：
+**V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已提交、待推送；本地 `tsc --noEmit` exit 0。**
 
-1. **当前批次**：提交登录/强制改密 TSX 小组并确认 CI。
-2. **下一批（已在本批完成）**：最小页面功能组第一小组 —— `TemplatesCenter` / `AnalysisCenter` /
-   `DocumentsCenter` 三页（合计约 118 行）迁移为 TSX，视觉、HTTP 与认证行为不变。
-3. **再下一批**：继续按小组迁移剩余页面，建议顺序 `KnowledgeBase`(56) → `SelectionCenter`(61) →
-   `ResultsCenter`(65) → `AnalyticsCenter`(83) → `BidProjectCenter`(107)；复杂页
-   （Workspace 类、含图表与表单编排）单独成批。
-4. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
-5. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
-6. 回归基线：后端 968 passed；前端 71 passed（typecheck + Vitest）。
+主线按小批次继续：
+
+1. **当前批次（V1.0-70 收口）**：推送 → CI 四道门禁复核（`frontend-test`：typecheck + vitest；本地因
+   沙盒 `wsl.exe` 黑名单无法跑 `npm ci`/vitest/build，前端验收以 CI 为准）。
+2. **下一批（V1.0-71，待做）**：继续按小组迁移剩余页面（`SourcingCenter`/`CostCenter`/`InquiryCenter` 等
+   中等页）→ 复杂页（Workspace 类、TenderCenter、WorkflowDesigner、Observability、PlatformConsole）
+   单独成批。
+3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
+4. 回归基线：后端 968 passed；前端本地 typecheck exit 0 + 71 vitest（V1.0-68 基线，本批未新增测试文件，
+   交由 CI 复核）。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -97,6 +98,17 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX，本次提交）**：
+  `KnowledgeBase`/`SelectionCenter`/`ResultsCenter`/`AnalyticsCenter`/`BidProjectCenter` 五页由 `.jsx`
+  迁移为 `.tsx`（沿用 V1.0-67/68 约定：无扩展名导入、`type`/`interface`、`export default function`），
+  `App.jsx` 五处导入去 `.jsx` 扩展名，视觉/HTTP/认证行为零改动。类型化要点：
+  每页定义视图模型接口（`Product`/`Spec`、`DashboardProduct`、`ResultSummary`/`ResultItem`、
+  `StatsResponse`/`TrendPoint`、`BidProject`/`Enterprise`）+ 在 API 边界 `as unknown as` 收窄
+  （`api.d.ts` 契约维持 `UnknownRecord` 不动）；`WEIGHTS`/`sourcingTag` 显式类型；
+  `FormModal` 表单字段走 `FormField` 契约。**顺带补契约**：`components.d.ts` 的 `FormField` 增
+  `full?: boolean`（运行时早已支持、契约漏声明）。迁移中 `tsc --noEmit` 抓出并修复 3 处
+  （`full` 缺契约、两处未使用导入）；最终本地 typecheck **exit 0**。
+  验证边界：本沙盒 `wsl.exe` 黑名单阻断 `npm ci`，vitest/build 交由 CI frontend-test 验收。
 - **V1.0-68（Phase 13.1 Batch C 第二小组：最小页面功能组，已提交 `825de88` + 推送，CI 四道门禁全绿）**：
   将 `TemplatesCenter`(33 行) / `AnalysisCenter`(40) / `DocumentsCenter`(45) 三页迁移为 TSX
   （合计约 118 行，为剩余页面中最小、依赖最少的一组），原 3 个 `.jsx` 删除、`App.jsx` 导入改为
@@ -106,6 +118,16 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   `'技术' | '商务' | '价格'`。运行时行为零改动（视觉 / HTTP / 认证均不变）。
   新增 `tests/static-pages.test.tsx`（3 项）：模板页渲染全部 8 个条目；另两页在无数据时
   走加载分支（SSR 下 `useEffect` 不执行）；mock `useSearchParams` 以绕过无 Router 上下文。
+- **V1.0-69 committed as `e72df71`（Phase 13.3 配置台写入收口）**：
+  后端新增 `save_ai_config`（platform_console.py）——merge-by-id 合并写回（保护未展示字段，避免整文件覆盖误删
+  metadata/auth/limits）、原子写（临时文件 + os.replace）、落盘前用与运行时一致的 `load_*` 做 Schema + 实体校验、
+  密钥红线递归扫描（拒绝任何明文密钥键/值，仅允许 `api_key_ref` 引用）、`apply_to_runtime` 时
+  `reset_service()` 热重载注册表。修复 `SENSITIVE_KEY_PATTERN` 误伤 `api_key_ref` 引用（加 `(?!_ref)` 负向预查）。
+  `routers/platform.py` 新增 `POST /api/platform/ai-config/{kind}`（admin；未知种类 404 / 明文密钥 400 / 校验失败 422）。
+  前端 `PlatformConsole.jsx` 新增 admin 写回 UI（Provider/Model/Routing 编辑 + 保存，密钥引用格式前端预校验）+
+  AI 网关分层拓扑 SVG 图；`api.js`/`api.d.ts` 新增 `aiPlatformUpdate`；`styles.css` 新增 `.inp`。
+  后端 `test_platform_console` 新增 13 项写回归口（含密钥红线 / 校验 / HTTP 门禁），全量后端 968 passed。
+  前端改动因沙盒 `wsl.exe` 黑名单阻断 `npm ci` 未能本地验证，交由 CI frontend-test 验收。
 - **V1.0-66 committed as `3866101`（Phase 13.1 public component contracts）**：
   `components.d.ts` 覆盖 24/24 导出，React 18 类型依赖与导出一致性守卫落地；
   typecheck、66 tests、build 和 CI 四道门禁全绿。
@@ -330,4 +352,11 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — WorkBuddy 接棒 Codex（其完成 V1.0-65~67）。已复核 V1.0-67 CI（run `34696491837` 三 job + docker-build `34696491852` 全绿），并推进 Phase 13.1 Batch C 第二小组：TemplatesCenter / AnalysisCenter / DocumentsCenter 三页迁移 TSX（V1.0-68，待提交并推送后由 CI 复核）。本地验证：typecheck exit 0、npm test 71 passed、vite build 通过（77 modules，341.87 KB）。写入锁已切回 workbuddy。V1.0-68 已提交 `825de88` 并推送，CI 四道门禁全绿（run `34697400432` / `34697400382`）。下一步：继续按小组迁移剩余页面（KnowledgeBase → SelectionCenter → ResultsCenter → AnalyticsCenter → BidProjectCenter）/ 内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已提交、待推送。
+`KnowledgeBase`/`SelectionCenter`/`ResultsCenter`/`AnalyticsCenter`/`BidProjectCenter` 迁移 TSX +
+`App.jsx` 导入收口 + `components.d.ts` 补 `full?: boolean`；本地 `tsc --noEmit` exit 0。
+环境备注：本会话沙盒出现 **D: 盘挂载间歇性闪断 + SIGTERM 半套用 git 操作 + 陈旧 index.lock**，
+曾致工作树大面积幻影删除与未跟踪文件真丢失；已通过「写后立即 git add 入 index 保护 + git checkout 恢复 +
+node unlink 清锁」收敛，最终 index 状态经逐项核实（git 识别 5 个 rename）。误删的
+`TenderCenter.jsx`/`Users.jsx`/`WorkflowDesigner.jsx`（非本批范围）已恢复原状。前端 vitest/build 交由 CI。
+下一步：推送 → CI 四道门禁复核 → V1.0-71 中等页迁移。写入锁：workbuddy / ACTIVE。

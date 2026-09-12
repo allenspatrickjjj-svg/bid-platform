@@ -92,6 +92,7 @@ export interface FormField {
   options?: string[]
   required?: boolean
   half?: boolean
+  full?: boolean
   placeholder?: string
   default?: unknown
   rows?: number
