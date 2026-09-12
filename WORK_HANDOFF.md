@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `ca09cb1`（V1.0-67 认证页 TSX，已推送且 CI 四道门禁全绿）
-- Working tree: DIRTY（V1.0-68 Phase 13.1 Batch C 第二小组待提交：`pages/{TemplatesCenter,AnalysisCenter,DocumentsCenter}.tsx` + `tests/static-pages.test.tsx` + `App.jsx` 导入更新；对应 3 个 `.jsx` 已删除）
+- Baseline HEAD: `825de88`（V1.0-68 最小页面功能组 TSX，已推送 origin/master；CI 四道门禁全绿）
+- Working tree: CLEAN（V1.0-68 已提交 `825de88` 并推送 `ca09cb1..825de88`）
 
 ## Current Work
 
@@ -97,7 +97,7 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
-- **V1.0-68（Phase 13.1 Batch C 第二小组：最小页面功能组，本批次提交后由 CI 复核）**：
+- **V1.0-68（Phase 13.1 Batch C 第二小组：最小页面功能组，已提交 `825de88` + 推送，CI 四道门禁全绿）**：
   将 `TemplatesCenter`(33 行) / `AnalysisCenter`(40) / `DocumentsCenter`(45) 三页迁移为 TSX
   （合计约 118 行，为剩余页面中最小、依赖最少的一组），原 3 个 `.jsx` 删除、`App.jsx` 导入改为
   无扩展名（沿用 V1.0-67 约定）。类型化要点：`TemplateCategory`/`DocStatus` 联合类型 +
@@ -256,6 +256,10 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
   - `docker-build` = success（独立 workflow）。
   - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
+- **CI 四道门禁全绿（V1.0-68，commit `825de88`，推送 `ca09cb1..825de88`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + 71 tests）/ `docker-build` 均 success；
+  run `34697400432`（CI 三 job）/ `34697400382`（docker-build）。
+- **CI 四道门禁全绿（V1.0-67，Codex，commit `ca09cb1`）**：run `34696491837` 三 job + `34696491852`。
 - **前端单测（V1.0-68）**：**71 passed（7 文件）**（68 → 71，新增 `static-pages.test.tsx` 3 项）。
 - **类型检查（V1.0-68）**：`npm run typecheck` **exit 0**。
 - **前端构建（V1.0-68）**：`vite build` 通过（77 modules，dist 341.87 KB，与迁移前基本一致 → 运行时零改动）。
@@ -326,4 +330,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — WorkBuddy 接棒 Codex（其完成 V1.0-65~67）。已复核 V1.0-67 CI（run `34696491837` 三 job + docker-build `34696491852` 全绿），并推进 Phase 13.1 Batch C 第二小组：TemplatesCenter / AnalysisCenter / DocumentsCenter 三页迁移 TSX（V1.0-68，待提交并推送后由 CI 复核）。本地验证：typecheck exit 0、npm test 71 passed、vite build 通过（77 modules，341.87 KB）。写入锁已切回 workbuddy。下一步：继续按小组迁移剩余页面（KnowledgeBase → SelectionCenter → ResultsCenter → AnalyticsCenter → BidProjectCenter）/ 内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — WorkBuddy 接棒 Codex（其完成 V1.0-65~67）。已复核 V1.0-67 CI（run `34696491837` 三 job + docker-build `34696491852` 全绿），并推进 Phase 13.1 Batch C 第二小组：TemplatesCenter / AnalysisCenter / DocumentsCenter 三页迁移 TSX（V1.0-68，待提交并推送后由 CI 复核）。本地验证：typecheck exit 0、npm test 71 passed、vite build 通过（77 modules，341.87 KB）。写入锁已切回 workbuddy。V1.0-68 已提交 `825de88` 并推送，CI 四道门禁全绿（run `34697400432` / `34697400382`）。下一步：继续按小组迁移剩余页面（KnowledgeBase → SelectionCenter → ResultsCenter → AnalyticsCenter → BidProjectCenter）/ 内联样式收敛 / 13.3 配置台写入收口。
