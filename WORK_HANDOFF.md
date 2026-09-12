@@ -84,6 +84,11 @@ auth / authz / scope 语义），**不得**把 TenantUser 语义塞进
 - Strict（`-W error` + 3 例外）：exit 0。
 - `configure_mappers()` 无歧义；关系 JOIN 走复合外键两列。
 - `compileall` exit 0；`git diff --cached --check` exit 0；敏感扫描无匹配。
+- **CI 三道门禁全绿（V1.0-53，commit `9a78f44`）**：
+  - `test` = success（SQLite 872 passed）
+  - `test-postgres` = success
+  - `docker-build` = success
+  - run `34662964313`（CI：test + test-postgres）/ `34662964307`（docker-build）。
 - **CI 三道门禁全绿（V1.0-52 + fix）**：
   - `test` = success（SQLite 866 passed）
   - `test-postgres` = success（PG 全新库 migration + schema/ORM 零漂移 + downgrade 重建 + 种子幂等）
