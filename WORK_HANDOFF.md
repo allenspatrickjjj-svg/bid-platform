@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `3fa546a`（V1.0-63 收尾补正，已推送 origin/master）
-- Working tree: DIRTY（V1.0-64 Phase 13.1 TypeScript 渐进迁移待提交：`frontend/tsconfig.json` + `src/theme.ts` + `src/store/*.ts`（原 .js 已删）+ 导入路径更新 + `package.json`/`package-lock.json` + `.github/workflows/ci.yml`）
+- Baseline HEAD: `c9067fe`（V1.0-64 Phase 13.1 TypeScript 渐进迁移首批，已推送 origin/master）
+- Working tree: CLEAN（V1.0-64 已提交 `c9067fe` 并推送 `3fa546a..c9067fe`；CI 四道门禁全绿）
 
 ## Current Work
 
@@ -58,7 +58,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - 守卫升级：`tests/design-system.test.js` 增 3 项（页面无散写 `empty` / `empty-row`、`EMPTY_ROW_PADDING`
       与 CSS 解析值一致）→ 12 项；`tests/components.test.jsx` 增 3 项 `EmptyRow` 契约 → 20 项。
   → `npm test` 现 **64 passed（5 文件）**；`vite build` 通过（77 modules，产物 341.9 KB，较上版更小）。
-  - **Phase 13.1 TypeScript 渐进迁移（V1.0-64，本批次提交后由 CI 复核）——首批类型化**：
+  - **Phase 13.1 TypeScript 渐进迁移（V1.0-64，已提交 `c9067fe` + 推送，CI 四道门禁全绿）——首批类型化**：
     - 引入 `typescript@^5.9.3`（devDependency）+ `tsconfig.json`：
       **`allowJs: true` + `checkJs: false` + `noEmit`** 的增量策略——只检查 `.ts`，
       既有 `.js/.jsx` 全部不受影响，构建仍走 Vite/esbuild，**零运行时改动**。
@@ -79,7 +79,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 ## Next Exact Step
 
-**Phase 13.1 TypeScript 渐进迁移首批已落地（V1.0-64，本批次提交后由 CI 复核）。** 主线按路线图继续：
+**Phase 13.1 TypeScript 渐进迁移首批已落地（V1.0-64，已提交 `c9067fe` + 推送，CI 四道门禁全绿）。** 主线按路线图继续：
 
 1. **Phase 13.1 继续**：剩余 `.js/.jsx` 逐步类型化，建议顺序——
    `src/api.js`（可先加 JSDoc + `checkJs` 局部开启）→ `components.jsx` → 各页面。
@@ -305,4 +305,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Phase 13.1 TypeScript 渐进迁移首批（V1.0-64，待提交并推送后由 CI 复核）已完成：引入 typescript@^5.9.3 + tsconfig（allowJs/checkJs:false 增量策略），类型化 theme.ts 与三个 store（原 .js 删除、导入改无扩展名），新增 `npm run typecheck` 并接入 CI 门禁。验证：typecheck exit 0、npm test 65 passed、vite build 通过（77 modules）。文档已同步至真实状态。下一步：13.1 继续（api.js JSDoc → components.jsx → 页面）/ 内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — V1.0-64（Phase 13.1 TypeScript 渐进迁移首批）已提交 `c9067fe` 并推送 origin/master（`3fa546a..c9067fe`）；CI 四道门禁全绿（test / test-postgres / frontend-test（含新增 typecheck）/ docker-build），前端单测 65 passed、后端 968 不受影响。引入 typescript@^5.9.3 + tsconfig（allowJs/checkJs:false 增量策略），类型化 theme.ts 与三个 store（原 .js 删除、导入改无扩展名），新增 `npm run typecheck` 并接入 CI 门禁。文档已同步至真实状态。下一步：13.1 继续（api.js JSDoc → components.jsx → 页面）/ 内联样式收敛 / 13.3 配置台写入收口。
