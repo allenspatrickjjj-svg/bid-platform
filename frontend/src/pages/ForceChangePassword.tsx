@@ -1,9 +1,17 @@
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { api } from '../api.js'
+import type { AuthUser } from '../api'
 
 // 首登 / 被管理员重置密码后的强制改密界面：全屏遮罩、不可关闭、不能进入业务界面。
 // 仅允许两个动作：完成改密（进入系统）或退出登录。
-export default function ForceChangePassword({ user, onChanged, onLogout }) {
+interface ForceChangePasswordProps {
+  user: AuthUser | null
+  onChanged?: (user: AuthUser) => void
+  onLogout?: () => void | Promise<void>
+}
+
+export default function ForceChangePassword({ user, onChanged, onLogout }: ForceChangePasswordProps) {
   const [currentPassword, setCurrent] = useState('')
   const [newPassword, setNew] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -12,7 +20,7 @@ export default function ForceChangePassword({ user, onChanged, onLogout }) {
 
   const displayName = user?.name || user?.username || ''
 
-  const submit = async (e) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setError('')
     if (!currentPassword) return setError('请输入原密码')
@@ -25,8 +33,8 @@ export default function ForceChangePassword({ user, onChanged, onLogout }) {
       const r = await api.changePassword(currentPassword, newPassword)
       // 成功后后端已轮换 token（api 层写入新 token），回主界面
       onChanged?.(r.user)
-    } catch (err) {
-      setError(err.message || '修改失败')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '修改失败')
     } finally {
       setLoading(false)
     }

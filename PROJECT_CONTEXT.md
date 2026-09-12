@@ -15,6 +15,8 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-12 V1.0-67：Phase 13.1 首个页面 TSX 小组。`LoginPage.jsx` / `ForceChangePassword.jsx` 分别迁移为 `.tsx`，接入 `AuthUser` API 契约，补齐 props、表单事件和 `unknown` 异常收窄；`App.jsx` 改用无扩展名导入。Vitest include 扩展到 TS/TSX，新增两项 SSR 契约测试，认证/会话过期/强制改密运行时语义及 UI 不变。typecheck、68 tests、77-module build 通过。
+
 > 2026-09-12 V1.0-66：Phase 13.1 公共组件 contract typing（commit `3866101`）。保留 406 行 `components.jsx` 运行时，新增 `components.d.ts`，以 React 18 类型为 24/24 个公共导出建立 props、hook tuple、表单与回调契约；引入匹配 React 18 的 `@types/react` / `@types/react-dom`。设计系统扫描扩展到 TS/TSX，并新增运行时导出与声明导出一一对应守卫。typecheck 通过，前端 66 tests、77-module build 与 GitHub Actions 四道门禁全绿；无 UI/HTTP/后端行为变化。
 
 > 2026-09-12 V1.0-65：Phase 13.1 API contract typing（commit `b88b04f`）。保留 `frontend/src/api.js` 的运行时实现，新增相邻 `api.d.ts`，为现有 98 个 API 方法建立一一对应的编译期契约；认证、AI 指标、告警和平台配置响应提供窄接口，其余渐进迁移面使用 `unknown`/`Record<string, unknown>`，不使用 `any`。`authStore.ts` 已直接消费 `AuthUser` 与 `api.me()` 的返回类型，移除手工断言。前端安全扫描扩展到 `.ts/.tsx`，防止渐进迁移后新源码逃逸密钥/硬编码地址门禁。运行时 HTTP 行为、后端及架构边界均未改变；GitHub Actions 四道门禁全绿。详见 [V1.0-65-api-contract-typing](docs/V1.0-65-api-contract-typing.md)。

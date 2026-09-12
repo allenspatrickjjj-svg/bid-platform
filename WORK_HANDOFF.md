@@ -19,7 +19,7 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C page-group migration
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C authentication pages（V1.0-67）
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -81,8 +81,8 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 **V1.0-65 Batch A 已提交 `b88b04f`、推送且 CI 四道门禁全绿。** 主线按小批次继续：
 
-1. **当前批次**：页面按认证/入口小组开始 TSX 迁移，不一次迁移 30+ 页面。
-2. **约束**：每次只迁移一个小组，保持视觉、HTTP 与认证行为不变。
+1. **当前批次**：提交登录/强制改密 TSX 小组并确认 CI。
+2. **下一批**：重新审计最小页面功能组；每次只迁移一个小组，保持视觉、HTTP 与认证行为不变。
 3. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续按页抽离。
 4. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
 5. 回归基线：后端 968 passed；前端 65 passed。

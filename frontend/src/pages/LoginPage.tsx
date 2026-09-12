@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 
@@ -8,7 +9,11 @@ const DEMO_ACCOUNTS = [
   { username: 'member',  name: '李娜',      role: 'member',  pwd: '123456' },
 ]
 
-export default function LoginPage({ onLoggedIn }) {
+interface LoginPageProps {
+  onLoggedIn?: () => void | Promise<void>
+}
+
+export default function LoginPage({ onLoggedIn }: LoginPageProps) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -23,7 +28,7 @@ export default function LoginPage({ onLoggedIn }) {
   })
   const navigate = useNavigate()
 
-  const handleLogin = async (u, p) => {
+  const handleLogin = async (u?: string, p?: string) => {
     const uname = u || username
     const pwd = p || password
     if (!uname.trim() || !pwd.trim()) { setError('请输入用户名和密码'); return }
@@ -36,19 +41,19 @@ export default function LoginPage({ onLoggedIn }) {
         onLoggedIn?.()
         navigate('/')
       }
-    } catch (e) {
-      setError(e.message || '登录失败')
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : '登录失败')
     } finally {
       setLoading(false)
     }
   }
 
-  const fillDemo = (u) => {
+  const fillDemo = (u: (typeof DEMO_ACCOUNTS)[number]) => {
     setUsername(u.username)
     setPassword(u.pwd)
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     handleLogin()
   }
