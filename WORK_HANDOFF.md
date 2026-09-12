@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c4a0e9c`（V1.0-72 Phase 13.1 Batch C 第五小组：四页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: V1.0-73 已提交（Phase 13.1 Batch C 第六小组：InquiryCenter/CostCenter/SchemeCenter 三页迁移 TSX + CitationText.d.ts 契约，待推送）
+- Baseline HEAD: `32a0b3a`（V1.0-73 Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText.d.ts 契约，已推送，CI 四道门禁全绿）
+- Working tree: clean（V1.0-73 已推送 origin/master，CI 四道门禁全绿）
 
 ## Current Work
 
@@ -79,8 +79,9 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约）已提交、待推送；本地
-`tsc --noEmit` exit 0（抓出并修复 1 处：SchemeCenter `citations?: unknown` → `CitationItem[]`）。**
+**V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约）已收口**：commit `32a0b3a`
+已推送 origin/master，CI 四道门禁全绿（run `34725503300` 三 job + docker-build `34725503320`）；
+本地 `tsc --noEmit` exit 0（抓出并修复 1 处：SchemeCenter `citations?: unknown` → `CitationItem[]`）。
 
 主线按小批次继续：
 
@@ -296,6 +297,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-73，commit `32a0b3a`，推送 `722d0d2..32a0b3a`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34725503300`）；
+  `docker-build` success（run `34725503320`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处）。
 - **CI 四道门禁全绿（V1.0-72，commit `c4a0e9c`，推送 `c243f92..c4a0e9c`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34704469614`）；
   `docker-build` success（run `34704469744`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处）。
@@ -403,6 +407,8 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-12 +08:00 — V1.0-73（Phase 13.1 Batch C 第六小组：InquiryCenter/CostCenter/SchemeCenter 三页迁移 TSX + CitationText.d.ts 契约）已推送 `722d0d2..32a0b3a`，**CI 四道门禁全绿**（CI run `34725503300` 三 job + docker-build run `34725503320`）。首提交 `722d0d2` 因 D: 挂载闪断致 App.jsx 残留 SchemeCenter/CostCenter `.jsx` 导入、docker-build 失败，已以 node 直写 + `git show :file` 校验 staged blob 修复（commit `32a0b3a`）。至此已迁移 **21 页**，剩余 **10 页**（Users/TenderCenter + 8 复杂页）；写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — V1.0-72（Phase 13.1 Batch C 第五小组：四页迁移 TSX）已推送 `c243f92..c4a0e9c`，
 **CI 四道门禁全绿**（CI run `34704469614` 三 job + docker-build run `34704469744`）。
