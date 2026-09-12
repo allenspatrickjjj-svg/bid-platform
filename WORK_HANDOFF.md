@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `83e3c3b`（V1.0-71 Phase 13.1 Batch C 第四小组：四页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: CLEAN（checkpoint 文档提交除外）
+- Baseline HEAD: `c243f92`（V1.0-71 四页迁移 TSX + CI checkpoint，已推送，CI 四道门禁全绿）
+- Working tree: V1.0-72 已提交（Phase 13.1 Batch C 第五小组：4 页迁移 TSX，待推送）
 
 ## Current Work
 
@@ -84,10 +84,9 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 主线按小批次继续：
 
-1. **下一批（V1.0-72，待做）**：继续按小组迁移剩余中等页面（`Home`(125) / `ProjectCenter`(135) /
-   `SourcingCenter`(135) / `RetrospectiveCenter`(136) / `InquiryCenter`(146) / `CostCenter`(180) /
-   `SchemeCenter`(189) / `Users`(195)）→ 复杂页（Workspace 类、TenderCenter、WorkflowDesigner、
-   Observability、PlatformConsole、ProjectDashboard、BidDocAnalysis）单独成批。
+1. **下一批（V1.0-73，待做）**：继续迁移剩余中等页面（`InquiryCenter`(146) / `CostCenter`(180) /
+   `SchemeCenter`(189) / `Users`(195) / `TenderCenter`(220)）→ 复杂页（Workspace 类、
+   WorkflowDesigner、Observability、PlatformConsole、ProjectDashboard、BidDocAnalysis）单独成批。
 2. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 3. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -97,7 +96,19 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
-- **V1.0-71（Phase 13.1 Batch C 第四小组：四页迁移 TSX，本次提交）**：
+- **V1.0-72（Phase 13.1 Batch C 第五小组：四页迁移 TSX，本次提交）**：
+  `Home`(125) / `ProjectCenter`(135) / `SourcingCenter`(135) / `RetrospectiveCenter`(136) 由 `.jsx`
+  迁移为 `.tsx`，`App.jsx` 四处导入去扩展名；沿用既有约定，视觉/HTTP/认证行为零改动。
+  类型化要点：`HomeData`（kpis/projects/risks/suggestions/stats/recent 六段视图模型）+ `MiniChart`
+  的 `StatPoint[]`；`ProjectCenter` 因 `useProjects` 契约只声明 id/name，本页显式定义 `ProjectRow`
+  视图模型并 `as unknown as`（**不扩张共享契约 Project**）；`counts` 标注 `Record<string, number>`
+  以支持中文键索引；`SourcingCenter` 的 `Editing { product, spec? }` 表达「新增/编辑指标」；
+  `RetrospectiveCenter` 把 `runFlywheel`/`depositKnowledge` 返回就地收窄为 `FlywheelResult`/
+  `DepositResult`。**tsc 抓出 1 处并修复**：`Home` 的 `setQ` 从未使用（原 JSX 未接搜索框，
+  q 恒空串）→ 只取 `const [q] = useState('')` 并注释说明。本地 typecheck exit 0。
+  **流程改进**：本批弃用 `git rm`（几乎必触发 SIGTERM 半套用 + 误删无关文件），
+  改用 **node `fs.unlinkSync` 删文件 + `git add <path>` 记录删除**，全程零附带损伤。
+- **V1.0-71（Phase 13.1 Batch C 第四小组：四页迁移 TSX，已提交 `83e3c3b` + 推送，CI 四道门禁全绿）**：
   `AITaskCenter`(117) / `ScoreCenter`(122) / `EnterpriseCenter`(120) / `StrategyCenter`(121) 由 `.jsx`
   迁移为 `.tsx`，`App.jsx` 四处导入去扩展名；沿用 V1.0-70 约定，视觉/HTTP/认证行为零改动。
   类型化要点：`Job`/`JobResult`/`Review`（AI 确收，`humanReviewJob` 返回就地收窄为

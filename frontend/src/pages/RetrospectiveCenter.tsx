@@ -1,8 +1,39 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Panel, Tag, StatCard, notify, EmptyBlock, LoadingBlock } from '../components'
+import { api, type Id } from '../api'
 
 const TENANT = 1
+
+interface Tender {
+  id: Id
+  title: string
+  tenderer?: string | null
+  status: string
+}
+
+interface KnowledgeBase {
+  id: Id
+  code?: string | null
+  document_count?: number
+  retrospective_count?: number
+}
+
+interface KbDocument {
+  id: Id
+  title: string
+  source?: string | null
+  created_at?: string | null
+}
+
+interface FlywheelResult {
+  review_id?: Id | null
+  simulation_id?: Id | null
+}
+
+interface DepositResult {
+  deposited?: boolean
+  knowledge_document_ids?: Id[]
+}
 
 /**
  * V1.0-23/24 飞轮复盘 → 知识回流页（闭环末段）。
@@ -12,50 +43,54 @@ const TENANT = 1
  * 飞轮 run() 本身绝不沉淀。
  */
 export default function RetrospectiveCenter() {
-  const [tenders, setTenders] = useState([])
-  const [bases, setBases] = useState([])
-  const [docs, setDocs] = useState([])
-  const [selectedKb, setSelectedKb] = useState(null)
-  const [busy, setBusy] = useState(null)
+  const [tenders, setTenders] = useState<Tender[]>([])
+  const [bases, setBases] = useState<KnowledgeBase[]>([])
+  const [docs, setDocs] = useState<KbDocument[]>([])
+  const [, setSelectedKb] = useState<Id | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   const load = async () => {
     setLoading(true)
     try {
       const [ts, bs] = await Promise.all([
-        api.listTenders(TENANT),
-        api.listKnowledgeBases(TENANT),
+        api.listTenders(TENANT) as unknown as Promise<Tender[]>,
+        api.listKnowledgeBases(TENANT) as unknown as Promise<KnowledgeBase[]>,
       ])
       setTenders(ts)
       setBases(bs)
       const exp = bs.find((b) => b.code === 'bid-experience')
       if (exp) {
         setSelectedKb(exp.id)
-        setDocs(await api.listKbDocuments(exp.id, TENANT))
+        setDocs((await api.listKbDocuments(exp.id, TENANT)) as unknown as KbDocument[])
       }
     } finally {
       setLoading(false)
     }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
-  const runFlywheel = async (t) => {
+  const runFlywheel = async (t: Tender) => {
     setBusy(`run-${t.id}`)
     try {
-      const r = await api.runFlywheel(TENANT, t.id)
+      const r = (await api.runFlywheel(TENANT, t.id)) as unknown as FlywheelResult
       notify(`飞轮编排完成：评审${r.review_id ? '#' + r.review_id : '（无方案）'} · 模拟${r.simulation_id ? '#' + r.simulation_id : '（无方案）'} · 未沉淀知识（待人工确认）`, 'ok')
-    } catch (e) { notify(e.message || '飞轮编排失败', 'err') } finally { setBusy(null) }
+    } catch (e: unknown) {
+      notify((e instanceof Error ? e.message : '') || '飞轮编排失败', 'err')
+    } finally { setBusy(null) }
   }
 
-  const deposit = async (t) => {
+  const deposit = async (t: Tender) => {
     if (!window.confirm(`确认对「${t.title}」执行人工 Accept 后复盘沉淀？\n\n该动作表示结果已通过人工审核，复盘经验将写入企业投标经验库。`)) return
     setBusy(`dep-${t.id}`)
     try {
-      const r = await api.depositKnowledge(TENANT, t.id)
-      if (r.deposited) notify(`复盘已沉淀到投标经验库（文档 #${r.knowledge_document_ids.join(',')}）`, 'ok')
+      const r = (await api.depositKnowledge(TENANT, t.id)) as unknown as DepositResult
+      if (r.deposited) notify(`复盘已沉淀到投标经验库（文档 #${(r.knowledge_document_ids || []).join(',')}）`, 'ok')
       else notify('未产生沉淀文档', 'err')
       await load()
-    } catch (e) { notify(e.message || '沉淀失败', 'err') } finally { setBusy(null) }
+    } catch (e: unknown) {
+      notify((e instanceof Error ? e.message : '') || '沉淀失败', 'err')
+    } finally { setBusy(null) }
   }
 
   const expKb = bases.find((b) => b.code === 'bid-experience')
@@ -90,11 +125,11 @@ export default function RetrospectiveCenter() {
                     <td><Tag tone={t.status === 'active' ? 'green' : 'gray'}>{t.status}</Tag></td>
                     <td>
                       <span className="btn sm" style={{ marginRight: 6 }}
-                        onClick={() => runFlywheel(t)}>
+                        onClick={() => void runFlywheel(t)}>
                         {busy === `run-${t.id}` ? '编排中…' : '▶ 飞轮编排'}
                       </span>
                       <span className="btn sm primary"
-                        onClick={() => deposit(t)}>
+                        onClick={() => void deposit(t)}>
                         {busy === `dep-${t.id}` ? '沉淀中…' : '✓ 人工确认并沉淀'}
                       </span>
                     </td>

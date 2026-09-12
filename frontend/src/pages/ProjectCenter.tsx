@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api.js'
-import { PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete, StatGrid, EmptyRow } from '../components.jsx'
+import { api, type Id, type UnknownRecord } from '../api'
+import {
+  PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete,
+  StatGrid, EmptyRow, type FormField,
+} from '../components'
 
-const stageTag = { '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue', '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber', '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray' }
-const riskTag = { '高': 'red', '中': 'amber', '低': 'green' }
-const statusTag = { '中标': 'green', '未中标': 'red', '进行中': 'blue', '已暂停': 'gray' }
+const stageTag: Record<string, string> = {
+  '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue',
+  '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber',
+  '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray',
+}
+const riskTag: Record<string, string> = { '高': 'red', '中': 'amber', '低': 'green' }
+const statusTag: Record<string, string> = { '中标': 'green', '未中标': 'red', '进行中': 'blue', '已暂停': 'gray' }
 
 const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
 const STATUSES = ['进行中', '中标', '未中标', '已暂停']
 
-const FIELDS = [
+const FIELDS: FormField[] = [
   { key: 'name', label: '项目名称', required: true, placeholder: '如：某市智慧城市政务云平台建设项目' },
   { key: 'project_code', label: '项目编号', half: true },
   { key: 'tenderer', label: '招标单位', half: true },
@@ -26,30 +33,44 @@ const FIELDS = [
   { key: 'description', label: '建设内容概况', type: 'textarea', rows: 3, placeholder: '简述本次建设内容，用于跨项目检索与 AI 方案生成' },
 ]
 
+// useProjects 的契约只声明 id/name，本页需读更多字段 → 显式视图模型（extends UnknownRecord 便于作 FormModal initial）
+interface ProjectRow extends UnknownRecord {
+  id: Id
+  name: string
+  tenderer: string
+  agency?: string | null
+  owner: string
+  stage: string
+  status: string
+  deadline?: string | null
+  completion: number
+  risk_level: string
+}
+
 export default function ProjectCenter() {
   const [rk, bump] = useReload()
-  const projects = useProjects(rk)
+  const projects = useProjects(rk) as unknown as ProjectRow[]
   const navigate = useNavigate()
   const [status, setStatus] = useState('全部')
   const [q, setQ] = useState('')
-  const [editing, setEditing] = useState(null)   // null | 'new' | project对象
+  const [editing, setEditing] = useState<ProjectRow | 'new' | null>(null)   // null | 'new' | project对象
 
   const filtered = projects.filter((p) =>
     (status === '全部' || p.status === status) &&
     (p.name + p.tenderer + p.owner + p.stage).includes(q))
 
-  const counts = {
+  const counts: Record<string, number> = {
     全部: projects.length,
     进行中: projects.filter((p) => p.status === '进行中').length,
     中标: projects.filter((p) => p.status === '中标').length,
     未中标: projects.filter((p) => p.status === '未中标').length,
   }
 
-  const save = async (form) => {
+  const save = async (form: UnknownRecord) => {
     if (editing === 'new') {
       await api.create('project', form)
       notify('项目已创建')
-    } else {
+    } else if (editing) {
       await api.update('project', editing.id, form)
       notify('项目已更新')
     }
@@ -57,7 +78,7 @@ export default function ProjectCenter() {
     bump()
   }
 
-  const del = async (p) => {
+  const del = async (p: ProjectRow) => {
     if (!confirmDelete(p.name)) return
     await api.remove('project', p.id)
     notify('项目已删除')
@@ -107,7 +128,7 @@ export default function ProjectCenter() {
                   <td>
                     <div className="row-ops">
                       <span className="op" onClick={() => setEditing(p)}>编辑</span>
-                      <span className="op danger" onClick={() => del(p)}>删除</span>
+                      <span className="op danger" onClick={() => void del(p)}>删除</span>
                     </div>
                   </td>
                 </tr>

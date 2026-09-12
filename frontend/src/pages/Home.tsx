@@ -1,17 +1,57 @@
 import { useEffect, useState } from 'react'
-import { StatGrid, LoadingBlock } from '../components.jsx'
+import { StatGrid, LoadingBlock } from '../components'
 
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api.js'
+import { api, type Id } from '../api'
 
-const stageTag = { '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue', '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber', '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray' }
-const riskTag = { '高': 'red', '中': 'amber', '低': 'green' }
+const stageTag: Record<string, string> = {
+  '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue',
+  '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber',
+  '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray',
+}
+const riskTag: Record<string, string> = { '高': 'red', '中': 'amber', '低': 'green' }
 
-function MiniChart({ stats }) {
+interface Kpis {
+  active_count: number
+  due_7d: number
+  tasks_open: number
+  risk_count: number
+  month_bids: number
+  won_amount: number
+  win_rate: number
+}
+
+interface HomeProject {
+  id: Id
+  name: string
+  tenderer: string
+  deadline: string
+  stage: string
+  completion: number
+  score?: number | string | null
+  risk: string
+  owner: string
+}
+
+interface RiskItem { level: string; name: string; desc: string; days: number }
+interface Suggestion { level: string; title: string; desc: string; action: string }
+interface StatPoint { month: string; bids: number; wins: number }
+interface RecentItem { icon: string; name: string; time: string }
+
+interface HomeData {
+  kpis: Kpis
+  projects: HomeProject[]
+  risks: RiskItem[]
+  suggestions: Suggestion[]
+  stats: StatPoint[]
+  recent: RecentItem[]
+}
+
+function MiniChart({ stats }: { stats: StatPoint[] }) {
   const w = 320, h = 120, pad = 26, gap = 26
   const max = Math.max(1, ...stats.map((s) => s.bids))
   const bw = (w - pad * 2 - gap * (stats.length - 1)) / stats.length
-  const ys = (v) => h - pad - (v / max) * (h - pad * 2)
+  const ys = (v: number) => h - pad - (v / max) * (h - pad * 2)
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="120">
       {stats.map((d, i) => {
@@ -30,12 +70,15 @@ function MiniChart({ stats }) {
 }
 
 export default function Home() {
-  const [data, setData] = useState(null)
-  const [q, setQ] = useState('')
+  const [data, setData] = useState<HomeData | null>(null)
+  // 原 JSX 亦未接入搜索框：q 恒为空串，仅保留过滤语义，故不取 setter
+  const [q] = useState('')
   const navigate = useNavigate()
 
   useEffect(() => {
-    api.getHome().then(setData).catch((e) => console.error(e))
+    api.getHome()
+      .then((d) => setData(d as unknown as HomeData))
+      .catch((e) => console.error(e))
   }, [])
 
   if (!data) return <LoadingBlock />
