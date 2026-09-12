@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Routes, Route } from 'react-router-dom'
 import Home from './pages/Home.jsx'
 import ProjectDashboard from './pages/ProjectDashboard.jsx'
@@ -34,6 +34,7 @@ import WorkflowDesigner from './pages/WorkflowDesigner.jsx'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
+import { useAuthStore } from './store/authStore.js'
 
 const MODULES = [
   { group: '作战驾驶舱', items: [
@@ -131,42 +132,11 @@ function Sidebar({ user, onLogout }) {
 
 export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
-  const [authState, setAuthState] = useState('loading') // loading | login | force-change | ready
-  const [user, setUser] = useState(null)
+  // Phase 13.2：认证态集中到 authStore（authState / user / validate / logout / onPasswordChanged）
+  const { authState, user, validate, logout, onPasswordChanged } = useAuthStore()
 
-  // 校验登录态（挂载时 + 登录成功后复用）
-  const validateAuth = useCallback(() => {
-    if (!api.isLoggedIn()) {
-      setAuthState('login')
-      return
-    }
-    api.me().then((u) => {
-      setUser(u)
-      // 首登 / 被重置需改密：进入全屏强制改密界面，不渲染业务界面
-      setAuthState(u.must_change_password ? 'force-change' : 'ready')
-    }).catch(() => {
-      setAuthState('login')
-    })
-  }, [])
-
-  // 启动时验证登录态
-  useEffect(() => { validateAuth() }, [validateAuth])
-
-  // 登录页成功写入 token 后，重新校验以切换到主界面
-  // （否则 authState 停留在 'login'，需手动刷新才能进入系统）
-  const handleLoggedIn = useCallback(() => { validateAuth() }, [validateAuth])
-
-  // 强制改密成功：后端返回更新后的用户与新 token，直接进入系统
-  const handlePasswordChanged = useCallback((updatedUser) => {
-    setUser(updatedUser || null)
-    setAuthState('ready')
-  }, [])
-
-  const handleLogout = useCallback(async () => {
-    await api.logout().catch(() => {})
-    setUser(null)
-    setAuthState('login')
-  }, [])
+  // 启动时验证登录态（authStore.validate 为稳定引用，依赖其变化即可）
+  useEffect(() => { validate() }, [validate])
 
   // 未就绪 → 登录页 / 强制改密页
   if (authState !== 'ready') {
@@ -178,14 +148,14 @@ export default function App() {
       )
     }
     if (authState === 'force-change') {
-      return <ForceChangePassword user={user} onChanged={handlePasswordChanged} onLogout={handleLogout} />
+      return <ForceChangePassword user={user} onChanged={onPasswordChanged} onLogout={logout} />
     }
-    return <LoginPage onLoggedIn={handleLoggedIn} />
+    return <LoginPage onLoggedIn={validate} />
   }
 
   return (
     <div className="app">
-      <Sidebar user={user} onLogout={handleLogout} />
+      <Sidebar user={user} onLogout={logout} />
       <div className="main">
         <header className="topbar">
           <div className="crumb">投标作战一张图</div>

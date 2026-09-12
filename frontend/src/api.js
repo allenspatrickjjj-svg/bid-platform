@@ -1,6 +1,11 @@
 // 统一 API 封装：前后端同源时用相对路径；开发时经 Vite 代理转发。
 const BASE = ''
 
+// Phase 13.2：租户统一来源。默认 tenantId 从 tenantStore 读取（当前单租户=1），
+// 调用方显式传值不受影响；避免「1」在百余处重复且漂移。
+import { useTenantStore } from './store/tenantStore.js'
+const defaultTenant = () => useTenantStore.getState().currentTenantId
+
 function getToken() {
   return localStorage.getItem('token')
 }
@@ -120,68 +125,68 @@ export const api = {
   // ---- 投标作战新域（V1.0-07 bidops REST：企业 / 作战项目 / 招标）----
   // 新多租户域（enterprise/tender/...）归属默认租户 1；服务端仍强制租户隔离，
   // 跨租户 / 未授权访问一律 404。tenantId 由前端显式传入以便后续多租户切换。
-  listEnterprises: (tenantId = 1) => request(`/api/tenants/${tenantId}/enterprises`),
+  listEnterprises: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/enterprises`),
   createEnterprise: (tenantId, data) => request(`/api/tenants/${tenantId}/enterprises`, body(data)),
   getEnterprise: (id) => request(`/api/enterprises/${id}`),
 
-  listBidProjects: (tenantId = 1, enterpriseId = null) =>
+  listBidProjects: (tenantId = defaultTenant(), enterpriseId = null) =>
     request(`/api/tenants/${tenantId}/projects${enterpriseId ? `?enterprise_id=${enterpriseId}` : ''}`),
   createBidProject: (tenantId, data) => request(`/api/tenants/${tenantId}/projects`, body(data)),
   getBidProject: (id) => request(`/api/projects/${id}`),
 
-  listTenders: (tenantId = 1) => request(`/api/tenants/${tenantId}/tenders`),
+  listTenders: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/tenders`),
   createTender: (tenantId, data) => request(`/api/tenants/${tenantId}/tenders`, body(data)),
   getTender: (id) => request(`/api/tenders/${id}`),
-  listTenderSections: (id, tenantId = 1) => request(`/api/tenders/${id}/sections?tenant_id=${tenantId}`),
+  listTenderSections: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/sections?tenant_id=${tenantId}`),
   createTenderSection: (id, data) => request(`/api/tenders/${id}/sections`, body({ tenant_id: 1, ...data })),
-  listTenderRequirements: (id, tenantId = 1) => request(`/api/tenders/${id}/requirements?tenant_id=${tenantId}`),
+  listTenderRequirements: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/requirements?tenant_id=${tenantId}`),
   createTenderRequirement: (id, data) => request(`/api/tenders/${id}/requirements`, body({ tenant_id: 1, ...data })),
-  listTenderDocuments: (id, tenantId = 1) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
+  listTenderDocuments: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
   createTenderDocument: (id, data) => request(`/api/tenders/${id}/documents`, body({ tenant_id: 1, ...data })),
 
   // ---- 评分域（V1.0-09）----
-  listScoreCards: (tenantId = 1) => request(`/api/tenants/${tenantId}/score-cards`),
+  listScoreCards: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/score-cards`),
   createScoreCard: (tenantId, data) => request(`/api/tenants/${tenantId}/score-cards`, body(data)),
-  getScoreCard: (id, tenantId = 1) => request(`/api/score-cards/${id}?tenant_id=${tenantId}`),
-  listScoreItems: (cardId, tenantId = 1) => request(`/api/score-cards/${cardId}/items?tenant_id=${tenantId}`),
+  getScoreCard: (id, tenantId = defaultTenant()) => request(`/api/score-cards/${id}?tenant_id=${tenantId}`),
+  listScoreItems: (cardId, tenantId = defaultTenant()) => request(`/api/score-cards/${cardId}/items?tenant_id=${tenantId}`),
   createScoreItem: (cardId, data) => request(`/api/score-cards/${cardId}/items`, body({ tenant_id: 1, ...data })),
   updateScoreItem: (itemId, data) => request(`/api/score-items/${itemId}`, { method: 'PATCH', body: JSON.stringify({ tenant_id: 1, ...data }) }),
-  getWeighted: (cardId, tenantId = 1) => request(`/api/score-cards/${cardId}/weighted?tenant_id=${tenantId}`),
+  getWeighted: (cardId, tenantId = defaultTenant()) => request(`/api/score-cards/${cardId}/weighted?tenant_id=${tenantId}`),
 
   // ---- 策略域（V1.0-09）----
-  listStrategies: (tenantId = 1) => request(`/api/tenants/${tenantId}/strategies`),
+  listStrategies: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/strategies`),
   createStrategy: (tenantId, data) => request(`/api/tenants/${tenantId}/strategies`, body(data)),
-  getStrategy: (id, tenantId = 1) => request(`/api/strategies/${id}?tenant_id=${tenantId}`),
-  getStrategySwot: (id, tenantId = 1) => request(`/api/strategies/${id}/swot?tenant_id=${tenantId}`),
+  getStrategy: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}?tenant_id=${tenantId}`),
+  getStrategySwot: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}/swot?tenant_id=${tenantId}`),
   addOpportunity: (id, data) => request(`/api/strategies/${id}/opportunities`, body({ tenant_id: 1, ...data })),
   addRisk: (id, data) => request(`/api/strategies/${id}/risks`, body({ tenant_id: 1, ...data })),
   addStrength: (id, data) => request(`/api/strategies/${id}/strengths`, body({ tenant_id: 1, ...data })),
   addWeakness: (id, data) => request(`/api/strategies/${id}/weaknesses`, body({ tenant_id: 1, ...data })),
 
   // ---- 方案工作台 + AI 闭环（V1.0-10）----
-  listSolutions: (tenantId = 1) => request(`/api/tenants/${tenantId}/solutions`),
+  listSolutions: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/solutions`),
   createSolution: (tenantId, data) => request(`/api/tenants/${tenantId}/solutions`, body(data)),
-  getSolution: (id, tenantId = 1) => request(`/api/solutions/${id}?tenant_id=${tenantId}`),
-  listChapters: (id, tenantId = 1) => request(`/api/solutions/${id}/chapters?tenant_id=${tenantId}`),
+  getSolution: (id, tenantId = defaultTenant()) => request(`/api/solutions/${id}?tenant_id=${tenantId}`),
+  listChapters: (id, tenantId = defaultTenant()) => request(`/api/solutions/${id}/chapters?tenant_id=${tenantId}`),
   createChapter: (id, data) => request(`/api/solutions/${id}/chapters`, body({ tenant_id: 1, ...data })),
   createSection: (chapterId, data) => request(`/api/chapters/${chapterId}/sections`, body({ tenant_id: 1, ...data })),
   writeSectionContent: (solutionId, sectionId, data) =>
     request(`/api/solutions/${solutionId}/sections/${sectionId}/content`, body({ tenant_id: 1, ...data })),
-  listSolutionVersions: (id, tenantId = 1) => request(`/api/solutions/${id}/versions?tenant_id=${tenantId}`),
+  listSolutionVersions: (id, tenantId = defaultTenant()) => request(`/api/solutions/${id}/versions?tenant_id=${tenantId}`),
   runReview: (solutionId, data) => request(`/api/solutions/${solutionId}/review`, body({ tenant_id: 1, ...data })),
-  listReviews: (solutionId, tenantId = 1) => request(`/api/solutions/${solutionId}/reviews?tenant_id=${tenantId}`),
-  getReview: (id, tenantId = 1) => request(`/api/reviews/${id}?tenant_id=${tenantId}`),
+  listReviews: (solutionId, tenantId = defaultTenant()) => request(`/api/solutions/${solutionId}/reviews?tenant_id=${tenantId}`),
+  getReview: (id, tenantId = defaultTenant()) => request(`/api/reviews/${id}?tenant_id=${tenantId}`),
   runSimulate: (solutionId, data) => request(`/api/solutions/${solutionId}/simulate`, body({ tenant_id: 1, ...data })),
-  listSimulations: (solutionId, tenantId = 1) => request(`/api/solutions/${solutionId}/simulations?tenant_id=${tenantId}`),
-  getSimulation: (id, tenantId = 1) => request(`/api/simulations/${id}?tenant_id=${tenantId}`),
+  listSimulations: (solutionId, tenantId = defaultTenant()) => request(`/api/solutions/${solutionId}/simulations?tenant_id=${tenantId}`),
+  getSimulation: (id, tenantId = defaultTenant()) => request(`/api/simulations/${id}?tenant_id=${tenantId}`),
   processJob: (jobId) => request(`/api/jobs/${jobId}/process`, body({ tenant_id: 1 })),
   humanReviewJob: (jobId, decision, reviewedBy) =>
     request(`/api/jobs/${jobId}/review`, body({ tenant_id: 1, decision, reviewed_by: reviewedBy })),
-  listJobReviews: (jobId, tenantId = 1) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
-  listJobs: (tenantId = 1, status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
+  listJobReviews: (jobId, tenantId = defaultTenant()) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
+  listJobs: (tenantId = defaultTenant(), status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
 
   // Observability（V1.0-15）：AITrace / 聚合 / Audit
-  listTraces: (tenantId = 1, params = {}) => {
+  listTraces: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
       if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
@@ -189,7 +194,7 @@ export const api = {
     const qs = q.toString()
     return request(`/api/tenants/${tenantId}/traces${qs ? `?${qs}` : ''}`)
   },
-  traceSummary: (tenantId = 1, params = {}) => {
+  traceSummary: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
       if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
@@ -197,11 +202,11 @@ export const api = {
     const qs = q.toString()
     return request(`/api/tenants/${tenantId}/traces/summary${qs ? `?${qs}` : ''}`)
   },
-  getTrace: (traceId, tenantId = 1) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
+  getTrace: (traceId, tenantId = defaultTenant()) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
   // Phase 13.3 AI 平台配置台（V1.0-58，只读，admin）
   aiPlatformConfig: () => request('/api/platform/ai-config'),
   // Phase 11.3 告警（V1.0-57）：按窗口指标做阈值判定
-  aiAlerts: (tenantId = 1, params = {}) => {
+  aiAlerts: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
       if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
@@ -210,7 +215,7 @@ export const api = {
     return request(`/api/tenants/${tenantId}/ai/alerts${qs ? `?${qs}` : ''}`)
   },
   // Phase 11.2 指标采集（V1.0-55）：时间窗口 + 分桶序列 + p50/p95 + 错误率
-  aiMetrics: (tenantId = 1, params = {}) => {
+  aiMetrics: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
       if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
@@ -218,7 +223,7 @@ export const api = {
     const qs = q.toString()
     return request(`/api/tenants/${tenantId}/ai/metrics${qs ? `?${qs}` : ''}`)
   },
-  listAudits: (tenantId = 1, params = {}) => {
+  listAudits: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
       if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
@@ -233,8 +238,8 @@ export const api = {
   depositKnowledge: (tenantId, tenderId, extra = {}) =>
     request(`/api/tenants/${tenantId}/tenders/${tenderId}/deposit-knowledge`,
       body({ tenant_id: tenantId, confirmed: true, ...extra })),
-  listKnowledgeBases: (tenantId = 1) => request(`/api/tenants/${tenantId}/knowledge/bases`),
-  listKbDocuments: (kbId, tenantId = 1) =>
+  listKnowledgeBases: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/knowledge/bases`),
+  listKbDocuments: (kbId, tenantId = defaultTenant()) =>
     request(`/api/tenants/${tenantId}/knowledge/bases/${kbId}/documents`),
 
   // ---- 可视化流程编排（V1.0-46 / Phase 10.2）----

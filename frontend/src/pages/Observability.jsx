@@ -1,25 +1,11 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify } from '../components.jsx'
 import { api } from '../api.js'
-
-const TENANT = 1
+import { useObservabilityStore, OBS_WINDOWS as WINDOWS, OBS_SERIES_METRICS as SERIES_METRICS } from '../store/observabilityStore.js'
+import { useTenantStore } from '../store/tenantStore.js'
 
 const MODE_TONE = { real: 'green', simulated: 'gray', ai: 'green', simulated_fallback: 'amber' }
 const MODE_LABEL = { real: '真实 AI', simulated: '模拟', ai: '真实 AI', simulated_fallback: '降级模拟' }
-
-const EMPTY_FILTER = { agent: '', provider: '', model: '', execution_mode: '', success: '' }
-
-// Phase 11.2：时间窗口预设（分钟 → 分桶分钟）
-const WINDOWS = [
-  { label: '近 1 小时', window_minutes: 60, bucket_minutes: 5 },
-  { label: '近 6 小时', window_minutes: 360, bucket_minutes: 15 },
-  { label: '近 24 小时', window_minutes: 1440, bucket_minutes: 60 },
-  { label: '近 7 天', window_minutes: 10080, bucket_minutes: 360 },
-]
-const SERIES_METRICS = [
-  ['calls', '调用量'], ['failures', '失败数'],
-  ['cost', '成本'], ['avg_latency_ms', '平均延迟'],
-]
 
 /** 时间序列柱图（与 AnalyticsCenter 同风格，纯 SVG，无外部图表库）。 */
 function MetricsChart({ series, metric }) {
@@ -59,19 +45,20 @@ function MetricsChart({ series, metric }) {
 
 export default function Observability() {
   const [tab, setTab] = useState('traces') // traces | audits
-  const [filter, setFilter] = useState(EMPTY_FILTER)
   const [traces, setTraces] = useState(null)
   const [summary, setSummary] = useState(null)
   const [audits, setAudits] = useState(null)
   const [metrics, setMetrics] = useState(null)
   const [alerts, setAlerts] = useState(null)
-  const [windowIdx, setWindowIdx] = useState(2) // 默认近 24 小时
-  const [metric, setMetric] = useState('calls')
   const [reloadKey, setReload] = useState(0)
   const [selected, setSelected] = useState(null)
 
+  // Phase 13.2：过滤器 / 时间窗口 / 指标选择集中到 observabilityStore（Trace / 指标 / 告警三面板共享同一来源）
+  const { filter, windowIdx, metric, setFilter, resetFilter, setWindowIdx, setMetric } = useObservabilityStore()
+  const tenantId = useTenantStore((s) => s.currentTenantId)
+
   const reload = useCallback(() => setReload((k) => k + 1), [])
-  const setF = (k, v) => setFilter((f) => ({ ...f, [k]: v }))
+  const setF = (k, v) => setFilter(k, v)
 
   // 生效过滤（去掉空值）
   const activeFilter = Object.fromEntries(
@@ -80,10 +67,10 @@ export default function Observability() {
 
   useEffect(() => {
     let alive = true
-    api.listTraces(TENANT, activeFilter)
+    api.listTraces(tenantId, activeFilter)
       .then((d) => alive && setTraces(d))
       .catch((e) => { notify(e.message, 'err'); alive && setTraces([]) })
-    api.traceSummary(TENANT, activeFilter)
+    api.traceSummary(tenantId, activeFilter)
       .then((d) => alive && setSummary(d))
       .catch((e) => { notify(e.message, 'err'); alive && setSummary(null) })
     return () => { alive = false }
@@ -93,7 +80,7 @@ export default function Observability() {
   useEffect(() => {
     let alive = true
     const cfg = WINDOWS[windowIdx]
-    api.aiMetrics(TENANT, { ...activeFilter, ...cfg })
+    api.aiMetrics(tenantId, { ...activeFilter, ...cfg })
       .then((d) => alive && setMetrics(d))
       .catch((e) => { notify(e.message, 'err'); alive && setMetrics(null) })
     return () => { alive = false }
@@ -102,7 +89,7 @@ export default function Observability() {
   // Phase 11.3：窗口告警（与指标同窗口、同过滤条件）
   useEffect(() => {
     let alive = true
-    api.aiAlerts(TENANT, { ...activeFilter, window_minutes: WINDOWS[windowIdx].window_minutes })
+    api.aiAlerts(tenantId, { ...activeFilter, window_minutes: WINDOWS[windowIdx].window_minutes })
       .then((d) => alive && setAlerts(d))
       .catch((e) => { notify(e.message, 'err'); alive && setAlerts(null) })
     return () => { alive = false }
@@ -111,7 +98,7 @@ export default function Observability() {
   useEffect(() => {
     if (tab !== 'audits') return
     let alive = true
-    api.listAudits(TENANT)
+    api.listAudits(tenantId)
       .then((d) => alive && setAudits(d))
       .catch((e) => { notify(e.message, 'err'); alive && setAudits([]) })
     return () => { alive = false }
@@ -162,7 +149,7 @@ export default function Observability() {
             <option value="false">仅失败</option>
           </select>
           <button className="btn ghost" style={{ padding: '6px 14px' }}
-            onClick={() => { setFilter(EMPTY_FILTER); reload() }}>重置</button>
+            onClick={() => { resetFilter(); reload() }}>重置</button>
         </div>
       </Panel>
 
