@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `8b069d1`（V1.0-70 五页迁移 TSX + CI checkpoint，已推送，CI 四道门禁全绿）
-- Working tree: V1.0-71 已提交（Phase 13.1 Batch C 第四小组：4 页迁移 TSX，待推送）
+- Baseline HEAD: `83e3c3b`（V1.0-71 Phase 13.1 Batch C 第四小组：四页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: CLEAN（checkpoint 文档提交除外）
 
 ## Current Work
 
@@ -264,6 +264,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-71，commit `83e3c3b`，推送 `8b069d1..83e3c3b`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34703544031`）；
+  `docker-build` success（run `34703544022`）。本地 `tsc --noEmit` exit 0（迁移中抓出 5 处并修复）。
 - **CI 四道门禁全绿（V1.0-70，commit `c608172`，推送 `e72df71..c608172`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34701720361`）；
   `docker-build` success（run `34701720363`）。本地 `tsc --noEmit` exit 0（迁移中抓出 3 处并修复）。
@@ -366,8 +369,15 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已推送 `e72df71..c608172`，
-**CI 四道门禁全绿**（CI run `34701720361` 三 job + docker-build run `34701720363`）。
+2026-09-13 +08:00（续 V1.0-70）— V1.0-71（Phase 13.1 Batch C 第四小组：四页迁移 TSX）已推送
+`8b069d1..83e3c3b`，**CI 四道门禁全绿**（CI run `34703544031` 三 job + docker-build run `34703544022`）。
+`AITaskCenter`/`ScoreCenter`/`EnterpriseCenter`/`StrategyCenter` 迁移 TSX + `App.jsx` 导入收口；
+本地 `tsc --noEmit` exit 0（抓出并修复 5 处：未使用 `Panel` 导入、`?.length > 0` 无法收窄 ×4）。
+本批再次遭遇沙盒 D: 盘闪断 + SIGTERM 半套用（误删 `Users.jsx`/`WorkflowDesigner.jsx` 各 2 次），
+沿用 V1.0-70 确立的「写后立即 git add + node 清 index.lock + git checkout -- frontend/src 幂等恢复」
+三板斧收敛，最终 index 仅含 4 个 rename，无附带损伤（CI 全绿佐证）。
+下一步：V1.0-72 中等页迁移（Home/ProjectCenter/SourcingCenter/RetrospectiveCenter/InquiryCenter 等）
+→ 复杂页单独成批。写入锁：workbuddy / ACTIVE。
 `KnowledgeBase`/`SelectionCenter`/`ResultsCenter`/`AnalyticsCenter`/`BidProjectCenter` 迁移 TSX +
 `App.jsx` 导入收口 + `components.d.ts` 补 `full?: boolean`；本地 `tsc --noEmit` exit 0。
 环境备注：本会话沙盒出现 **D: 盘挂载间歇性闪断 + SIGTERM 半套用 git 操作 + 陈旧 index.lock**，
