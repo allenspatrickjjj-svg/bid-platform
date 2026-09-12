@@ -15,7 +15,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
 - Baseline HEAD: `acf89f4`（V1.0-59 Phase 10.4-F 前端收口，已推送）
-- Working tree: DIRTY（V1.0-60 前端单测体系待提交：`.github/workflows/ci.yml` / `frontend/package*.json` / `frontend/vitest.config.js` / `frontend/tests/*`；`node_modules/` 已被根 `.gitignore` 忽略不提交）
+- Working tree: CLEAN（V1.0-60 已提交 `29ab3f4` 并推送 origin/master；CI 四道门禁全绿）
 
 ## Current Work
 
@@ -25,7 +25,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
   - **Phase 13.3 完成（V1.0-58）**：AI 平台配置台（只读，密钥永不外泄红线）+ App 侧边栏污染 bug 修复。
   - **Phase 10.4-F 前端收口（V1.0-59）**：编排画布节点 `config` 编辑（NodeConfigEditor 可达）。
-  - **Phase 13.5 前端单测体系（V1.0-60，待提交/验证中）**：引入 vitest@^2.1.9，新增三套测试——
+  - **Phase 13.5 前端单测体系（V1.0-60，已提交 29ab3f4 + 推送，CI 四道门禁全绿）**：引入 vitest@^2.1.9，新增三套测试——
     ① `tests/api.test.js`（11 项：api.js 查询串拼装 / 认证头 / 401 与错误语义）；
     ② `tests/components.test.jsx`（9 项：Tag/Bar/Panel/PageTitle/StatCard 渲染）；
     ③ `tests/security-scan.test.js`（8 项：前端源码静态扫描——明文密钥、硬编码令牌、
@@ -34,7 +34,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     以及 CI 新增第四道门禁 `frontend-test`（ubuntu + Node 22 + `npm ci` + `npm test`）。
   → 本地 `npm test` 全绿：**28 passed（3 文件）**，复跑稳定。
 - Base HEAD: `acf89f4`（V1.0-59，Phase 10.4-F 前端收口）
-- Last Successful Action: V1.0-60 前端三套单测本地全绿（28/28）；CI `frontend-test` 门禁已加。
+- Last Successful Action: V1.0-60 已推送 origin/master（`acf89f4..29ab3f4`）；CI 四道门禁（test / test-postgres / frontend-test / docker-build）全绿——前端 28 passed、后端 968 回归不受影响。
 
 ## Next Exact Step
 
@@ -152,7 +152,7 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   `agent.invoke_tool` 走结构化表单（Agent ID / 工具名 / 入参 JSON），
   其余动作走通用 config JSON 文本域；**非法 JSON 不落库**并即时提示；
   画布卡片有参数时显示 `⚙参数`。至此 V1.0-54 的工具调用能力在 UI 上可达。
-- **V1.0-60（Phase 13.5 前端单测体系，待提交/验证中）**：
+- **V1.0-60（Phase 13.5 前端单测体系，已提交 29ab3f4 + 推送，CI 四道门禁全绿）**：
   - 引入 `vitest@^2.1.9`（devDependency，`package.json` 增 `test: vitest run`；
     `npm install` 经直连 registry 安装 30 包，生成 `package-lock.json` 供 CI `npm ci`）。
   - 新增三套测试（共 28 项，本地 `npm test` 全绿、复跑稳定）：
@@ -171,6 +171,11 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-60，commit `29ab3f4`，推送 origin/master）**：
+  - `test` = success（后端 968 回归路径）；`test-postgres` = success；
+  - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
+  - `docker-build` = success（独立 workflow）。
+  - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
 - 前端单测（V1.0-60，Phase 13.5，vitest 2.1.9）：**28 passed（3 文件，复跑稳定）**
   - `tests/api.test.js` 11 项（查询串拼装 / 认证头 / 401 与错误语义）
   - `tests/components.test.jsx` 9 项（Tag/Bar/Panel/PageTitle/StatCard 渲染契约）
@@ -228,4 +233,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-60（Phase 13.5 前端单测体系）本地 `npm test` 全绿（28/28）；文档已同步至真实状态，待提交并推送后由 CI 复核 `frontend-test` 门禁。下一步：Phase 13.2 状态管理 / Phase 13.4 等按路线图推进。
+2026-09-12 +08:00 — V1.0-60（Phase 13.5 前端单测体系）已提交 `29ab3f4` 并推送 origin/master；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端 28 passed、后端 968 不受影响。文档已同步至真实状态。下一步：Phase 13.2 状态管理 / Phase 13.4 等按路线图推进。
