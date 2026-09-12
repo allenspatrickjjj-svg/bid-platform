@@ -79,5 +79,27 @@ jobs:
         working-directory: backend
         run: python pg_smoke.py
 
+  # V1.0-60 — 前端单测门禁（Phase 13.5）：vitest 覆盖 api 契约 / 展示组件 /
+  # 源码静态扫描（明文密钥、硬编码令牌、绝对本机地址）。
+  frontend-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Unit tests (vitest)
+        working-directory: frontend
+        run: npm test
+
   # 镜像构建 + 容器启动冒烟（/api/health=200）已拆到独立 workflow：
   # .github/workflows/docker-build.yml（单一入口，避免重复触发）。

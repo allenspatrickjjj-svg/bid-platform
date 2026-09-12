@@ -14,31 +14,37 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `efcb5d9`（V1.0-52 绑定签发 + 审计已提交）
-- Working tree: CLEAN（V1.0-52 提交后）
+- Baseline HEAD: `acf89f4`（V1.0-59 Phase 10.4-F 前端收口，已推送）
+- Working tree: DIRTY（V1.0-60 前端单测体系待提交：`.github/workflows/ci.yml` / `frontend/package*.json` / `frontend/vitest.config.js` / `frontend/tests/*`；`node_modules/` 已被根 `.gitignore` 忽略不提交）
 
 ## Current Work
 
-- Task: Phase 10.4 — Identity / Agent linkage
-- Sub-stage: **10.4-C COMPLETE**；**10.4-D 第一步（解析器）COMPLETE**；
-  **10.4-D 收尾（绑定签发 + 生命周期审计）COMPLETE（V1.0-52）**；
-  **10.4-E 地基 COMPLETE（V1.0-53）**；**10.4-F 节点调用 Agent 工具 COMPLETE（V1.0-54）**
-  → **Phase 10 全部完成**
-- Base HEAD: `84450f7`（承接时 Codex 的 dirty tree 已并入 `d3e8ecd`）
-- Last Successful Action: V1.0-54 工作流节点以 TenantUser 主体调用 Agent 工具
-  （`agent.invoke_tool` + `AgentToolBridge`），Phase 10 收口
+- Task: Phase 13.5 — 前端单测体系（vitest）
+- Sub-stage:
+  - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
+  - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
+  - **Phase 13.3 完成（V1.0-58）**：AI 平台配置台（只读，密钥永不外泄红线）+ App 侧边栏污染 bug 修复。
+  - **Phase 10.4-F 前端收口（V1.0-59）**：编排画布节点 `config` 编辑（NodeConfigEditor 可达）。
+  - **Phase 13.5 前端单测体系（V1.0-60，待提交/验证中）**：引入 vitest@^2.1.9，新增三套测试——
+    ① `tests/api.test.js`（11 项：api.js 查询串拼装 / 认证头 / 401 与错误语义）；
+    ② `tests/components.test.jsx`（9 项：Tag/Bar/Panel/PageTitle/StatCard 渲染）；
+    ③ `tests/security-scan.test.js`（8 项：前端源码静态扫描——明文密钥、硬编码令牌、
+       绝对本机地址、api_key/secret 赋值，以及对齐后端的「密钥永不入库」红线）。
+    配 `vitest.config.js`（node 环境 + 最小 DOM 桩，不引入 jsdom）、`tests/setup.js`，
+    以及 CI 新增第四道门禁 `frontend-test`（ubuntu + Node 22 + `npm ci` + `npm test`）。
+  → 本地 `npm test` 全绿：**28 passed（3 文件）**，复跑稳定。
+- Base HEAD: `acf89f4`（V1.0-59，Phase 10.4-F 前端收口）
+- Last Successful Action: V1.0-60 前端三套单测本地全绿（28/28）；CI `frontend-test` 门禁已加。
 
 ## Next Exact Step
 
-**Phase 10 已全部完成。** 主线进入 Phase 11（Observability）：
+**Phase 13.5 已落地（V1.0-60，待提交并推送后由 CI 复核）。** 主线按路线图继续：
 
-1. **11.2 指标采集**：AI 调用量 / 延迟 / 成本 / 错误率的时间序列与聚合端点
-   （V1.0-15 已有多维过滤 + trace_summary 聚合，缺时间窗口与阈值告警）。
-2. **11.3 健康检查与告警**：`/api/ops/status` 已有健康检查，需告警阈值与订阅。
-3. Phase 13 前端平台化（TypeScript 渐进迁移、状态管理、AI 平台配置台）为更远期主线。
+1. **Phase 13.2 状态管理**：前端跨页面状态（租户切换 / 过滤器 / 认证态）的集中化与一致性。
+2. **Phase 13.4 等**：按 PROJECT_CONTEXT / roadmap 后续条目推进（TypeScript 渐进迁移、平台化收口）。
+3. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；本次前端增 28 项单测，不改动后端。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
-- 编排画布 UI 支持编辑节点 `config`（V1.0-54 仅 API 面可用）；
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
 - 写操作在编排场景下的可信确认通道（`confirmation_ref` 来源）。
 
@@ -146,10 +152,31 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   `agent.invoke_tool` 走结构化表单（Agent ID / 工具名 / 入参 JSON），
   其余动作走通用 config JSON 文本域；**非法 JSON 不落库**并即时提示；
   画布卡片有参数时显示 `⚙参数`。至此 V1.0-54 的工具调用能力在 UI 上可达。
+- **V1.0-60（Phase 13.5 前端单测体系，待提交/验证中）**：
+  - 引入 `vitest@^2.1.9`（devDependency，`package.json` 增 `test: vitest run`；
+    `npm install` 经直连 registry 安装 30 包，生成 `package-lock.json` 供 CI `npm ci`）。
+  - 新增三套测试（共 28 项，本地 `npm test` 全绿、复跑稳定）：
+    - `tests/api.test.js`（11 项）：`api.js` 查询串拼装 / 认证头 / 401 清 token 回登录 /
+      非 2xx 抛出状态码与 detail 语义。
+    - `tests/components.test.jsx`（9 项）：`Tag`/`Bar`/`Panel`/`PageTitle`/`StatCard`
+      经 `react-dom/server` 渲染的真实输出契约（无 jsdom 依赖）。
+    - `tests/security-scan.test.js`（8 项）：前端 `src` 递归静态扫描——明文 OpenAI 风格
+      密钥、硬编码 Bearer、绝对本机地址（`localhost`/`127.0.0.1`）、`api_key`/`secret`
+      明文赋值；并断言 `api.js` 的 `BASE=''` 与「不直连绝对主机」，对齐后端「密钥永不入库」红线。
+  - `frontend/vitest.config.js`：`node` 环境 + `tests/setup.js` 最小 DOM 桩
+    （localStorage/sessionStorage/window 桩，无需 jsdom）；`tests/**/*.test.{js,jsx}`。
+  - CI `.github/workflows/ci.yml` 新增第四道门禁 `frontend-test`
+    （ubuntu-latest + Node 22 + `npm ci` + `npm test`）。
+  - 改动面：仅前端测试与 CI；**不触碰后端代码**，后端回归基线 968 passed 不受影响。
 
 ## Validation
 
-- 全量回归：**872 passed**（V1.0-52 基线 866 → +6 workflow 身份测试；0 失败）。
+- 前端单测（V1.0-60，Phase 13.5，vitest 2.1.9）：**28 passed（3 文件，复跑稳定）**
+  - `tests/api.test.js` 11 项（查询串拼装 / 认证头 / 401 与错误语义）
+  - `tests/components.test.jsx` 9 项（Tag/Bar/Panel/PageTitle/StatCard 渲染契约）
+  - `tests/security-scan.test.js` 8 项（明文密钥 / 硬编码令牌 / 绝对本机地址 / api_key·secret 赋值；对齐后端「密钥永不入库」红线）
+  - 运行：`cd frontend && npm test`（依赖 `npm ci` 已生成 `package-lock.json`）
+- 后端全量回归（截至 V1.0-58）：**968 passed**（0 失败）；本次 V1.0-60 不改动后端代码。
   注：V1.0-52 段落后述的 866 为上一基线，当前基线为 872。
 - Strict（`-W error` + 3 例外）：exit 0。
 - `configure_mappers()` 无歧义；关系 JOIN 走复合外键两列。
@@ -201,4 +228,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-53（10.4-E 地基：身份解析器注入 Workflow）完成并提交；下一步 10.4-F 接 Agent 工具执行
+2026-09-12 +08:00 — V1.0-60（Phase 13.5 前端单测体系）本地 `npm test` 全绿（28/28）；文档已同步至真实状态，待提交并推送后由 CI 复核 `frontend-test` 门禁。下一步：Phase 13.2 状态管理 / Phase 13.4 等按路线图推进。

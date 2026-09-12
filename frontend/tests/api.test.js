@@ -1,0 +1,104 @@
+// Phase 13.5 — api.js 行为测试（查询串拼装 / 认证头 / 401 与错误语义）。
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { api } from '../src/api.js'
+
+function jsonResponse(body, { status = 200 } = {}) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body }
+}
+
+function stubFetch(handler) {
+  const calls = []
+  globalThis.fetch = vi.fn(async (url, options) => {
+    calls.push({ url, options })
+    return handler(url, options)
+  })
+  return calls
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+  window.location.href = '/'
+})
+
+describe('查询串拼装', () => {
+  it('aiMetrics 带上全部非空参数', async () => {
+    const calls = stubFetch(() => jsonResponse({ series: [] }))
+    await api.aiMetrics(7, { window_minutes: 60, bucket_minutes: 60 })
+    expect(calls[0].url).toBe('/api/tenants/7/ai/metrics?window_minutes=60&bucket_minutes=60')
+  })
+
+  it('aiMetrics 忽略空串 / null / undefined，但保留 false', async () => {
+    const calls = stubFetch(() => jsonResponse({}))
+    await api.aiMetrics(7, {
+      window_minutes: 60, agent: '', provider: null,
+      execution_mode: undefined, success: false,
+    })
+    expect(calls[0].url).toBe('/api/tenants/7/ai/metrics?window_minutes=60&success=false')
+  })
+
+  it('aiMetrics 无有效参数时不带问号', async () => {
+    const calls = stubFetch(() => jsonResponse({}))
+    await api.aiMetrics(1)
+    expect(calls[0].url).toBe('/api/tenants/1/ai/metrics')
+  })
+
+  it('aiAlerts 传递阈值覆盖参数', async () => {
+    const calls = stubFetch(() => jsonResponse({ alerts: [] }))
+    await api.aiAlerts(3, { window_minutes: 60, error_rate: 0.1, min_calls: 2 })
+    expect(calls[0].url).toBe(
+      '/api/tenants/3/ai/alerts?window_minutes=60&error_rate=0.1&min_calls=2')
+  })
+
+  it('aiPlatformConfig 为无参只读路径', async () => {
+    const calls = stubFetch(() => jsonResponse({}))
+    await api.aiPlatformConfig()
+    expect(calls[0].url).toBe('/api/platform/ai-config')
+  })
+})
+
+describe('认证头', () => {
+  it('有 token 时附带 Bearer', async () => {
+    localStorage.setItem('token', 'tok-123')
+    const calls = stubFetch(() => jsonResponse({}))
+    await api.aiMetrics(1)
+    expect(calls[0].options.headers.Authorization).toBe('Bearer tok-123')
+  })
+
+  it('无 token 时不附带 Authorization', async () => {
+    const calls = stubFetch(() => jsonResponse({}))
+    await api.aiMetrics(1)
+    expect(calls[0].options.headers.Authorization).toBeUndefined()
+  })
+})
+
+describe('错误语义', () => {
+  it('401 清 token 并回登录页，抛出未登录', async () => {
+    localStorage.setItem('token', 'tok-123')
+    stubFetch(() => jsonResponse({ detail: '未登录' }, { status: 401 }))
+    await expect(api.aiMetrics(1)).rejects.toThrow('未登录或会话已过期')
+    expect(localStorage.getItem('token')).toBeNull()
+    expect(window.location.href).toBe('/')
+  })
+
+  it('401 且 detail 含「过期」时记录 sessionExpired 供登录页提示', async () => {
+    stubFetch(() => jsonResponse({ detail: '会话已过期，请重新登录' }, { status: 401 }))
+    await expect(api.aiMetrics(1)).rejects.toThrow()
+    expect(sessionStorage.getItem('sessionExpired')).toBe('1')
+  })
+
+  it('非 2xx 抛出状态码与服务端 detail', async () => {
+    stubFetch(() => jsonResponse(
+      { detail: 'window_minutes 必须是 1~43200 的整数' }, { status: 400 }))
+    await expect(api.aiAlerts(1, { window_minutes: 0 }))
+      .rejects.toThrow('请求失败: 400 — window_minutes 必须是 1~43200 的整数')
+  })
+
+  it('非 2xx 且响应体非 JSON 时仍抛出状态码', async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false, status: 503, json: async () => { throw new Error('not json') },
+    }))
+    await expect(api.aiPlatformConfig()).rejects.toThrow('请求失败: 503')
+  })
+})
