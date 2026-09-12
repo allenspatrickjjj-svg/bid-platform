@@ -9,12 +9,63 @@ const MODE_LABEL = { real: '真实 AI', simulated: '模拟', ai: '真实 AI', si
 
 const EMPTY_FILTER = { agent: '', provider: '', model: '', execution_mode: '', success: '' }
 
+// Phase 11.2：时间窗口预设（分钟 → 分桶分钟）
+const WINDOWS = [
+  { label: '近 1 小时', window_minutes: 60, bucket_minutes: 5 },
+  { label: '近 6 小时', window_minutes: 360, bucket_minutes: 15 },
+  { label: '近 24 小时', window_minutes: 1440, bucket_minutes: 60 },
+  { label: '近 7 天', window_minutes: 10080, bucket_minutes: 360 },
+]
+const SERIES_METRICS = [
+  ['calls', '调用量'], ['failures', '失败数'],
+  ['cost', '成本'], ['avg_latency_ms', '平均延迟'],
+]
+
+/** 时间序列柱图（与 AnalyticsCenter 同风格，纯 SVG，无外部图表库）。 */
+function MetricsChart({ series, metric }) {
+  if (!series || series.length === 0) {
+    return <div className="empty" style={{ padding: 12 }}>暂无数据</div>
+  }
+  const w = 720, h = 190, pad = 30, gap = 2
+  const values = series.map((s) => Number(s[metric] || 0))
+  const max = Math.max(1, ...values)
+  const bw = (w - pad * 2 - gap * (series.length - 1)) / series.length
+  const ys = (v) => h - pad - (v / max) * (h - pad * 2)
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height="190">
+      {[0, 1, 2, 3].map((i) => {
+        const y = h - pad - (i / 3) * (h - pad * 2)
+        return <line key={i} x1={pad} y1={y} x2={w - pad} y2={y} stroke="var(--ic-neutral)" strokeWidth="1" />
+      })}
+      {series.map((d, i) => {
+        const v = Number(d[metric] || 0)
+        const x = pad + i * (bw + gap)
+        const barH = Math.max(v > 0 ? 2 : 0, h - pad - ys(v))
+        const label = (d.bucket_start || '').slice(11)
+        return (
+          <g key={d.bucket_start}>
+            <rect x={x} y={h - pad - barH} width={bw} height={barH} rx="2"
+              fill={d.failures > 0 ? 'var(--ic-red)' : 'var(--primary)'} opacity="0.9" />
+            <title>{`${d.bucket_start} · ${SERIES_METRICS.find(([k]) => k === metric)?.[1] || metric} ${v}`}</title>
+            {i % Math.ceil(series.length / 8) === 0 && (
+              <text x={x + bw / 2} y={h - pad + 16} fontSize="10" fill="var(--text-3)" textAnchor="middle">{label}</text>
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
 export default function Observability() {
   const [tab, setTab] = useState('traces') // traces | audits
   const [filter, setFilter] = useState(EMPTY_FILTER)
   const [traces, setTraces] = useState(null)
   const [summary, setSummary] = useState(null)
   const [audits, setAudits] = useState(null)
+  const [metrics, setMetrics] = useState(null)
+  const [windowIdx, setWindowIdx] = useState(2) // 默认近 24 小时
+  const [metric, setMetric] = useState('calls')
   const [reloadKey, setReload] = useState(0)
   const [selected, setSelected] = useState(null)
 
@@ -37,6 +88,16 @@ export default function Observability() {
     return () => { alive = false }
   }, [reloadKey, JSON.stringify(activeFilter)])
 
+  // Phase 11.2：时间窗口指标（与 trace 过滤复用同一过滤条件）
+  useEffect(() => {
+    let alive = true
+    const cfg = WINDOWS[windowIdx]
+    api.aiMetrics(TENANT, { ...activeFilter, ...cfg })
+      .then((d) => alive && setMetrics(d))
+      .catch((e) => { notify(e.message, 'err'); alive && setMetrics(null) })
+    return () => { alive = false }
+  }, [reloadKey, windowIdx, JSON.stringify(activeFilter)])
+
   useEffect(() => {
     if (tab !== 'audits') return
     let alive = true
@@ -49,6 +110,8 @@ export default function Observability() {
   if (!traces) return <div className="empty">加载中…</div>
 
   const s = summary || {}
+  const m = metrics || {}
+  const mt = m.totals || {}
 
   return (
     <>
@@ -110,6 +173,42 @@ export default function Observability() {
           })}
         </div>
       )}
+
+      <Panel
+        title={`指标时间序列（${WINDOWS[windowIdx].label}）`}
+        extra={
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {WINDOWS.map((cfg, i) => (
+              <button key={cfg.window_minutes} className={`nav-item ${windowIdx === i ? 'active' : ''}`}
+                style={{ padding: '4px 10px' }} onClick={() => setWindowIdx(i)}>{cfg.label}</button>
+            ))}
+            <select className="input" style={{ width: 130 }} value={metric}
+              onChange={(e) => setMetric(e.target.value)}>
+              {SERIES_METRICS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+        }
+      >
+        {mt.calls != null && (
+          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 10 }}>
+            <StatCard label="窗口调用量" value={mt.calls ?? '—'} icon="📡" bg="var(--ic-blue)" tone="primary" />
+            <StatCard label="错误率" value={`${((mt.error_rate ?? 0) * 100).toFixed(1)}%`} icon="⚠️" bg="var(--ic-red)" tone="up" />
+            <StatCard label="P95 延迟" value={`${mt.p95_latency_ms ?? '—'}ms`} icon="⏱" bg="var(--ic-amber)" tone="warn" />
+            <StatCard label="窗口成本（元）" value={mt.cost ?? '—'} icon="💰" bg="var(--ic-green)" tone="down" />
+          </div>
+        )}
+        {metrics ? <MetricsChart series={m.series || []} metric={metric} /> : <div className="empty" style={{ padding: 12 }}>加载中…</div>}
+        {m.data_quality?.truncated && (
+          <div style={{ fontSize: 12, color: 'var(--warn, #d97706)', marginTop: 6 }}>
+            ⚠️ 样本超过上限 {m.data_quality.max_samples}，统计已截断（按最新样本）
+          </div>
+        )}
+        {!!m.data_quality?.excluded_without_timestamp && (
+          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 4 }}>
+            另有 {m.data_quality.excluded_without_timestamp} 条无时间戳记录未计入窗口统计
+          </div>
+        )}
+      </Panel>
 
       <Panel
         title="AI 调用追踪"

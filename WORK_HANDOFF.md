@@ -107,6 +107,11 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - REST：`GET /api/tenants/{tenant_id}/ai/metrics`（挂 `routers/traces.py`，
     observability 面归一；未登录 401、参数非法 400、跨租户空集）。
   - 新增 `tests/test_ai_metrics.py`（22 项）+ `docs/V1.0-55-ai-metrics.md`。
+- **V1.0-56（Phase 11.2 前端接入）**：`frontend/src/pages/Observability.jsx` 新增
+  「指标时间序列」面板——窗口预设（1h/6h/24h/7d 对应 5/15/60/360 分钟桶）、
+  指标切换（调用量/失败数/成本/平均延迟，纯 SVG 柱图、失败桶标红）、窗口 KPI
+  （调用量/错误率/P95/成本）、`data_quality` 如实提示；复用既有过滤器作为维度条件。
+  `api.js` 增 `aiMetrics()`；`vite build` 通过（69 modules）。
 
 ## Validation
 

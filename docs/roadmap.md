@@ -193,7 +193,7 @@
 | 任务 | 内容 |
 | --- | --- |
 | 11.1 | ✅ 结构化日志（JSON）+ TraceID 全链路（V1.0-49） |
-| 11.2 | ◑ 指标采集中（V1.0-55 已交付 `GET /api/tenants/{id}/ai/metrics`：时间窗口 + 分桶序列 + p50/p95 + 错误率 + provider/model/agent 分解；**待前端 `/observability` 接入时间序列图表**） |
+| 11.2 | ✅ 指标采集（V1.0-55 后端 `GET /api/tenants/{id}/ai/metrics`：时间窗口 + 分桶序列 + p50/p95 + 错误率 + provider/model/agent 分解；V1.0-56 前端 `/observability` 时间序列面板） |
 | 11.3 | 健康检查与告警 |
 | 11.4 | 测试体系补齐：pytest（后端）+ vitest（前端） |
 
