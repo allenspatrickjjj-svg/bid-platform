@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c1fb3ad`（V1.0-60 含文档收尾，已推送 origin/master）
-- Working tree: DIRTY（V1.0-61 前端状态管理待提交：`frontend/src/store/*` + `frontend/src/api.js`/`App.jsx`/`pages/Observability.jsx` + `frontend/tests/store.test.js` + `frontend/package.json`/`package-lock.json`；`node_modules/` 已被根 `.gitignore` 忽略）
+- Baseline HEAD: `02fa2e2`（V1.0-61 Phase 13.2 前端状态管理，已推送 origin/master）
+- Working tree: CLEAN（V1.0-61 已提交 `02fa2e2` 并推送 `c1fb3ad..02fa2e2`；CI 四道门禁全绿）
 
 ## Current Work
 
@@ -33,7 +33,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     配 `vitest.config.js`（node 环境 + 最小 DOM 桩，不引入 jsdom）、`tests/setup.js`，
     以及 CI 新增第四道门禁 `frontend-test`（ubuntu + Node 22 + `npm ci` + `npm test`）。
   → 本地 `npm test` 全绿：**28 passed（3 文件）**，复跑稳定。
-  - **Phase 13.2 状态管理（V1.0-61，本批次提交后由 CI 复核）**：引入 `zustand@^5.0.15`（devDependency，生成/更新 `package-lock.json`），新增三个集中式 store——
+  - **Phase 13.2 状态管理（V1.0-61，已提交 `02fa2e2` + 推送，CI 四道门禁全绿）**：引入 `zustand@^5.0.15`（devDependency，生成/更新 `package-lock.json`），新增三个集中式 store——
     - `store/tenantStore.js`：跨页面**唯一租户来源** `currentTenantId`（默认 1）+ `setTenantId`（非法值回退默认，防拼错导致跨租户越权）；纯模块、可在任意层经 `getState()` 安全读取。
     - `store/authStore.js`：集中 `authState`/`user` 与 `validate`/`logout`/`onPasswordChanged`，取代 `App.jsx` 此前散落的 `useState`/`useCallback`；失败一律 **fail-closed**（未登录 / `me()` 抛错 → `login`，绝不伪造就绪态）。
     - `store/observabilityStore.js`：Trace / 指标 / 告警三面板共享的 `filter`/`windowIdx`/`metric` + setters；窗口预设与指标枚举常量一并上移，避免重复定义。
@@ -44,7 +44,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 ## Next Exact Step
 
-**Phase 13.2 状态管理已落地（V1.0-61，本批次提交后由 CI 复核）。** 主线按路线图继续：
+**Phase 13.2 状态管理已落地（V1.0-61，已提交 `02fa2e2` + 推送，CI 四道门禁全绿）。** 主线按路线图继续：
 
 1. **Phase 13.4 组件库与设计系统统一**：当前组件散落 `components.jsx` + 各页内联样式，可抽离为统一设计令牌 / 公共组件（与 `vitest.config` 已有组件测试能力对齐）。
 2. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，可先为 store / api 类型化（zustand 已为 TS 友好；本批次 store 用纯 JS 以匹配项目 JS 基线）。
@@ -178,6 +178,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-61，commit `02fa2e2`，推送 `c1fb3ad..02fa2e2`）**：
+  - `test` = success（后端 968 回归路径，本轮不改动后端）
+  - `test-postgres` = success
+  - `frontend-test` = success（Node 22 + `npm ci` + `npm test`，含新增 store 测试）
+  - `docker-build` = success（独立 workflow）
+  - run `34685466403`（CI，三 job）/ `34685466410`（docker-build）
 - **CI 四道门禁全绿（V1.0-60，commit `29ab3f4`，推送 origin/master）**：
   - `test` = success（后端 968 回归路径）；`test-postgres` = success；
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
@@ -244,4 +250,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Phase 13.2 状态管理（V1.0-61，待提交并推送后由 CI 复核）已完成：引入 zustand@^5.0.15，新增 tenantStore / authStore / observabilityStore 三集中式 store，`api.js`（31 处）/ `App.jsx` / `Observability.jsx` 已接线；前端单测 41 passed（含新增 13 项 store 测试）、`vite build` 通过（76 modules）。文档已同步至真实状态。下一步：Phase 13.4 组件库统一 / 13.1 TypeScript 渐进迁移 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — V1.0-61（Phase 13.2 前端状态管理）已提交 `02fa2e2` 并推送 origin/master（`c1fb3ad..02fa2e2`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 41 passed、后端 968 不受影响。引入 zustand@^5.0.15 与 tenantStore / authStore / observabilityStore 三集中式 store，`api.js`（31 处）/ `App.jsx` / `Observability.jsx` 已接线。文档已同步至真实状态。下一步：Phase 13.4 组件库与设计系统统一 / 13.1 TypeScript 渐进迁移 / 13.3 配置台写入收口。
