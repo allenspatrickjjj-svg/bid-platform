@@ -112,6 +112,17 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   指标切换（调用量/失败数/成本/平均延迟，纯 SVG 柱图、失败桶标红）、窗口 KPI
   （调用量/错误率/P95/成本）、`data_quality` 如实提示；复用既有过滤器作为维度条件。
   `api.js` 增 `aiMetrics()`；`vite build` 通过（69 modules）。
+- **V1.0-57（Phase 11.3 告警）**：新增 `backend/alerting.py`——
+  `evaluate_alerts(db, tenant_id, *, window_minutes=60, thresholds=None, 维度过滤)`；
+  三规则（error_rate 0.05 / p95_latency_ms 3000 / cost 100），超阈值 warning、
+  ≥2 倍 critical；**小样本抑制**（< min_calls=5 不告警，置
+  `suppressed_small_sample`）；响应含 `health` / `thresholds` / `sample` /
+  `critical_count`，critical 优先排序。
+  - **诚实边界：规则不落库**（内置默认 + 查询参数覆盖，不引新表与迁移），
+    代价是不支持多租户自定义持久化，后续若需要再演进 `alert_rules` 表。
+  - REST `GET /api/tenants/{id}/ai/alerts`（401 / 400 / 200；参数非法一律 400）。
+  - 前端 `/observability` 新增「告警」面板（健康 Tag + 分级告警列表 + 抑制提示）。
+  - 新增 `tests/test_alerting.py`（24 项）+ `docs/V1.0-57-ai-alerts.md`。
 
 ## Validation
 

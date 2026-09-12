@@ -30,6 +30,7 @@ from ai_metrics import (
     MetricsValidationError,
     ai_metrics,
 )
+from alerting import AlertingValidationError, evaluate_alerts
 from database import get_db, serialize
 from observability import (
     ObservabilityError,
@@ -100,6 +101,33 @@ def ai_metrics_api(tenant_id: int,
             bucket_minutes=bucket_minutes, project_id=project_id, agent=agent,
             provider=provider, model=model, execution_mode=execution_mode)
     except MetricsValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenants/{tenant_id}/ai/alerts")
+def ai_alerts_api(tenant_id: int,
+                  window_minutes: int = Query(60),
+                  error_rate: float | None = Query(None),
+                  p95_latency_ms: float | None = Query(None),
+                  cost: float | None = Query(None),
+                  min_calls: int | None = Query(None),
+                  project_id: int | None = Query(None),
+                  agent: str | None = Query(None),
+                  provider: str | None = Query(None),
+                  model: str | None = Query(None),
+                  execution_mode: str | None = Query(None),
+                  db: Session = Depends(get_db)):
+    """Phase 11.3 告警：按窗口指标做阈值判定（阈值可用查询参数覆盖内置默认值）。"""
+    try:
+        return evaluate_alerts(
+            db, tenant_id, window_minutes=window_minutes,
+            thresholds={"error_rate": error_rate, "p95_latency_ms": p95_latency_ms,
+                        "cost": cost, "min_calls": min_calls},
+            project_id=project_id, agent=agent, provider=provider, model=model,
+            execution_mode=execution_mode)
+    except AlertingValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise _err(e)

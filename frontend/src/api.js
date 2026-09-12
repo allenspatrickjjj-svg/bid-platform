@@ -198,6 +198,15 @@ export const api = {
     return request(`/api/tenants/${tenantId}/traces/summary${qs ? `?${qs}` : ''}`)
   },
   getTrace: (traceId, tenantId = 1) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
+  // Phase 11.3 告警（V1.0-57）：按窗口指标做阈值判定
+  aiAlerts: (tenantId = 1, params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/tenants/${tenantId}/ai/alerts${qs ? `?${qs}` : ''}`)
+  },
   // Phase 11.2 指标采集（V1.0-55）：时间窗口 + 分桶序列 + p50/p95 + 错误率
   aiMetrics: (tenantId = 1, params = {}) => {
     const q = new URLSearchParams()

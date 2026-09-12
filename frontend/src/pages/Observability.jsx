@@ -64,6 +64,7 @@ export default function Observability() {
   const [summary, setSummary] = useState(null)
   const [audits, setAudits] = useState(null)
   const [metrics, setMetrics] = useState(null)
+  const [alerts, setAlerts] = useState(null)
   const [windowIdx, setWindowIdx] = useState(2) // 默认近 24 小时
   const [metric, setMetric] = useState('calls')
   const [reloadKey, setReload] = useState(0)
@@ -98,6 +99,15 @@ export default function Observability() {
     return () => { alive = false }
   }, [reloadKey, windowIdx, JSON.stringify(activeFilter)])
 
+  // Phase 11.3：窗口告警（与指标同窗口、同过滤条件）
+  useEffect(() => {
+    let alive = true
+    api.aiAlerts(TENANT, { ...activeFilter, window_minutes: WINDOWS[windowIdx].window_minutes })
+      .then((d) => alive && setAlerts(d))
+      .catch((e) => { notify(e.message, 'err'); alive && setAlerts(null) })
+    return () => { alive = false }
+  }, [reloadKey, windowIdx, JSON.stringify(activeFilter)])
+
   useEffect(() => {
     if (tab !== 'audits') return
     let alive = true
@@ -112,6 +122,9 @@ export default function Observability() {
   const s = summary || {}
   const m = metrics || {}
   const mt = m.totals || {}
+  const al = alerts || {}
+  const HEALTH_TAG = { ok: ['green', '正常'], warning: ['amber', '警告'], critical: ['red', '严重'] }
+  const healthTag = HEALTH_TAG[al.health] || ['gray', '—']
 
   return (
     <>
@@ -207,6 +220,40 @@ export default function Observability() {
           <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 4 }}>
             另有 {m.data_quality.excluded_without_timestamp} 条无时间戳记录未计入窗口统计
           </div>
+        )}
+      </Panel>
+
+      <Panel
+        title="告警"
+        extra={alerts ? <Tag tone={healthTag[0]}>{healthTag[1]}</Tag> : null}
+      >
+        {!alerts && <div className="empty" style={{ padding: 12 }}>加载中…</div>}
+        {alerts && (
+          <>
+            {al.suppressed_small_sample && (
+              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 6 }}>
+                样本不足（{al.sample?.calls ?? 0} / {al.sample?.min_calls ?? 0} 次），
+                已抑制告警以避免噪声
+              </div>
+            )}
+            {al.alert_count === 0 && !al.suppressed_small_sample && (
+              <div className="empty" style={{ padding: 12 }}>窗口内指标正常，无告警</div>
+            )}
+            {(al.alerts || []).map((a) => (
+              <div key={a.rule} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '7px 0', borderBottom: '1px solid var(--border)',
+              }}>
+                <span style={{ fontSize: 12.5 }}>
+                  <Tag tone={a.severity === 'critical' ? 'red' : 'amber'}>{a.severity}</Tag>
+                  {' '}{a.message}
+                </span>
+                <span style={{ color: 'var(--text-2)', fontSize: 12 }}>
+                  阈值 {a.rule === 'error_rate' ? `${(a.threshold * 100).toFixed(1)}%` : a.threshold}
+                </span>
+              </div>
+            ))}
+          </>
         )}
       </Panel>
 
