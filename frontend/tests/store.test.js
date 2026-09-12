@@ -12,9 +12,9 @@ vi.mock('../src/api.js', () => ({
   },
 }))
 
-import { useTenantStore, DEFAULT_TENANT_ID } from '../src/store/tenantStore.js'
-import { useObservabilityStore, EMPTY_OBS_FILTER } from '../src/store/observabilityStore.js'
-import { useAuthStore } from '../src/store/authStore.js'
+import { useTenantStore, DEFAULT_TENANT_ID } from '../src/store/tenantStore'
+import { useObservabilityStore, EMPTY_OBS_FILTER } from '../src/store/observabilityStore'
+import { useAuthStore } from '../src/store/authStore'
 
 const api = (await import('../src/api.js')).api
 

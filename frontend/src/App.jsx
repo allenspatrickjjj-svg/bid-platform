@@ -34,7 +34,7 @@ import WorkflowDesigner from './pages/WorkflowDesigner.jsx'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
-import { useAuthStore } from './store/authStore.js'
+import { useAuthStore } from './store/authStore'
 
 const MODULES = [
   { group: '作战驾驶舱', items: [

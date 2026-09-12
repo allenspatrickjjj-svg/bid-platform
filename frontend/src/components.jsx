@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from './api.js'
-import { KPI_DEFAULT_COLS, EMPTY_PADDING, EMPTY_PADDING_COMPACT, EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, LOADING_TEXT, ICON_BG } from './theme.js'
+import { KPI_DEFAULT_COLS, EMPTY_PADDING, EMPTY_PADDING_COMPACT, EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, LOADING_TEXT, ICON_BG } from './theme'
 
 export function Tag({ tone = 'gray', children }) {
   return <span className={`tag ${tone}`}>{children}</span>

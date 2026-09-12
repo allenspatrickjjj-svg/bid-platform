@@ -97,6 +97,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Type check (tsc --noEmit)
+        working-directory: frontend
+        run: npm run typecheck
+
       - name: Unit tests (vitest)
         working-directory: frontend
         run: npm test

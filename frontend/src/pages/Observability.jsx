@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { ICON_BG } from '../theme.js'
+import { ICON_BG } from '../theme'
 import { api } from '../api.js'
-import { useObservabilityStore, OBS_WINDOWS as WINDOWS, OBS_SERIES_METRICS as SERIES_METRICS } from '../store/observabilityStore.js'
-import { useTenantStore } from '../store/tenantStore.js'
+import { useObservabilityStore, OBS_WINDOWS as WINDOWS, OBS_SERIES_METRICS as SERIES_METRICS } from '../store/observabilityStore'
+import { useTenantStore } from '../store/tenantStore'
 
 const MODE_TONE = { real: 'green', simulated: 'gray', ai: 'green', simulated_fallback: 'amber' }
 const MODE_LABEL = { real: '真实 AI', simulated: '模拟', ai: '真实 AI', simulated_fallback: '降级模拟' }

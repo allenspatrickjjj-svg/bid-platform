@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { Bar, EmptyBlock, EmptyRow, LoadingBlock, PageTitle, Panel, StatCard, StatGrid, Tag } from '../src/components.jsx'
-import { EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, KPI_DEFAULT_COLS } from '../src/theme.js'
+import { EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, KPI_DEFAULT_COLS } from '../src/theme'
 
 describe('Tag', () => {
   it('按 tone 渲染对应 class', () => {

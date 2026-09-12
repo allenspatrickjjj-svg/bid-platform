@@ -3,7 +3,7 @@ const BASE = ''
 
 // Phase 13.2：租户统一来源。默认 tenantId 从 tenantStore 读取（当前单租户=1），
 // 调用方显式传值不受影响；避免「1」在百余处重复且漂移。
-import { useTenantStore } from './store/tenantStore.js'
+import { useTenantStore } from './store/tenantStore'
 const defaultTenant = () => useTenantStore.getState().currentTenantId
 
 function getToken() {

@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `0e5c104`（V1.0-63 Phase 13.4 收尾，已推送 origin/master）
-- Working tree: CLEAN（V1.0-63 已提交 `0e5c104` 并推送 `eddd2d1..0e5c104`；CI 四道门禁全绿）
+- Baseline HEAD: `3fa546a`（V1.0-63 收尾补正，已推送 origin/master）
+- Working tree: DIRTY（V1.0-64 Phase 13.1 TypeScript 渐进迁移待提交：`frontend/tsconfig.json` + `src/theme.ts` + `src/store/*.ts`（原 .js 已删）+ 导入路径更新 + `package.json`/`package-lock.json` + `.github/workflows/ci.yml`）
 
 ## Current Work
 
@@ -58,17 +58,35 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - 守卫升级：`tests/design-system.test.js` 增 3 项（页面无散写 `empty` / `empty-row`、`EMPTY_ROW_PADDING`
       与 CSS 解析值一致）→ 12 项；`tests/components.test.jsx` 增 3 项 `EmptyRow` 契约 → 20 项。
   → `npm test` 现 **64 passed（5 文件）**；`vite build` 通过（77 modules，产物 341.9 KB，较上版更小）。
+  - **Phase 13.1 TypeScript 渐进迁移（V1.0-64，本批次提交后由 CI 复核）——首批类型化**：
+    - 引入 `typescript@^5.9.3`（devDependency）+ `tsconfig.json`：
+      **`allowJs: true` + `checkJs: false` + `noEmit`** 的增量策略——只检查 `.ts`，
+      既有 `.js/.jsx` 全部不受影响，构建仍走 Vite/esbuild，**零运行时改动**。
+      `strict` + `noUnusedLocals/Parameters`、`moduleResolution: Bundler`、`jsx: react-jsx`。
+    - 类型化首批 4 个纯逻辑模块（无 JSX，风险最低）：`src/theme.ts`（令牌 `as const` +
+      派生 `IconBgName`/`IconBgToken`/`StatTone` 类型）、`src/store/tenantStore.ts`
+      （`TenantState`）、`src/store/observabilityStore.ts`（`ObsFilter`/`ObsWindow`/
+      `ObservabilityState`）、`src/store/authStore.ts`（`AuthStateName` 联合类型/`AuthUser`/
+      `AuthStore`）；原 4 个 `.js` 已删除。
+    - 导入路径统一改为**无扩展名**（`'./theme'`/`'../store/authStore'` 等），
+      Vite、Vitest、tsc 三方解析一致。
+    - 新增 `npm run typecheck`（`tsc --noEmit`），并在 CI `frontend-test` 门禁中
+      于单测**之前**执行（类型错误优先于测试失败暴露）。
+  → 验证：`npm run typecheck` **exit 0**；`npm test` **65 passed**（较 V1.0-63 的 64 无回归，
+    组件/守卫测试全部复用通过）；`vite build` 通过（77 modules）。
 - Base HEAD: `acf89f4`（V1.0-59，Phase 10.4-F 前端收口）
 - Last Successful Action: V1.0-60 已推送 origin/master（`acf89f4..29ab3f4`）；CI 四道门禁（test / test-postgres / frontend-test / docker-build）全绿——前端 28 passed、后端 968 回归不受影响。
 
 ## Next Exact Step
 
-**Phase 13.4 收尾已落地（V1.0-63，本批次提交后由 CI 复核）。** 主线按路线图继续：
+**Phase 13.1 TypeScript 渐进迁移首批已落地（V1.0-64，本批次提交后由 CI 复核）。** 主线按路线图继续：
 
-1. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，建议先为 `theme.js` / `store/*.js` / `components.jsx` 类型化（zustand 与主题令牌对 TS 友好）。
-2. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续抽离为语义 class / 令牌（建议按页渐进，不必一次性）。
-3. **Phase 13.3 收口（V1.0-58 只读配置台）**：配置写入与 Gateway 拓扑图待做（后端已留 `saveAIConfig` 接口与 `effective_config_dir()`）。
-4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60/61/62/63 均不改后端。
+1. **Phase 13.1 继续**：剩余 `.js/.jsx` 逐步类型化，建议顺序——
+   `src/api.js`（可先加 JSDoc + `checkJs` 局部开启）→ `components.jsx` → 各页面。
+   注意 `.jsx` 转 `.tsx` 需同步更新导入方与 `vitest.config` 的 include 模式。
+2. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续抽离为语义 class / 令牌（按页渐进）。
+3. **Phase 13.3 收口（V1.0-58 只读配置台）**：配置写入与 Gateway 拓扑图待做。
+4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60~64 均不改后端。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -220,6 +238,10 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
   - `docker-build` = success（独立 workflow）。
   - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
+- **类型检查（V1.0-64，Phase 13.1）**：`npm run typecheck`（`tsc --noEmit`）**exit 0**；
+  已加入 CI `frontend-test` 门禁，在 `npm test` **之前**执行。
+- **前端单测（V1.0-64）**：**65 passed（5 文件）**，与 V1.0-63 持平（本批为类型化改造，行为不变）。
+- **前端构建（V1.0-64）**：`vite build` 通过（77 modules，dist 341.8 KB）。
 - 前端单测（Phase 13.4 收尾，V1.0-63）：**64 passed（5 文件，复跑稳定）**
   - `tests/components.test.jsx` 20 项（+3）：新增 `EmptyRow`（裸块 / `cols` 自动渲染 tr+td+colSpan / compact 内边距）
   - `tests/design-system.test.js` 12 项（+3）：页面无散写 `empty`、无散写 `empty-row`、`EMPTY_ROW_PADDING` 与 CSS 解析值一致
@@ -283,4 +305,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-63（Phase 13.4 收尾）已提交 `0e5c104` 并推送 origin/master（`eddd2d1..0e5c104`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 64 passed、后端 968 不受影响。新增 `EmptyRow` 与表格空态令牌，25 个页面 49 处 `className="empty"`、8 个页面 14 处 `className="empty-row"` 全量收敛（残留均 0）；至此 Phase 13.4 组件库与设计系统统一主线完成。文档已同步至真实状态。下一步：13.1 TypeScript 渐进迁移 / 剩余内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — Phase 13.1 TypeScript 渐进迁移首批（V1.0-64，待提交并推送后由 CI 复核）已完成：引入 typescript@^5.9.3 + tsconfig（allowJs/checkJs:false 增量策略），类型化 theme.ts 与三个 store（原 .js 删除、导入改无扩展名），新增 `npm run typecheck` 并接入 CI 门禁。验证：typecheck exit 0、npm test 65 passed、vite build 通过（77 modules）。文档已同步至真实状态。下一步：13.1 继续（api.js JSDoc → components.jsx → 页面）/ 内联样式收敛 / 13.3 配置台写入收口。

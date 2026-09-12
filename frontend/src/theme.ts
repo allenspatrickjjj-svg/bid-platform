@@ -1,5 +1,6 @@
 // Phase 13.4 — 设计系统令牌（单一真相来源）。
-// 与 styles.css 中的 CSS 变量一一对应：此处是 JS 侧的引用入口，
+// Phase 13.1 — TypeScript 渐进迁移：首个类型化模块。
+// 与 styles.css 中的 CSS 变量一一对应：此处是 JS/TS 侧的引用入口，
 // 组件与页面不再硬编码「repeat(6,1fr)」「padding: 12」等魔法值。
 // 改动 CSS 变量时，只需同步本文件。
 
@@ -25,7 +26,7 @@ export const ICON_BG = {
   red: 'var(--ic-red)',
   amber: 'var(--ic-amber)',
   purple: 'var(--ic-purple)',
-}
+} as const
 
 /** StatCard 语义色调（对应 .kpi.* 的配色类）。 */
 export const STAT_TONE = {
@@ -34,4 +35,8 @@ export const STAT_TONE = {
   up: 'up',
   down: 'down',
   none: '',
-}
+} as const
+
+export type IconBgName = keyof typeof ICON_BG
+export type IconBgToken = (typeof ICON_BG)[IconBgName]
+export type StatTone = keyof typeof STAT_TONE

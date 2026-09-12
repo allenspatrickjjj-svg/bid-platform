@@ -15,7 +15,7 @@ import {
   KPI_DEFAULT_COLS,
   LOADING_TEXT,
   STAT_TONE,
-} from '../src/theme.js'
+} from '../src/theme'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = resolve(HERE, '..', 'src')
