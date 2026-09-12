@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `eddd2d1`（V1.0-62 含文档收尾，已推送 origin/master）
-- Working tree: DIRTY（V1.0-63 Phase 13.4 收尾待提交：`frontend/src/{components.jsx,theme.js,GlobalSearch.jsx}` + 25 个页面 + `frontend/tests/*`）
+- Baseline HEAD: `0e5c104`（V1.0-63 Phase 13.4 收尾，已推送 origin/master）
+- Working tree: CLEAN（V1.0-63 已提交 `0e5c104` 并推送 `eddd2d1..0e5c104`；CI 四道门禁全绿）
 
 ## Current Work
 
@@ -46,7 +46,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - **修复真实缺陷**：页面引用了 `var(--ic-purple)` 但 `styles.css` **从未定义**该变量（静默渲染为无效色）→ 补齐 CSS 令牌并纳入 `ICON_BG`。
     - 新增 `tests/design-system.test.js`（**9 项**）守卫「JS 令牌 ⇄ CSS 定义」一致性：KPI 列数/空态 padding 与 CSS 解析值相等、`ICON_BG` 与 CSS 已定义 `--ic-*` 一一对应、**源码引用的每个 `--ic-*` 都有定义**（直接防上述缺陷复发）、页面无散写 `kpi-grid`、新组件均被真实使用（防「加了不用」）。
   → `tests/components.test.jsx` 增 8 项（StatGrid/EmptyBlock/LoadingBlock 渲染契约）；`npm test` 现 **58 passed（5 文件）**；`vite build` 通过（77 modules）。
-  - **Phase 13.4 收尾（V1.0-63，本批次提交后由 CI 复核）：空态/加载态/表格空态全面收敛**——
+  - **Phase 13.4 收尾（V1.0-63，已提交 `0e5c104` + 推送，CI 四道门禁全绿）：空态/加载态/表格空态全面收敛**——
     - `theme.js` 增表格空态令牌 `EMPTY_ROW_PADDING`(26) / `EMPTY_ROW_PADDING_COMPACT`(12)。
     - `components.jsx` 新增 `EmptyRow`：统一取代 `<div className="empty-row">` 与手写
       `<tr><td colSpan={n}>` 包裹（传 `cols` 自动渲染 tr/td）。
@@ -197,6 +197,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-63，commit `0e5c104`，推送 `eddd2d1..0e5c104`）**：
+  - `test` = success（后端 968 回归路径）
+  - `test-postgres` = success
+  - `frontend-test` = success（Node 22 + `npm ci` + `npm test`，64 passed）
+  - `docker-build` = success（独立 workflow）
+  - run `34692840082`（CI，三 job）/ `34692840014`（docker-build）
 - **CI 四道门禁全绿（V1.0-62，commit `9cc985e`，推送 `ef35da1..9cc985e`）**：
   - `test` = success（后端 968 回归路径）
   - `test-postgres` = success
@@ -277,4 +283,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Phase 13.4 收尾（V1.0-63，待提交并推送后由 CI 复核）已完成：新增 `EmptyRow` 组件与表格空态令牌，25 个页面 49 处 `className="empty"`、8 个页面 14 处 `className="empty-row"` 全量收敛（残留均 0），保留 JSX 表达式/`<br />`/额外样式；前端单测 64 passed、`vite build` 通过（77 modules，产物更小）。文档已同步至真实状态。下一步：13.1 TypeScript 渐进迁移 / 剩余内联样式收敛 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — V1.0-63（Phase 13.4 收尾）已提交 `0e5c104` 并推送 origin/master（`eddd2d1..0e5c104`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 64 passed、后端 968 不受影响。新增 `EmptyRow` 与表格空态令牌，25 个页面 49 处 `className="empty"`、8 个页面 14 处 `className="empty-row"` 全量收敛（残留均 0）；至此 Phase 13.4 组件库与设计系统统一主线完成。文档已同步至真实状态。下一步：13.1 TypeScript 渐进迁移 / 剩余内联样式收敛 / 13.3 配置台写入收口。
