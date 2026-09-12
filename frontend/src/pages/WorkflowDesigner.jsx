@@ -26,7 +26,7 @@ function emptyWorkflow() {
   return {
     workflow_id: 'wf-demo',
     name: '未命名流程',
-    nodes: [{ node_id: 'start', action: 'input.echo', depends_on: [], condition: null }],
+    nodes: [{ node_id: 'start', action: 'input.echo', depends_on: [], condition: null, config: {} }],
   }
 }
 
@@ -63,6 +63,85 @@ function download(filename, text) {
   a.download = filename
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/**
+ * Phase 10.4-F — 节点参数（config）编辑器。
+ * `agent.invoke_tool` 用结构化表单；其余动作退化为通用 JSON 编辑。
+ * 非法 JSON 不落库（不覆盖已有 config），并在本组件内提示。
+ */
+function NodeConfigEditor({ action, config, onChange }) {
+  const [text, setText] = useState(() => JSON.stringify(config || {}, null, 2))
+  const [jsonErr, setJsonErr] = useState('')
+  const serialized = JSON.stringify(config || {})
+
+  useEffect(() => {
+    setText(JSON.stringify(config || {}, null, 2))
+    setJsonErr('')
+  }, [serialized, action])
+
+  const patch = (part) => onChange({ ...(config || {}), ...part })
+
+  if (action === 'agent.invoke_tool') {
+    return (
+      <>
+        <label className="field">
+          <span className="f-label">Agent ID</span>
+          <input value={config?.agent_id || ''} placeholder="如 bid-assistant"
+            onChange={(e) => patch({ agent_id: e.target.value })} />
+        </label>
+        <label className="field">
+          <span className="f-label">工具名 Tool</span>
+          <input value={config?.tool_name || ''} placeholder="如 bid.project.lookup"
+            onChange={(e) => patch({ tool_name: e.target.value })} />
+        </label>
+        <div className="field">
+          <span className="f-label">工具入参 arguments（JSON 对象）</span>
+          <textarea className="wf-input" rows={4} spellCheck={false} value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              try {
+                const parsed = e.target.value.trim() ? JSON.parse(e.target.value) : {}
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                  setJsonErr('arguments 必须是 JSON 对象'); return
+                }
+                setJsonErr('')
+                patch({ arguments: parsed })
+              } catch {
+                setJsonErr('JSON 语法错误（未写入）')
+              }
+            }} />
+          {jsonErr && <div className="wf-hint" style={{ color: 'var(--red)' }}>{jsonErr}</div>}
+        </div>
+        <div className="wf-hint">
+          以身份桥解析出的 TenantUser 主体调用工具；主体未绑定或工具门禁不通过，
+          该节点会失败（服务端权威判定，前端不代判）。
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <div className="field">
+      <span className="f-label">节点参数 config（JSON 对象，可选）</span>
+      <textarea className="wf-input" rows={4} spellCheck={false} value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          try {
+            const parsed = e.target.value.trim() ? JSON.parse(e.target.value) : {}
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              setJsonErr('config 必须是 JSON 对象'); return
+            }
+            setJsonErr('')
+            onChange(parsed)
+          } catch {
+            setJsonErr('JSON 语法错误（未写入）')
+          }
+        }} />
+      {jsonErr && <div className="wf-hint" style={{ color: 'var(--red)' }}>{jsonErr}</div>}
+      <div className="wf-hint">服务端限额 2000 字符；非法 config 会被校验/试运行拒绝（400）。</div>
+    </div>
+  )
 }
 
 export default function WorkflowDesigner() {
@@ -121,7 +200,7 @@ export default function WorkflowDesigner() {
     setWf((w) => {
       const id = uniqueId(w.nodes)
       setSelected(id)
-      return { ...w, nodes: [...w.nodes, { node_id: id, action, depends_on: [], condition: null }] }
+      return { ...w, nodes: [...w.nodes, { node_id: id, action, depends_on: [], condition: null, config: {} }] }
     })
   }, [])
 
@@ -158,6 +237,8 @@ export default function WorkflowDesigner() {
       action: n.action,
       depends_on: n.depends_on || [],
       condition: n.condition || null,
+      // Phase 10.4-F：节点级参数（服务端限额 2000 字符，非法一律 400）
+      config: n.config || {},
     })),
   }), [wf])
 
@@ -210,6 +291,7 @@ export default function WorkflowDesigner() {
           action: String(n.action || ''),
           depends_on: Array.isArray(n.depends_on) ? n.depends_on.map(String) : [],
           condition: n.condition || null,
+          config: (n.config && typeof n.config === 'object' && !Array.isArray(n.config)) ? n.config : {},
         }))
         if (nodes.some((n) => !n.node_id || !n.action)) throw new Error('节点缺少 node_id 或 action')
         setWf({ workflow_id: String(data.workflow_id || 'wf-imported'),
@@ -238,6 +320,7 @@ export default function WorkflowDesigner() {
         action: n.action,
         depends_on: n.depends_on || [],
         condition: n.condition || null,
+        config: (n.config && typeof n.config === 'object' && !Array.isArray(n.config)) ? n.config : {},
       }))
       setWf({ workflow_id: r.workflow_id, name: r.name, nodes })
       setSelected(nodes[0]?.node_id || null)
@@ -356,6 +439,7 @@ export default function WorkflowDesigner() {
                     <div className="wf-node-meta">
                       {n.condition ? `条件 ${n.condition}` : '无条件'}
                       {(n.depends_on || []).length ? ` · ↑${n.depends_on.length}` : ''}
+                      {n.config && Object.keys(n.config).length ? ' · ⚙参数' : ''}
                     </div>
                   </button>
                 )
@@ -389,6 +473,8 @@ export default function WorkflowDesigner() {
                     {conditionOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </label>
+                <NodeConfigEditor action={node.action} config={node.config || {}}
+                  onChange={(cfg) => setNode(node.node_id, { config: cfg })} />
                 <div className="field">
                   <span className="f-label">上游依赖（执行顺序）</span>
                   <div className="wf-deps">

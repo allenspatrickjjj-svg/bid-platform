@@ -140,6 +140,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - **顺带修复**：`App.jsx` 侧边栏原 `push` 到浅拷贝的嵌套数组 → 污染模块常量，
     admin 每次重渲染重复插入「用户管理」；改为 `MODULES.filter(!adminOnly || isAdmin)`。
   - 新增 `tests/test_platform_console.py`（19 项）+ `docs/V1.0-58-ai-platform-console.md`。
+- **V1.0-59（Phase 10.4-F 前端收口：编排画布节点参数）**：
+  `frontend/src/pages/WorkflowDesigner.jsx` 全链路带上节点 `config`
+  （payload / 导入 / 模板实例化 / 新增 / 导出）+ 新增 `NodeConfigEditor`：
+  `agent.invoke_tool` 走结构化表单（Agent ID / 工具名 / 入参 JSON），
+  其余动作走通用 config JSON 文本域；**非法 JSON 不落库**并即时提示；
+  画布卡片有参数时显示 `⚙参数`。至此 V1.0-54 的工具调用能力在 UI 上可达。
 
 ## Validation
 

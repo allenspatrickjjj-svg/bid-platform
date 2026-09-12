@@ -184,7 +184,7 @@
 | 10.1 | ✅ 工作流引擎（节点 / 条件 / 并行，V1.0-45） |
 | 10.2 | ✅ 可视化流程编排（服务端权威校验 + 确定性试运行 + 编排画布，V1.0-47） |
 | 10.3 | ✅ 投标流程模板：立项 → 解析 → 选型 → 报价 → 出稿 → 复核 → 定稿交付（V1.0-48，含免复核快流程；阶段动作真实确定性，工具绑定仅声明待 10.4） |
-| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema 基础已完成（V1.0-50，append-only 可空列 + 同租户复合外键 + 约束测试）；10.4-D 服务端解析器已完成（V1.0-51，`identity_bridge.resolve_principal` 全量 fail closed）+ 绑定签发与生命周期审计（V1.0-52，`identity_binding.py` 禁自我签发 + `identity_binding_events` 审计表）；10.4-E 解析器注入 Workflow 已完成（V1.0-53，依赖倒置、装配层零数据层 import）；**10.4-F 节点调用 Agent 工具已完成（V1.0-54，`agent.invoke_tool` + `AgentToolBridge`，以 TenantUser 主体走完整安全门禁）** |
+| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema（V1.0-50）→ 10.4-D 解析器 + 绑定签发审计（V1.0-51/52）→ 10.4-E 注入 Workflow（V1.0-53）→ 10.4-F 节点调用 Agent 工具（V1.0-54）+ 编排画布节点参数 UI（V1.0-59）全部完成**；遗留：投标模板挂接工具节点、写操作编排确认通道 |
 
 ---
 
