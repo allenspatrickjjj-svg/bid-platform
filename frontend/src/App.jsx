@@ -28,6 +28,7 @@ import StrategyWorkspace from './pages/StrategyWorkspace.jsx'
 import SolutionWorkspace from './pages/SolutionWorkspace.jsx'
 import AITaskCenter from './pages/AITaskCenter.jsx'
 import Observability from './pages/Observability.jsx'
+import PlatformConsole from './pages/PlatformConsole.jsx'
 import RetrospectiveCenter from './pages/RetrospectiveCenter.jsx'
 import WorkflowDesigner from './pages/WorkflowDesigner.jsx'
 import { ToastHost, AISettingsModal } from './components.jsx'
@@ -72,6 +73,10 @@ const MODULES = [
     { icon: '🗃️', label: '企业模板/知识库', path: '/templates' },
     { icon: '📈', label: '数据统计与AI决策', path: '/analytics' },
   ]},
+  { group: '平台管理', adminOnly: true, items: [
+    { icon: '🧠', label: 'AI 平台配置台', path: '/platform' },
+    { icon: '👥', label: '用户管理', path: '/users' },
+  ]},
 ]
 
 function getInitials(name) {
@@ -89,10 +94,9 @@ function Sidebar({ user, onLogout }) {
     return location.pathname.startsWith(it.path)
   }
 
-  const modules = [...MODULES]
-  if (isAdmin) {
-    modules[modules.length - 1].items.push({ icon: '👥', label: '用户管理', path: '/users' })
-  }
+  // 不可变过滤（原实现 push 到浅拷贝的嵌套数组，会污染常量 MODULES，
+  // 导致 admin 每次重渲染重复插入「用户管理」）
+  const modules = MODULES.filter((g) => !g.adminOnly || isAdmin)
 
   return (
     <aside className="sidebar">
@@ -203,6 +207,7 @@ export default function App() {
             <Route path="/retrospective" element={<RetrospectiveCenter />} />
             <Route path="/workflow" element={<WorkflowDesigner />} />
             <Route path="/observability" element={<Observability />} />
+            <Route path="/platform" element={<PlatformConsole />} />
             <Route path="/biddoc" element={<BidDocAnalysis />} />
             <Route path="/analysis/business" element={<AnalysisCenter cat="商务" />} />
             <Route path="/analysis/technical" element={<AnalysisCenter cat="技术" />} />

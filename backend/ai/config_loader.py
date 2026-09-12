@@ -238,3 +238,12 @@ def load_all(
     routing_config = load_routing(config_dir / routing_file)
 
     return provider_registry, model_registry, routing_config
+
+
+def effective_config_dir() -> Path:
+    """公开的配置目录解析（Phase 13.3 管理台 / 部署诊断用）。
+
+    与 ``load_all(config_dir=None)`` 的取值完全一致（BID_CONFIG_DIR →
+    向上查找 packages/config → 约定回退），便于管理台如实展示"实际生效"的目录。
+    """
+    return _default_config_dir()

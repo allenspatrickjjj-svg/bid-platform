@@ -217,7 +217,7 @@
 | --- | --- |
 | 13.1 | TypeScript 渐进迁移（当前 0 个 .ts/.tsx） |
 | 13.2 | 状态管理（zustand / Redux Toolkit） |
-| 13.3 | AI 平台管理界面：Provider / Router / Gateway 配置台 |
+| 13.3 | AI 平台管理界面：Provider / Router / Gateway 配置台（V1.0-58 已交付**只读**配置台 `/platform`：Provider / Model / Routing 装配现状 + 密钥引用状态；配置写入与 Gateway 拓扑图待做） |
 | 13.4 | 组件库与设计系统统一 |
 | 13.5 | 前端测试与 E2E |
 

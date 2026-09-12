@@ -123,6 +123,23 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - REST `GET /api/tenants/{id}/ai/alerts`（401 / 400 / 200；参数非法一律 400）。
   - 前端 `/observability` 新增「告警」面板（健康 Tag + 分级告警列表 + 抑制提示）。
   - 新增 `tests/test_alerting.py`（24 项）+ `docs/V1.0-57-ai-alerts.md`。
+- **V1.0-58（Phase 13.3 AI 平台配置台，只读）**：
+  - 新增 `backend/platform_console.py`：`ai_platform_snapshot()` 汇总
+    Provider / Model / Routing / Adapter 装配现状 + 生效配置目录与文件名。
+  - **安全红线**：只回报 `api_key_ref` 与环境变量**是否存在**，绝不返回值
+    （测试用真实注入值断言不出现在响应任何位置）；非 env 后端
+    （vault/file）如实置 `secret_configured=None` 而非猜测；
+    `_sanitize()` 递归脱敏 `api_key|secret|token|password|credential|authorization`
+    键（含 routing 嵌套）；只读、不写配置、不发外部请求。
+  - `ai/config_loader` 新增公开 `effective_config_dir()`（与 `load_all` 取值一致，
+    原逻辑私有）。
+  - REST `GET /api/platform/ai-config`（新 `routers/platform.py`，挂 PROTECTED）：
+    未登录 401 / member 403 / admin 200；配置缺失 → **503 如实上报**。
+  - 前端新增 `/platform` 页（「平台管理」组，admin 可见）：KPI、密钥未就绪告警条、
+    生效配置、Provider 表、Model 表、Routing 能力映射面板。
+  - **顺带修复**：`App.jsx` 侧边栏原 `push` 到浅拷贝的嵌套数组 → 污染模块常量，
+    admin 每次重渲染重复插入「用户管理」；改为 `MODULES.filter(!adminOnly || isAdmin)`。
+  - 新增 `tests/test_platform_console.py`（19 项）+ `docs/V1.0-58-ai-platform-console.md`。
 
 ## Validation
 

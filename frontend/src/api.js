@@ -198,6 +198,8 @@ export const api = {
     return request(`/api/tenants/${tenantId}/traces/summary${qs ? `?${qs}` : ''}`)
   },
   getTrace: (traceId, tenantId = 1) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
+  // Phase 13.3 AI 平台配置台（V1.0-58，只读，admin）
+  aiPlatformConfig: () => request('/api/platform/ai-config'),
   // Phase 11.3 告警（V1.0-57）：按窗口指标做阈值判定
   aiAlerts: (tenantId = 1, params = {}) => {
     const q = new URLSearchParams()
