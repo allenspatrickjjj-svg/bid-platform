@@ -499,6 +499,10 @@ tr:last-child td { border-bottom: none; }
 .wf-dep { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .wf-dep.on { border-color: rgba(47, 198, 247, .55); background: var(--primary-2); color: var(--primary); }
 .wf-input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6; resize: vertical; }
+/* Phase 13.3 配置台写入表单控件 */
+.inp { padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 12.5px; font-family: inherit; }
+.inp:focus { outline: none; border-color: rgba(47, 198, 247, .5); }
+.inp:disabled { opacity: .6; cursor: default; }
 .wf-results { display: flex; flex-direction: column; gap: 10px; }
 .wf-run-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wf-run-head code { font-size: 11px; color: var(--text-3); }

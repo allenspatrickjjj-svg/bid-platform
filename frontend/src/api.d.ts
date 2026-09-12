@@ -168,6 +168,7 @@ export interface ApiClient {
   traceSummary(tenantId?: number, params?: QueryParams): Promise<UnknownRecord>
   getTrace(traceId: Id, tenantId?: number): Promise<UnknownRecord>
   aiPlatformConfig(): Promise<AiPlatformConfigResponse>
+  aiPlatformUpdate(kind: string, payload: UnknownRecord): Promise<AiPlatformConfigResponse>
   aiAlerts(tenantId?: number, params?: QueryParams): Promise<AiAlertsResponse>
   aiMetrics(tenantId?: number, params?: QueryParams): Promise<AiMetricsResponse>
   listAudits(tenantId?: number, params?: QueryParams): Promise<UnknownRecord[]>

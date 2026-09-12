@@ -206,6 +206,12 @@ export const api = {
   getTrace: (traceId, tenantId = defaultTenant()) => request(`/api/traces/${traceId}?tenant_id=${tenantId}`),
   // Phase 13.3 AI 平台配置台（V1.0-58，只读，admin）
   aiPlatformConfig: () => request('/api/platform/ai-config'),
+  // Phase 13.3 写入收口（V1.0-69，admin 写回：merge-by-id，密钥永不入库）
+  aiPlatformUpdate: (kind, payload) =>
+    request(`/api/platform/ai-config/${kind}`, {
+      method: 'POST',
+      body: JSON.stringify({ payload }),
+    }),
   // Phase 11.3 告警（V1.0-57）：按窗口指标做阈值判定
   aiAlerts: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()

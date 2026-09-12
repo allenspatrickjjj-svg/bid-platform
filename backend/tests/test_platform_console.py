@@ -26,10 +26,14 @@ from sqlalchemy.pool import StaticPool
 from database import Base, get_db
 import main as app_main
 from platform_console import (
+    SAVEABLE_KINDS,
     SENSITIVE_PLACEHOLDER,
     PlatformConsoleError,
+    SecretWriteRejected,
     _sanitize,
+    _scan_for_secrets,
     ai_platform_snapshot,
+    save_ai_config,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -207,3 +211,122 @@ class TestPlatformHttp:
         # 纵深防御：真实配置里也不应出现任何形如明文密钥的字段
         assert "api_key" not in json.dumps(body["routing"]).lower() or \
             SENSITIVE_PLACEHOLDER in json.dumps(body["routing"])
+
+
+# --------------------------------------------------------------------------- #
+# 写入收口（Phase 13.3 收口）
+# --------------------------------------------------------------------------- #
+
+class TestWriteBackUnit:
+
+    def test_save_updates_file_and_refreshes_snapshot(self, cfg_dir):
+        path = cfg_dir / "providers.example.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["providers"][0]["enabled"] = True
+
+        snap = save_ai_config("providers", data, config_dir=str(cfg_dir),
+                              apply_to_runtime=False)
+        # 文件已落盘
+        reread = json.loads(path.read_text(encoding="utf-8"))
+        assert reread["providers"][0]["enabled"] is True
+        # 快照反映新值（配置文件用 id，快照用 provider_id）
+        row = next(r for r in snap["providers"]
+                   if r["provider_id"] == data["providers"][0]["id"])
+        assert row["enabled"] is True
+
+    def test_save_rejects_literal_secret_key(self, cfg_dir):
+        data = json.loads(
+            (cfg_dir / "providers.example.json").read_text(encoding="utf-8"))
+        # 48 个 A：纯字母、无 key/secret 等敏感子串，仅用于触发值启发式
+        data["providers"][0]["api_key"] = "A" * 48
+        with pytest.raises(SecretWriteRejected):
+            save_ai_config("providers", data, config_dir=str(cfg_dir),
+                          apply_to_runtime=False)
+        # 原子写：临时文件应已清理，原文件未改动
+        assert not list(cfg_dir.glob(".*.write.*.tmp"))
+
+    def test_save_rejects_literal_secret_value(self, cfg_dir):
+        data = json.loads(
+            (cfg_dir / "providers.example.json").read_text(encoding="utf-8"))
+        data["providers"][0]["metadata"] = {"note": "A" * 48}
+        with pytest.raises(SecretWriteRejected):
+            save_ai_config("providers", data, config_dir=str(cfg_dir),
+                          apply_to_runtime=False)
+
+    def test_save_rejects_invalid_schema(self, cfg_dir):
+        bad = {"providers": [{"display_name": "缺 id", "adapter": "openai_compat"}]}
+        with pytest.raises(PlatformConsoleError):
+            save_ai_config("providers", bad, config_dir=str(cfg_dir),
+                          apply_to_runtime=False)
+
+    def test_save_rejects_unknown_kind(self, cfg_dir):
+        with pytest.raises(PlatformConsoleError):
+            save_ai_config("bogus", {}, config_dir=str(cfg_dir),
+                          apply_to_runtime=False)
+
+    def test_scan_for_secrets_detects_sensitive_key(self):
+        with pytest.raises(SecretWriteRejected):
+            _scan_for_secrets({"provider": {"secret": "x"}})
+
+    def test_scan_for_secrets_allows_reference_only(self):
+        # api_key_ref 这种引用字符串不应被值启发式误伤
+        _scan_for_secrets({"providers": [
+            {"api_key_ref": "env:DEMO_PROVIDER_REF", "base_url": "https://x.test/v1"}]})
+        # 普通长串（非密钥前缀 / 非纯 base64>=48）不误报
+        _scan_for_secrets({"note": "这是一段普通的中文配置说明文本，长度超过四十八个字符用于验证不会误判为密钥内容"})
+
+
+class TestPlatformWriteHttp:
+
+    @staticmethod
+    def _fake_save(monkeypatch, cfg_dir):
+        import routers.platform as rp
+        real = rp.save_ai_config
+
+        def fake(kind, payload, *, config_dir=None, apply_to_runtime=True):
+            return real(kind, payload, config_dir=str(cfg_dir),
+                        apply_to_runtime=False)
+
+        # 重定向「路由模块内」的 save_ai_config 引用（避免污染真实 packages/config）
+        monkeypatch.setattr(rp, "save_ai_config", fake)
+
+    def test_unauth_401(self, client):
+        c, _db = client
+        r = c.post("/api/platform/ai-config/providers",
+                   json={"payload": {"providers": []}})
+        assert r.status_code == 401
+
+    def test_member_forbidden(self, client):
+        c, _db = client
+        # member 在鉴权层即被拒（403），不会到达写逻辑
+        r = c.post("/api/platform/ai-config/providers",
+                   json={"payload": {"providers": []}}, headers=_auth(c, "member"))
+        assert r.status_code == 403, r.text
+
+    def test_admin_write_ok(self, client, cfg_dir, monkeypatch):
+        c, _db = client
+        self._fake_save(monkeypatch, cfg_dir)
+        payload = json.loads(
+            (cfg_dir / "providers.example.json").read_text(encoding="utf-8"))
+        payload["providers"][0]["enabled"] = True
+        r = c.post("/api/platform/ai-config/providers",
+                   json={"payload": payload}, headers=_auth(c))
+        assert r.status_code == 200, r.text
+        assert "summary" in r.json()
+
+    def test_admin_write_rejects_secret(self, client, cfg_dir, monkeypatch):
+        c, _db = client
+        self._fake_save(monkeypatch, cfg_dir)
+        payload = json.loads(
+            (cfg_dir / "providers.example.json").read_text(encoding="utf-8"))
+        payload["providers"][0]["api_key"] = "A" * 48
+        r = c.post("/api/platform/ai-config/providers",
+                   json={"payload": payload}, headers=_auth(c))
+        assert r.status_code == 400, r.text
+
+    def test_admin_write_unknown_kind_404(self, client, cfg_dir, monkeypatch):
+        c, _db = client
+        self._fake_save(monkeypatch, cfg_dir)
+        r = c.post("/api/platform/ai-config/bogus",
+                   json={"payload": {}}, headers=_auth(c))
+        assert r.status_code == 404, r.text

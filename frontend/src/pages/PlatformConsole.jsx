@@ -3,11 +3,67 @@ import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingB
 import { api } from '../api.js'
 
 const ADAPTER_TONE = { openai_compat: 'blue', anthropic: 'purple', doubao: 'amber', relay: 'gray', custom: 'gray' }
+const REF_PATTERN = /^(env|vault|file):/
+
+// AI 网关分层拓扑（只读可视化；密钥解析只接环境变量引用，绝不展示明文）
+function GatewayTopology() {
+  const box = (x, label, sub, fill = '#16213e', stroke = '#3b82f6') => (
+    <g>
+      <rect x={x} y={54} width={96} height={44} rx={8} fill={fill} stroke={stroke} strokeWidth={1.5} />
+      <text x={x + 48} y={76} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="#dbe7ff">{label}</text>
+      <text x={x + 48} y={92} textAnchor="middle" fontSize={9.5} fill="#7f93b8">{sub}</text>
+    </g>
+  )
+  const arrow = (x1, x2) => (
+    <line x1={x1} y1={76} x2={x2} y2={76} stroke="#5b7bbf" strokeWidth={1.6} markerEnd="url(#ah)" />
+  )
+  return (
+    <svg viewBox="0 0 700 210" width="100%" role="img" aria-label="AI 网关拓扑">
+      <defs>
+        <marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#5b7bbf" />
+        </marker>
+        <marker id="af" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#a855f7" />
+        </marker>
+      </defs>
+
+      {/* 主干：业务 → 智能体 → AI 网关 → 模型路由 → 注册表 → 模型+适配器运行时 */}
+      {box(16, '业务层', 'Business')}
+      {box(130, '智能体层', 'Agent')}
+      {box(244, 'AI 网关', 'AI Gateway')}
+      {box(358, '模型路由', 'Model Router')}
+      {box(472, '注册表层', 'Provider/Model Registry')}
+      {box(586, '运行时', 'Model + Adapter RT')}
+      {arrow(112, 130)}
+      {arrow(226, 244)}
+      {arrow(340, 358)}
+      {arrow(454, 472)}
+      {arrow(568, 586)}
+
+      {/* 侧边供给：配置加载器 → 注册表；密钥解析器(环境变量) → 运行时 */}
+      <rect x={250} y={150} width={120} height={34} rx={8} fill="#0f2a22" stroke="#22c55e" strokeWidth={1.4} />
+      <text x={310} y={171} textAnchor="middle" fontSize={11} fill="#a7f3d0">配置加载器 Config Loader</text>
+      <line x1={310} y1={150} x2={520} y2={98} stroke="#a855f7" strokeWidth={1.5} markerEnd="url(#af)" />
+
+      <rect x={470} y={150} width={140} height={34} rx={8} fill="#2a1840" stroke="#a855f7" strokeWidth={1.4} />
+      <text x={540} y={171} textAnchor="middle" fontSize={11} fill="#e9d5ff">密钥解析器(env)</text>
+      <line x1={540} y1={150} x2={634} y2={98} stroke="#a855f7" strokeWidth={1.5} markerEnd="url(#af)" />
+    </svg>
+  )
+}
 
 export default function PlatformConsole() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [reloadKey, setReload] = useState(0)
+
+  // 编辑态（merge-by-id：只下发被改字段，未展示字段原样保留）
+  const [providerEdits, setProviderEdits] = useState({})
+  const [modelEdits, setModelEdits] = useState({})
+  const [routingDraft, setRoutingDraft] = useState({ default_strategy: '', default_execution_mode: '' })
+  const [saving, setSaving] = useState(null)
+  const [editErr, setEditErr] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -17,6 +73,72 @@ export default function PlatformConsole() {
       .catch((e) => { notify(e.message, 'err'); alive && setError(e.message) })
     return () => { alive = false }
   }, [reloadKey])
+
+  useEffect(() => {
+    if (!data) return
+    const pe = {}
+    ;(data.providers || []).forEach((p) => {
+      pe[p.provider_id] = { enabled: !!p.enabled, api_key_ref: p.secret_ref || '', base_url: p.base_url || '' }
+    })
+    setProviderEdits(pe)
+    const me = {}
+    ;(data.models || []).forEach((m) => { me[m.model_id] = { enabled: !!m.enabled } })
+    setModelEdits(me)
+    setRoutingDraft({
+      default_strategy: (data.routing || {}).default_strategy || '',
+      default_execution_mode: (data.routing || {}).default_execution_mode || '',
+    })
+  }, [data])
+
+  const setProvider = (id, patch) =>
+    setProviderEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
+  const setModel = (id, patch) =>
+    setModelEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
+
+  const saveProviders = async () => {
+    setSaving('providers'); setEditErr('')
+    try {
+      for (const [id, e] of Object.entries(providerEdits)) {
+        const v = (e.api_key_ref || '').trim()
+        if (v && !REF_PATTERN.test(v)) {
+          setEditErr(`Provider ${id} 的密钥引用格式非法，须为 env:/vault:/file: 前缀`)
+          setSaving(null); return
+        }
+      }
+      const payload = {
+        providers: Object.entries(providerEdits).map(([id, e]) => ({
+          id, enabled: !!e.enabled, api_key_ref: (e.api_key_ref || '').trim(), base_url: e.base_url || '',
+        })),
+      }
+      const resp = await api.aiPlatformUpdate('providers', payload)
+      setData(resp); notify('Provider 配置已保存并热重载', 'ok')
+    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+    finally { setSaving(null) }
+  }
+
+  const saveModels = async () => {
+    setSaving('models'); setEditErr('')
+    try {
+      const payload = {
+        models: Object.entries(modelEdits).map(([id, e]) => ({ id, enabled: !!e.enabled })),
+      }
+      const resp = await api.aiPlatformUpdate('models', payload)
+      setData(resp); notify('Model 配置已保存并热重载', 'ok')
+    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+    finally { setSaving(null) }
+  }
+
+  const saveRouting = async () => {
+    setSaving('routing'); setEditErr('')
+    try {
+      const payload = {}
+      if (routingDraft.default_strategy) payload.default_strategy = routingDraft.default_strategy
+      if (routingDraft.default_execution_mode) payload.default_execution_mode = routingDraft.default_execution_mode
+      const resp = await api.aiPlatformUpdate('routing', payload)
+      setData(resp); notify('Routing 配置已保存并热重载', 'ok')
+    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+    finally { setSaving(null) }
+  }
 
   if (error) {
     return (
@@ -37,7 +159,7 @@ export default function PlatformConsole() {
     <>
       <PageTitle
         title="🧠 AI 平台配置台"
-        sub="Provider / Model / Routing 分层装配现状（只读）；密钥仅展示引用名与是否已配置，绝不返回密钥值"
+        sub="Provider / Model / Routing 分层装配现状；密钥仅展示引用名与是否已配置；admin 可写回"
         extra={<button className="btn ghost" onClick={() => setReload((k) => k + 1)}>刷新</button>}
       />
 
@@ -64,12 +186,134 @@ export default function PlatformConsole() {
         </Panel>
       )}
 
+      <Panel title="AI 网关拓扑（Gateway Topology）">
+        <GatewayTopology />
+        <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>
+          请求流：业务 → 智能体 → AI 网关 → 模型路由 → Provider/Model 注册表 → 模型 + 适配器运行时；
+          配置加载器装配注册表，密钥解析器只从环境变量读取引用，明文密钥永不入库。
+        </div>
+      </Panel>
+
       <Panel title="生效配置">
         <div className="mini-stat"><span>配置目录</span><span className="ms-v">{config.config_dir}</span></div>
         <div className="mini-stat"><span>providers 文件</span><span className="ms-v">{config.files.providers}</span></div>
         <div className="mini-stat"><span>models 文件</span><span className="ms-v">{config.files.models}</span></div>
         <div className="mini-stat"><span>routing 文件</span><span className="ms-v">{config.files.routing}</span></div>
         <div className="mini-stat"><span>运行环境</span><span className="ms-v">{config.env}</span></div>
+      </Panel>
+
+      {/* ── 写入收口：admin 可写回（merge-by-id，密钥永不入库） ── */}
+      {editErr && (
+        <Panel title="保存出错">
+          <EmptyBlock compact>⚠️ {editErr}</EmptyBlock>
+        </Panel>
+      )}
+
+      <Panel title={`Provider 配置写入（${providers.length}）`}>
+        <div style={{ overflowX: 'auto' }}>
+          <table>
+            <thead>
+              <tr><th>ID</th><th>名称</th><th>Base URL</th><th>密钥引用 (env:/vault:/file:)</th><th>启用</th></tr>
+            </thead>
+            <tbody>
+              {providers.map((p) => {
+                const e = providerEdits[p.provider_id] || {}
+                return (
+                  <tr key={p.provider_id}>
+                    <td><code>{p.provider_id}</code></td>
+                    <td>{p.display_name}</td>
+                    <td>
+                      <input className="inp" style={{ width: 240 }}
+                        value={e.base_url || ''}
+                        placeholder="https://..."
+                        disabled={saving === 'providers'}
+                        onChange={(ev) => setProvider(p.provider_id, { base_url: ev.target.value })} />
+                    </td>
+                    <td>
+                      <input className="inp" style={{ width: 220 }}
+                        value={e.api_key_ref || ''}
+                        placeholder="env:VAR_NAME"
+                        disabled={saving === 'providers'}
+                        onChange={(ev) => setProvider(p.provider_id, { api_key_ref: ev.target.value })} />
+                    </td>
+                    <td>
+                      <input type="checkbox" checked={!!e.enabled}
+                        disabled={saving === 'providers'}
+                        onChange={(ev) => setProvider(p.provider_id, { enabled: ev.target.checked })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <button className="btn primary" style={{ marginTop: 8 }}
+          disabled={saving === 'providers'}
+          onClick={saveProviders}>
+          {saving === 'providers' ? '保存中…' : '保存 Provider 配置'}
+        </button>
+      </Panel>
+
+      <Panel title={`Model 配置写入（${models.length}）`}>
+        <div style={{ overflowX: 'auto' }}>
+          <table>
+            <thead><tr><th>model_id</th><th>Provider</th><th>名称</th><th>启用</th></tr></thead>
+            <tbody>
+              {models.map((m) => {
+                const e = modelEdits[m.model_id] || {}
+                return (
+                  <tr key={m.model_id}>
+                    <td><code>{m.model_id}</code></td>
+                    <td>{m.provider_id}</td>
+                    <td>{m.display_name}</td>
+                    <td>
+                      <input type="checkbox" checked={!!e.enabled}
+                        disabled={saving === 'models'}
+                        onChange={(ev) => setModel(m.model_id, { enabled: ev.target.checked })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <button className="btn primary" style={{ marginTop: 8 }}
+          disabled={saving === 'models'}
+          onClick={saveModels}>
+          {saving === 'models' ? '保存中…' : '保存 Model 配置'}
+        </button>
+      </Panel>
+
+      <Panel title="Routing 配置写入">
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ fontSize: 12.5 }}>默认策略
+            <select className="inp" style={{ marginLeft: 6 }}
+              value={routingDraft.default_strategy}
+              disabled={saving === 'routing'}
+              onChange={(ev) => setRoutingDraft((s) => ({ ...s, default_strategy: ev.target.value }))}>
+              <option value="">（不变）</option>
+              <option value="cost_aware">cost_aware</option>
+              <option value="latency_first">latency_first</option>
+              <option value="quality_first">quality_first</option>
+              <option value="balanced">balanced</option>
+            </select>
+          </label>
+          <label style={{ fontSize: 12.5 }}>默认执行模式
+            <select className="inp" style={{ marginLeft: 6 }}
+              value={routingDraft.default_execution_mode}
+              disabled={saving === 'routing'}
+              onChange={(ev) => setRoutingDraft((s) => ({ ...s, default_execution_mode: ev.target.value }))}>
+              <option value="">（不变）</option>
+              <option value="internal_model">internal_model</option>
+              <option value="external_ai">external_ai</option>
+            </select>
+          </label>
+          <button className="btn primary"
+            disabled={saving === 'routing'}
+            onClick={saveRouting}>
+            {saving === 'routing' ? '保存中…' : '保存 Routing 配置'}
+          </button>
+        </div>
       </Panel>
 
       <Panel title={`Provider（${providers.length}）`}>
