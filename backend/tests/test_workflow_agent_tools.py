@@ -1,0 +1,415 @@
+"""Phase 10.4-F — 工作流节点调用 Agent 工具（身份桥主体 + 安全门禁）。
+
+覆盖：
+- 节点级 config 解析：合法 / 非法一律拒绝（内核与 HTTP 面）
+- agent.invoke_tool：成功时把 **principal_id（TenantUser 主键）** 传入工具
+- fail closed：无 resolver / 主体未绑定 / 无 invoker / config 非法 —— 均不调用工具
+- 工具侧门禁失败（权限 / 写操作未确认）→ 节点 FAILED 且整跑 not succeeded
+  （杜绝"门禁拒绝却报整跑成功"）
+- AgentToolBridge：真实 AgentRuntime + 真实工具注册中心，校验执行上下文身份
+
+隔离：独立内存 SQLite + StaticPool，绝不触碰真实 bid_platform.db。
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from database import Base, get_db
+import main as app_main
+from agent_tool_bridge import AgentToolBridge
+from ai.agent import (
+    AgentDefinition,
+    AgentRuntime,
+    AgentToolAuthorizationError,
+    AgentToolConfirmationRequiredError,
+    AgentToolDefinition,
+    AgentToolError,
+    AgentToolRegistry,
+    AgentToolRisk,
+)
+from workflow import (
+    WorkflowDefinition,
+    WorkflowDefinitionError,
+    WorkflowEngine,
+    WorkflowExecutionContext,
+    WorkflowNode,
+)
+from workflow_runtime import ACTION_SPECS, AgentToolInvoker, build_registry
+
+
+# --------------------------------------------------------------------------- #
+# 测试替身（仅用于注入抽象；断言仍针对真实行为）
+# --------------------------------------------------------------------------- #
+
+class _Resolver:
+    def __init__(self, value):
+        self.value = value
+
+    def resolve(self, user_id, tenant_id):
+        return self.value
+
+
+class _Invoker:
+    def __init__(self, result=None, error=None):
+        self.result = result if result is not None else {"ok": True}
+        self.error = error
+        self.calls: list[dict] = []
+
+    def invoke(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def _run(config, resolver=None, invoker=None):
+    registry = build_registry(resolver, invoker)
+    definition = WorkflowDefinition(
+        "wf-agent", "wf-agent",
+        (WorkflowNode("n1", "agent.invoke_tool", config=config),),
+    )
+    context = WorkflowExecutionContext(
+        tenant_id=1, user_id=2, task_id="workflow:wf-agent", trace_id="trace-1")
+    return WorkflowEngine(registry).execute(definition, context)
+
+
+VALID_CONFIG = {"agent_id": "bid-assistant",
+                "tool_name": "bid.project.lookup",
+                "arguments": {"keyword": "x"}}
+
+
+# --------------------------------------------------------------------------- #
+# 节点级 config（内核）
+# --------------------------------------------------------------------------- #
+
+class TestNodeConfig:
+
+    def test_config_defaults_to_empty_dict(self):
+        assert WorkflowNode("a", "input.echo").config == {}
+
+    def test_config_accepts_dict(self):
+        node = WorkflowNode("a", "input.echo", config={"k": 1})
+        assert node.config == {"k": 1}
+
+    def test_non_dict_config_rejected(self):
+        with pytest.raises(WorkflowDefinitionError):
+            WorkflowNode("a", "input.echo", config=["not", "a", "dict"])
+
+    def test_non_string_keys_rejected(self):
+        with pytest.raises(WorkflowDefinitionError):
+            WorkflowNode("a", "input.echo", config={1: "x"})
+
+
+# --------------------------------------------------------------------------- #
+# agent.invoke_tool 动作
+# --------------------------------------------------------------------------- #
+
+class TestInvokeToolAction:
+
+    def test_invoke_passes_resolved_principal(self):
+        resolver = _Resolver({"id": 77, "status": "active"})
+        invoker = _Invoker()
+        result = _run(VALID_CONFIG, resolver, invoker)
+
+        node = result.nodes[0]
+        assert node.status.value == "completed", node.error
+        assert node.output["invoked"] is True
+        assert node.output["principal_id"] == 77
+        assert node.output["result"] == {"ok": True}
+
+        assert len(invoker.calls) == 1
+        call = invoker.calls[0]
+        assert call["principal_id"] == 77          # TenantUser 主键，非 legacy User.id
+        assert call["tenant_id"] == 1
+        assert call["task_id"] == "workflow:wf-agent"
+        assert call["trace_id"] == "trace-1"
+        assert call["agent_id"] == "bid-assistant"
+        assert call["tool_name"] == "bid.project.lookup"
+        assert call["arguments"] == {"keyword": "x"}
+
+    def test_no_resolver_fails_closed_without_invoking(self):
+        invoker = _Invoker()
+        result = _run(VALID_CONFIG, None, invoker)
+        assert result.nodes[0].output["invoked"] is False
+        assert result.nodes[0].output["reason"] == "principal_resolver_not_configured"
+        assert invoker.calls == []
+
+    def test_unbound_principal_fails_closed_without_invoking(self):
+        invoker = _Invoker()
+        result = _run(VALID_CONFIG, _Resolver(None), invoker)
+        assert result.nodes[0].output["invoked"] is False
+        assert result.nodes[0].output["reason"] == "no_bound_tenant_user"
+        assert invoker.calls == []
+
+    def test_principal_without_id_fails_closed(self):
+        invoker = _Invoker()
+        result = _run(VALID_CONFIG, _Resolver({"id": None, "status": "active"}), invoker)
+        assert result.nodes[0].output["reason"] == "no_bound_tenant_user"
+        assert invoker.calls == []
+
+    def test_no_invoker_fails_closed(self):
+        result = _run(VALID_CONFIG, _Resolver({"id": 77, "status": "active"}), None)
+        assert result.nodes[0].output["invoked"] is False
+        assert result.nodes[0].output["reason"] == "agent_tool_invoker_not_configured"
+
+    @pytest.mark.parametrize("config", [
+        {},
+        {"tool_name": "t", "arguments": {}},
+        {"agent_id": "a", "arguments": {}},
+        {"agent_id": "  ", "tool_name": "t"},
+        {"agent_id": "a", "tool_name": "t", "arguments": "not-a-dict"},
+    ])
+    def test_invalid_config_fails_closed(self, config):
+        invoker = _Invoker()
+        result = _run(config, _Resolver({"id": 77, "status": "active"}), invoker)
+        assert result.nodes[0].output["invoked"] is False
+        assert result.nodes[0].output["reason"] == "invalid_tool_config"
+        assert invoker.calls == []
+
+    def test_tool_gate_failure_marks_node_failed_and_run_not_succeeded(self):
+        """门禁拒绝必须让节点 FAILED，而不是"完成但未调用"的假成功。"""
+        invoker = _Invoker(error=AgentToolAuthorizationError("无权限调用工具"))
+        result = _run(VALID_CONFIG, _Resolver({"id": 77, "status": "active"}), invoker)
+        assert result.nodes[0].status.value == "failed"
+        assert result.succeeded is False
+
+    def test_action_registered_in_specs(self):
+        names = {spec["name"] for spec in ACTION_SPECS}
+        assert "agent.invoke_tool" in names
+        spec = next(s for s in ACTION_SPECS if s["name"] == "agent.invoke_tool")
+        assert spec["label"] and spec["description"]
+
+
+# --------------------------------------------------------------------------- #
+# 装配层边界
+# --------------------------------------------------------------------------- #
+
+class TestAssemblyBoundary:
+
+    def test_workflow_runtime_does_not_import_agent_or_data_layer(self):
+        """按 AST 解析真实 import（不误判注释/文档串里的模块名）。"""
+        import ast
+        import pathlib
+
+        source = (pathlib.Path(__file__).resolve().parents[1]
+                  / "workflow_runtime.py").read_text(encoding="utf-8")
+        imported: set[str] = set()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+
+        forbidden_roots = ("models", "database", "identity_bridge", "sqlalchemy",
+                           "agent_tool_bridge", "ai", "ai.agent")
+        for module in sorted(imported):
+            assert not module.split(".")[0] in {"models", "database",
+                                                "identity_bridge", "sqlalchemy",
+                                                "agent_tool_bridge", "ai"}, \
+                f"workflow_runtime 不应依赖 {module}"
+        assert imported.isdisjoint(forbidden_roots)
+
+    def test_invoker_protocol_is_runtime_checkable(self):
+        assert isinstance(AgentToolBridge(_empty_runtime()), AgentToolInvoker)
+
+
+def _empty_runtime() -> AgentRuntime:
+    runtime = AgentRuntime(tool_registry=AgentToolRegistry())
+    runtime.register(AgentDefinition(
+        agent_id="demo-agent", name="demo", description="demo",
+        tool_names=frozenset()))
+    return runtime
+
+
+# --------------------------------------------------------------------------- #
+# AgentToolBridge（真实 AgentRuntime + 真实工具注册中心）
+# --------------------------------------------------------------------------- #
+
+def _build_runtime(tool_definition, handler, *, authorizer=None,
+                   confirmation_verifier=None) -> AgentRuntime:
+    registry = AgentToolRegistry()
+    registry.register(tool_definition, handler)
+    runtime = AgentRuntime(
+        tool_registry=registry,
+        tool_authorizer=authorizer or (lambda definition, ctx: True),
+        tool_confirmation_verifier=confirmation_verifier,
+    )
+    runtime.register(AgentDefinition(
+        agent_id="bid-assistant", name="助手", description="demo",
+        tool_names=frozenset({tool_definition.name})))
+    return runtime
+
+
+class TestAgentToolBridge:
+
+    def test_bridge_builds_context_with_principal_identity(self):
+        seen = {}
+
+        def handler(ctx):
+            seen["user_id"] = ctx.user_id
+            seen["tenant_id"] = ctx.tenant_id
+            seen["task_id"] = ctx.task_id
+            seen["trace_id"] = ctx.trace_id
+            seen["arguments"] = ctx.arguments
+            return {"project": "p1"}
+
+        definition = AgentToolDefinition(
+            name="demo.read",
+            description="只读查询",
+            input_schema={"type": "object",
+                          "properties": {"q": {"type": "string"}},
+                          "additionalProperties": False},
+            permission="demo:read",
+            risk=AgentToolRisk.READ,
+        )
+        runtime = _build_runtime(definition, handler)
+        bridge = AgentToolBridge(runtime)
+
+        out = bridge.invoke(
+            agent_id="bid-assistant", tool_name="demo.read",
+            arguments={"q": "abc"}, tenant_id=9,
+            principal_id=4242, task_id="workflow:wf", trace_id="tr-1")
+
+        assert out == {"project": "p1"}
+        assert seen["user_id"] == 4242        # RBAC 主体 = TenantUser 主键
+        assert seen["tenant_id"] == 9
+        assert seen["task_id"] == "workflow:wf"
+        assert seen["trace_id"] == "tr-1"
+        assert seen["arguments"] == {"q": "abc"}
+
+    def test_write_tool_without_confirmation_fails_closed(self):
+        definition = AgentToolDefinition(
+            name="demo.write",
+            description="写操作",
+            input_schema={"type": "object", "properties": {},
+                          "additionalProperties": False},
+            permission="demo:write",
+            risk=AgentToolRisk.WRITE,
+        )
+        runtime = _build_runtime(definition, lambda ctx: {"done": True})
+        bridge = AgentToolBridge(runtime)
+
+        with pytest.raises(AgentToolConfirmationRequiredError):
+            bridge.invoke(agent_id="bid-assistant", tool_name="demo.write",
+                          arguments={}, tenant_id=9, principal_id=4242,
+                          task_id="workflow:wf")
+
+    def test_authorizer_denial_propagates(self):
+        definition = AgentToolDefinition(
+            name="demo.read",
+            description="只读查询",
+            input_schema={"type": "object", "properties": {},
+                          "additionalProperties": False},
+            permission="demo:read",
+            risk=AgentToolRisk.READ,
+        )
+        runtime = _build_runtime(
+            definition, lambda ctx: {"leaked": True},
+            authorizer=lambda d, ctx: False)
+        bridge = AgentToolBridge(runtime)
+
+        with pytest.raises(AgentToolAuthorizationError):
+            bridge.invoke(agent_id="bid-assistant", tool_name="demo.read",
+                          arguments={}, tenant_id=9, principal_id=4242,
+                          task_id="workflow:wf")
+
+    @pytest.mark.parametrize("principal_id", [0, -1, "77", None])
+    def test_invalid_principal_rejected(self, principal_id):
+        runtime = _empty_runtime()
+        bridge = AgentToolBridge(runtime)
+        with pytest.raises(ValueError):
+            bridge.invoke(agent_id="demo-agent", tool_name="t", arguments={},
+                          tenant_id=1, principal_id=principal_id, task_id="task")
+
+    def test_bridge_requires_agent_runtime(self):
+        with pytest.raises(TypeError):
+            AgentToolBridge(object())
+
+
+# --------------------------------------------------------------------------- #
+# HTTP 面：节点 config 校验（不信任前端输入）
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture()
+def client(monkeypatch):
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=tmp_engine)
+    TmpSession = sessionmaker(bind=tmp_engine)
+    db = TmpSession()
+    import seed as seed_mod
+    monkeypatch.setattr(seed_mod, "SessionLocal", TmpSession)
+    seed_mod.ensure_default_users()
+    app_main.app.dependency_overrides[get_db] = lambda: db
+    c = TestClient(app_main.app)
+    yield c, db
+    app_main.app.dependency_overrides.pop(get_db, None)
+    db.close()
+    tmp_engine.dispose()
+
+
+def _auth(c, username="admin"):
+    r = c.post("/api/auth/login", json={"username": username, "password": "123456"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def _payload(node_overrides):
+    return {
+        "workflow_id": "wf-agent",
+        "name": "agent 流程",
+        "nodes": [dict({"node_id": "n1", "action": "agent.invoke_tool"},
+                       **node_overrides)],
+    }
+
+
+class TestWorkflowAgentHttp:
+
+    def test_non_dict_config_rejected_400(self, client):
+        c, _db = client
+        r = c.post("/api/workflow/validate",
+                   json=_payload({"config": ["bad"]}), headers=_auth(c))
+        assert r.status_code == 400, r.text
+        assert "config" in r.json()["detail"]
+
+    def test_oversized_config_rejected_400(self, client):
+        c, _db = client
+        r = c.post("/api/workflow/validate",
+                   json=_payload({"config": {"blob": "x" * 3000}}),
+                   headers=_auth(c))
+        assert r.status_code == 400, r.text
+        assert "config" in r.json()["detail"]
+
+    def test_valid_config_accepted(self, client):
+        c, _db = client
+        r = c.post("/api/workflow/validate",
+                   json=_payload({"config": VALID_CONFIG}), headers=_auth(c))
+        assert r.status_code == 200, r.text
+        assert r.json()["valid"] is True
+
+    def test_run_without_binding_fails_closed(self, client):
+        """真实链路：无身份绑定 → 工具绝不执行，节点如实返回未调用。"""
+        c, _db = client
+        r = c.post("/api/workflow/run",
+                   json=_payload({"config": VALID_CONFIG}), headers=_auth(c))
+        assert r.status_code == 200, r.text
+        node = r.json()["nodes"][0]
+        parsed = json.loads(node["output"]["json"])
+        assert parsed["invoked"] is False
+        assert parsed["reason"] == "no_bound_tenant_user"
+
+    def test_agent_action_in_catalog(self, client):
+        c, _db = client
+        r = c.get("/api/workflow/catalog", headers=_auth(c))
+        assert r.status_code == 200, r.text
+        names = {a["name"] for a in r.json()["actions"]}
+        assert "agent.invoke_tool" in names

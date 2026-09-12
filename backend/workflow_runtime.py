@@ -45,6 +45,33 @@ class PrincipalResolver(Protocol):
         """返回 ``{"id": int, "status": str}`` 或 None（未绑定 / 未授权）。"""
         ...
 
+
+@runtime_checkable
+class AgentToolInvoker(Protocol):
+    """Agent 工具调用契约（依赖倒置）：以**已解析的 principal** 身份执行工具。
+
+    本模块（编排装配层）**只**依赖此抽象，**不** import 数据层与 agent 业务实现。
+    真实实现位于 ``agent_tool_bridge.AgentToolBridge``，由路由层持有 db 会话时注入。
+
+    关键安全语义：``principal_id`` 必须是身份桥解析出的 **TenantUser 主键**，
+    **绝不可**回退为 legacy ``User.id``（``permissions_of_user`` 按 TenantUser 主键查，
+    数字碰撞会直接越权）。
+    """
+
+    def invoke(
+        self,
+        *,
+        agent_id: str,
+        tool_name: str,
+        arguments: dict,
+        tenant_id: int,
+        principal_id: int,
+        task_id: str,
+        trace_id: Optional[str] = None,
+    ) -> dict:
+        """执行工具并返回业务 dict；权限/范围/确认等门禁失败应抛错。"""
+        ...
+
 # 运行入参上限（与 routers/workflow.py 的校验共用同一常量语义）
 MAX_INPUT_CHARS = 20000
 
@@ -89,6 +116,59 @@ def _make_resolve_principal_action(
             "resolved": True,
             "principal_id": principal.get("id"),
             "principal_status": principal.get("status"),
+        }
+    return action
+
+
+def _make_invoke_tool_action(
+    resolver: Optional[PrincipalResolver],
+    invoker: Optional[AgentToolInvoker],
+) -> Callable[[WorkflowNodeContext], dict]:
+    """构造 ``agent.invoke_tool`` 动作：以已解析 principal 身份调用 Agent 工具。
+
+    参数来自节点级 ``config``（agent_id / tool_name / arguments）。
+    解析不到 principal **绝不**回退为 legacy ``User.id``——直接 fail closed。
+    工具侧门禁（权限 / Task Scope / 写操作人工确认 / 入参 Schema）失败时
+    **向上抛出**，由引擎将该节点标记为 FAILED，避免"门禁拒绝却报整跑成功"。
+    """
+    def action(context: WorkflowNodeContext) -> dict:
+        config = context.node.config or {}
+        agent_id = config.get("agent_id")
+        tool_name = config.get("tool_name")
+        arguments = config.get("arguments", {})
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            return {"invoked": False, "reason": "invalid_tool_config",
+                    "detail": "config.agent_id 必须是非空字符串"}
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            return {"invoked": False, "reason": "invalid_tool_config",
+                    "detail": "config.tool_name 必须是非空字符串"}
+        if not isinstance(arguments, dict):
+            return {"invoked": False, "reason": "invalid_tool_config",
+                    "detail": "config.arguments 必须是对象"}
+        if resolver is None:
+            return {"invoked": False, "reason": "principal_resolver_not_configured"}
+        principal = resolver.resolve(
+            context.workflow.user_id, context.workflow.tenant_id)
+        if not principal or not principal.get("id"):
+            # 身份桥未绑定：拒绝以任何身份调用工具（fail closed）
+            return {"invoked": False, "reason": "no_bound_tenant_user"}
+        if invoker is None:
+            return {"invoked": False, "reason": "agent_tool_invoker_not_configured"}
+        result = invoker.invoke(
+            agent_id=agent_id.strip(),
+            tool_name=tool_name.strip(),
+            arguments=arguments,
+            tenant_id=context.workflow.tenant_id,
+            principal_id=int(principal["id"]),
+            task_id=context.workflow.task_id,
+            trace_id=context.workflow.trace_id,
+        )
+        return {
+            "invoked": True,
+            "agent_id": agent_id.strip(),
+            "tool_name": tool_name.strip(),
+            "principal_id": int(principal["id"]),
+            "result": result,
         }
     return action
 
@@ -430,6 +510,12 @@ ACTION_SPECS: tuple[dict[str, Any], ...] = (
         "category": "身份",
     },
     {
+        "name": "agent.invoke_tool",
+        "label": "调用 Agent 工具",
+        "description": "以身份桥解析出的 TenantUser 主体调用 Agent 已声明的工具（config: agent_id / tool_name / arguments）。未绑定主体一律拒绝；权限/范围/写操作确认等门禁失败则该节点 FAILED。",
+        "category": "Agent",
+    },
+    {
         "name": "text.uppercase",
         "label": "文本转大写",
         "description": "把 input.text 转为大写，演示确定性文本处理。",
@@ -561,13 +647,17 @@ def condition_names() -> tuple[str, ...]:
 
 def build_registry(
     principal_resolver: Optional[PrincipalResolver] = None,
+    tool_invoker: Optional[AgentToolInvoker] = None,
 ) -> WorkflowRegistry:
     """构造已装配动作 / 条件的注册中心（每次调用返回独立实例）。
 
     principal_resolver 可选：注入后注册 ``identity.resolve_principal`` 动作，使工作流
-    节点可在运行时解析当前 legacy 用户在目标租户下绑定的 TenantUser 身份，供下游
-    Agent 工具节点消费。不传则动作返回 ``principal_resolver_not_configured``
-    （fail-closed 占位，不抛异常）。
+    节点可在运行时解析当前 legacy 用户在目标租户下绑定的 TenantUser 身份。不传则动作
+    返回 ``principal_resolver_not_configured``（fail-closed 占位，不抛异常）。
+
+    tool_invoker 可选（Phase 10.4-F）：注入后注册 ``agent.invoke_tool`` 动作，使工作流
+    节点可以已解析的 principal 身份调用 Agent 工具。不传则动作返回
+    ``agent_tool_invoker_not_configured``。
     """
     registry = WorkflowRegistry()
     for name, action in _ACTIONS.items():
@@ -577,5 +667,9 @@ def build_registry(
     registry.register_action(
         "identity.resolve_principal",
         _make_resolve_principal_action(principal_resolver),
+    )
+    registry.register_action(
+        "agent.invoke_tool",
+        _make_invoke_tool_action(principal_resolver, tool_invoker),
     )
     return registry

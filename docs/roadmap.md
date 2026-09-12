@@ -20,7 +20,7 @@
 | Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
 | Phase 8 | RAG | ✅ 完成（8.1~8.4：legacy 索引、VectorStore、授权增强、服务端引用溯源） | 中 |
 | Phase 9 | AI Agent | ◑ 部分（9.1 Tool Registry、9.2 投标工具已完成；下一项 9.3 对话助手） | 中 |
-| Phase 10 | Workflow | ◑ 部分（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48 已完成；10.4 Agent 联动待做） | 中 |
+| Phase 10 | Workflow | ✅ 完成（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48、10.4 Agent 联动 V1.0-50~54） | — |
 | Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
 | Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
 | Phase 13 | 前端平台化 | ⬜ 未开始（仍为 JS，无 TS/状态库/前端测试） | 中 |
@@ -184,7 +184,7 @@
 | 10.1 | ✅ 工作流引擎（节点 / 条件 / 并行，V1.0-45） |
 | 10.2 | ✅ 可视化流程编排（服务端权威校验 + 确定性试运行 + 编排画布，V1.0-47） |
 | 10.3 | ✅ 投标流程模板：立项 → 解析 → 选型 → 报价 → 出稿 → 复核 → 定稿交付（V1.0-48，含免复核快流程；阶段动作真实确定性，工具绑定仅声明待 10.4） |
-| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema 基础已完成（V1.0-50，append-only 可空列 + 同租户复合外键 + 约束测试）；10.4-D 服务端解析器已完成（V1.0-51，`identity_bridge.resolve_principal` 全量 fail closed）；继续 10.4-D 收尾：绑定签发与生命周期审计** |
+| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema 基础已完成（V1.0-50，append-only 可空列 + 同租户复合外键 + 约束测试）；10.4-D 服务端解析器已完成（V1.0-51，`identity_bridge.resolve_principal` 全量 fail closed）+ 绑定签发与生命周期审计（V1.0-52，`identity_binding.py` 禁自我签发 + `identity_binding_events` 审计表）；10.4-E 解析器注入 Workflow 已完成（V1.0-53，依赖倒置、装配层零数据层 import）；**10.4-F 节点调用 Agent 工具已完成（V1.0-54，`agent.invoke_tool` + `AgentToolBridge`，以 TenantUser 主体走完整安全门禁）** |
 
 ---
 
@@ -192,8 +192,8 @@
 
 | 任务 | 内容 |
 | --- | --- |
-| 11.1 | 结构化日志（JSON）+ TraceID 全链路 |
-| 11.2 | 指标采集：AI 调用量 / 延迟 / 成本 / 错误率 |
+| 11.1 | ✅ 结构化日志（JSON）+ TraceID 全链路（V1.0-49） |
+| 11.2 | 指标采集：AI 调用量 / 延迟 / 成本 / 错误率（**下一步主线**；V1.0-15 已有 trace 聚合，缺时间序列与告警阈值） |
 | 11.3 | 健康检查与告警 |
 | 11.4 | 测试体系补齐：pytest（后端）+ vitest（前端） |
 

@@ -39,6 +39,9 @@ class WorkflowNode:
     action: str
     depends_on: tuple[str, ...] = ()
     condition: Optional[str] = None
+    # 节点级参数（Phase 10.4-F）：供参数化动作（如 agent.invoke_tool）读取。
+    # 纯增量字段，缺省空字典，既有定义与新前端负载零影响。
+    config: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.node_id.strip() or not self.action.strip():
@@ -47,6 +50,11 @@ class WorkflowNode:
             raise WorkflowDefinitionError(f"节点 {self.node_id!r} 不能依赖自身")
         if len(self.depends_on) != len(set(self.depends_on)):
             raise WorkflowDefinitionError(f"节点 {self.node_id!r} 存在重复依赖")
+        if not isinstance(self.config, dict):
+            raise WorkflowDefinitionError(f"节点 {self.node_id!r} 的 config 必须是对象")
+        if any(not isinstance(key, str) for key in self.config):
+            raise WorkflowDefinitionError(
+                f"节点 {self.node_id!r} 的 config 键必须是字符串")
 
 
 @dataclass(frozen=True)

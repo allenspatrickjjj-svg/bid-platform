@@ -30,6 +30,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from agent_tool_bridge import build_workflow_agent_bridge
 from auth import require_password_current
 from database import get_db
 from identity_bridge import DbPrincipalResolver
@@ -54,6 +55,8 @@ router = APIRouter(prefix="/api/workflow", tags=["workflow"])
 
 MAX_NODES = 50
 OUTPUT_PREVIEW_CHARS = 2000
+# 节点级参数上限（与 MAX_INPUT_CHARS 同语义：防超大负载进引擎）
+MAX_NODE_CONFIG_CHARS = 2000
 
 
 # --------------------------------------------------------------------------- #
@@ -102,11 +105,32 @@ def _parse_definition(payload: Any) -> WorkflowDefinition:
                 raise HTTPException(
                     status_code=400, detail=f"节点 {node_id} 的 condition 必须是字符串")
 
+            raw_config = item.get("config")
+            if raw_config is None:
+                raw_config = {}
+            if not isinstance(raw_config, dict) or any(
+                not isinstance(key, str) for key in raw_config
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"节点 {node_id} 的 config 必须是字符串键对象")
+            try:
+                config_size = len(json.dumps(raw_config, ensure_ascii=False, default=str))
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"节点 {node_id} 的 config 必须是可序列化对象")
+            if config_size > MAX_NODE_CONFIG_CHARS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"节点 {node_id} 的 config 超过上限 {MAX_NODE_CONFIG_CHARS} 字符")
+
             nodes.append(WorkflowNode(
                 node_id.strip(),
                 action.strip(),
                 tuple(dep.strip() for dep in raw_deps),
                 condition,
+                raw_config,
             ))
         return WorkflowDefinition(
             str(payload.get("workflow_id") or "").strip(),
@@ -209,7 +233,7 @@ def workflow_run(
         input=raw_input,
     )
     result = WorkflowEngine(
-        build_registry(DbPrincipalResolver(db))
+        build_registry(DbPrincipalResolver(db), build_workflow_agent_bridge(db))
     ).execute(definition, context)
     return {
         "workflow_id": result.workflow_id,

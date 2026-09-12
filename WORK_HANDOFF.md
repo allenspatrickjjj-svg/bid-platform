@@ -22,22 +22,25 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 - Task: Phase 10.4 — Identity / Agent linkage
 - Sub-stage: **10.4-C COMPLETE**；**10.4-D 第一步（解析器）COMPLETE**；
   **10.4-D 收尾（绑定签发 + 生命周期审计）COMPLETE（V1.0-52）**；
-  **10.4-E 地基（resolve_principal 注入 Workflow 身份链路）COMPLETE（V1.0-53）**
+  **10.4-E 地基 COMPLETE（V1.0-53）**；**10.4-F 节点调用 Agent 工具 COMPLETE（V1.0-54）**
+  → **Phase 10 全部完成**
 - Base HEAD: `84450f7`（承接时 Codex 的 dirty tree 已并入 `d3e8ecd`）
-- Last Successful Action: V1.0-53 身份解析器注入式接入 workflow_runtime（依赖倒置，
-  装配层零数据层 import）
+- Last Successful Action: V1.0-54 工作流节点以 TenantUser 主体调用 Agent 工具
+  （`agent.invoke_tool` + `AgentToolBridge`），Phase 10 收口
 
 ## Next Exact Step
 
-Phase 10.4-E 地基已完成：principal 现可在工作流节点内解析（动作
-`identity.resolve_principal`），供下游 Agent 工具节点作为身份上下文消费。
-下一步 = **独立的 10.4-F TASK**：新建 workflow 动作把解析出的 principal 喂给
-`AgentToolRegistry` / `AgentToolExecutionContext` 执行 agent 工具（涉及其
-auth / authz / scope 语义），**不得**把 TenantUser 语义塞进
-`WorkflowExecutionContext.user_id`（该字段仍承载 legacy `User.id`），
-**不得**让 `workflow_runtime` import 数据层。
-绑定签发入口**必须**走 `identity_binding.py`，**不得**复用 `routers/tenant.py` /
-`routers/rbac.py` 现有入口（二者仅 `require_password_current`，越权面）。
+**Phase 10 已全部完成。** 主线进入 Phase 11（Observability）：
+
+1. **11.2 指标采集**：AI 调用量 / 延迟 / 成本 / 错误率的时间序列与聚合端点
+   （V1.0-15 已有多维过滤 + trace_summary 聚合，缺时间窗口与阈值告警）。
+2. **11.3 健康检查与告警**：`/api/ops/status` 已有健康检查，需告警阈值与订阅。
+3. Phase 13 前端平台化（TypeScript 渐进迁移、状态管理、AI 平台配置台）为更远期主线。
+
+Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
+- 编排画布 UI 支持编辑节点 `config`（V1.0-54 仅 API 面可用）；
+- 投标流程模板（`bid_workflow.py`）挂接工具节点；
+- 写操作在编排场景下的可信确认通道（`confirmation_ref` 来源）。
 
 ## Completed In Current Task
 
@@ -76,6 +79,21 @@ auth / authz / scope 语义），**不得**把 TenantUser 语义塞进
   - 新增 `tests/test_workflow_identity.py`（6 项）：workflow_runtime 文件级
     **不 import 数据层**断言；resolver=None / fake 已绑定 / fake 未绑定三态；
     `DbPrincipalResolver` 真实 session 已绑定 + 未绑定；动作目录含新项。
+- **V1.0-54（Phase 10.4-F：工作流节点调用 Agent 工具）— Phase 10 收口**：
+  - 引擎内核纯增量：`WorkflowNode.config: dict`（缺省 `{}`），校验必须是字符串键
+    对象；HTTP 面解析并限额 `MAX_NODE_CONFIG_CHARS=2000`，非法一律 400。
+  - `workflow_runtime.py` 新增 `AgentToolInvoker` Protocol（仅 typing）；
+    `build_registry(principal_resolver=None, tool_invoker=None)`；
+    新动作 `agent.invoke_tool` 读 `node.config`（agent_id/tool_name/arguments）。
+  - **失败语义**：config 非法 / 无 resolver / 主体未绑定 / 无 invoker →
+    返回 `invoked=False` 且**不调用工具**；工具侧门禁拒绝（权限 / Task Scope /
+    写操作未确认 / 入参 Schema）→ **向上抛出**，节点 FAILED、整跑
+    `succeeded=False`（杜绝"门禁拒绝却报整跑成功"）。
+  - 新增 `backend/agent_tool_bridge.py`（与 identity_bridge 对称）：持有
+    `AgentRuntime`，把 **principal_id（TenantUser 主键）** 装配进
+    `AgentToolExecutionContext.user_id`，走完整安全门禁；非法 principal 直接
+    `ValueError`，**绝不回退为 legacy `User.id`**。
+  - 新增 `tests/test_workflow_agent_tools.py`（31 项）+ `docs/V1.0-54-workflow-agent-tools.md`。
 
 ## Validation
 
