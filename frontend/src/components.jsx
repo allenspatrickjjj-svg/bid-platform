@@ -56,7 +56,7 @@ export function StatGrid({ cols = KPI_DEFAULT_COLS, children, style }) {
   )
 }
 
-/** 空态：统一取代各页散写的 `<div className="empty" style={{padding:12}}>`。 */
+/** 空态：统一取代各页散写的「.empty 空态 div」（含手写的内联内边距）。 */
 export function EmptyBlock({ children = '暂无数据', compact = false, style }) {
   return (
     <div className="empty" style={{ padding: compact ? EMPTY_PADDING_COMPACT : EMPTY_PADDING, ...style }}>
@@ -338,7 +338,7 @@ export function AISettingsModal({ onClose, onSaved }) {
     }
   }
 
-  if (!cfg) return <Modal title="AI 引擎设置" onClose={onClose} width={600}><div className="empty">加载中…</div></Modal>
+  if (!cfg) return <Modal title="AI 引擎设置" onClose={onClose} width={600}><LoadingBlock /></Modal>
 
   return (
     <Modal

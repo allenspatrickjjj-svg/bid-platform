@@ -107,6 +107,13 @@ describe('组件库采用度（防止新增组件无人使用）', () => {
     expect(hits, `仍散写 empty 的文件: ${hits.join(', ')}`).toEqual([])
   })
 
+  it('components.jsx 内部除 EmptyBlock 实现外不再散写空态', () => {
+    // components.jsx 是组件定义处，只允许 EmptyBlock 自身的 className="empty"（恰好 1 处）
+    const text = readFileSync(join(SRC, 'components.jsx'), 'utf8')
+    const hits = [...text.matchAll(/className="empty"/g)].length
+    expect(hits, `components.jsx 中 className="empty" 出现 ${hits} 次，应只有 EmptyBlock 实现那 1 处`).toBe(1)
+  })
+
   it('页面已无散写的 className="empty-row"（统一走 EmptyRow）', () => {
     const hits = FILES
       .filter((f) => !f.endsWith('components.jsx'))
