@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `e72df71`（V1.0-69 Phase 13.3 配置台写入收口，已推送，CI 四道门禁全绿；后端全量 968 passed）
-- Working tree: V1.0-70 已提交（Phase 13.1 Batch C 第三小组：5 页迁移 TSX，待推送）
+- Baseline HEAD: `c608172`（V1.0-70 Phase 13.1 Batch C 第三小组：五页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: CLEAN（checkpoint 文档提交除外）
 
 ## Current Work
 
@@ -79,18 +79,16 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已提交、待推送；本地 `tsc --noEmit` exit 0。**
+**V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已推送 `e72df71..c608172`；CI 四道门禁全绿
+（CI run `34701720361`：test / test-postgres / frontend-test 均 success；docker-build run `34701720363` success）。**
 
 主线按小批次继续：
 
-1. **当前批次（V1.0-70 收口）**：推送 → CI 四道门禁复核（`frontend-test`：typecheck + vitest；本地因
-   沙盒 `wsl.exe` 黑名单无法跑 `npm ci`/vitest/build，前端验收以 CI 为准）。
-2. **下一批（V1.0-71，待做）**：继续按小组迁移剩余页面（`SourcingCenter`/`CostCenter`/`InquiryCenter` 等
-   中等页）→ 复杂页（Workspace 类、TenderCenter、WorkflowDesigner、Observability、PlatformConsole）
-   单独成批。
-3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
-4. 回归基线：后端 968 passed；前端本地 typecheck exit 0 + 71 vitest（V1.0-68 基线，本批未新增测试文件，
-   交由 CI 复核）。
+1. **下一批（V1.0-71，待做）**：继续按小组迁移剩余中等页面（`SourcingCenter`/`CostCenter`/
+   `InquiryCenter`/`EnterpriseCenter` 等按体量排序）→ 复杂页（Workspace 类、TenderCenter、
+   WorkflowDesigner、Observability、PlatformConsole）单独成批。
+2. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
+3. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -255,6 +253,11 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-70，commit `c608172`，推送 `e72df71..c608172`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34701720361`）；
+  `docker-build` success（run `34701720363`）。本地 `tsc --noEmit` exit 0（迁移中抓出 3 处并修复）。
+- **CI 四道门禁全绿（V1.0-69，commit `e72df71`，run `34699324449`）**：test / test-postgres /
+  frontend-test / docker-build 均 success；后端全量 968 passed（写回 13 项新增测试全绿）。
 - **CI 四道门禁全绿（V1.0-63，commit `0e5c104`，推送 `eddd2d1..0e5c104`）**：
   - `test` = success（后端 968 回归路径）
   - `test-postgres` = success
@@ -352,11 +355,13 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已提交、待推送。
+2026-09-12 +08:00 — V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已推送 `e72df71..c608172`，
+**CI 四道门禁全绿**（CI run `34701720361` 三 job + docker-build run `34701720363`）。
 `KnowledgeBase`/`SelectionCenter`/`ResultsCenter`/`AnalyticsCenter`/`BidProjectCenter` 迁移 TSX +
 `App.jsx` 导入收口 + `components.d.ts` 补 `full?: boolean`；本地 `tsc --noEmit` exit 0。
 环境备注：本会话沙盒出现 **D: 盘挂载间歇性闪断 + SIGTERM 半套用 git 操作 + 陈旧 index.lock**，
 曾致工作树大面积幻影删除与未跟踪文件真丢失；已通过「写后立即 git add 入 index 保护 + git checkout 恢复 +
 node unlink 清锁」收敛，最终 index 状态经逐项核实（git 识别 5 个 rename）。误删的
-`TenderCenter.jsx`/`Users.jsx`/`WorkflowDesigner.jsx`（非本批范围）已恢复原状。前端 vitest/build 交由 CI。
-下一步：推送 → CI 四道门禁复核 → V1.0-71 中等页迁移。写入锁：workbuddy / ACTIVE。
+`TenderCenter.jsx`/`Users.jsx`/`WorkflowDesigner.jsx`（非本批范围）已恢复原状且 CI 全绿佐证无残留损伤。
+下一步：V1.0-71 中等页迁移（SourcingCenter/CostCenter/InquiryCenter 等）→ 复杂页单独成批。
+写入锁：workbuddy / ACTIVE。
