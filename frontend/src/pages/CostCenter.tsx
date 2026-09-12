@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { api } from '../api.js'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, Modal, notify, confirmDelete, StatGrid, LoadingBlock, EmptyRow } from '../components.jsx'
+import { api, type Id, type UnknownRecord } from '../api'
+import {
+  PageTitle, Panel, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  useReload, FormModal, Modal, notify, confirmDelete, StatGrid, LoadingBlock, EmptyRow,
+  type FormField,
+} from '../components'
 
 const CSV_TEMPLATE = '产品名称,类别,品牌,型号,厂家,数量,成本单价,投标单价,寻源状态\n核心交换机,网络设备,H3C,S6520-30C,新华三,2,12.5,16.8,已选型\n'
 
-const FIELDS = [
+const FIELDS: FormField[] = [
   { key: 'name', label: '产品名称', required: true, half: true, placeholder: '如：核心交换机' },
   { key: 'category', label: '产品类别', half: true, default: '未分类' },
   { key: 'brand', label: '品牌', half: true },
@@ -16,13 +20,31 @@ const FIELDS = [
   { key: 'bid_price', label: '投标单价（万元）', type: 'number', half: true, default: 0 },
 ]
 
+// extends UnknownRecord：需作为 FormModal initial 传入
+interface Product extends UnknownRecord {
+  id: Id
+  name: string
+  brand?: string | null
+  model?: string | null
+  manufacturer?: string | null
+  quantity: number
+  cost_price?: number | null
+  bid_price?: number | null
+  sourcing_status?: string
+}
+
+interface Dashboard { products: Product[] }
+
+interface ImportResult { created?: number }
+interface ExportResult { csv: string; filename: string }
+
 export default function CostCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
-  const id = pid ?? projects[0]?.id
+  const id: Id | undefined = pid ?? projects[0]?.id
   const [rk, bump] = useReload()
-  const d = useDashboard(id, rk)
-  const [editing, setEditing] = useState(null)
+  const d = useDashboard(id, rk) as Dashboard | null
+  const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [importing, setImporting] = useState(false)
   const [csv, setCsv] = useState(CSV_TEMPLATE)
   const [mode, setMode] = useState('append')
@@ -32,12 +54,12 @@ export default function CostCenter() {
   const totalBid = d.products.reduce((a, p) => a + (p.bid_price || 0) * (p.quantity || 1), 0)
   const margin = totalBid ? ((totalBid - totalCost) / totalBid) * 100 : 0
 
-  const save = async (form) => {
+  const save = async (form: UnknownRecord) => {
     const payload = { ...form, project_id: id }
     if (editing === 'new') {
       await api.create('product', payload)
       notify('产品已新增，成本与毛利已重算')
-    } else {
+    } else if (editing) {
       await api.update('product', editing.id, payload)
       notify('产品已更新，成本与毛利已重算')
     }
@@ -45,7 +67,7 @@ export default function CostCenter() {
     bump()
   }
 
-  const del = async (p) => {
+  const del = async (p: Product) => {
     if (!confirmDelete(p.name)) return
     await api.remove('product', p.id)
     notify('产品已删除')
@@ -53,14 +75,15 @@ export default function CostCenter() {
   }
 
   const doImport = async () => {
-    const r = await api.importProducts(id, csv, mode)
+    // d 已非空 ⇒ id 必然已解析（useDashboard 对未解析 id 返回 null）
+    const r = (await api.importProducts(id as Id, csv, mode)) as unknown as ImportResult
     notify(`导入成功，新增 ${r.created} 条产品记录`)
     setImporting(false)
     bump()
   }
 
   const doExport = async () => {
-    const r = await api.exportProducts(id)
+    const r = (await api.exportProducts(id as Id)) as unknown as ExportResult
     const blob = new Blob(['\ufeff' + r.csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -79,7 +102,7 @@ export default function CostCenter() {
           <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-            <button className="btn ghost" onClick={doExport}>⬇ 导出清单</button>
+            <button className="btn ghost" onClick={() => void doExport()}>⬇ 导出清单</button>
             <button className="btn ghost" onClick={() => { setCsv(CSV_TEMPLATE); setImporting(true) }}>⬆ 导入标准表格</button>
             <button className="btn" onClick={() => setEditing('new')}>＋ 新增产品</button>
           </span>
@@ -112,7 +135,7 @@ export default function CostCenter() {
                   <td>
                     <div className="row-ops">
                       <span className="op" onClick={() => setEditing(p)}>编辑</span>
-                      <span className="op danger" onClick={() => del(p)}>删除</span>
+                      <span className="op danger" onClick={() => void del(p)}>删除</span>
                     </div>
                   </td>
                 </tr>
@@ -154,7 +177,7 @@ export default function CostCenter() {
             <>
               <span style={{ marginRight: 'auto', fontSize: 12, color: 'var(--text-3)' }}>支持 CSV 文本粘贴，表头需包含：产品名称 / 品牌 / 型号 / 厂家 / 数量 / 成本单价 / 投标单价</span>
               <button className="btn ghost" onClick={() => setImporting(false)}>取消</button>
-              <button className="btn" onClick={doImport}>开始导入</button>
+              <button className="btn" onClick={() => void doImport()}>开始导入</button>
             </>
           }
         >

@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { api } from '../api.js'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, notify, confirmDelete, EmptyBlock, LoadingBlock, EmptyRow } from '../components.jsx'
+import { api, type Id, type UnknownRecord } from '../api'
+import {
+  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  useReload, FormModal, notify, confirmDelete, EmptyBlock, LoadingBlock, EmptyRow, type FormField,
+} from '../components'
 
-const statusTag = { '待发函': 'red', '待确认': 'amber', '已解决': 'green' }
-const NEXT_STATUS = { '待发函': '待确认', '待确认': '已解决' }
+const statusTag: Record<string, string> = { '待发函': 'red', '待确认': 'amber', '已解决': 'green' }
+const NEXT_STATUS: Record<string, string> = { '待发函': '待确认', '待确认': '已解决' }
 
-const FIELDS = [
+const FIELDS: FormField[] = [
   { key: 'question', label: '疑问内容', required: true, placeholder: '如：招标文件 P.32 与 P.57 存储容量描述不一致' },
   { key: 'status', label: '处理状态', type: 'select', options: ['待发函', '待确认', '已解决'], half: true, default: '待发函' },
   { key: 'source', label: '原文依据', type: 'textarea', rows: 2, placeholder: '招标文件章节 / 页码 / 原文摘录' },
@@ -13,18 +16,37 @@ const FIELDS = [
   { key: 'suggested', label: '建议询问内容', type: 'textarea', rows: 3, placeholder: '希望招标方澄清的具体问题' },
 ]
 
+interface Inquiry extends UnknownRecord {
+  id: Id
+  question: string
+  status: string
+  source?: string | null
+  understanding?: string | null
+  suggested?: string | null
+}
+
+interface DashboardProject {
+  name: string
+  agency?: string | null
+  owner?: string | null
+}
+
+interface Dashboard { project: DashboardProject; inquiries: Inquiry[] }
+
+interface Letter { id: Id; title: string; body: string }
+
 export default function InquiryCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
   const id = pid ?? projects[0]?.id
   const [rk, bump] = useReload()
-  const d = useDashboard(id, rk)
-  const [letter, setLetter] = useState(null)
-  const [editing, setEditing] = useState(null)
+  const d = useDashboard(id, rk) as Dashboard | null
+  const [letter, setLetter] = useState<Letter | null>(null)
+  const [editing, setEditing] = useState<Inquiry | 'new' | null>(null)
 
   if (!d) return <LoadingBlock />
 
-  const genLetter = (iq) => {
+  const genLetter = (iq: Inquiry) => {
     setLetter({
       id: iq.id,
       title: `关于「${d.project.name}」招标文件的询问函`,
@@ -44,12 +66,12 @@ ${d.project.owner || '投标负责人'}
     })
   }
 
-  const save = async (form) => {
+  const save = async (form: UnknownRecord) => {
     const payload = { ...form, project_id: id }
     if (editing === 'new') {
       await api.create('inquiry', payload)
       notify('疑问已新增')
-    } else {
+    } else if (editing) {
       await api.update('inquiry', editing.id, payload)
       notify('疑问已更新')
     }
@@ -57,14 +79,14 @@ ${d.project.owner || '投标负责人'}
     bump()
   }
 
-  const del = async (iq) => {
+  const del = async (iq: Inquiry) => {
     if (!confirmDelete(iq.question.slice(0, 20))) return
     await api.remove('inquiry', iq.id)
     notify('疑问已删除')
     bump()
   }
 
-  const advance = async (iq) => {
+  const advance = async (iq: Inquiry) => {
     const next = NEXT_STATUS[iq.status]
     if (!next) return
     await api.update('inquiry', iq.id, { status: next })
@@ -73,6 +95,7 @@ ${d.project.owner || '投标负责人'}
   }
 
   const copyLetter = () => {
+    if (!letter) return
     navigator.clipboard?.writeText(letter.body)
     notify('问询函正文已复制到剪贴板')
   }
@@ -106,9 +129,9 @@ ${d.project.owner || '投标负责人'}
                 <Tag tone={statusTag[iq.status]}>{iq.status}</Tag>
                 <div className="row-ops">
                   <span className="op" onClick={() => genLetter(iq)}>生成问询函</span>
-                  {NEXT_STATUS[iq.status] && <span className="op" onClick={() => advance(iq)}>→ {NEXT_STATUS[iq.status]}</span>}
+                  {NEXT_STATUS[iq.status] && <span className="op" onClick={() => void advance(iq)}>→ {NEXT_STATUS[iq.status]}</span>}
                   <span className="op" onClick={() => setEditing(iq)}>编辑</span>
-                  <span className="op danger" onClick={() => del(iq)}>删除</span>
+                  <span className="op danger" onClick={() => void del(iq)}>删除</span>
                 </div>
               </div>
             </div>

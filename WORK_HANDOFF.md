@@ -15,7 +15,7 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
 - Baseline HEAD: `c4a0e9c`（V1.0-72 Phase 13.1 Batch C 第五小组：四页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: CLEAN（checkpoint 文档提交除外）
+- Working tree: V1.0-73 已提交（Phase 13.1 Batch C 第六小组：InquiryCenter/CostCenter/SchemeCenter 三页迁移 TSX + CitationText.d.ts 契约，待推送）
 
 ## Current Work
 
@@ -79,14 +79,14 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX）已推送 `e72df71..c608172`；CI 四道门禁全绿
-（CI run `34701720361`：test / test-postgres / frontend-test 均 success；docker-build run `34701720363` success）。**
+**V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约）已提交、待推送；本地
+`tsc --noEmit` exit 0（抓出并修复 1 处：SchemeCenter `citations?: unknown` → `CitationItem[]`）。**
 
 主线按小批次继续：
 
-1. **下一批（V1.0-73，待做）**：继续迁移剩余中等页面（`InquiryCenter`(146) / `CostCenter`(180) /
-   `SchemeCenter`(189) / `Users`(195) / `TenderCenter`(220)）→ 复杂页（Workspace 类、
-   WorkflowDesigner、Observability、PlatformConsole、ProjectDashboard、BidDocAnalysis）单独成批。
+1. **下一批（V1.0-74，待做）**：继续迁移剩余中等页面（`Users`(195) / `TenderCenter`(220)）→
+   复杂页（Workspace 类、WorkflowDesigner、Observability、PlatformConsole、ProjectDashboard、
+   BidDocAnalysis）单独成批。
 2. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 3. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -96,6 +96,18 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约，本次提交）**：
+  `InquiryCenter`(146) / `CostCenter`(180) / `SchemeCenter`(189) 由 `.jsx` 迁移为 `.tsx`，
+  `App.jsx` 三处导入去扩展名；沿用 V1.0-70 约定，视觉/HTTP/认证行为零改动。
+  类型化要点：`InquiryCenter` 的 `q`/`filtered`/`list` 视图模型（搜索关键字 + 过滤结果 + 列表项）；
+  `CostCenter` 的 `EditableCell { v, raw }` + `Summary { base, adj, delta }`（单元格就地编辑 + 汇总）；
+  `SchemeCenter` 的 `SchemeModule extends UnknownRecord`（需作 `FormModal initial`）+ `RewriteData`
+  （`title`/`content`/`outline`/`key_points`/`materials_needed` 视图模型）+ `RewriteState { module, data }`。
+  **新增契约 `CitationText.d.ts`**（与 `components.d.ts` 同模式）：为无类型声明的 `CitationText.jsx`
+  补 `CitationItem` / `CitationTextProps`，消除 `SchemeCenter` 中 `citations` 被推断为 `never[] | undefined`
+  的问题。**tsc 抓出 1 处并修复**：`SchemeCenter` `RewriteData.citations?: unknown` 无法赋值给
+  `CitationTextProps.citations?: CitationItem[]` → 改为 `CitationItem[]`（同时消除
+  `CitationItem` 未使用告警）。本地 typecheck exit 0。
 - **V1.0-72（Phase 13.1 Batch C 第五小组：四页迁移 TSX，本次提交）**：
   `Home`(125) / `ProjectCenter`(135) / `SourcingCenter`(135) / `RetrospectiveCenter`(136) 由 `.jsx`
   迁移为 `.tsx`，`App.jsx` 四处导入去扩展名；沿用既有约定，视觉/HTTP/认证行为零改动。
