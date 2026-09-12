@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `ef35da1`（V1.0-61 含文档收尾，已推送 origin/master）
-- Working tree: DIRTY（V1.0-62 组件库与设计系统统一待提交：`frontend/src/theme.js` + `frontend/src/components.jsx` + 15 个页面 + `frontend/src/styles.css` + `frontend/tests/*`）
+- Baseline HEAD: `9cc985e`（V1.0-62 Phase 13.4 组件库与设计系统统一，已推送 origin/master）
+- Working tree: CLEAN（V1.0-62 已提交 `9cc985e` 并推送 `ef35da1..9cc985e`；CI 四道门禁全绿）
 
 ## Current Work
 
@@ -39,7 +39,7 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - `store/observabilityStore.js`：Trace / 指标 / 告警三面板共享的 `filter`/`windowIdx`/`metric` + setters；窗口预设与指标枚举常量一并上移，避免重复定义。
     - 接线：`api.js` 全部 `tenantId = 1` 默认参数（**31 处**）改为读 `tenantStore`（请求体 `tenant_id: 1` 单租户写默认**不动**）；`App.jsx` 接 `authStore`；`Observability.jsx` 接 `observabilityStore` + `tenantStore`（三面板共享同一过滤器/窗口来源）。
   → 新增 `tests/store.test.js`（**13 项**：tenant / observability 纯模块 + auth 经 mock api 验证 fail-closed 语义）；`npm test` 现 **41 passed（4 文件，复跑稳定）**；`vite build` 通过（76 modules）。
-  - **Phase 13.4 组件库与设计系统统一（V1.0-62，本批次提交后由 CI 复核）**：先量化重复（`kpi-grid` 17 处/15 文件、内联 `gridTemplateColumns` 18 处、`className="empty"` 55 处、「加载中」28 处、内联 style 396 处），再做统一——
+  - **Phase 13.4 组件库与设计系统统一（V1.0-62，已提交 `9cc985e` + 推送，CI 四道门禁全绿）**：先量化重复（`kpi-grid` 17 处/15 文件、内联 `gridTemplateColumns` 18 处、`className="empty"` 55 处、「加载中」28 处、内联 style 396 处），再做统一——
     - 新增 `src/theme.js`**设计令牌单一真相来源**：`KPI_DEFAULT_COLS`(6) / `EMPTY_PADDING`(40) / `EMPTY_PADDING_COMPACT`(12) / `LOADING_TEXT` / `ICON_BG`（语义图标底色）/ `STAT_TONE`。
     - `components.jsx` 新增三统一组件：`StatGrid`（cols 默认读令牌，**透传额外样式**如 marginBottom）、`EmptyBlock`（compact 切换内边距）、`LoadingBlock`（统一加载文案）；`StatCard` 默认底色改用 `ICON_BG.neutral`。
     - **真实采用**：15 个页面的 **17 处** `kpi-grid` 块全量改为 `StatGrid`（等价改造，额外样式属性保留；残留 0）；`Observability` 的空态/加载态全量改用 `EmptyBlock`/`LoadingBlock`，图标底色改用 `ICON_BG` 令牌。
@@ -185,6 +185,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-62，commit `9cc985e`，推送 `ef35da1..9cc985e`）**：
+  - `test` = success（后端 968 回归路径）
+  - `test-postgres` = success
+  - `frontend-test` = success（Node 22 + `npm ci` + `npm test`，58 passed 含新增 design-system 守卫）
+  - `docker-build` = success（独立 workflow）
+  - run `34690118677`（CI，三 job）/ `34690118750`（docker-build）
 - **CI 四道门禁全绿（V1.0-61，commit `02fa2e2`，推送 `c1fb3ad..02fa2e2`）**：
   - `test` = success（后端 968 回归路径，本轮不改动后端）
   - `test-postgres` = success
@@ -259,4 +265,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Phase 13.4 组件库与设计系统统一（V1.0-62，待提交并推送后由 CI 复核）已完成：新增 `src/theme.js` 设计令牌 + `StatGrid`/`EmptyBlock`/`LoadingBlock` 三统一组件，15 个页面 17 处 `kpi-grid` 全量改造（残留 0），Observability 空态/加载态/图标底色全面采用令牌；修复 `var(--ic-purple)` 在 CSS 中未定义的真实缺陷并加测试守卫；前端单测 58 passed、`vite build` 通过（77 modules）。文档已同步至真实状态。下一步：13.4 收尾（剩余 empty/加载中/内联样式收敛）、13.1 TypeScript 渐进迁移、13.3 配置台写入收口。
+2026-09-12 +08:00 — V1.0-62（Phase 13.4 组件库与设计系统统一）已提交 `9cc985e` 并推送 origin/master（`ef35da1..9cc985e`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 58 passed、后端 968 不受影响。新增 `src/theme.js` 设计令牌与 StatGrid/EmptyBlock/LoadingBlock 三统一组件，15 个页面 17 处 kpi-grid 全量改造（残留 0），修复 `var(--ic-purple)` 未定义缺陷并加测试守卫。文档已同步至真实状态。下一步：13.4 收尾（剩余 empty/加载中/内联样式收敛）、13.1 TypeScript 渐进迁移、13.3 配置台写入收口。
