@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -29,7 +29,7 @@ export default function StrategyWorkspace() {
     setSwot(s)
   }, [sid])
 
-  if (!strategies) return <div className="empty">加载中…</div>
+  if (!strategies) return <LoadingBlock />
 
   const createStrategy = async (form) => {
     const tdr = tenders.find((t) => t.name === form.tender)
@@ -107,7 +107,7 @@ export default function StrategyWorkspace() {
                 </strong>
                 <AddButton onClick={() => setSwotForm(k)}>＋ 新增</AddButton>
               </div>
-              {(swot[k] || []).length === 0 && <div className="empty" style={{ padding: 8 }}>暂无</div>}
+              {(swot[k] || []).length === 0 && <EmptyBlock compact>暂无</EmptyBlock>}
               {(swot[k] || []).map((it) => (
                 <div key={it.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
                   {it.content}

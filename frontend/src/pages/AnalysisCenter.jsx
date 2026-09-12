@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect } from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
 
 const catMeta = {
   技术: { icon: '⚙️', desc: '技术方案、技术指标、自主可控、三化、六性等评审内容解读与响应' },
@@ -14,7 +14,7 @@ export default function AnalysisCenter({ cat }) {
   const id = pid ?? projects[0]?.id
   const d = useDashboard(id)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const items = d.scores.filter((s) => s.category === cat)
 
   return (

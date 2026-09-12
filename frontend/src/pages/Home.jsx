@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { StatGrid } from '../components.jsx'
+import { StatGrid, LoadingBlock } from '../components.jsx'
 
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
@@ -38,7 +38,7 @@ export default function Home() {
     api.getHome().then(setData).catch((e) => console.error(e))
   }, [])
 
-  if (!data) return <div className="empty">加载中…</div>
+  if (!data) return <LoadingBlock />
 
   const { kpis, projects, risks, suggestions, stats, recent } = data
   const filtered = projects.filter((p) => (p.name + p.tenderer + p.stage + p.owner).includes(q))

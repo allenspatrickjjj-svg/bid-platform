@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import {
-  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, Modal, notify,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, Modal, notify, LoadingBlock } from '../components.jsx'
 
 export default function StrategyCenter() {
   const projects = useProjects()
@@ -14,7 +11,7 @@ export default function StrategyCenter() {
   const [result, setResult] = useState(null)   // { s, data }
   const [busy, setBusy] = useState(null)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const strategies = d.scores.filter((s) => s.strategy)
   const weak = d.scores.filter((s) => s.current_score < s.target_score)
 

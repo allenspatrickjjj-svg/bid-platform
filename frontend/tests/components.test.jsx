@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { Bar, EmptyBlock, LoadingBlock, PageTitle, Panel, StatCard, StatGrid, Tag } from '../src/components.jsx'
-import { KPI_DEFAULT_COLS } from '../src/theme.js'
+import { Bar, EmptyBlock, EmptyRow, LoadingBlock, PageTitle, Panel, StatCard, StatGrid, Tag } from '../src/components.jsx'
+import { EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, KPI_DEFAULT_COLS } from '../src/theme.js'
 
 describe('Tag', () => {
   it('按 tone 渲染对应 class', () => {
@@ -124,5 +124,27 @@ describe('LoadingBlock', () => {
 
   it('compact 使用紧凑内边距', () => {
     expect(renderToStaticMarkup(<LoadingBlock compact />)).toContain('padding:12px')
+  })
+})
+
+describe('EmptyRow', () => {
+  it('不传 cols 时渲染裸空态块', () => {
+    const html = renderToStaticMarkup(<EmptyRow>暂无产品</EmptyRow>)
+    expect(html).toContain('class="empty-row"')
+    expect(html).toContain('暂无产品')
+    expect(html).toContain(`padding:${EMPTY_ROW_PADDING}px`)
+    expect(html).not.toContain('<tr')
+  })
+
+  it('传 cols 时自动渲染 tr/td 与 colSpan', () => {
+    const html = renderToStaticMarkup(<EmptyRow cols={9}>没有符合条件的项目</EmptyRow>)
+    expect(html).toContain('<tr>')
+    expect(html).toMatch(/col[Ss]pan="9"/)
+    expect(html).toContain('没有符合条件的项目')
+  })
+
+  it('compact 使用紧凑内边距', () => {
+    expect(renderToStaticMarkup(<EmptyRow compact>x</EmptyRow>))
+      .toContain(`padding:${EMPTY_ROW_PADDING_COMPACT}px`)
   })
 })

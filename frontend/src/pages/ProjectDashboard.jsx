@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import { Tag, useDashboard, useReload, FormModal, Modal, notify, confirmDelete, toneOf, StatGrid } from '../components.jsx'
+import { Tag, useDashboard, useReload, FormModal, Modal, notify, confirmDelete, toneOf, StatGrid, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
 
@@ -67,7 +67,7 @@ export default function ProjectDashboard() {
   const [taskEditing, setTaskEditing] = useState(null)
   const [resultOpen, setResultOpen] = useState(false)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const p = d.project
 
   const totalScore = d.scores.reduce((a, s) => a + s.current_score, 0)
@@ -188,7 +188,7 @@ export default function ProjectDashboard() {
         <div className="panel">
           <div className="panel-h"><span className="t">产品寻源与选型</span><span className="more" onClick={() => navigate('/sourcing')}>寻源工作台 →</span></div>
           <div className="panel-b">
-            {d.products.length === 0 && <div className="empty-row" style={{ padding: 12 }}>暂无产品</div>}
+            {d.products.length === 0 && <EmptyRow compact>暂无产品</EmptyRow>}
             {d.products.map((pr) => (
               <div className="mini-stat" key={pr.id}>
                 <span>🖥️ {pr.name}</span>
@@ -226,7 +226,7 @@ export default function ProjectDashboard() {
                 </tr>
               ))}
               {d.tasks.length === 0 && (
-                <tr><td colSpan={5}><div className="empty-row">暂无任务，点击「＋ 新增任务」或在招标文件解析后一键生成</div></td></tr>
+                <EmptyRow cols={5}>暂无任务，点击「＋ 新增任务」或在招标文件解析后一键生成</EmptyRow>
               )}
             </tbody>
           </table>
@@ -244,7 +244,7 @@ export default function ProjectDashboard() {
                 <span className="pct">{s.progress}%</span>
               </div>
             ))}
-            {d.schemes.length === 0 && <div className="empty-row" style={{ padding: 10 }}>暂无模块</div>}
+            {d.schemes.length === 0 && <EmptyRow compact>暂无模块</EmptyRow>}
           </div>
         </div>
         <div className="panel">
@@ -257,7 +257,7 @@ export default function ProjectDashboard() {
                 <span className={`tag ${iq.status === '已解决' ? 'green' : iq.status === '待确认' ? 'amber' : 'red'}`}>{iq.status}</span>
               </div>
             ))}
-            {d.inquiries.length === 0 && <div className="empty-row" style={{ padding: 10 }}>暂无疑问</div>}
+            {d.inquiries.length === 0 && <EmptyRow compact>暂无疑问</EmptyRow>}
           </div>
         </div>
         <div className="panel">

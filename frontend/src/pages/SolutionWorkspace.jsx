@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -40,7 +40,7 @@ export default function SolutionWorkspace() {
     setReviewDetail(null); setSimDetail(null)
   }, [sol])
 
-  if (!solutions) return <div className="empty">加载中…</div>
+  if (!solutions) return <LoadingBlock />
 
   const createSolution = async (form) => {
     const tdr = tenders.find((t) => t.name === form.tender)
@@ -93,7 +93,7 @@ export default function SolutionWorkspace() {
       {sol && (
         <>
           <Panel title={`章节结构（${chapters.length}）`} extra={<AddButton onClick={() => setChForm(true)}>＋ 章节</AddButton>}>
-            {chapters.length === 0 && <div className="empty">暂无章节，请先新增</div>}
+            {chapters.length === 0 && <EmptyBlock>暂无章节，请先新增</EmptyBlock>}
             {chapters.map((ch) => (
               <div key={ch.id} style={{ marginBottom: 8 }}>
                 <div style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
@@ -114,11 +114,11 @@ export default function SolutionWorkspace() {
             title={`AI 评审（${reviews.length}）`}
             extra={<AddButton onClick={runReview}>▶ 运行评审</AddButton>}
           >
-            {reviews.length === 0 && !reviewDetail && <div className="empty">尚未评审，点击「运行评审」</div>}
+            {reviews.length === 0 && !reviewDetail && <EmptyBlock>尚未评审，点击「运行评审」</EmptyBlock>}
             {reviewDetail && (
               <div>
                 <div style={{ marginBottom: 8 }}><Tag tone="blue">v{reviewDetail.solution_version}</Tag> <span style={{ color: 'var(--text-2)' }}>{reviewDetail.summary}</span> <Tag tone="gray">mode:{reviewDetail.execution_mode}</Tag></div>
-                {reviewDetail.issues?.length === 0 && <div className="empty">无问题</div>}
+                {reviewDetail.issues?.length === 0 && <EmptyBlock>无问题</EmptyBlock>}
                 {reviewDetail.issues?.map((iss) => (
                   <div key={iss.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
                     <Tag tone={SEV_TONE[iss.severity] || 'gray'}>{iss.severity}</Tag>{' '}
@@ -136,7 +136,7 @@ export default function SolutionWorkspace() {
             title={`评分模拟（${sims.length}）`}
             extra={<AddButton onClick={runSim}>▶ 运行模拟</AddButton>}
           >
-            {sims.length === 0 && !simDetail && <div className="empty">尚未模拟</div>}
+            {sims.length === 0 && !simDetail && <EmptyBlock>尚未模拟</EmptyBlock>}
             {simDetail && (
               <div>
                 <StatGrid cols={3}>

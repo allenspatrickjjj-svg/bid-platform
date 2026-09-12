@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -25,7 +25,7 @@ export default function AITaskCenter() {
     try { setReviews(await api.listJobReviews(job.id, TENANT)) } catch { setReviews([]) }
   }, [detailId])
 
-  if (!jobs) return <div className="empty">加载中…</div>
+  if (!jobs) return <LoadingBlock />
 
   const filtered = jobs.filter((j) => filter === 'all' || j.status === filter)
 
@@ -99,7 +99,7 @@ export default function AITaskCenter() {
 
       {detailId && (
         <Panel title={`确认记录（Job #${detailId}）`}>
-          {reviews.length === 0 && <div className="empty">暂无确认记录</div>}
+          {reviews.length === 0 && <EmptyBlock>暂无确认记录</EmptyBlock>}
           {reviews.map((r) => (
             <div key={r.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
               <Tag tone={r.decision === 'accept' ? 'green' : r.decision === 'reject' ? 'red' : 'amber'}>

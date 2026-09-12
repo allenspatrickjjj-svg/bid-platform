@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect } from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
 
 const sourcingTag = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
 const WEIGHTS = [['技术指标符合度', 30], ['功能符合度', 20], ['性能', 15], ['成本', 15], ['品牌', 10], ['供货能力', 5], ['售后能力', 5]]
@@ -10,7 +10,7 @@ export default function SelectionCenter() {
   const id = pid ?? projects[0]?.id
   const d = useDashboard(id)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const selected = d.products.filter((p) => p.sourcing_status === '已选型')
 
   return (

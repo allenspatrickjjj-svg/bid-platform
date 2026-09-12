@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import { PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete, StatGrid } from '../components.jsx'
+import { PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete, StatGrid, EmptyRow } from '../components.jsx'
 
 const stageTag = { '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue', '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber', '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray' }
 const riskTag = { '高': 'red', '中': 'amber', '低': 'green' }
@@ -113,7 +113,7 @@ export default function ProjectCenter() {
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={9}><div className="empty-row">{projects.length ? '没有符合条件的项目' : '还没有项目，点击右上角「＋ 新建项目」开始'}</div></td></tr>
+                <EmptyRow cols={9}>{projects.length ? '没有符合条件的项目' : '还没有项目，点击右上角「＋ 新建项目」开始'}</EmptyRow>
               )}
             </tbody>
           </table>

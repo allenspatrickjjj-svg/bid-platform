@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import {
-  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, FormModal, notify, confirmDelete,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, notify, confirmDelete, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const catColor = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
 const statusTag = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
@@ -28,7 +25,7 @@ export default function ScoreCenter() {
   const [cat, setCat] = useState('全部')
   const [editing, setEditing] = useState(null)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const scores = d.scores.filter((s) => cat === '全部' || s.category === cat)
   const totalCur = d.scores.reduce((a, s) => a + s.current_score, 0)
   const totalMax = d.scores.reduce((a, s) => a + s.max_score, 0)
@@ -104,7 +101,7 @@ export default function ScoreCenter() {
                 </tr>
               ))}
               {scores.length === 0 && (
-                <tr><td colSpan={8}><div className="empty-row">该类别下暂无评分点，点击「＋ 新增评分点」添加</div></td></tr>
+                <EmptyRow cols={8}>该类别下暂无评分点，点击「＋ 新增评分点」添加</EmptyRow>
               )}
             </tbody>
           </table>

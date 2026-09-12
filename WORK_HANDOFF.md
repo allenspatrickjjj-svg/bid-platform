@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `9cc985e`（V1.0-62 Phase 13.4 组件库与设计系统统一，已推送 origin/master）
-- Working tree: CLEAN（V1.0-62 已提交 `9cc985e` 并推送 `ef35da1..9cc985e`；CI 四道门禁全绿）
+- Baseline HEAD: `eddd2d1`（V1.0-62 含文档收尾，已推送 origin/master）
+- Working tree: DIRTY（V1.0-63 Phase 13.4 收尾待提交：`frontend/src/{components.jsx,theme.js,GlobalSearch.jsx}` + 25 个页面 + `frontend/tests/*`）
 
 ## Current Work
 
@@ -46,17 +46,29 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - **修复真实缺陷**：页面引用了 `var(--ic-purple)` 但 `styles.css` **从未定义**该变量（静默渲染为无效色）→ 补齐 CSS 令牌并纳入 `ICON_BG`。
     - 新增 `tests/design-system.test.js`（**9 项**）守卫「JS 令牌 ⇄ CSS 定义」一致性：KPI 列数/空态 padding 与 CSS 解析值相等、`ICON_BG` 与 CSS 已定义 `--ic-*` 一一对应、**源码引用的每个 `--ic-*` 都有定义**（直接防上述缺陷复发）、页面无散写 `kpi-grid`、新组件均被真实使用（防「加了不用」）。
   → `tests/components.test.jsx` 增 8 项（StatGrid/EmptyBlock/LoadingBlock 渲染契约）；`npm test` 现 **58 passed（5 文件）**；`vite build` 通过（77 modules）。
+  - **Phase 13.4 收尾（V1.0-63，本批次提交后由 CI 复核）：空态/加载态/表格空态全面收敛**——
+    - `theme.js` 增表格空态令牌 `EMPTY_ROW_PADDING`(26) / `EMPTY_ROW_PADDING_COMPACT`(12)。
+    - `components.jsx` 新增 `EmptyRow`：统一取代 `<div className="empty-row">` 与手写
+      `<tr><td colSpan={n}>` 包裹（传 `cols` 自动渲染 tr/td）。
+    - **真实采用**：25 个页面的 **49 处** `className="empty"` → `EmptyBlock`/`LoadingBlock`（残留 0，
+      含 `GlobalSearch.jsx` 在 `src/` 根的那处）；8 个页面 **14 处** `className="empty-row"` → `EmptyRow`（残留 0）。
+      转换保留 JSX 表达式（如 `⚠️ {error}`）、`<br />` 换行与额外样式（如 `style={{color:'var(--red)'}}`）。
+    - 边界处理：`Users.jsx` 的空态内是加载 spinner（非文本）→ 手工改为 `<EmptyBlock><div className="spin dark"/></EmptyBlock>`
+      （保留 spinner 视觉，消除裸 class）；`padding: 10` 归一到 `compact`(12)。
+    - 守卫升级：`tests/design-system.test.js` 增 3 项（页面无散写 `empty` / `empty-row`、`EMPTY_ROW_PADDING`
+      与 CSS 解析值一致）→ 12 项；`tests/components.test.jsx` 增 3 项 `EmptyRow` 契约 → 20 项。
+  → `npm test` 现 **64 passed（5 文件）**；`vite build` 通过（77 modules，产物 341.9 KB，较上版更小）。
 - Base HEAD: `acf89f4`（V1.0-59，Phase 10.4-F 前端收口）
 - Last Successful Action: V1.0-60 已推送 origin/master（`acf89f4..29ab3f4`）；CI 四道门禁（test / test-postgres / frontend-test / docker-build）全绿——前端 28 passed、后端 968 回归不受影响。
 
 ## Next Exact Step
 
-**Phase 13.4 组件库与设计系统统一已落地（V1.0-62，本批次提交后由 CI 复核）。** 主线按路线图继续：
+**Phase 13.4 收尾已落地（V1.0-63，本批次提交后由 CI 复核）。** 主线按路线图继续：
 
-1. **Phase 13.4 收尾**：剩余 `className="empty"`（约 40 处）/「加载中」（约 26 处）/ 内联 style（约 380 处）继续向 `EmptyBlock`/`LoadingBlock`/设计令牌收敛；可与 13.1 TypeScript 迁移合并推进。
-2. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，建议先为 `theme.js` / `store/*.js` 类型化（zustand 与 zustand store 对 TS 友好）。
+1. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，建议先为 `theme.js` / `store/*.js` / `components.jsx` 类型化（zustand 与主题令牌对 TS 友好）。
+2. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续抽离为语义 class / 令牌（建议按页渐进，不必一次性）。
 3. **Phase 13.3 收口（V1.0-58 只读配置台）**：配置写入与 Gateway 拓扑图待做（后端已留 `saveAIConfig` 接口与 `effective_config_dir()`）。
-4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60/61/62 均不改后端。
+4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60/61/62/63 均不改后端。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -202,12 +214,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
   - `docker-build` = success（独立 workflow）。
   - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
-- 前端单测（Phase 13.4，V1.0-62）：**58 passed（5 文件，复跑稳定）**
-  - `tests/design-system.test.js` 9 项（**新增**）：`theme` 令牌与 `styles.css` 解析值一致（KPI 列数 6 / 空态 padding 40）、`ICON_BG` ⇄ CSS `--ic-*` 一一对应、源码引用的 `--ic-*` 均有定义、页面无散写 `kpi-grid`、新组件均被真实使用
-  - `tests/components.test.jsx` 17 项（+8）：新增 `StatGrid`（cols / 默认 cols / 透传样式）、`EmptyBlock`（默认/compact/自定义文案）、`LoadingBlock`（常规/compact）渲染契约
+- 前端单测（Phase 13.4 收尾，V1.0-63）：**64 passed（5 文件，复跑稳定）**
+  - `tests/components.test.jsx` 20 项（+3）：新增 `EmptyRow`（裸块 / `cols` 自动渲染 tr+td+colSpan / compact 内边距）
+  - `tests/design-system.test.js` 12 项（+3）：页面无散写 `empty`、无散写 `empty-row`、`EMPTY_ROW_PADDING` 与 CSS 解析值一致
   - `tests/api.test.js` 11 项、`tests/store.test.js` 13 项、`tests/security-scan.test.js` 8 项（未改动）
   - 运行：`cd frontend && npm test`（依赖 `npm ci` 已生成 `package-lock.json`）
-- 前端构建（V1.0-62）：`npm run build` 通过（**77 modules transformed**，dist 344 KB / gzip 103 KB）。
+- 前端构建（V1.0-63）：`npm run build` 通过（**77 modules**，dist 341.9 KB / gzip 103 KB；较 V1.0-62 的 343.8 KB 更小，去重生效）。
 - 前端构建（V1.0-61）：`npm run build` 通过（**76 modules transformed**，dist 344 KB / gzip 103 KB），无类型/打包错误。
   - `tests/api.test.js` 11 项（查询串拼装 / 认证头 / 401 与错误语义）
   - `tests/components.test.jsx` 9 项（Tag/Bar/Panel/PageTitle/StatCard 渲染契约）
@@ -265,4 +277,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-62（Phase 13.4 组件库与设计系统统一）已提交 `9cc985e` 并推送 origin/master（`ef35da1..9cc985e`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 58 passed、后端 968 不受影响。新增 `src/theme.js` 设计令牌与 StatGrid/EmptyBlock/LoadingBlock 三统一组件，15 个页面 17 处 kpi-grid 全量改造（残留 0），修复 `var(--ic-purple)` 未定义缺陷并加测试守卫。文档已同步至真实状态。下一步：13.4 收尾（剩余 empty/加载中/内联样式收敛）、13.1 TypeScript 渐进迁移、13.3 配置台写入收口。
+2026-09-12 +08:00 — Phase 13.4 收尾（V1.0-63，待提交并推送后由 CI 复核）已完成：新增 `EmptyRow` 组件与表格空态令牌，25 个页面 49 处 `className="empty"`、8 个页面 14 处 `className="empty-row"` 全量收敛（残留均 0），保留 JSX 表达式/`<br />`/额外样式；前端单测 64 passed、`vite build` 通过（77 modules，产物更小）。文档已同步至真实状态。下一步：13.1 TypeScript 渐进迁移 / 剩余内联样式收敛 / 13.3 配置台写入收口。

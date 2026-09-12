@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { PageTitle, Panel, Tag, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, notify, EmptyBlock, LoadingBlock } from '../components.jsx'
 
 /* ------------------------------------------------------------------
  * Phase 10.2 — 可视化流程编排工作台
@@ -383,7 +383,7 @@ export default function WorkflowDesigner() {
               </option>
             ))}
           </select>
-          {!catalog && <div className="empty">加载中…</div>}
+          {!catalog && <LoadingBlock />}
           {catalog && actionOptions.map((name) => (
             <button key={name} className="wf-palette" onClick={() => addNode(name)} title={actionMap[name]?.description}>
               <span className="wf-palette-name">{actionMap[name]?.label || name}</span>
@@ -444,7 +444,7 @@ export default function WorkflowDesigner() {
                   </button>
                 )
               })}
-              {!wf.nodes.length && <div className="empty">点击左侧动作新增节点</div>}
+              {!wf.nodes.length && <EmptyBlock>点击左侧动作新增节点</EmptyBlock>}
             </div>
           </div>
         </Panel>
@@ -452,7 +452,7 @@ export default function WorkflowDesigner() {
         {/* 属性 / 结果 */}
         <div style={{ width: 320, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <Panel title={node ? `节点属性 · ${node.node_id}` : '节点属性'}>
-            {!node && <div className="empty">在画布中选择一个节点</div>}
+            {!node && <EmptyBlock>在画布中选择一个节点</EmptyBlock>}
             {node && (
               <div className="wf-form">
                 <label className="field">
@@ -507,7 +507,7 @@ export default function WorkflowDesigner() {
           </Panel>
 
           <Panel title="运行结果">
-            {!run && <div className="empty">尚未试运行</div>}
+            {!run && <EmptyBlock>尚未试运行</EmptyBlock>}
             {run && (
               <div className="wf-results">
                 <div className="wf-run-head">

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -30,7 +30,7 @@ export default function ScoringWorkspace() {
     setWeighted(w)
   }, [cardId])
 
-  if (!cards) return <div className="empty">加载中…</div>
+  if (!cards) return <LoadingBlock />
 
   const createCard = async (form) => {
     const tdr = tenders.find((t) => t.name === form.tender)
@@ -84,7 +84,7 @@ export default function ScoringWorkspace() {
 
       {cardId && (
         <Panel title={`评分项（${items.length}）`} extra={<AddButton onClick={() => setItemForm(true)}>＋ 评分项</AddButton>}>
-          {items.length === 0 && <div className="empty">暂无评分项</div>}
+          {items.length === 0 && <EmptyBlock>暂无评分项</EmptyBlock>}
           <div style={{ overflowX: 'auto' }}>
             <table>
               <thead><tr><th>评分项</th><th>类别</th><th>权重</th><th>满分</th><th>AI推荐分</th><th>加权</th><th>操作</th></tr></thead>

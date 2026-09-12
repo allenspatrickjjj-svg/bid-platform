@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 // 新多租户作战域归属默认租户（服务端仍强制租户隔离，跨租户 404）。
@@ -28,7 +28,7 @@ export default function EnterpriseCenter() {
       .catch((e) => { notify(e.message, 'err'); setEnterprises([]) })
   }, [reloadKey])
 
-  if (!enterprises) return <div className="empty">加载中…</div>
+  if (!enterprises) return <LoadingBlock />
 
   const projCount = (eid) => projects.filter((p) => p.enterprise_id === eid).length
 

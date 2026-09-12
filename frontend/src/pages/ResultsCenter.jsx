@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, StatGrid, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 export default function ResultsCenter() {
@@ -7,7 +7,7 @@ export default function ResultsCenter() {
   const [filter, setFilter] = useState('全部')
 
   useEffect(() => { api.getResults().then(setData).catch(console.error) }, [])
-  if (!data) return <div className="empty">加载中…</div>
+  if (!data) return <LoadingBlock />
 
   const { summary, items } = data
   const filtered = items.filter((it) => {

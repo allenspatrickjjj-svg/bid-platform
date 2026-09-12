@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from './api.js'
-import { KPI_DEFAULT_COLS, EMPTY_PADDING, EMPTY_PADDING_COMPACT, LOADING_TEXT, ICON_BG } from './theme.js'
+import { KPI_DEFAULT_COLS, EMPTY_PADDING, EMPTY_PADDING_COMPACT, EMPTY_ROW_PADDING, EMPTY_ROW_PADDING_COMPACT, LOADING_TEXT, ICON_BG } from './theme.js'
 
 export function Tag({ tone = 'gray', children }) {
   return <span className={`tag ${tone}`}>{children}</span>
@@ -68,6 +68,19 @@ export function EmptyBlock({ children = '暂无数据', compact = false, style }
 /** 加载态：统一取代各页散写的「加载中…」文本块。 */
 export function LoadingBlock({ compact = false, text = LOADING_TEXT, style }) {
   return <EmptyBlock compact={compact} style={style}>{text}</EmptyBlock>
+}
+
+/**
+ * 表格空态：统一取代各页散写的 `<div className="empty-row">`（含手写
+ * `<tr><td colSpan={n}>` 包裹）。传 cols 时自动渲染 tr/td 包裹。
+ */
+export function EmptyRow({ children = '暂无数据', cols, compact = false, style }) {
+  const inner = (
+    <div className="empty-row" style={{ padding: compact ? EMPTY_ROW_PADDING_COMPACT : EMPTY_ROW_PADDING, ...style }}>
+      {children}
+    </div>
+  )
+  return cols ? <tr><td colSpan={cols}>{inner}</td></tr> : inner
 }
 
 /* ------------------------------------------------------------------ 数据钩子 */

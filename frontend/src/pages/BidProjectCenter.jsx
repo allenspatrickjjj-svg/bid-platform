@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -22,7 +22,7 @@ export default function BidProjectCenter() {
       .catch((e) => { notify(e.message, 'err'); setProjects([]) })
   }, [reloadKey, filterEnt])
 
-  if (!projects) return <div className="empty">加载中…</div>
+  if (!projects) return <LoadingBlock />
 
   const entName = (id) => enterprises.find((e) => e.id === id)?.name || '—'
 

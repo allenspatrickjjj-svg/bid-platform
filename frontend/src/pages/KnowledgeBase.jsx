@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, toneOf } from '../components.jsx'
+import { PageTitle, Panel, Tag, toneOf, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 export default function KnowledgeBase() {
@@ -26,7 +26,7 @@ export default function KnowledgeBase() {
         </div>
       </div>
 
-      {loading ? <div className="empty">检索中…</div> : (
+      {loading ? <LoadingBlock text="检索中…" /> : (
         <div className="grid-2">
           {rows.map((p) => (
             <Panel key={p.id} title={`${p.name}（${p.brand} ${p.model}）`} extra={<Tag tone="gray">{p.project_name}</Tag>}>
@@ -48,7 +48,7 @@ export default function KnowledgeBase() {
               )}
             </Panel>
           ))}
-          {rows.length === 0 && <div className="empty">未找到匹配的产品或指标</div>}
+          {rows.length === 0 && <EmptyBlock>未找到匹配的产品或指标</EmptyBlock>}
         </div>
       )}
     </>

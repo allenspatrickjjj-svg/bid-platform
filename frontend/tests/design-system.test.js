@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 import {
   EMPTY_PADDING,
   EMPTY_PADDING_COMPACT,
+  EMPTY_ROW_PADDING,
+  EMPTY_ROW_PADDING_COMPACT,
   ICON_BG,
   KPI_DEFAULT_COLS,
   LOADING_TEXT,
@@ -42,6 +44,13 @@ describe('设计令牌取值', () => {
     const m = CSS.match(/\.empty\s*\{[^}]*padding:\s*(\d+)px/)
     expect(m, '未能在 styles.css 中解析 .empty padding').toBeTruthy()
     expect(EMPTY_PADDING).toBe(Number(m[1]))
+  })
+
+  it('EMPTY_ROW_PADDING 与 CSS .empty-row 的 padding 一致', () => {
+    const m = CSS.match(/\.empty-row\s*\{[^}]*padding:\s*(\d+)px/)
+    expect(m, '未能在 styles.css 中解析 .empty-row padding').toBeTruthy()
+    expect(EMPTY_ROW_PADDING).toBe(Number(m[1]))
+    expect(EMPTY_ROW_PADDING_COMPACT).toBeLessThan(EMPTY_ROW_PADDING)
   })
 
   it('加载文案统一为「加载中…」', () => {
@@ -90,9 +99,25 @@ describe('组件库采用度（防止新增组件无人使用）', () => {
     expect(hits, `仍散写 kpi-grid 的文件: ${hits.join(', ')}`).toEqual([])
   })
 
+  it('页面已无散写的 className="empty"（统一走 EmptyBlock）', () => {
+    const hits = FILES
+      .filter((f) => !f.endsWith('components.jsx'))
+      .filter((f) => /className="empty"/.test(readFileSync(f, 'utf8')))
+      .map((f) => relative(SRC, f))
+    expect(hits, `仍散写 empty 的文件: ${hits.join(', ')}`).toEqual([])
+  })
+
+  it('页面已无散写的 className="empty-row"（统一走 EmptyRow）', () => {
+    const hits = FILES
+      .filter((f) => !f.endsWith('components.jsx'))
+      .filter((f) => /className="empty-row"/.test(readFileSync(f, 'utf8')))
+      .map((f) => relative(SRC, f))
+    expect(hits, `仍散写 empty-row 的文件: ${hits.join(', ')}`).toEqual([])
+  })
+
   it('StatGrid / EmptyBlock / LoadingBlock 均被真实使用', () => {
     const text = srcText()
-    ;['StatGrid', 'EmptyBlock', 'LoadingBlock'].forEach((name) => {
+    ;['StatGrid', 'EmptyBlock', 'LoadingBlock', 'EmptyRow'].forEach((name) => {
       // 排除 components.jsx 自身（导出处）后仍需有使用点
       const uses = FILES.filter((f) =>
         f.endsWith('components.jsx') ? false : new RegExp(`<${name}[\\s/>]`).test(readFileSync(f, 'utf8')))

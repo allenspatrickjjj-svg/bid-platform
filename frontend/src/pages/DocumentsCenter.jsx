@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect } from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
 
 const DOC_TYPES = [
   { name: '招标文件', files: ['招标文件（正本）', '招标文件（副本）'], status: '已完成' },
@@ -19,7 +19,7 @@ export default function DocumentsCenter() {
   const id = pid ?? projects[0]?.id
   const d = useDashboard(id)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
 
   return (
     <>

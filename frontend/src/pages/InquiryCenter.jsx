@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import {
-  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, FormModal, notify, confirmDelete,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, notify, confirmDelete, EmptyBlock, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const statusTag = { '待发函': 'red', '待确认': 'amber', '已解决': 'green' }
 const NEXT_STATUS = { '待发函': '待确认', '待确认': '已解决' }
@@ -25,7 +22,7 @@ export default function InquiryCenter() {
   const [letter, setLetter] = useState(null)
   const [editing, setEditing] = useState(null)
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
 
   const genLetter = (iq) => {
     setLetter({
@@ -96,7 +93,7 @@ ${d.project.owner || '投标负责人'}
 
       <div className="grid-2">
         <Panel title="疑问清单">
-          {d.inquiries.length === 0 && <div className="empty-row">暂无疑问记录，点击右上角「＋ 新增疑问」添加</div>}
+          {d.inquiries.length === 0 && <EmptyRow>暂无疑问记录，点击右上角「＋ 新增疑问」添加</EmptyRow>}
           {d.inquiries.map((iq) => (
             <div className="risk-item" key={iq.id} style={{ alignItems: 'flex-start' }}>
               <div className="r-ic" style={{ background: iq.status === '已解决' ? 'var(--ic-green)' : iq.status === '待确认' ? 'var(--ic-amber)' : 'var(--ic-red)' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
@@ -129,7 +126,7 @@ ${d.project.owner || '投标负责人'}
               </div>
             </div>
           ) : (
-            <div className="empty">点击疑问清单中的「生成问询函」即可预览</div>
+            <EmptyBlock>点击疑问清单中的「生成问询函」即可预览</EmptyBlock>
           )}
         </Panel>
       </div>

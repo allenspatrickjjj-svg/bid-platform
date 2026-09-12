@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import {
-  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, FormModal, notify, confirmDelete, toneOf,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, notify, confirmDelete, toneOf, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const sourcingTag = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
 const SOURCING_FLOW = ['待寻源', '寻源中', '已选型']
@@ -24,7 +21,7 @@ export default function SourcingCenter() {
   const d = useDashboard(id, rk)
   const [editing, setEditing] = useState(null)   // { product, spec? }  spec 为空表示新增
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
 
   const saveSpec = async (form) => {
     if (editing.spec) {
@@ -65,7 +62,7 @@ export default function SourcingCenter() {
         </div>
       </div>
 
-      {d.products.length === 0 && <div className="panel"><div className="empty-row">该项目暂无产品，请先在「成本与报价中心」新增或导入产品</div></div>}
+      {d.products.length === 0 && <div className="panel"><EmptyRow>该项目暂无产品，请先在「成本与报价中心」新增或导入产品</EmptyRow></div>}
 
       <div className="grid-2">
         {d.products.map((p) => {

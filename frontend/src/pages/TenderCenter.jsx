@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -49,7 +49,7 @@ export default function TenderCenter() {
     } catch (e) { notify(e.message, 'err') }
   }, [detailId])
 
-  if (!tenders) return <div className="empty">加载中…</div>
+  if (!tenders) return <LoadingBlock />
 
   const createTender = async (form) => {
     const payload = { ...form, budget: form.budget === '' ? null : form.budget }
@@ -138,7 +138,7 @@ export default function TenderCenter() {
             title={`章节结构（${detail.sections.length}）`}
             extra={<AddButton onClick={() => setSectionForm(true)}>＋ 章节</AddButton>}
           >
-            {detail.sections.length === 0 && <div className="empty">暂无章节</div>}
+            {detail.sections.length === 0 && <EmptyBlock>暂无章节</EmptyBlock>}
             {detail.sections.map((s) => (
               <div key={s.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
                 <strong>{s.order_index ? `${s.order_index}. ` : ''}{s.title}</strong>
@@ -160,7 +160,7 @@ export default function TenderCenter() {
             title={`招标要求（${detail.requirements.length}）`}
             extra={<AddButton onClick={() => setReqForm(true)}>＋ 要求</AddButton>}
           >
-            {detail.requirements.length === 0 && <div className="empty">暂无要求</div>}
+            {detail.requirements.length === 0 && <EmptyBlock>暂无要求</EmptyBlock>}
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead><tr><th>要求名称</th><th>类别</th><th>类型</th><th>内容</th></tr></thead>
@@ -192,7 +192,7 @@ export default function TenderCenter() {
             title={`招标文档（${detail.documents.length}）`}
             extra={<AddButton onClick={() => setDocForm(true)}>＋ 文档</AddButton>}
           >
-            {detail.documents.length === 0 && <div className="empty">暂无文档</div>}
+            {detail.documents.length === 0 && <EmptyBlock>暂无文档</EmptyBlock>}
             {detail.documents.map((d) => (
               <div key={d.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
                 <strong>📎 {d.title}</strong> <Tag tone="gray">{d.file_type}</Tag>

@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { EmptyBlock } from '../components.jsx'
+
 import { api } from '../api.js'
 
 function UserModal({ user, onClose, onSaved }) {
@@ -143,11 +145,11 @@ export default function Users() {
         <div className="more" onClick={() => setShowNew(true)}>+ 新建用户</div>
       </div>
       {loading ? (
-        <div className="empty"><div className="spin dark" /></div>
+        <EmptyBlock><div className="spin dark" /></EmptyBlock>
       ) : error ? (
-        <div className="empty" style={{ color: 'var(--red)' }}>{error}</div>
+        <EmptyBlock style={{color: 'var(--red)'}}>{error}</EmptyBlock>
       ) : users.length === 0 ? (
-        <div className="empty">暂无用户数据</div>
+        <EmptyBlock>暂无用户数据</EmptyBlock>
       ) : (
         <table>
           <thead>

@@ -2,10 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import CitationText from '../CitationText.jsx'
 import KnowledgeSourcePicker from '../KnowledgeSourcePicker.jsx'
-import {
-  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, FormModal, Modal, notify, confirmDelete,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, Modal, notify, confirmDelete, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const FIELDS = [
   { key: 'name', label: '模块名称', required: true, half: true, placeholder: '如：技术方案 / 售后服务方案' },
@@ -25,7 +22,7 @@ export default function SchemeCenter() {
   const [batchBusy, setBatchBusy] = useState(false)
   const [sourceIds, setSourceIds] = useState([])
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
 
   const rewrite = async (s) => {
     setBusy(s.id)
@@ -102,7 +99,7 @@ export default function SchemeCenter() {
       </div>
       <KnowledgeSourcePicker value={sourceIds} onChange={setSourceIds} disabled={batchBusy || busy !== null} />
 
-      {d.schemes.length === 0 && <div className="panel"><div className="empty-row">暂无方案模块，点击「＋ 新增模块」按评审标准拆分</div></div>}
+      {d.schemes.length === 0 && <div className="panel"><EmptyRow>暂无方案模块，点击「＋ 新增模块」按评审标准拆分</EmptyRow></div>}
 
       <div className="grid-3">
         {d.schemes.map((s) => (

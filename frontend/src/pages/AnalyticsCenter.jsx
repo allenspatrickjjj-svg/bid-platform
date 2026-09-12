@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, StatCard, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, StatCard, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 function TrendChart({ trend }) {
@@ -31,7 +31,7 @@ function TrendChart({ trend }) {
 export default function AnalyticsCenter() {
   const [data, setData] = useState(null)
   useEffect(() => { api.getStats().then(setData).catch(console.error) }, [])
-  if (!data) return <div className="empty">加载中…</div>
+  if (!data) return <LoadingBlock />
 
   return (
     <>
@@ -49,7 +49,7 @@ export default function AnalyticsCenter() {
           <TrendChart trend={data.trend} />
         </Panel>
         <Panel title="采购单位中标金额 Top">
-          {data.top_units.length === 0 && <div className="empty">暂无数据</div>}
+          {data.top_units.length === 0 && <EmptyBlock />}
           {data.top_units.map((u, i) => (
             <div className="mini-stat" key={u.unit}>
               <span>{['🥇', '🥈', '🥉'][i] || '🏅'} {u.unit}</span>
@@ -69,7 +69,7 @@ export default function AnalyticsCenter() {
           ))}
         </Panel>
         <Panel title="未中标原因复盘">
-          {data.lost_reasons.length === 0 && <div className="empty">暂无未中标记录</div>}
+          {data.lost_reasons.length === 0 && <EmptyBlock>暂无未中标记录</EmptyBlock>}
           {data.lost_reasons.map((r, i) => (
             <div className="risk-item" key={i}>
               <div className="r-ic" style={{ background: 'var(--ic-green)' }}>💡</div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const ADAPTER_TONE = { openai_compat: 'blue', anthropic: 'purple', doubao: 'amber', relay: 'gray', custom: 'gray' }
@@ -23,13 +23,13 @@ export default function PlatformConsole() {
       <>
         <PageTitle title="🧠 AI 平台配置台" sub="只读展示 AI 分层装配现状（Provider / Model / Routing）" />
         <Panel title="装配失败">
-          <div className="empty" style={{ padding: 12 }}>⚠️ {error}</div>
+          <EmptyBlock compact>⚠️ {error}</EmptyBlock>
           <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setReload((k) => k + 1)}>重试</button>
         </Panel>
       </>
     )
   }
-  if (!data) return <div className="empty">加载中…</div>
+  if (!data) return <LoadingBlock />
 
   const { summary, config, providers = [], models = [], routing = {}, notes = [] } = data
 
@@ -148,7 +148,7 @@ export default function PlatformConsole() {
           </div>
         ))}
         {Object.keys(routing.capabilities || {}).length === 0 && (
-          <div className="empty" style={{ padding: 12 }}>暂无路由能力配置</div>
+          <EmptyBlock compact>暂无路由能力配置</EmptyBlock>
         )}
       </Panel>
 

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import CitationText from '../CitationText.jsx'
 import KnowledgeSourcePicker from '../KnowledgeSourcePicker.jsx'
-import { ProjectSelect, useProjects, notify, AISettingsModal, EngineBadge, Tag } from '../components.jsx'
+import { ProjectSelect, useProjects, notify, AISettingsModal, EngineBadge, Tag, EmptyRow } from '../components.jsx'
 
 const catColor = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
 const taskTag = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
@@ -228,7 +228,7 @@ export default function BidDocAnalysis() {
                     </tr>
                   ))}
                   {items.length === 0 && (
-                    <tr><td colSpan={5}><div className="empty-row">未识别到该类别评分项</div></td></tr>
+                    <EmptyRow cols={5}>未识别到该类别评分项</EmptyRow>
                   )}
                 </tbody>
               </table>
@@ -239,7 +239,7 @@ export default function BidDocAnalysis() {
             <div className="panel">
               <div className="panel-h"><span className="t">⚠️ 废标条款预警</span><span className="more">{result.abolishments.length} 条</span></div>
               <div className="panel-b">
-                {result.abolishments.length === 0 && <div className="empty-row" style={{ padding: 10 }}>未识别到废标条款</div>}
+                {result.abolishments.length === 0 && <EmptyRow compact>未识别到废标条款</EmptyRow>}
                 {result.abolishments.map((a, i) => (
                   <div className="risk-item" key={i}>
                     <div className="r-ic" style={{ background: 'var(--ic-red)' }}>🚫</div>
@@ -252,7 +252,7 @@ export default function BidDocAnalysis() {
             <div className="panel">
               <div className="panel-h"><span className="t">❓ 发现的疑问点</span><span className="more" onClick={() => navigate('/inquiries')}>生成问询函 →</span></div>
               <div className="panel-b">
-                {result.risks.length === 0 && <div className="empty-row" style={{ padding: 10 }}>未发现明显疑问</div>}
+                {result.risks.length === 0 && <EmptyRow compact>未发现明显疑问</EmptyRow>}
                 {result.risks.map((r, i) => (
                   <div className="risk-item" key={i}>
                     <div className="r-ic" style={{ background: 'var(--ic-amber)' }}>❓</div>
@@ -279,7 +279,7 @@ export default function BidDocAnalysis() {
                     </tr>
                   ))}
                   {result.tasks.length === 0 && (
-                    <tr><td colSpan={4}><div className="empty-row">未生成任务</div></td></tr>
+                    <EmptyRow cols={4}>未生成任务</EmptyRow>
                   )}
                 </tbody>
               </table>

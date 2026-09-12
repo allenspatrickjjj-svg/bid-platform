@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, EmptyBlock, LoadingBlock } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -75,8 +75,8 @@ export default function RetrospectiveCenter() {
 
       <div className="grid-2">
         <Panel title="投标项目（飞轮编排 + 复盘沉淀）">
-          {loading ? <div className="empty">加载中…</div> : tenders.length === 0 ? (
-            <div className="empty">暂无招标项目</div>
+          {loading ? <LoadingBlock /> : tenders.length === 0 ? (
+            <EmptyBlock>暂无招标项目</EmptyBlock>
           ) : (
             <table>
               <thead><tr><th>招标</th><th>状态</th><th style={{ width: 220 }}>操作</th></tr></thead>
@@ -111,12 +111,9 @@ export default function RetrospectiveCenter() {
 
         <Panel title="企业投标经验库（复盘沉淀）" extra={expKb ? <Tag tone="teal">{expKb.document_count} 篇</Tag> : null}>
           {!expKb ? (
-            <div className="empty">
-              投标经验库尚未生成。<br />
-              对任一已中/已结项招标执行「人工确认并沉淀」后自动创建。
-            </div>
+            <EmptyBlock>投标经验库尚未生成。<br />对任一已中/已结项招标执行「人工确认并沉淀」后自动创建。</EmptyBlock>
           ) : docs.length === 0 ? (
-            <div className="empty">经验库已创建，暂无复盘文档</div>
+            <EmptyBlock>经验库已创建，暂无复盘文档</EmptyBlock>
           ) : (
             <div>
               {docs.map((d) => (

@@ -10,6 +10,10 @@ export const KPI_DEFAULT_COLS = 6
 export const EMPTY_PADDING = 40
 export const EMPTY_PADDING_COMPACT = 12
 
+/** 表格空态行内边距（对应 .empty-row 的 padding: 26px）与紧凑版。 */
+export const EMPTY_ROW_PADDING = 26
+export const EMPTY_ROW_PADDING_COMPACT = 12
+
 /** 统一加载文案，避免各页「加载中…/加载中… /Loading…」写法不一。 */
 export const LOADING_TEXT = '加载中…'
 

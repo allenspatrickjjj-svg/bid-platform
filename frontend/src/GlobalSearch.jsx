@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from './api.js'
+import { EmptyBlock } from './components.jsx'
 
 // 结果分组：路由映射（带 ?project= 深链预选对应页面）
 const GROUPS = [
@@ -116,7 +117,7 @@ export default function GlobalSearch() {
       {open && (
         <div className="search-pop">
           {flat.length === 0 && !loading ? (
-            <div className="empty" style={{ padding: 26 }}>未找到与「{q}」相关的记录</div>
+            <EmptyBlock style={{ padding: 26 }}>未找到与「{q}」相关的记录</EmptyBlock>
           ) : (
             GROUPS.map((g) => {
               const rows = (res?.[g.key] || [])

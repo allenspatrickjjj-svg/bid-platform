@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, Modal, notify, confirmDelete, StatGrid } from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, Modal, notify, confirmDelete, StatGrid, LoadingBlock, EmptyRow } from '../components.jsx'
 
 const CSV_TEMPLATE = '产品名称,类别,品牌,型号,厂家,数量,成本单价,投标单价,寻源状态\n核心交换机,网络设备,H3C,S6520-30C,新华三,2,12.5,16.8,已选型\n'
 
@@ -27,7 +27,7 @@ export default function CostCenter() {
   const [csv, setCsv] = useState(CSV_TEMPLATE)
   const [mode, setMode] = useState('append')
 
-  if (!d) return <div className="empty">加载中…</div>
+  if (!d) return <LoadingBlock />
   const totalCost = d.products.reduce((a, p) => a + (p.cost_price || 0) * (p.quantity || 1), 0)
   const totalBid = d.products.reduce((a, p) => a + (p.bid_price || 0) * (p.quantity || 1), 0)
   const margin = totalBid ? ((totalBid - totalCost) / totalBid) * 100 : 0
@@ -118,7 +118,7 @@ export default function CostCenter() {
                 </tr>
               ))}
               {d.products.length === 0 && (
-                <tr><td colSpan={10}><div className="empty-row">暂无产品记录，可点击「＋ 新增产品」或「导入标准表格」</div></td></tr>
+                <EmptyRow cols={10}>暂无产品记录，可点击「＋ 新增产品」或「导入标准表格」</EmptyRow>
               )}
             </tbody>
             {d.products.length > 0 && (
