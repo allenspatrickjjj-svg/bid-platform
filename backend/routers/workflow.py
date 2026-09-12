@@ -28,8 +28,11 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.orm import Session
 
 from auth import require_password_current
+from database import get_db
+from identity_bridge import DbPrincipalResolver
 import bid_workflow
 from legacy_tenant_http import require_legacy_tenant
 from workflow import (
@@ -181,6 +184,7 @@ def workflow_run(
     payload: Any = Body(default=None),
     tenant_id: int = Depends(require_legacy_tenant),
     user=Depends(require_password_current),
+    db: Session = Depends(get_db),
 ):
     """确定性试运行：条件跳过、依赖结果传递、失败 fail closed。
 
@@ -204,7 +208,9 @@ def workflow_run(
         task_id=f"workflow:{definition.workflow_id}",
         input=raw_input,
     )
-    result = WorkflowEngine(build_registry()).execute(definition, context)
+    result = WorkflowEngine(
+        build_registry(DbPrincipalResolver(db))
+    ).execute(definition, context)
     return {
         "workflow_id": result.workflow_id,
         "run_id": result.run_id,

@@ -22,13 +22,28 @@
 from __future__ import annotations
 
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 from workflow import (
     WorkflowError,
     WorkflowNodeContext,
     WorkflowRegistry,
 )
+
+
+@runtime_checkable
+class PrincipalResolver(Protocol):
+    """身份桥解析契约（依赖倒置）：给定 legacy 用户与租户，返回已绑定 TenantUser 摘要。
+
+    本模块（编排装配层）**只**依赖此抽象，**不** import 数据层（models / database /
+    identity_bridge / sqlalchemy）。真实实现位于 ``identity_bridge.DbPrincipalResolver``，
+    由路由层（持有 db 会话）在构建注册表时注入。这样 Workflow → Agent 工具身份链路
+    可使用解析出的 principal，而装配层保持纯编排、无 DB 耦合。
+    """
+
+    def resolve(self, user_id: int, tenant_id: int) -> Optional[dict]:
+        """返回 ``{"id": int, "status": str}`` 或 None（未绑定 / 未授权）。"""
+        ...
 
 # 运行入参上限（与 routers/workflow.py 的校验共用同一常量语义）
 MAX_INPUT_CHARS = 20000
@@ -53,6 +68,29 @@ def action_context_info(context: WorkflowNodeContext) -> dict:
         "run_id": wf.run_id,
         "trace_id": wf.trace_id,
     }
+
+
+def _make_resolve_principal_action(
+    resolver: Optional[PrincipalResolver],
+) -> Callable[[WorkflowNodeContext], dict]:
+    """构造 ``identity.resolve_principal`` 动作：把注入的解析器闭包进工作流节点。
+
+    动作本身**不** import 数据层，只调用注入进来的 ``PrincipalResolver`` 抽象。
+    """
+    def action(context: WorkflowNodeContext) -> dict:
+        if resolver is None:
+            return {"resolved": False,
+                    "reason": "principal_resolver_not_configured"}
+        principal = resolver.resolve(
+            context.workflow.user_id, context.workflow.tenant_id)
+        if principal is None:
+            return {"resolved": False, "reason": "no_bound_tenant_user"}
+        return {
+            "resolved": True,
+            "principal_id": principal.get("id"),
+            "principal_status": principal.get("status"),
+        }
+    return action
 
 
 def action_text_uppercase(context: WorkflowNodeContext) -> dict:
@@ -386,6 +424,12 @@ ACTION_SPECS: tuple[dict[str, Any], ...] = (
         "category": "基础",
     },
     {
+        "name": "identity.resolve_principal",
+        "label": "解析身份桥主体",
+        "description": "解析当前 legacy 用户在目标租户下绑定的 TenantUser 身份（principal_id / status）；未绑定返回 resolved=False。供下游 Agent 工具节点作为身份上下文。",
+        "category": "身份",
+    },
+    {
         "name": "text.uppercase",
         "label": "文本转大写",
         "description": "把 input.text 转为大写，演示确定性文本处理。",
@@ -515,11 +559,23 @@ def condition_names() -> tuple[str, ...]:
     return tuple(_CONDITIONS)
 
 
-def build_registry() -> WorkflowRegistry:
-    """构造已装配动作 / 条件的注册中心（每次调用返回独立实例）。"""
+def build_registry(
+    principal_resolver: Optional[PrincipalResolver] = None,
+) -> WorkflowRegistry:
+    """构造已装配动作 / 条件的注册中心（每次调用返回独立实例）。
+
+    principal_resolver 可选：注入后注册 ``identity.resolve_principal`` 动作，使工作流
+    节点可在运行时解析当前 legacy 用户在目标租户下绑定的 TenantUser 身份，供下游
+    Agent 工具节点消费。不传则动作返回 ``principal_resolver_not_configured``
+    （fail-closed 占位，不抛异常）。
+    """
     registry = WorkflowRegistry()
     for name, action in _ACTIONS.items():
         registry.register_action(name, action)
     for name, condition in _CONDITIONS.items():
         registry.register_condition(name, condition)
+    registry.register_action(
+        "identity.resolve_principal",
+        _make_resolve_principal_action(principal_resolver),
+    )
     return registry

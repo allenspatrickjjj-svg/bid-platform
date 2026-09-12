@@ -14,22 +14,28 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `b26f624`（V1.0-51 身份解析器已提交）
+- Baseline HEAD: `efcb5d9`（V1.0-52 绑定签发 + 审计已提交）
 - Working tree: CLEAN（V1.0-52 提交后）
 
 ## Current Work
 
 - Task: Phase 10.4 — Identity / Agent linkage
 - Sub-stage: **10.4-C COMPLETE**；**10.4-D 第一步（解析器）COMPLETE**；
-  **10.4-D 收尾（绑定签发 + 生命周期审计）COMPLETE（V1.0-52）**
+  **10.4-D 收尾（绑定签发 + 生命周期审计）COMPLETE（V1.0-52）**；
+  **10.4-E 地基（resolve_principal 注入 Workflow 身份链路）COMPLETE（V1.0-53）**
 - Base HEAD: `84450f7`（承接时 Codex 的 dirty tree 已并入 `d3e8ecd`）
-- Last Successful Action: V1.0-52 绑定签发 + 审计全量门禁通过（866 passed）并独立提交
+- Last Successful Action: V1.0-53 身份解析器注入式接入 workflow_runtime（依赖倒置，
+  装配层零数据层 import）
 
 ## Next Exact Step
 
-Phase 10.4 → AI Agent 联动前置已完成（身份桥 schema + 解析器 + 绑定签发/审计）。
-下一步 = 把 `resolve_principal` 接入 Workflow → Agent 工具身份上下文，且**不得**把
-TenantUser 语义塞进 `WorkflowExecutionContext.user_id`（该字段仍承载 legacy `User.id`）。
+Phase 10.4-E 地基已完成：principal 现可在工作流节点内解析（动作
+`identity.resolve_principal`），供下游 Agent 工具节点作为身份上下文消费。
+下一步 = **独立的 10.4-F TASK**：新建 workflow 动作把解析出的 principal 喂给
+`AgentToolRegistry` / `AgentToolExecutionContext` 执行 agent 工具（涉及其
+auth / authz / scope 语义），**不得**把 TenantUser 语义塞进
+`WorkflowExecutionContext.user_id`（该字段仍承载 legacy `User.id`），
+**不得**让 `workflow_runtime` import 数据层。
 绑定签发入口**必须**走 `identity_binding.py`，**不得**复用 `routers/tenant.py` /
 `routers/rbac.py` 现有入口（二者仅 `require_password_current`，越权面）。
 
@@ -56,10 +62,25 @@ TenantUser 语义塞进 `WorkflowExecutionContext.user_id`（该字段仍承载 
   `bridge_bound_by`（含到 `users` 的 FK）+ 新审计表；**downgrade 对称**（drop 表 +
   列 + FK），满足"downgrade base 清空全部业务表"不变式。基线表数 53 → 54。
   **866 passed**（839 + 27 身份测试；65 文件；0 失败）。
+- **V1.0-53（Phase 10.4-E 地基：resolve_principal 注入 Workflow 身份链路）**：
+  - `workflow_runtime.py` 新增 `@runtime_checkable PrincipalResolver` Protocol
+    （仅 typing，**装配层仍零数据层 import**）；`build_registry(principal_resolver=None)`
+    经**闭包**注入；新增动作 `identity.resolve_principal` →
+    `{resolved, principal_id, principal_status}`，fail-closed 返回
+    `principal_resolver_not_configured` / `no_bound_tenant_user`（**不抛异常**，与
+    `resolve_principal` 返回 None 语义一致）；动作目录新增该项（category「身份」）。
+  - `identity_bridge.py` 新增 `DbPrincipalResolver(db)`：包 `resolve_principal`
+    → `Optional[{"id", "status"}]`（唯一允许 import 数据层的实现）。
+  - `routers/workflow.py`：`workflow_run` 加 `db: Session = Depends(get_db)`，
+    把 `DbPrincipalResolver(db)` 注入 `build_registry()`。
+  - 新增 `tests/test_workflow_identity.py`（6 项）：workflow_runtime 文件级
+    **不 import 数据层**断言；resolver=None / fake 已绑定 / fake 未绑定三态；
+    `DbPrincipalResolver` 真实 session 已绑定 + 未绑定；动作目录含新项。
 
 ## Validation
 
-- 全量回归：**866 passed**（V1.0-51 基线 839 → +27 身份测试；65 文件；0 失败），junit `failures=0 / errors=0 / skipped=0`。
+- 全量回归：**872 passed**（V1.0-52 基线 866 → +6 workflow 身份测试；0 失败）。
+  注：V1.0-52 段落后述的 866 为上一基线，当前基线为 872。
 - Strict（`-W error` + 3 例外）：exit 0。
 - `configure_mappers()` 无歧义；关系 JOIN 走复合外键两列。
 - `compileall` exit 0；`git diff --cached --check` exit 0；敏感扫描无匹配。
@@ -74,16 +95,19 @@ TenantUser 语义塞进 `WorkflowExecutionContext.user_id`（该字段仍承载 
 
 ## Exact Resume Point
 
-**Phase 10.4-D 收尾 — 绑定签发与生命周期审计**：
+**Phase 10.4-F — 把已解析的 principal 交给 Agent 工具执行（独立 TASK，未开始）**：
 
-1. **绑定签发**：仅特权管理动作 + 重新认证 + 审计；**禁止**请求体/共享 token 自声明。
-   **不得复用** `routers/tenant.py` 与 `routers/rbac.py` 的现有入口——二者在
-   `PROTECTED` 但不在 `LEGACY_ROUTERS`，只挂 `require_password_current`，
-   任何已登录 legacy 用户即可建 TenantUser / 建角色 / 绑权限（既有越权面）。
-2. **生命周期与审计元数据**：issued / verified / active / revoked；吊销后使
-   相关会话授权上下文失效。
-3. 之后才允许把解析结果接入 Workflow → Agent 工具身份；**不得**把 TenantUser
-   语义塞进 `WorkflowExecutionContext.user_id`（该字段当前承载 legacy `User.id`）。
+1. 在 `workflow_runtime.py` 新增动作（建议名 `agent.invoke`）：从上游节点结果取
+   `principal_id`，构造 `AgentToolExecutionContext`（auth / authz / scope）并调用
+   `AgentToolRegistry`；**仍不得** import 数据层——registry 与执行上下文同样以
+   注入/闭包方式传入。
+2. principal 未解析（`resolved=False`）**必须** fail closed，不得回退为 legacy
+   `User.id` 冒充 TenantUser（主键数字碰撞 → 越权，见 Frozen Boundaries）。
+3. **不得**把 TenantUser 语义塞进 `WorkflowExecutionContext.user_id`。
+4. 绑定签发入口**必须**走 `identity_binding.py`；**不得复用** `routers/tenant.py`
+   与 `routers/rbac.py` 的现有入口——二者在 `PROTECTED` 但不在 `LEGACY_ROUTERS`，
+   只挂 `require_password_current`，任何已登录 legacy 用户即可建 TenantUser /
+   建角色 / 绑权限（既有越权面）。
 
 ## Blockers
 
@@ -102,4 +126,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-52（10.4-D 绑定签发 + 生命周期审计）完成并提交；下一步接入 Workflow→Agent 工具身份
+2026-09-12 +08:00 — V1.0-53（10.4-E 地基：身份解析器注入 Workflow）完成并提交；下一步 10.4-F 接 Agent 工具执行

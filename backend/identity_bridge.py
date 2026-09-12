@@ -98,3 +98,22 @@ def principal_id(db: Session, user_id: Any, tenant_id: Any) -> Optional[int]:
     """只返回解析出的 TenantUser 主键；未绑定返回 None。"""
     principal = resolve_principal(db, user_id, tenant_id)
     return principal.id if principal is not None else None
+
+
+class DbPrincipalResolver:
+    """``workflow_runtime.PrincipalResolver`` 的数据库实现（持有 db 会话）。
+
+    workflow_runtime 装配层**只**依赖 PrincipalResolver 协议、不 import 数据层；
+    本类位于身份桥模块（允许 import 数据层），由路由层持有 db 会话时构造并注入。
+    它把只读解析器 ``resolve_principal`` 的结果映射为可序列化的身份摘要，供工作流
+    节点在 Workflow → Agent 工具身份链路中消费。
+    """
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+
+    def resolve(self, user_id: int, tenant_id: int) -> Optional[dict]:
+        principal = resolve_principal(self._db, user_id, tenant_id)
+        if principal is None:
+            return None
+        return {"id": principal.id, "status": principal.status}
