@@ -1,0 +1,187 @@
+/** Phase 13.1 — API runtime 的渐进式 TypeScript 契约。 */
+
+export type Id = number | string
+export type UnknownRecord = Record<string, unknown>
+export type QueryValue = string | number | boolean | null | undefined
+export type QueryParams = Record<string, QueryValue>
+
+export interface AuthUser extends UnknownRecord {
+  id?: number
+  name?: string
+  username?: string
+  role?: string
+  title?: string
+  must_change_password?: boolean
+}
+
+export interface AuthResponse extends UnknownRecord {
+  token: string
+  user: AuthUser
+  expires_at?: string | null
+}
+
+export interface AiMetricTotals extends UnknownRecord {
+  calls?: number
+  failures?: number
+  error_rate?: number
+  tokens?: number
+  cost?: number
+  avg_latency_ms?: number
+  p50_latency_ms?: number
+  p95_latency_ms?: number
+  max_latency_ms?: number
+}
+
+export interface AiMetricBucket extends UnknownRecord {
+  bucket_start: string
+  calls?: number
+  failures?: number
+  cost?: number
+  avg_latency_ms?: number
+}
+
+export interface AiMetricsResponse extends UnknownRecord {
+  totals: AiMetricTotals
+  series: AiMetricBucket[]
+  data_quality?: {
+    truncated?: boolean
+    max_samples?: number
+    excluded_without_timestamp?: number
+    [key: string]: unknown
+  }
+}
+
+export interface AiAlert extends UnknownRecord {
+  rule: string
+  severity: 'warning' | 'critical'
+  message: string
+  threshold: number
+}
+
+export interface AiAlertsResponse extends UnknownRecord {
+  health: 'ok' | 'warning' | 'critical'
+  alerts: AiAlert[]
+  alert_count: number
+  critical_count: number
+  suppressed_small_sample?: boolean
+}
+
+export interface AiPlatformConfigResponse extends UnknownRecord {
+  providers?: UnknownRecord[]
+  models?: UnknownRecord[]
+  routing?: UnknownRecord
+  notes?: string[]
+}
+
+export interface ApiClient {
+  login(username: string, password: string): Promise<AuthResponse>
+  logout(): Promise<unknown>
+  changePassword(currentPassword: string, newPassword: string): Promise<AuthResponse>
+  me(): Promise<AuthUser>
+  getUsers(): Promise<AuthUser[]>
+  createUser(data: UnknownRecord): Promise<AuthUser>
+  updateUser(id: Id, data: UnknownRecord): Promise<AuthUser>
+  deleteUser(id: Id): Promise<unknown>
+  isLoggedIn(): boolean
+
+  getHome(): Promise<UnknownRecord>
+  getProjects(): Promise<UnknownRecord[]>
+  getDashboard(id: Id): Promise<UnknownRecord>
+  getSampleDoc(): Promise<UnknownRecord>
+  getResults(): Promise<UnknownRecord[]>
+  getStats(): Promise<UnknownRecord>
+  getKnowledge(q?: string): Promise<UnknownRecord[]>
+  search(q?: string): Promise<UnknownRecord>
+  analyzeDoc(formData: FormData, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
+
+  getAIConfig(): Promise<UnknownRecord>
+  getAIKnowledgeSources(): Promise<UnknownRecord[]>
+  saveAIConfig(data: UnknownRecord): Promise<UnknownRecord>
+  testAI(): Promise<UnknownRecord>
+  rewriteModule(projectId: Id, module: unknown, category: string, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
+  suggestStrategy(projectId: Id, item: UnknownRecord): Promise<UnknownRecord>
+  getDocHistory(): Promise<UnknownRecord[]>
+
+  create(entity: string, data: UnknownRecord): Promise<UnknownRecord>
+  update(entity: string, id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  remove(entity: string, id: Id): Promise<unknown>
+  saveCost(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  saveResult(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  importProducts(projectId: Id, csv: string, mode?: string): Promise<UnknownRecord>
+  exportProducts(projectId: Id): Promise<UnknownRecord>
+  applyAnalysis(projectId: Id, scoreItems: unknown[], tasks: unknown[]): Promise<UnknownRecord>
+  batchTasks(projectId: Id, names: string[], extra?: UnknownRecord): Promise<UnknownRecord>
+
+  listEnterprises(tenantId?: number): Promise<UnknownRecord[]>
+  createEnterprise(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getEnterprise(id: Id): Promise<UnknownRecord>
+  listBidProjects(tenantId?: number, enterpriseId?: Id | null): Promise<UnknownRecord[]>
+  createBidProject(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getBidProject(id: Id): Promise<UnknownRecord>
+  listTenders(tenantId?: number): Promise<UnknownRecord[]>
+  createTender(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getTender(id: Id): Promise<UnknownRecord>
+  listTenderSections(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createTenderSection(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listTenderRequirements(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createTenderRequirement(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listTenderDocuments(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createTenderDocument(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+
+  listScoreCards(tenantId?: number): Promise<UnknownRecord[]>
+  createScoreCard(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getScoreCard(id: Id, tenantId?: number): Promise<UnknownRecord>
+  listScoreItems(cardId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createScoreItem(cardId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  updateScoreItem(itemId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  getWeighted(cardId: Id, tenantId?: number): Promise<UnknownRecord>
+
+  listStrategies(tenantId?: number): Promise<UnknownRecord[]>
+  createStrategy(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getStrategy(id: Id, tenantId?: number): Promise<UnknownRecord>
+  getStrategySwot(id: Id, tenantId?: number): Promise<UnknownRecord>
+  addOpportunity(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  addRisk(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  addStrength(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  addWeakness(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+
+  listSolutions(tenantId?: number): Promise<UnknownRecord[]>
+  createSolution(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  getSolution(id: Id, tenantId?: number): Promise<UnknownRecord>
+  listChapters(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createChapter(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  createSection(chapterId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  writeSectionContent(solutionId: Id, sectionId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listSolutionVersions(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  runReview(solutionId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listReviews(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  getReview(id: Id, tenantId?: number): Promise<UnknownRecord>
+  runSimulate(solutionId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listSimulations(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  getSimulation(id: Id, tenantId?: number): Promise<UnknownRecord>
+  processJob(jobId: Id): Promise<UnknownRecord>
+  humanReviewJob(jobId: Id, decision: string, reviewedBy: Id): Promise<UnknownRecord>
+  listJobReviews(jobId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  listJobs(tenantId?: number, status?: string | null): Promise<UnknownRecord[]>
+
+  listTraces(tenantId?: number, params?: QueryParams): Promise<UnknownRecord[]>
+  traceSummary(tenantId?: number, params?: QueryParams): Promise<UnknownRecord>
+  getTrace(traceId: Id, tenantId?: number): Promise<UnknownRecord>
+  aiPlatformConfig(): Promise<AiPlatformConfigResponse>
+  aiAlerts(tenantId?: number, params?: QueryParams): Promise<AiAlertsResponse>
+  aiMetrics(tenantId?: number, params?: QueryParams): Promise<AiMetricsResponse>
+  listAudits(tenantId?: number, params?: QueryParams): Promise<UnknownRecord[]>
+
+  runFlywheel(tenantId: number, tenderId: Id, extra?: UnknownRecord): Promise<UnknownRecord>
+  depositKnowledge(tenantId: number, tenderId: Id, extra?: UnknownRecord): Promise<UnknownRecord>
+  listKnowledgeBases(tenantId?: number): Promise<UnknownRecord[]>
+  listKbDocuments(kbId: Id, tenantId?: number): Promise<UnknownRecord[]>
+
+  getWorkflowCatalog(): Promise<UnknownRecord>
+  validateWorkflow(definition: UnknownRecord): Promise<UnknownRecord>
+  runWorkflow(definition: UnknownRecord): Promise<UnknownRecord>
+  getWorkflowTemplates(): Promise<UnknownRecord[]>
+  instantiateWorkflowTemplate(templateId: string, overrides?: UnknownRecord): Promise<UnknownRecord>
+}
+
+export const api: ApiClient

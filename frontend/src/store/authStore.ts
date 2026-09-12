@@ -3,19 +3,12 @@
 // 失败时一律 fail-closed：me() 失败 / 未登录 → 回到登录态，绝不伪造就绪态。
 import { create } from 'zustand'
 import { api } from '../api'
+import type { AuthUser } from '../api'
 
 /** loading=校验中；login=需登录；force-change=强制改密；ready=就绪。 */
 export type AuthStateName = 'loading' | 'login' | 'force-change' | 'ready'
 
-/** /api/auth/me 返回的用户；其余字段随后端演进，故保留索引签名。 */
-export interface AuthUser {
-  name?: string
-  username?: string
-  role?: string
-  title?: string
-  must_change_password?: boolean
-  [key: string]: unknown
-}
+export type { AuthUser } from '../api'
 
 export interface AuthStore {
   authState: AuthStateName
@@ -36,7 +29,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
       return
     }
     try {
-      const u = (await api.me()) as AuthUser
+      const u = await api.me()
       set({ user: u, authState: u.must_change_password ? 'force-change' : 'ready' })
     } catch {
       // 401 / 网络错误：回到登录态（api.js 会清 token 并回根路径）

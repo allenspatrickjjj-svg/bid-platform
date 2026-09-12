@@ -14,7 +14,7 @@ function walk(dir) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) out.push(...walk(full))
-    else if (/\.(js|jsx)$/.test(entry)) out.push(full)
+    else if (/\.(js|jsx|ts|tsx)$/.test(entry)) out.push(full)
   }
   return out
 }
@@ -45,7 +45,7 @@ describe('前端源码静态扫描', () => {
   }
 })
 
-describe('api.js 契约', () => {
+describe('api.js 运行时契约', () => {
   const source = readFileSync(join(SRC, 'api.js'), 'utf8')
 
   it('BASE 为空串（同源相对路径）', () => {

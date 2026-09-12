@@ -1,4 +1,5 @@
 // 统一 API 封装：前后端同源时用相对路径；开发时经 Vite 代理转发。
+// Phase 13.1：编译期契约见相邻 api.d.ts；本文件继续承载原始运行时实现。
 const BASE = ''
 
 // Phase 13.2：租户统一来源。默认 tenantId 从 tenantStore 读取（当前单租户=1），

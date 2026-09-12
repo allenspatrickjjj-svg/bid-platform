@@ -2,24 +2,24 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
 Handoff Status: ACTIVE
 
-Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10.4-C 与 10.4-D 第一步
+Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c9067fe`（V1.0-64 Phase 13.1 TypeScript 渐进迁移首批，已推送 origin/master）
-- Working tree: CLEAN（V1.0-64 已提交 `c9067fe` 并推送 `3fa546a..c9067fe`；CI 四道门禁全绿）
+- Baseline HEAD: `2959489`（V1.0-64 handoff checkpoint；核心实现 `c9067fe`，已推送且 CI 四道门禁全绿）
+- Working tree: CLEAN at Codex takeover
 
 ## Current Work
 
-- Task: Phase 13.5 — 前端单测体系（vitest）
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch A API contract typing（V1.0-65）
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -79,14 +79,13 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 ## Next Exact Step
 
-**Phase 13.1 TypeScript 渐进迁移首批已落地（V1.0-64，已提交 `c9067fe` + 推送，CI 四道门禁全绿）。** 主线按路线图继续：
+**V1.0-65 Batch A 已完成本地验证，待 commit / push / CI。** 主线按小批次继续：
 
-1. **Phase 13.1 继续**：剩余 `.js/.jsx` 逐步类型化，建议顺序——
-   `src/api.js`（可先加 JSDoc + `checkJs` 局部开启）→ `components.jsx` → 各页面。
-   注意 `.jsx` 转 `.tsx` 需同步更新导入方与 `vitest.config` 的 include 模式。
-2. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续抽离为语义 class / 令牌（按页渐进）。
-3. **Phase 13.3 收口（V1.0-58 只读配置台）**：配置写入与 Gateway 拓扑图待做。
-4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60~64 均不改后端。
+1. **当前批次**：提交 API 声明契约、安全扫描扩展与文档，push 后确认四道 CI 门禁。
+2. **下一批建议**：审计 `components.jsx` → 最小 `.tsx` 迁移；同步 Vitest include 与 props / children / tone 类型，不改变视觉或行为。
+3. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续按页抽离。
+4. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
+5. 回归基线：后端 968 passed；前端 65 passed。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
