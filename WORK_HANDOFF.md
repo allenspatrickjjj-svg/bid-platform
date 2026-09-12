@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c243f92`（V1.0-71 四页迁移 TSX + CI checkpoint，已推送，CI 四道门禁全绿）
-- Working tree: V1.0-72 已提交（Phase 13.1 Batch C 第五小组：4 页迁移 TSX，待推送）
+- Baseline HEAD: `c4a0e9c`（V1.0-72 Phase 13.1 Batch C 第五小组：四页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: CLEAN（checkpoint 文档提交除外）
 
 ## Current Work
 
@@ -275,6 +275,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-72，commit `c4a0e9c`，推送 `c243f92..c4a0e9c`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34704469614`）；
+  `docker-build` success（run `34704469744`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处）。
 - **CI 四道门禁全绿（V1.0-71，commit `83e3c3b`，推送 `8b069d1..83e3c3b`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34703544031`）；
   `docker-build` success（run `34703544022`）。本地 `tsc --noEmit` exit 0（迁移中抓出 5 处并修复）。
@@ -380,8 +383,17 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-13 +08:00（续 V1.0-70）— V1.0-71（Phase 13.1 Batch C 第四小组：四页迁移 TSX）已推送
-`8b069d1..83e3c3b`，**CI 四道门禁全绿**（CI run `34703544031` 三 job + docker-build run `34703544022`）。
+2026-09-13 +08:00 — V1.0-72（Phase 13.1 Batch C 第五小组：四页迁移 TSX）已推送 `c243f92..c4a0e9c`，
+**CI 四道门禁全绿**（CI run `34704469614` 三 job + docker-build run `34704469744`）。
+`Home`/`ProjectCenter`/`SourcingCenter`/`RetrospectiveCenter` 迁移 TSX + `App.jsx` 导入收口；
+本地 `tsc --noEmit` exit 0（抓出并修复 1 处：`Home` 未使用的 `setQ`）。
+**流程改进（重要，已验证）**：本批弃用 `git rm`（在本沙盒几乎必触发 SIGTERM 半套用并误删无关文件），
+改为 **node `fs.unlinkSync` 删源文件 + `git add <路径>` 记录删除** —— 本批 4 个文件零附带损伤，
+且无需再清 `index.lock`（与 V1.0-70/71 每批都要救火形成对比）。配合「新文件写完立即 `git add`」，
+本批是本轮迁移中唯一**全程无需恢复**的一批。
+至此已迁移 17 页（V1.0-67/68/70/71/72），剩余 13 页。
+下一步：V1.0-73 继续中等页（InquiryCenter/CostCenter/SchemeCenter/Users/TenderCenter）
+→ 复杂页单独成批。写入锁：workbuddy / ACTIVE。
 `AITaskCenter`/`ScoreCenter`/`EnterpriseCenter`/`StrategyCenter` 迁移 TSX + `App.jsx` 导入收口；
 本地 `tsc --noEmit` exit 0（抓出并修复 5 处：未使用 `Panel` 导入、`?.length > 0` 无法收窄 ×4）。
 本批再次遭遇沙盒 D: 盘闪断 + SIGTERM 半套用（误删 `Users.jsx`/`WorkflowDesigner.jsx` 各 2 次），
