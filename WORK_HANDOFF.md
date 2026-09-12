@@ -14,12 +14,12 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `b88b04f`（V1.0-65 API contract typing，已推送且 CI 四道门禁全绿）
-- Working tree: CLEAN after V1.0-65 implementation commit
+- Baseline HEAD: `3866101`（V1.0-66 public component contracts，已推送且 CI 四道门禁全绿）
+- Working tree: CLEAN after V1.0-66 implementation commit
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch B public component contracts（V1.0-66）
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C page-group migration
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -81,8 +81,8 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 
 **V1.0-65 Batch A 已提交 `b88b04f`、推送且 CI 四道门禁全绿。** 主线按小批次继续：
 
-1. **当前批次**：提交公共组件声明契约、React 18 类型依赖和 24/24 导出守卫，push 后确认 CI。
-2. **下一批**：页面按认证/入口小组开始 TSX 迁移，不一次迁移 30+ 页面。
+1. **当前批次**：页面按认证/入口小组开始 TSX 迁移，不一次迁移 30+ 页面。
+2. **约束**：每次只迁移一个小组，保持视觉、HTTP 与认证行为不变。
 3. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续按页抽离。
 4. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
 5. 回归基线：后端 968 passed；前端 65 passed。
@@ -93,6 +93,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-66 committed as `3866101`（Phase 13.1 public component contracts）**：
+  `components.d.ts` 覆盖 24/24 导出，React 18 类型依赖与导出一致性守卫落地；
+  typecheck、66 tests、build 和 CI 四道门禁全绿。
 - **V1.0-65 committed as `b88b04f`（Phase 13.1 API contract typing）**：
   `api.js` 运行时零改动，`api.d.ts` 覆盖 98/98 方法；`authStore.ts` 消费认证类型；
   安全扫描扩展至 TS/TSX。typecheck、65 tests、build 与 CI 四道门禁全绿。
@@ -307,4 +310,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Codex 接棒并完成 V1.0-65（Phase 13.1 API contract typing）：commit `b88b04f` 已推送，CI run `34695539788` 与 docker-build `34695539802` 全绿；本地 typecheck、65 tests、77-module build 通过。下一步：Batch B `components.jsx` 类型化审计。
+2026-09-12 +08:00 — Codex 完成 V1.0-66：commit `3866101` 已推送；CI run `34696098005` 与 docker-build `34696098061` 四道门禁全绿。本地 typecheck、66 tests、77-module build 通过。下一步：Batch C 页面分组 TSX 迁移。
