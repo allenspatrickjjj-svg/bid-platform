@@ -1,33 +1,62 @@
 import { useState } from 'react'
-import { api } from '../api.js'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, Modal, notify, LoadingBlock } from '../components.jsx'
+import { api, type Id, type UnknownRecord } from '../api'
+import {
+  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  useReload, Modal, notify, LoadingBlock,
+} from '../components'
+
+// extends UnknownRecord：需作为 api.suggestStrategy 的 item 入参
+interface ScoreItem extends UnknownRecord {
+  id: Id
+  name: string
+  category: string
+  max_score: number
+  target_score: number
+  current_score: number
+  strategy?: string
+}
+
+interface StrategyData {
+  strategy?: string
+  actions?: string[]
+  evidence?: string[]
+  engine?: string
+  note?: string
+  risk?: string
+}
+
+interface StrategyState { s: ScoreItem; data: StrategyData }
+
+interface Dashboard { scores: ScoreItem[] }
 
 export default function StrategyCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
-  const id = pid ?? projects[0]?.id
+  const id: Id | undefined = pid ?? projects[0]?.id
   const [rk, bump] = useReload()
-  const d = useDashboard(id, rk)
-  const [result, setResult] = useState(null)   // { s, data }
-  const [busy, setBusy] = useState(null)
+  const d = useDashboard(id, rk) as Dashboard | null
+  const [result, setResult] = useState<StrategyState | null>(null)   // { s, data }
+  const [busy, setBusy] = useState<Id | null>(null)
 
   if (!d) return <LoadingBlock />
   const strategies = d.scores.filter((s) => s.strategy)
   const weak = d.scores.filter((s) => s.current_score < s.target_score)
 
-  const genStrategy = async (s) => {
+  const genStrategy = async (s: ScoreItem) => {
     setBusy(s.id)
     try {
-      const data = await api.suggestStrategy(id, s)
+      // d 已非空 ⇒ id 必然已解析（useDashboard 对未解析 id 返回 null）
+      const data = (await api.suggestStrategy(id as Id, s)) as unknown as StrategyData
       setResult({ s, data })
-    } catch (e) {
-      notify(e.message || '生成失败', 'err')
+    } catch (e: unknown) {
+      notify((e instanceof Error ? e.message : '') || '生成失败', 'err')
     } finally {
       setBusy(null)
     }
   }
 
   const saveStrategy = async () => {
+    if (!result) return
     const { s, data } = result
     const text = [data.strategy, data.actions?.length ? `执行动作：${data.actions.join('；')}` : '',
       data.evidence?.length ? `证明材料：${data.evidence.join('；')}` : ''].filter(Boolean).join('\n')
@@ -56,7 +85,7 @@ export default function StrategyCenter() {
               <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginBottom: 6 }}>{s.category} · 满分 {s.max_score} 分 · 目标 {s.target_score} · 当前 {s.current_score}</div>
               <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{s.strategy || '（尚未制定策略，建议尽快补充）'}</div>
               <div style={{ marginTop: 10 }}>
-                <button className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }} disabled={busy === s.id} onClick={() => genStrategy(s)}>
+                <button className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }} disabled={busy === s.id} onClick={() => void genStrategy(s)}>
                   {busy === s.id && <span className="spin" />}{busy === s.id ? '生成中…' : '✦ AI 生成策略'}
                 </button>
               </div>
@@ -87,12 +116,12 @@ export default function StrategyCenter() {
                 引擎：{result.data.engine === 'llm' ? '真实大模型' : '规则化示例'} · {result.data.note}
               </span>
               <button className="btn ghost" onClick={() => setResult(null)}>关闭</button>
-              <button className="btn" onClick={saveStrategy}>写回该评分点</button>
+              <button className="btn" onClick={() => void saveStrategy()}>写回该评分点</button>
             </>
           }
         >
           <div style={{ fontSize: 13.5, lineHeight: 1.75, marginBottom: 14 }}>{result.data.strategy}</div>
-          {result.data.actions?.length > 0 && (
+          {result.data.actions && result.data.actions.length > 0 && (
             <>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>执行动作</div>
               <ul style={{ paddingLeft: 18, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.8 }}>
@@ -100,7 +129,7 @@ export default function StrategyCenter() {
               </ul>
             </>
           )}
-          {result.data.evidence?.length > 0 && (
+          {result.data.evidence && result.data.evidence.length > 0 && (
             <>
               <div style={{ fontWeight: 600, fontSize: 13, margin: '12px 0 6px' }}>需准备的证明材料</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

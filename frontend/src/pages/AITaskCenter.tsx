@@ -1,43 +1,87 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
+import { api, type Id } from '../api'
 
 const TENANT = 1
-const STATUS_LABEL = { pending: '待执行', running: '执行中', completed: '已完成', failed: '已拒绝', cancelled: '已取消', awaiting_review: '待人工确认' }
-const STATUS_TONE = { pending: 'gray', running: 'blue', completed: 'green', failed: 'red', cancelled: 'gray', awaiting_review: 'amber' }
+const STATUS_LABEL: Record<string, string> = {
+  pending: '待执行',
+  running: '执行中',
+  completed: '已完成',
+  failed: '已拒绝',
+  cancelled: '已取消',
+  awaiting_review: '待人工确认',
+}
+const STATUS_TONE: Record<string, string> = {
+  pending: 'gray',
+  running: 'blue',
+  completed: 'green',
+  failed: 'red',
+  cancelled: 'gray',
+  awaiting_review: 'amber',
+}
+const VERB: Record<string, string> = {
+  accept: '已接受并生成最终版',
+  reject: '已拒绝',
+  revise: '已标记修订',
+}
+
+interface JobResult extends Record<string, unknown> {
+  content?: string
+  final?: string
+}
+
+interface Job {
+  id: Id
+  job_type: string
+  status: string
+  result?: JobResult | null
+  created_at?: string | null
+}
+
+interface Review {
+  id: Id
+  decision: string
+  reviewed_by?: string | null
+  final_version?: number | null
+  note?: string | null
+}
 
 export default function AITaskCenter() {
-  const [jobs, setJobs] = useState(null)
+  const [jobs, setJobs] = useState<Job[] | null>(null)
   const [filter, setFilter] = useState('all') // all | awaiting_review | completed | ...
-  const [detailId, setDetailId] = useState(null)
-  const [reviews, setReviews] = useState([])
+  const [detailId, setDetailId] = useState<Id | null>(null)
+  const [reviews, setReviews] = useState<Review[]>([])
   const [reloadKey, setReload] = useState(0)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
-    api.listJobs(TENANT).then(setJobs).catch((e) => { notify(e.message, 'err'); setJobs([]) })
+    api.listJobs(TENANT)
+      .then((j) => setJobs(j as unknown as Job[]))
+      .catch((e: unknown) => {
+        notify(e instanceof Error ? e.message : '加载失败', 'err')
+        setJobs([])
+      })
   }, [reloadKey])
 
-  const openDetail = useCallback(async (job) => {
+  const openDetail = useCallback(async (job: Job) => {
     if (detailId === job.id) { setDetailId(null); setReviews([]); return }
     setDetailId(job.id)
-    try { setReviews(await api.listJobReviews(job.id, TENANT)) } catch { setReviews([]) }
+    try { setReviews((await api.listJobReviews(job.id, TENANT)) as unknown as Review[]) } catch { setReviews([]) }
   }, [detailId])
 
   if (!jobs) return <LoadingBlock />
 
   const filtered = jobs.filter((j) => filter === 'all' || j.status === filter)
 
-  const confirm = async (job, decision) => {
-    if (decision === 'accept' && !window.confirm(`确认接受 AI 结果并生成最终版？`)) return
-    if (decision === 'reject' && !window.confirm(`确认拒绝该 AI 结果？不可撤销。`)) return
+  const confirm = async (job: Job, decision: string) => {
+    if (decision === 'accept' && !window.confirm('确认接受 AI 结果并生成最终版？')) return
+    if (decision === 'reject' && !window.confirm('确认拒绝该 AI 结果？不可撤销。')) return
     try {
-      const rr = await api.humanReviewJob(job.id, decision, '评审员')
-      const verb = { accept: '已接受并生成最终版', reject: '已拒绝', revise: '已标记修订' }[decision]
-      notify(`${verb}（final_version=${rr.final_version ?? '—'}）`)
+      const rr = (await api.humanReviewJob(job.id, decision, '评审员')) as { final_version?: number | null }
+      notify(`${VERB[decision]}（final_version=${rr.final_version ?? '—'}）`)
       reload()
-    } catch (e) { notify(e.message, 'err') }
+    } catch (e: unknown) { notify(e instanceof Error ? e.message : '操作失败', 'err') }
   }
 
   return (
@@ -81,11 +125,11 @@ export default function AITaskCenter() {
                   <td>
                     {j.status === 'awaiting_review' ? (
                       <div style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn" style={{ padding: '3px 12px' }} onClick={() => confirm(j, 'accept')}>接受</button>
-                        <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => confirm(j, 'reject')}>拒绝</button>
+                        <button className="btn" style={{ padding: '3px 12px' }} onClick={() => void confirm(j, 'accept')}>接受</button>
+                        <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => void confirm(j, 'reject')}>拒绝</button>
                       </div>
                     ) : (
-                      <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => openDetail(j)}>
+                      <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => void openDetail(j)}>
                         {detailId === j.id ? '收起' : '记录'}
                       </button>
                     )}

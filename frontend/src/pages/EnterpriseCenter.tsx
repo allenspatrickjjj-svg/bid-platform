@@ -1,11 +1,14 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock,
+  type FormField,
+} from '../components'
+import { api, type Id, type UnknownRecord } from '../api'
 
 // 新多租户作战域归属默认租户（服务端仍强制租户隔离，跨租户 404）。
 const TENANT = 1
 
-const ENT_FIELDS = [
+const ENT_FIELDS: FormField[] = [
   { key: 'name', label: '企业名称', required: true, placeholder: '如：示例科技有限公司' },
   { key: 'code', label: '企业编码', placeholder: '如：ENT-001' },
   { key: 'industry', label: '所属行业', placeholder: '如：软件 / 制造 / 政务' },
@@ -13,26 +16,51 @@ const ENT_FIELDS = [
   { key: 'description', label: '备注', type: 'textarea', full: true },
 ]
 
+interface Enterprise {
+  id: Id
+  name: string
+  code?: string | null
+  industry?: string | null
+  scale?: string | null
+  status: string
+  created_at?: string
+}
+
+interface BidProjectRow {
+  id: Id
+  name: string
+  code?: string | null
+  enterprise_id?: Id | null
+  status: string
+  created_at?: string
+}
+
 export default function EnterpriseCenter() {
-  const [enterprises, setEnterprises] = useState(null)
-  const [projects, setProjects] = useState([])
+  const [enterprises, setEnterprises] = useState<Enterprise[] | null>(null)
+  const [projects, setProjects] = useState<BidProjectRow[]>([])
   const [showAdd, setShowAdd] = useState(false)
-  const [selected, setSelected] = useState(null)
+  const [selected, setSelected] = useState<Id | null>(null)
   const [reloadKey, setReload] = useState(0)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
-    Promise.all([api.listEnterprises(TENANT), api.listBidProjects(TENANT)])
+    Promise.all([
+      api.listEnterprises(TENANT) as unknown as Promise<Enterprise[]>,
+      api.listBidProjects(TENANT) as unknown as Promise<BidProjectRow[]>,
+    ])
       .then(([ents, projs]) => { setEnterprises(ents); setProjects(projs) })
-      .catch((e) => { notify(e.message, 'err'); setEnterprises([]) })
+      .catch((e: unknown) => {
+        notify(e instanceof Error ? e.message : '加载失败', 'err')
+        setEnterprises([])
+      })
   }, [reloadKey])
 
   if (!enterprises) return <LoadingBlock />
 
-  const projCount = (eid) => projects.filter((p) => p.enterprise_id === eid).length
+  const projCount = (eid?: Id) => projects.filter((p) => p.enterprise_id === eid).length
 
-  const createEnt = async (form) => {
+  const createEnt = async (form: UnknownRecord) => {
     await api.createEnterprise(TENANT, form)
     setShowAdd(false)
     notify('企业已创建')

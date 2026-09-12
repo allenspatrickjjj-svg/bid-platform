@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c608172`（V1.0-70 Phase 13.1 Batch C 第三小组：五页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: CLEAN（checkpoint 文档提交除外）
+- Baseline HEAD: `8b069d1`（V1.0-70 五页迁移 TSX + CI checkpoint，已推送，CI 四道门禁全绿）
+- Working tree: V1.0-71 已提交（Phase 13.1 Batch C 第四小组：4 页迁移 TSX，待推送）
 
 ## Current Work
 
@@ -84,9 +84,10 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 主线按小批次继续：
 
-1. **下一批（V1.0-71，待做）**：继续按小组迁移剩余中等页面（`SourcingCenter`/`CostCenter`/
-   `InquiryCenter`/`EnterpriseCenter` 等按体量排序）→ 复杂页（Workspace 类、TenderCenter、
-   WorkflowDesigner、Observability、PlatformConsole）单独成批。
+1. **下一批（V1.0-72，待做）**：继续按小组迁移剩余中等页面（`Home`(125) / `ProjectCenter`(135) /
+   `SourcingCenter`(135) / `RetrospectiveCenter`(136) / `InquiryCenter`(146) / `CostCenter`(180) /
+   `SchemeCenter`(189) / `Users`(195)）→ 复杂页（Workspace 类、TenderCenter、WorkflowDesigner、
+   Observability、PlatformConsole、ProjectDashboard、BidDocAnalysis）单独成批。
 2. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 3. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -96,7 +97,17 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
-- **V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX，本次提交）**：
+- **V1.0-71（Phase 13.1 Batch C 第四小组：四页迁移 TSX，本次提交）**：
+  `AITaskCenter`(117) / `ScoreCenter`(122) / `EnterpriseCenter`(120) / `StrategyCenter`(121) 由 `.jsx`
+  迁移为 `.tsx`，`App.jsx` 四处导入去扩展名；沿用 V1.0-70 约定，视觉/HTTP/认证行为零改动。
+  类型化要点：`Job`/`JobResult`/`Review`（AI 确收，`humanReviewJob` 返回就地收窄为
+  `{ final_version?: number | null }`）、`ScoreItem extends UnknownRecord`（需作 `FormModal initial` /
+  api payload，接口默认无隐式索引签名，故显式 extends）、`editing: ScoreItem | 'new' | null` 联合态、
+  `StrategyState { s, data }` + `saveStrategy` 内 `if (!result) return` 守卫。
+  **tsc 抓出 5 处并修复**：`ScoreCenter` 未使用的 `Panel` 导入；`StrategyCenter`
+  `data.actions?.length > 0` 无法让 TS 收窄 → 改 `data.actions && data.actions.length > 0`（语义等价）。
+  本地 typecheck exit 0。
+- **V1.0-70（Phase 13.1 Batch C 第三小组：五页迁移 TSX，已提交 `c608172` + 推送，CI 四道门禁全绿）**：
   `KnowledgeBase`/`SelectionCenter`/`ResultsCenter`/`AnalyticsCenter`/`BidProjectCenter` 五页由 `.jsx`
   迁移为 `.tsx`（沿用 V1.0-67/68 约定：无扩展名导入、`type`/`interface`、`export default function`），
   `App.jsx` 五处导入去 `.jsx` 扩展名，视觉/HTTP/认证行为零改动。类型化要点：

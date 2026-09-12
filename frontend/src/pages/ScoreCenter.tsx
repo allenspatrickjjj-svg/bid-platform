@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { api } from '../api.js'
-import { PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, notify, confirmDelete, LoadingBlock, EmptyRow } from '../components.jsx'
+import { api, type Id, type UnknownRecord } from '../api'
+import {
+  PageTitle, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  useReload, FormModal, notify, confirmDelete, LoadingBlock, EmptyRow, type FormField,
+} from '../components'
 
-const catColor = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
-const statusTag = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
+const catColor: Record<string, string> = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
 
-const FIELDS = [
+const FIELDS: FormField[] = [
   { key: 'category', label: '评审类别', type: 'select', options: ['技术', '商务', '价格'], half: true, default: '技术' },
   { key: 'name', label: '评分点名称', half: true, required: true, placeholder: '如：技术方案' },
   { key: 'max_score', label: '满分', type: 'number', half: true, default: 0 },
@@ -16,26 +18,40 @@ const FIELDS = [
   { key: 'strategy', label: '响应策略', type: 'textarea', rows: 2 },
 ]
 
+// extends UnknownRecord：需作为 FormModal initial / api payload 传入（接口默认无隐式索引签名）
+interface ScoreItem extends UnknownRecord {
+  id: Id
+  name: string
+  category: string
+  max_score: number
+  target_score: number
+  current_score: number
+  status?: string
+  strategy?: string
+}
+
+interface Dashboard { scores: ScoreItem[] }
+
 export default function ScoreCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
   const id = pid ?? projects[0]?.id
   const [rk, bump] = useReload()
-  const d = useDashboard(id, rk)
+  const d = useDashboard(id, rk) as Dashboard | null
   const [cat, setCat] = useState('全部')
-  const [editing, setEditing] = useState(null)
+  const [editing, setEditing] = useState<ScoreItem | 'new' | null>(null)
 
   if (!d) return <LoadingBlock />
   const scores = d.scores.filter((s) => cat === '全部' || s.category === cat)
   const totalCur = d.scores.reduce((a, s) => a + s.current_score, 0)
   const totalMax = d.scores.reduce((a, s) => a + s.max_score, 0)
 
-  const save = async (form) => {
+  const save = async (form: UnknownRecord) => {
     const payload = { ...form, project_id: id }
     if (editing === 'new') {
       await api.create('score', payload)
       notify('评分点已新增')
-    } else {
+    } else if (editing) {
       await api.update('score', editing.id, payload)
       notify('评分点已更新，项目预计总分已重算')
     }
@@ -43,14 +59,14 @@ export default function ScoreCenter() {
     bump()
   }
 
-  const del = async (s) => {
+  const del = async (s: ScoreItem) => {
     if (!confirmDelete(s.name)) return
     await api.remove('score', s.id)
     notify('评分点已删除')
     bump()
   }
 
-  const achieved = async (s) => {
+  const achieved = async (s: ScoreItem) => {
     await api.update('score', s.id, { current_score: s.target_score, status: '已完成' })
     notify(`「${s.name}」已标记为达标`)
     bump()
@@ -93,9 +109,9 @@ export default function ScoreCenter() {
                   <td style={{ color: 'var(--text-2)', maxWidth: 240 }}>{s.strategy}</td>
                   <td>
                     <div className="row-ops">
-                      {s.status !== '已完成' && <span className="op" onClick={() => achieved(s)}>标记达标</span>}
+                      {s.status !== '已完成' && <span className="op" onClick={() => void achieved(s)}>标记达标</span>}
                       <span className="op" onClick={() => setEditing(s)}>编辑</span>
-                      <span className="op danger" onClick={() => del(s)}>删除</span>
+                      <span className="op danger" onClick={() => void del(s)}>删除</span>
                     </div>
                   </td>
                 </tr>
