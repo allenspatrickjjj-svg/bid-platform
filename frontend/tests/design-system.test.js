@@ -26,7 +26,7 @@ function walk(dir) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) out.push(...walk(full))
-    else if (/\.(js|jsx)$/.test(entry)) out.push(full)
+    else if (/\.(js|jsx|ts|tsx)$/.test(entry)) out.push(full)
   }
   return out
 }
@@ -131,5 +131,15 @@ describe('组件库采用度（防止新增组件无人使用）', () => {
       expect(uses.length, `${name} 没有任何页面使用`).toBeGreaterThan(0)
     })
     expect(text).toBeTruthy()
+  })
+})
+
+describe('公共组件 TypeScript 契约', () => {
+  it('components.jsx 的全部公共导出均有声明且无多余声明', () => {
+    const runtime = readFileSync(join(SRC, 'components.jsx'), 'utf8')
+    const declarations = readFileSync(join(SRC, 'components.d.ts'), 'utf8')
+    const names = (text) => [...text.matchAll(/^export (?:function|const)\s+([A-Za-z][A-Za-z0-9]*)/gm)]
+      .map((match) => match[1]).sort()
+    expect(names(declarations)).toEqual(names(runtime))
   })
 })
