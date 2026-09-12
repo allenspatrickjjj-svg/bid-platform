@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
+import { ICON_BG } from '../theme.js'
 import { api } from '../api.js'
 import { useObservabilityStore, OBS_WINDOWS as WINDOWS, OBS_SERIES_METRICS as SERIES_METRICS } from '../store/observabilityStore.js'
 import { useTenantStore } from '../store/tenantStore.js'
@@ -10,7 +11,7 @@ const MODE_LABEL = { real: '真实 AI', simulated: '模拟', ai: '真实 AI', si
 /** 时间序列柱图（与 AnalyticsCenter 同风格，纯 SVG，无外部图表库）。 */
 function MetricsChart({ series, metric }) {
   if (!series || series.length === 0) {
-    return <div className="empty" style={{ padding: 12 }}>暂无数据</div>
+    return <EmptyBlock compact />
   }
   const w = 720, h = 190, pad = 30, gap = 2
   const values = series.map((s) => Number(s[metric] || 0))
@@ -104,7 +105,7 @@ export default function Observability() {
     return () => { alive = false }
   }, [tab, reloadKey])
 
-  if (!traces) return <div className="empty">加载中…</div>
+  if (!traces) return <LoadingBlock />
 
   const s = summary || {}
   const m = metrics || {}
@@ -120,13 +121,13 @@ export default function Observability() {
         sub="AI 调用的 request_id / trace_id / provider / model / 延迟 / token / 成本 / 成功失败全维度追踪与聚合；输出仅含非敏感字段，不含 API Key 与原始 Prompt"
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(5,1fr)' }}>
-        <StatCard label="调用总数" value={s.total_traces ?? '—'} icon="📡" bg="var(--ic-blue)" tone="primary" />
-        <StatCard label="Token 消耗" value={s.total_tokens ?? '—'} icon="🔤" bg="var(--ic-purple)" tone="primary" />
-        <StatCard label="成本（元）" value={s.total_cost ?? '—'} icon="💰" bg="var(--ic-amber)" tone="warn" />
-        <StatCard label="成功 / 失败" value={`${s.success_count ?? 0} / ${s.failure_count ?? 0}`} icon="✅" bg="var(--ic-green)" tone="down" />
-        <StatCard label="平均延迟" value={s.avg_latency_ms != null ? `${s.avg_latency_ms}ms` : '—'} icon="⏱" bg="var(--ic-red)" tone="up" />
-      </div>
+      <StatGrid cols={5}>
+        <StatCard label="调用总数" value={s.total_traces ?? '—'} icon="📡" bg={ICON_BG.blue} tone="primary" />
+        <StatCard label="Token 消耗" value={s.total_tokens ?? '—'} icon="🔤" bg={ICON_BG.purple} tone="primary" />
+        <StatCard label="成本（元）" value={s.total_cost ?? '—'} icon="💰" bg={ICON_BG.amber} tone="warn" />
+        <StatCard label="成功 / 失败" value={`${s.success_count ?? 0} / ${s.failure_count ?? 0}`} icon="✅" bg={ICON_BG.green} tone="down" />
+        <StatCard label="平均延迟" value={s.avg_latency_ms != null ? `${s.avg_latency_ms}ms` : '—'} icon="⏱" bg={ICON_BG.red} tone="up" />
+      </StatGrid>
 
       <Panel title="过滤器">
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -159,7 +160,7 @@ export default function Observability() {
             const g = s[key] || {}
             return (
               <Panel key={key} title={label}>
-                {Object.keys(g).length === 0 && <div className="empty" style={{ padding: 12 }}>暂无数据</div>}
+                {Object.keys(g).length === 0 && <EmptyBlock compact />}
                 {Object.entries(g).map(([k, v]) => (
                   <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
                     <span style={{ fontSize: 12.5 }}>{k}</span>
@@ -190,14 +191,14 @@ export default function Observability() {
         }
       >
         {mt.calls != null && (
-          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 10 }}>
-            <StatCard label="窗口调用量" value={mt.calls ?? '—'} icon="📡" bg="var(--ic-blue)" tone="primary" />
-            <StatCard label="错误率" value={`${((mt.error_rate ?? 0) * 100).toFixed(1)}%`} icon="⚠️" bg="var(--ic-red)" tone="up" />
-            <StatCard label="P95 延迟" value={`${mt.p95_latency_ms ?? '—'}ms`} icon="⏱" bg="var(--ic-amber)" tone="warn" />
-            <StatCard label="窗口成本（元）" value={mt.cost ?? '—'} icon="💰" bg="var(--ic-green)" tone="down" />
-          </div>
+          <StatGrid cols={4} style={{ marginBottom: 10 }}>
+            <StatCard label="窗口调用量" value={mt.calls ?? '—'} icon="📡" bg={ICON_BG.blue} tone="primary" />
+            <StatCard label="错误率" value={`${((mt.error_rate ?? 0) * 100).toFixed(1)}%`} icon="⚠️" bg={ICON_BG.red} tone="up" />
+            <StatCard label="P95 延迟" value={`${mt.p95_latency_ms ?? '—'}ms`} icon="⏱" bg={ICON_BG.amber} tone="warn" />
+            <StatCard label="窗口成本（元）" value={mt.cost ?? '—'} icon="💰" bg={ICON_BG.green} tone="down" />
+          </StatGrid>
         )}
-        {metrics ? <MetricsChart series={m.series || []} metric={metric} /> : <div className="empty" style={{ padding: 12 }}>加载中…</div>}
+        {metrics ? <MetricsChart series={m.series || []} metric={metric} /> : <LoadingBlock compact />}
         {m.data_quality?.truncated && (
           <div style={{ fontSize: 12, color: 'var(--warn, #d97706)', marginTop: 6 }}>
             ⚠️ 样本超过上限 {m.data_quality.max_samples}，统计已截断（按最新样本）
@@ -214,7 +215,7 @@ export default function Observability() {
         title="告警"
         extra={alerts ? <Tag tone={healthTag[0]}>{healthTag[1]}</Tag> : null}
       >
-        {!alerts && <div className="empty" style={{ padding: 12 }}>加载中…</div>}
+        {!alerts && <LoadingBlock compact />}
         {alerts && (
           <>
             {al.suppressed_small_sample && (
@@ -224,7 +225,7 @@ export default function Observability() {
               </div>
             )}
             {al.alert_count === 0 && !al.suppressed_small_sample && (
-              <div className="empty" style={{ padding: 12 }}>窗口内指标正常，无告警</div>
+              <EmptyBlock compact>窗口内指标正常，无告警</EmptyBlock>
             )}
             {(al.alerts || []).map((a) => (
               <div key={a.rule} style={{

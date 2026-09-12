@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 // 新多租户作战域归属默认租户（服务端仍强制租户隔离，跨租户 404）。
@@ -47,11 +47,11 @@ export default function EnterpriseCenter() {
         extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建企业</AddButton>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+      <StatGrid cols={3}>
         <StatCard label="企业总数" value={enterprises.length} icon="🏢" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="作战项目" value={projects.length} icon="📁" bg="var(--ic-neutral)" />
         <StatCard label="覆盖行业" value={new Set(enterprises.map((e) => e.industry).filter(Boolean)).size} icon="🧭" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       <Panel title="企业档案">
         <div style={{ overflowX: 'auto' }}>

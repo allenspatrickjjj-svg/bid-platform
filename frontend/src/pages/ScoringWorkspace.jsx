@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -56,11 +56,11 @@ export default function ScoringWorkspace() {
         extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建评分卡</AddButton>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+      <StatGrid cols={3}>
         <StatCard label="评分卡" value={cards.length} icon="📊" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="评分项" value={items.length} icon="🔢" bg="var(--ic-neutral)" />
         <StatCard label="当前卡加权分" value={weighted ? weighted.weighted_total : '—'} icon="🎯" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       <Panel title="评分卡列表">
         <div style={{ overflowX: 'auto' }}>

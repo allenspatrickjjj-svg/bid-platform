@@ -31,6 +31,8 @@
   --ic-green: rgba(52, 211, 153, .15);
   --ic-red: rgba(251, 113, 133, .15);
   --ic-amber: rgba(251, 191, 36, .15);
+  /* V1.0-62：页面已在用 var(--ic-purple) 但此前未定义（渲染为无效色），补齐该令牌 */
+  --ic-purple: rgba(167, 139, 250, .15);
   /* 品牌渐变 */
   --grad: linear-gradient(120deg, #22d3ee 0%, #3b82f6 55%, #8b5cf6 100%);
   --glow: 0 0 18px rgba(47, 198, 247, .35);

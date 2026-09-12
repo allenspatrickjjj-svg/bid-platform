@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from './api.js'
+import { KPI_DEFAULT_COLS, EMPTY_PADDING, EMPTY_PADDING_COMPACT, LOADING_TEXT, ICON_BG } from './theme.js'
 
 export function Tag({ tone = 'gray', children }) {
   return <span className={`tag ${tone}`}>{children}</span>
@@ -36,9 +37,37 @@ export function StatCard({ label, value, tone = '', icon, bg }) {
     <div className={`kpi ${tone}`}>
       <span className="k-label">{label}</span>
       <div className="k-value">{value}</div>
-      {icon && <div className="k-ic" style={{ background: bg || 'var(--ic-neutral)' }}>{icon}</div>}
+      {icon && <div className="k-ic" style={{ background: bg || ICON_BG.neutral }}>{icon}</div>}
     </div>
   )
+}
+
+/* ------------------------------------------------------------------ 设计系统（Phase 13.4） */
+
+/**
+ * KPI 栅格：统一取代各页散写的 `<div className="kpi-grid" style={{gridTemplateColumns:'repeat(N,1fr)'}}>`。
+ * cols 默认取设计令牌 KPI_DEFAULT_COLS（与 CSS .kpi-grid 默认一致）。
+ */
+export function StatGrid({ cols = KPI_DEFAULT_COLS, children, style }) {
+  return (
+    <div className="kpi-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, ...style }}>
+      {children}
+    </div>
+  )
+}
+
+/** 空态：统一取代各页散写的 `<div className="empty" style={{padding:12}}>`。 */
+export function EmptyBlock({ children = '暂无数据', compact = false, style }) {
+  return (
+    <div className="empty" style={{ padding: compact ? EMPTY_PADDING_COMPACT : EMPTY_PADDING, ...style }}>
+      {children}
+    </div>
+  )
+}
+
+/** 加载态：统一取代各页散写的「加载中…」文本块。 */
+export function LoadingBlock({ compact = false, text = LOADING_TEXT, style }) {
+  return <EmptyBlock compact={compact} style={style}>{text}</EmptyBlock>
 }
 
 /* ------------------------------------------------------------------ 数据钩子 */

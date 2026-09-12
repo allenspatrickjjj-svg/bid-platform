@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -139,11 +139,11 @@ export default function SolutionWorkspace() {
             {sims.length === 0 && !simDetail && <div className="empty">尚未模拟</div>}
             {simDetail && (
               <div>
-                <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+                <StatGrid cols={3}>
                   <StatCard label="预计得分" value={simDetail.expected_score} bg="var(--ic-green)" tone="down" />
                   <StatCard label="得分区间" value={`${simDetail.score_range_min} ~ ${simDetail.score_range_max}`} bg="var(--ic-blue)" tone="primary" />
                   <StatCard label="失分项" value={(simDetail.loss_items || []).length} bg="var(--ic-red)" tone="up" />
-                </div>
+                </StatGrid>
                 {(simDetail.risk_items || []).length > 0 && <div style={{ marginTop: 8 }}><strong>风险项：</strong>{simDetail.risk_items.map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
                 <div style={{ marginTop: 8 }}><button className="btn ghost" onClick={() => setSimDetail(null)}>关闭详情</button></div>
               </div>

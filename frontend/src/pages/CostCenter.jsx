@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import {
-  PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect,
-  useReload, FormModal, Modal, notify, confirmDelete,
-} from '../components.jsx'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, useReload, FormModal, Modal, notify, confirmDelete, StatGrid } from '../components.jsx'
 
 const CSV_TEMPLATE = '产品名称,类别,品牌,型号,厂家,数量,成本单价,投标单价,寻源状态\n核心交换机,网络设备,H3C,S6520-30C,新华三,2,12.5,16.8,已选型\n'
 
@@ -89,12 +86,12 @@ export default function CostCenter() {
         </div>
       </div>
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <div className="kpi"><span className="k-label">产品数量</span><div className="k-value">{d.products.length}</div></div>
         <div className="kpi"><span className="k-label">预计成本</span><div className="k-value">¥{totalCost.toFixed(1)}万</div></div>
         <div className="kpi primary"><span className="k-label">当前报价</span><div className="k-value">¥{totalBid.toFixed(1)}万</div></div>
         <div className="kpi up"><span className="k-label">毛利 / 毛利率</span><div className="k-value">¥{(totalBid - totalCost).toFixed(1)}万 · {margin.toFixed(1)}%</div></div>
-      </div>
+      </StatGrid>
 
       <Panel title="最终投标产品清单" extra={<span style={{ color: 'var(--text-3)', fontSize: 12 }}>系统按此表自动汇总成本与毛利</span>}>
         <div style={{ overflowX: 'auto' }}>

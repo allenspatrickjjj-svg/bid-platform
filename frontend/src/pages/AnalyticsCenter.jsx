@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, StatCard } from '../components.jsx'
+import { PageTitle, Panel, StatCard, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 function TrendChart({ trend }) {
@@ -36,12 +36,12 @@ export default function AnalyticsCenter() {
   return (
     <>
       <PageTitle title="📈 数据统计与 AI 决策中心" sub="投标数量、中标率、中标金额、采购单位与品牌多维统计" />
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <StatCard label="中标率" value={`${data.win_rate}%`} icon="🎯" bg="var(--ic-red)" tone="up" />
         <StatCard label="累计中标金额" value={`¥${data.won_amount}万`} icon="💰" bg="var(--ic-amber)" tone="warn" />
         <StatCard label="中标项目" value={data.won_count} icon="🏆" bg="var(--ic-green)" tone="down" />
         <StatCard label="未中标项目" value={data.lost_count} icon="📉" bg="var(--ic-neutral)" />
-      </div>
+      </StatGrid>
 
       <div className="grid-2" style={{ marginBottom: 14 }}>
         <Panel title="投标 / 中标趋势">

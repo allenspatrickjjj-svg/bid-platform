@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { Bar, PageTitle, Panel, StatCard, Tag } from '../src/components.jsx'
+import { Bar, EmptyBlock, LoadingBlock, PageTitle, Panel, StatCard, StatGrid, Tag } from '../src/components.jsx'
+import { KPI_DEFAULT_COLS } from '../src/theme.js'
 
 describe('Tag', () => {
   it('按 tone 渲染对应 class', () => {
@@ -68,5 +69,60 @@ describe('Bar', () => {
   it('透传 tone class', () => {
     expect(renderToStaticMarkup(<Bar value={10} tone="warn" />))
       .toContain('class="bar warn"')
+  })
+})
+
+/* ------------------------------------------------ Phase 13.4 设计系统统一组件 */
+
+describe('StatGrid', () => {
+  it('按 cols 渲染 grid-template-columns', () => {
+    const html = renderToStaticMarkup(
+      <StatGrid cols={4}><StatCard label="a" value={1} /></StatGrid>)
+    expect(html).toContain('class="kpi-grid"')
+    expect(html).toContain('grid-template-columns:repeat(4, 1fr)')
+    expect(html).toContain('class="kpi')
+  })
+
+  it('缺省 cols 取设计令牌 KPI_DEFAULT_COLS', () => {
+    const html = renderToStaticMarkup(<StatGrid><span>x</span></StatGrid>)
+    expect(html).toContain(`grid-template-columns:repeat(${KPI_DEFAULT_COLS}, 1fr)`)
+  })
+
+  it('透传额外样式（如 marginBottom）', () => {
+    const html = renderToStaticMarkup(
+      <StatGrid cols={3} style={{ marginBottom: 10 }}><span>x</span></StatGrid>)
+    expect(html).toContain('grid-template-columns:repeat(3, 1fr)')
+    expect(html).toContain('margin-bottom:10px')
+  })
+})
+
+describe('EmptyBlock', () => {
+  it('默认渲染「暂无数据」与常规内边距', () => {
+    const html = renderToStaticMarkup(<EmptyBlock />)
+    expect(html).toContain('class="empty"')
+    expect(html).toContain('暂无数据')
+    expect(html).toContain('padding:40px')
+  })
+
+  it('compact 使用紧凑内边距', () => {
+    expect(renderToStaticMarkup(<EmptyBlock compact />)).toContain('padding:12px')
+  })
+
+  it('支持自定义文案', () => {
+    expect(renderToStaticMarkup(<EmptyBlock compact>窗口内指标正常</EmptyBlock>))
+      .toContain('窗口内指标正常')
+  })
+})
+
+describe('LoadingBlock', () => {
+  it('渲染统一加载文案（常规内边距）', () => {
+    const html = renderToStaticMarkup(<LoadingBlock />)
+    expect(html).toContain('class="empty"')
+    expect(html).toContain('加载中')
+    expect(html).toContain('padding:40px')
+  })
+
+  it('compact 使用紧凑内边距', () => {
+    expect(renderToStaticMarkup(<LoadingBlock compact />)).toContain('padding:12px')
   })
 })

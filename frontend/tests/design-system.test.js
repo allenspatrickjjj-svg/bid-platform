@@ -1,0 +1,103 @@
+// Phase 13.4 — 设计系统一致性守卫。
+// 目的：把「JS 侧令牌」与「styles.css 里的真实定义」钉在一起，
+// 防止再次出现「页面引用了 CSS 中根本未定义的变量」（如 var(--ic-purple)）这类静默失效。
+import { describe, expect, it } from 'vitest'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import {
+  EMPTY_PADDING,
+  EMPTY_PADDING_COMPACT,
+  ICON_BG,
+  KPI_DEFAULT_COLS,
+  LOADING_TEXT,
+  STAT_TONE,
+} from '../src/theme.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const SRC = resolve(HERE, '..', 'src')
+const CSS = readFileSync(join(SRC, 'styles.css'), 'utf8')
+
+function walk(dir) {
+  const out = []
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry)
+    if (statSync(full).isDirectory()) out.push(...walk(full))
+    else if (/\.(js|jsx)$/.test(entry)) out.push(full)
+  }
+  return out
+}
+
+const FILES = walk(SRC)
+
+describe('设计令牌取值', () => {
+  it('KPI_DEFAULT_COLS 与 CSS .kpi-grid 的默认列数一致', () => {
+    const m = CSS.match(/\.kpi-grid\s*\{[^}]*grid-template-columns:\s*repeat\((\d+),\s*1fr\)/)
+    expect(m, '未能在 styles.css 中解析 .kpi-grid 默认列数').toBeTruthy()
+    expect(KPI_DEFAULT_COLS).toBe(Number(m[1]))
+  })
+
+  it('EMPTY_PADDING 与 CSS .empty 的 padding 一致', () => {
+    const m = CSS.match(/\.empty\s*\{[^}]*padding:\s*(\d+)px/)
+    expect(m, '未能在 styles.css 中解析 .empty padding').toBeTruthy()
+    expect(EMPTY_PADDING).toBe(Number(m[1]))
+  })
+
+  it('加载文案统一为「加载中…」', () => {
+    expect(LOADING_TEXT).toBe('加载中…')
+  })
+
+  it('STAT_TONE 覆盖既有的 StatCard 语义色调', () => {
+    expect(Object.keys(STAT_TONE).sort()).toEqual(['down', 'none', 'primary', 'up', 'warn'])
+  })
+})
+
+describe('图标底色令牌 ICON_BG', () => {
+  const defined = [...CSS.matchAll(/--ic-([a-z]+):/g)].map((m) => m[1]).sort()
+
+  it('与 styles.css 中已定义的 --ic-* 一一对应（不多不少）', () => {
+    expect(Object.keys(ICON_BG).sort()).toEqual(defined)
+  })
+
+  it('每一项都是合法的 var(--ic-*) 引用', () => {
+    Object.values(ICON_BG).forEach((v) => {
+      expect(v).toMatch(/^var\(--ic-[a-z]+\)$/)
+    })
+  })
+
+  it('源码引用的每个 --ic-* 都在 styles.css 中有定义（防止静默失效）', () => {
+    const definedSet = new Set(defined)
+    const used = new Set()
+    FILES.forEach((file) => {
+      const text = readFileSync(file, 'utf8')
+      ;[...text.matchAll(/var\(--ic-([a-z]+)\)/g)].forEach((m) => used.add(m[1]))
+    })
+    const missing = [...used].filter((u) => !definedSet.has(u))
+    expect(missing, `引用了未定义的 --ic-* 变量: ${missing.join(', ')}`).toEqual([])
+  })
+})
+
+describe('组件库采用度（防止新增组件无人使用）', () => {
+  const srcText = () => FILES.map((f) => readFileSync(f, 'utf8')).join('\n')
+
+  it('页面已无散写的 className="kpi-grid"（统一走 StatGrid）', () => {
+    // 排除 components.jsx —— 那里是 StatGrid 自身的实现，含该 class 属正常
+    const hits = FILES
+      .filter((f) => !f.endsWith('components.jsx'))
+      .filter((f) => /className="kpi-grid"/.test(readFileSync(f, 'utf8')))
+      .map((f) => relative(SRC, f))
+    expect(hits, `仍散写 kpi-grid 的文件: ${hits.join(', ')}`).toEqual([])
+  })
+
+  it('StatGrid / EmptyBlock / LoadingBlock 均被真实使用', () => {
+    const text = srcText()
+    ;['StatGrid', 'EmptyBlock', 'LoadingBlock'].forEach((name) => {
+      // 排除 components.jsx 自身（导出处）后仍需有使用点
+      const uses = FILES.filter((f) =>
+        f.endsWith('components.jsx') ? false : new RegExp(`<${name}[\\s/>]`).test(readFileSync(f, 'utf8')))
+      expect(uses.length, `${name} 没有任何页面使用`).toBeGreaterThan(0)
+    })
+    expect(text).toBeTruthy()
+  })
+})

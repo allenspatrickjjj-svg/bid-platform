@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 export default function ResultsCenter() {
@@ -19,13 +19,13 @@ export default function ResultsCenter() {
   return (
     <>
       <PageTitle title="🏁 项目结果中心" sub="中标 / 未中标 / 排名检索统计，沉淀采购单位与代理机构信息" />
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(5,1fr)' }}>
+      <StatGrid cols={5}>
         <StatCard label="全部项目" value={summary.total} icon="📁" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="进行中" value={summary.in_progress} icon="🔄" bg="var(--ic-neutral)" />
         <StatCard label="中标" value={summary.won} icon="🏆" bg="var(--ic-red)" tone="up" />
         <StatCard label="未中标" value={summary.lost} icon="📉" bg="var(--ic-green)" tone="down" />
         <StatCard label="中标金额" value={`¥${summary.won_amount}万`} icon="💰" bg="var(--ic-amber)" tone="warn" />
-      </div>
+      </StatGrid>
 
       <div className="panel">
         <div className="panel-h">

@@ -14,8 +14,8 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `02fa2e2`（V1.0-61 Phase 13.2 前端状态管理，已推送 origin/master）
-- Working tree: CLEAN（V1.0-61 已提交 `02fa2e2` 并推送 `c1fb3ad..02fa2e2`；CI 四道门禁全绿）
+- Baseline HEAD: `ef35da1`（V1.0-61 含文档收尾，已推送 origin/master）
+- Working tree: DIRTY（V1.0-62 组件库与设计系统统一待提交：`frontend/src/theme.js` + `frontend/src/components.jsx` + 15 个页面 + `frontend/src/styles.css` + `frontend/tests/*`）
 
 ## Current Work
 
@@ -39,17 +39,24 @@ Reason: Codex 额度耗尽于 Phase 10.4-C 收尾；WorkBuddy 接管，完成 10
     - `store/observabilityStore.js`：Trace / 指标 / 告警三面板共享的 `filter`/`windowIdx`/`metric` + setters；窗口预设与指标枚举常量一并上移，避免重复定义。
     - 接线：`api.js` 全部 `tenantId = 1` 默认参数（**31 处**）改为读 `tenantStore`（请求体 `tenant_id: 1` 单租户写默认**不动**）；`App.jsx` 接 `authStore`；`Observability.jsx` 接 `observabilityStore` + `tenantStore`（三面板共享同一过滤器/窗口来源）。
   → 新增 `tests/store.test.js`（**13 项**：tenant / observability 纯模块 + auth 经 mock api 验证 fail-closed 语义）；`npm test` 现 **41 passed（4 文件，复跑稳定）**；`vite build` 通过（76 modules）。
+  - **Phase 13.4 组件库与设计系统统一（V1.0-62，本批次提交后由 CI 复核）**：先量化重复（`kpi-grid` 17 处/15 文件、内联 `gridTemplateColumns` 18 处、`className="empty"` 55 处、「加载中」28 处、内联 style 396 处），再做统一——
+    - 新增 `src/theme.js`**设计令牌单一真相来源**：`KPI_DEFAULT_COLS`(6) / `EMPTY_PADDING`(40) / `EMPTY_PADDING_COMPACT`(12) / `LOADING_TEXT` / `ICON_BG`（语义图标底色）/ `STAT_TONE`。
+    - `components.jsx` 新增三统一组件：`StatGrid`（cols 默认读令牌，**透传额外样式**如 marginBottom）、`EmptyBlock`（compact 切换内边距）、`LoadingBlock`（统一加载文案）；`StatCard` 默认底色改用 `ICON_BG.neutral`。
+    - **真实采用**：15 个页面的 **17 处** `kpi-grid` 块全量改为 `StatGrid`（等价改造，额外样式属性保留；残留 0）；`Observability` 的空态/加载态全量改用 `EmptyBlock`/`LoadingBlock`，图标底色改用 `ICON_BG` 令牌。
+    - **修复真实缺陷**：页面引用了 `var(--ic-purple)` 但 `styles.css` **从未定义**该变量（静默渲染为无效色）→ 补齐 CSS 令牌并纳入 `ICON_BG`。
+    - 新增 `tests/design-system.test.js`（**9 项**）守卫「JS 令牌 ⇄ CSS 定义」一致性：KPI 列数/空态 padding 与 CSS 解析值相等、`ICON_BG` 与 CSS 已定义 `--ic-*` 一一对应、**源码引用的每个 `--ic-*` 都有定义**（直接防上述缺陷复发）、页面无散写 `kpi-grid`、新组件均被真实使用（防「加了不用」）。
+  → `tests/components.test.jsx` 增 8 项（StatGrid/EmptyBlock/LoadingBlock 渲染契约）；`npm test` 现 **58 passed（5 文件）**；`vite build` 通过（77 modules）。
 - Base HEAD: `acf89f4`（V1.0-59，Phase 10.4-F 前端收口）
 - Last Successful Action: V1.0-60 已推送 origin/master（`acf89f4..29ab3f4`）；CI 四道门禁（test / test-postgres / frontend-test / docker-build）全绿——前端 28 passed、后端 968 回归不受影响。
 
 ## Next Exact Step
 
-**Phase 13.2 状态管理已落地（V1.0-61，已提交 `02fa2e2` + 推送，CI 四道门禁全绿）。** 主线按路线图继续：
+**Phase 13.4 组件库与设计系统统一已落地（V1.0-62，本批次提交后由 CI 复核）。** 主线按路线图继续：
 
-1. **Phase 13.4 组件库与设计系统统一**：当前组件散落 `components.jsx` + 各页内联样式，可抽离为统一设计令牌 / 公共组件（与 `vitest.config` 已有组件测试能力对齐）。
-2. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，可先为 store / api 类型化（zustand 已为 TS 友好；本批次 store 用纯 JS 以匹配项目 JS 基线）。
+1. **Phase 13.4 收尾**：剩余 `className="empty"`（约 40 处）/「加载中」（约 26 处）/ 内联 style（约 380 处）继续向 `EmptyBlock`/`LoadingBlock`/设计令牌收敛；可与 13.1 TypeScript 迁移合并推进。
+2. **Phase 13.1 TypeScript 渐进迁移**：当前 0 个 `.ts/.tsx`，建议先为 `theme.js` / `store/*.js` 类型化（zustand 与 zustand store 对 TS 友好）。
 3. **Phase 13.3 收口（V1.0-58 只读配置台）**：配置写入与 Gateway 拓扑图待做（后端已留 `saveAIConfig` 接口与 `effective_config_dir()`）。
-4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60 不改动后端、V1.0-61 仅前端，均不影响后端。
+4. 回归基线：后端 pytest 最近基线 968 passed（V1.0-58）；V1.0-60/61/62 均不改后端。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -189,10 +196,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
   - `docker-build` = success（独立 workflow）。
   - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
-- 前端单测（Phase 13.2，V1.0-61，zustand 5.0.15）：**41 passed（4 文件，复跑稳定）**
-  - `tests/api.test.js` 11 项、`tests/components.test.jsx` 9 项、`tests/security-scan.test.js` 8 项（同 V1.0-60，未改动）
-  - `tests/store.test.js` 13 项（**新增**）：tenantStore 默认/切换/非法回退；observabilityStore 默认/单键更新/窗口/指标/重置；authStore mock api 验证 validate→ready/force-change/login（fail-closed）、logout、onPasswordChanged
+- 前端单测（Phase 13.4，V1.0-62）：**58 passed（5 文件，复跑稳定）**
+  - `tests/design-system.test.js` 9 项（**新增**）：`theme` 令牌与 `styles.css` 解析值一致（KPI 列数 6 / 空态 padding 40）、`ICON_BG` ⇄ CSS `--ic-*` 一一对应、源码引用的 `--ic-*` 均有定义、页面无散写 `kpi-grid`、新组件均被真实使用
+  - `tests/components.test.jsx` 17 项（+8）：新增 `StatGrid`（cols / 默认 cols / 透传样式）、`EmptyBlock`（默认/compact/自定义文案）、`LoadingBlock`（常规/compact）渲染契约
+  - `tests/api.test.js` 11 项、`tests/store.test.js` 13 项、`tests/security-scan.test.js` 8 项（未改动）
   - 运行：`cd frontend && npm test`（依赖 `npm ci` 已生成 `package-lock.json`）
+- 前端构建（V1.0-62）：`npm run build` 通过（**77 modules transformed**，dist 344 KB / gzip 103 KB）。
 - 前端构建（V1.0-61）：`npm run build` 通过（**76 modules transformed**，dist 344 KB / gzip 103 KB），无类型/打包错误。
   - `tests/api.test.js` 11 项（查询串拼装 / 认证头 / 401 与错误语义）
   - `tests/components.test.jsx` 9 项（Tag/Bar/Panel/PageTitle/StatCard 渲染契约）
@@ -250,4 +259,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — V1.0-61（Phase 13.2 前端状态管理）已提交 `02fa2e2` 并推送 origin/master（`c1fb3ad..02fa2e2`）；CI 四道门禁全绿（test / test-postgres / frontend-test / docker-build），前端单测 41 passed、后端 968 不受影响。引入 zustand@^5.0.15 与 tenantStore / authStore / observabilityStore 三集中式 store，`api.js`（31 处）/ `App.jsx` / `Observability.jsx` 已接线。文档已同步至真实状态。下一步：Phase 13.4 组件库与设计系统统一 / 13.1 TypeScript 渐进迁移 / 13.3 配置台写入收口。
+2026-09-12 +08:00 — Phase 13.4 组件库与设计系统统一（V1.0-62，待提交并推送后由 CI 复核）已完成：新增 `src/theme.js` 设计令牌 + `StatGrid`/`EmptyBlock`/`LoadingBlock` 三统一组件，15 个页面 17 处 `kpi-grid` 全量改造（残留 0），Observability 空态/加载态/图标底色全面采用令牌；修复 `var(--ic-purple)` 在 CSS 中未定义的真实缺陷并加测试守卫；前端单测 58 passed、`vite build` 通过（77 modules）。文档已同步至真实状态。下一步：13.4 收尾（剩余 empty/加载中/内联样式收敛）、13.1 TypeScript 渐进迁移、13.3 配置台写入收口。

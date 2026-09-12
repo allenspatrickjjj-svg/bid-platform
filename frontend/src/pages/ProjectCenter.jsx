@@ -1,10 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import {
-  PageTitle, StatCard, Tag, Bar, useProjects, useReload,
-  FormModal, notify, confirmDelete,
-} from '../components.jsx'
+import { PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete, StatGrid } from '../components.jsx'
 
 const stageTag = { '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue', '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber', '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray' }
 const riskTag = { '高': 'red', '中': 'amber', '低': 'green' }
@@ -74,12 +71,12 @@ export default function ProjectCenter() {
         sub="管理全部投标项目，跟踪项目阶段、完成度与风险"
         extra={<button className="btn" onClick={() => setEditing('new')}>＋ 新建项目</button>}
       />
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <StatCard label="全部项目" value={counts.全部} icon="📁" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="进行中" value={counts.进行中} icon="🔄" bg="var(--ic-neutral)" />
         <StatCard label="已中标" value={counts.中标} icon="🏆" bg="var(--ic-red)" tone="up" />
         <StatCard label="未中标" value={counts.未中标} icon="📉" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       <div className="panel">
         <div className="panel-h">

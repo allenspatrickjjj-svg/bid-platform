@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -56,11 +56,11 @@ export default function BidProjectCenter() {
         extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建作战项目</AddButton>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+      <StatGrid cols={3}>
         <StatCard label="作战项目" value={projects.length} icon="🎯" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="归属企业" value={enterprises.length} icon="🏢" bg="var(--ic-neutral)" />
         <StatCard label="进行中" value={projects.filter((p) => p.status === 'active').length} icon="🔄" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       <Panel
         title="作战项目列表"

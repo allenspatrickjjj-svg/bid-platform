@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -61,11 +61,11 @@ export default function StrategyWorkspace() {
         extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建策略</AddButton>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+      <StatGrid cols={3}>
         <StatCard label="投标策略" value={strategies.length} icon="🧭" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="当前 SWOT 条目" value={swot ? (swot.opportunities?.length || 0) + (swot.risks?.length || 0) + (swot.strengths?.length || 0) + (swot.weaknesses?.length || 0) : '—'} icon="🔀" bg="var(--ic-neutral)" />
         <StatCard label="差异化策略数" value={strategies.filter((s) => s.competitive_strategy === 'differentiation').length} icon="⭐" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       <Panel title="策略列表">
         <div style={{ overflowX: 'auto' }}>
@@ -89,7 +89,7 @@ export default function StrategyWorkspace() {
 
       {swot && (
         <Panel title="SWOT 分析">
-          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 12 }}>
+          <StatGrid cols={4} style={{ marginBottom: 12 }}>
             {[
               ['机会 Opportunities', swot.opportunities, 'opportunities', 'up', 'green'],
               ['风险 Risks', swot.risks, 'risks', 'down', 'red'],
@@ -98,7 +98,7 @@ export default function StrategyWorkspace() {
             ].map(([label, arr, key, , bg]) => (
               <StatCard key={key} label={label} value={arr?.length || 0} bg={`var(--ic-${bg})`} />
             ))}
-          </div>
+          </StatGrid>
           {['opportunities', 'risks', 'strengths', 'weaknesses'].map((k) => (
             <div key={k}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 4px' }}>

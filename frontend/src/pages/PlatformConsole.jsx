@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const ADAPTER_TONE = { openai_compat: 'blue', anthropic: 'purple', doubao: 'amber', relay: 'gray', custom: 'gray' }
@@ -41,7 +41,7 @@ export default function PlatformConsole() {
         extra={<button className="btn ghost" onClick={() => setReload((k) => k + 1)}>刷新</button>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <StatCard label="Provider（启用/总数）"
           value={`${summary.providers_enabled} / ${summary.providers_total}`}
           icon="🔌" bg="var(--ic-blue)" tone="primary" />
@@ -53,7 +53,7 @@ export default function PlatformConsole() {
           icon="🔑" bg="var(--ic-red)" tone={summary.unresolved_secret_providers.length ? 'up' : 'down'} />
         <StatCard label="路由能力项" value={Object.keys(routing.capabilities || {}).length}
           icon="🧭" bg="var(--ic-green)" tone="down" />
-      </div>
+      </StatGrid>
 
       {summary.unresolved_secret_providers.length > 0 && (
         <Panel title="⚠️ 已启用但密钥未就绪">

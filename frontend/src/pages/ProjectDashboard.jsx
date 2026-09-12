@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
-import {
-  Tag, useDashboard, useReload, FormModal, Modal, notify, confirmDelete, toneOf,
-} from '../components.jsx'
+import { Tag, useDashboard, useReload, FormModal, Modal, notify, confirmDelete, toneOf, StatGrid } from '../components.jsx'
 
 const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
 
@@ -159,7 +157,7 @@ export default function ProjectDashboard() {
         <div className="panel-b"><Stepper stage={p.stage} onPick={gotoStage} /></div>
       </div>
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(8,1fr)' }}>
+      <StatGrid cols={8}>
         <div className="kpi primary"><span className="k-label">评审总分</span><div className="k-value">100</div></div>
         <div className="kpi up"><span className="k-label">预计得分</span><div className="k-value">{totalScore.toFixed(1)}</div></div>
         <div className="kpi"><span className="k-label">任务完成</span><div className="k-value">{doneTasks}/{d.tasks.length}</div></div>
@@ -168,7 +166,7 @@ export default function ProjectDashboard() {
         <div className="kpi warn"><span className="k-label">风险等级</span><div className="k-value">{p.risk_level}</div></div>
         <div className="kpi"><span className="k-label">预计成本</span><div className="k-value">¥{d.cost ? Math.round(d.cost.estimated_cost) : '—'}万</div></div>
         <div className="kpi up"><span className="k-label">毛利率</span><div className="k-value">{d.cost ? d.cost.gross_margin : '—'}%</div></div>
-      </div>
+      </StatGrid>
 
       <div className="grid-2" style={{ margin: '16px 0' }}>
         <div className="panel">

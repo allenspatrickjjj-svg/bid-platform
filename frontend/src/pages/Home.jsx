@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { StatGrid } from '../components.jsx'
+
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 
@@ -43,14 +45,14 @@ export default function Home() {
 
   return (
     <>
-      <div className="kpi-grid">
+      <StatGrid cols={6}>
         <div className="kpi primary"><span className="k-label">进行中项目</span><div className="k-value">{kpis.active_count}</div><div className="k-sub">实时统计</div><div className="k-ic" style={{ background: 'var(--ic-blue)' }}>📁</div></div>
         <div className="kpi warn"><span className="k-label">7天内截止</span><div className="k-value">{kpis.due_7d}</div><div className="k-sub">需优先处理</div><div className="k-ic" style={{ background: 'var(--ic-amber)' }}>⏰</div></div>
         <div className="kpi"><span className="k-label">待处理任务</span><div className="k-value">{kpis.tasks_open}</div><div className="k-sub">涉及 {kpis.active_count} 个项目</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>✅</div></div>
         <div className="kpi warn"><span className="k-label">风险项目</span><div className="k-value">{kpis.risk_count}</div><div className="k-sub">需关注</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>⚠️</div></div>
         <div className="kpi"><span className="k-label">本月投标</span><div className="k-value">{kpis.month_bids}</div><div className="k-sub">开标 6 个</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>🎯</div></div>
         <div className="kpi up"><span className="k-label">中标金额</span><div className="k-value">¥ {kpis.won_amount}万</div><div className="k-sub">中标率 {kpis.win_rate}%</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>🏆</div></div>
-      </div>
+      </StatGrid>
 
       <div className="grid-2-1" style={{ marginBottom: 14 }}>
         <div className="panel">

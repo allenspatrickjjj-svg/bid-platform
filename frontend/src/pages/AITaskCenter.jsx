@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -47,12 +47,12 @@ export default function AITaskCenter() {
         sub="外部 AI 执行任务（WorkBuddy）回传的 Recommendation 在此人工确认；AI 结果 ≠ 最终版，接受才产 Final"
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <StatCard label="全部任务" value={jobs.length} icon="🤖" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="待人工确认" value={jobs.filter((j) => j.status === 'awaiting_review').length} icon="⏳" bg="var(--ic-amber)" tone="warn" />
         <StatCard label="已完成" value={jobs.filter((j) => j.status === 'completed').length} icon="✅" bg="var(--ic-green)" tone="down" />
         <StatCard label="已拒绝/失败" value={jobs.filter((j) => j.status === 'failed').length} icon="❌" bg="var(--ic-red)" tone="up" />
-      </div>
+      </StatGrid>
 
       <Panel title="AI 任务列表">
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>

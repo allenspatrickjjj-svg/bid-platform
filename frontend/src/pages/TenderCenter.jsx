@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify } from '../components.jsx'
+import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid } from '../components.jsx'
 import { api } from '../api.js'
 
 const TENANT = 1
@@ -91,12 +91,12 @@ export default function TenderCenter() {
         extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建招标</AddButton>}
       />
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
+      <StatGrid cols={4}>
         <StatCard label="招标项目" value={tenders.length} icon="📄" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="进行中/草稿" value={activeCount} icon="🔄" bg="var(--ic-neutral)" />
         <StatCard label="作战项目" value={projects.length} icon="📁" bg="var(--ic-green)" tone="down" />
         <StatCard label="总预算（万）" value={tenders.reduce((s, t) => s + (Number(t.budget) || 0), 0)} icon="💰" bg="var(--ic-amber)" tone="warn" />
-      </div>
+      </StatGrid>
 
       <Panel title="招标项目列表">
         <div style={{ overflowX: 'auto' }}>
