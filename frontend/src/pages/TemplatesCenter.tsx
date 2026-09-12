@@ -1,6 +1,15 @@
-import { PageTitle, Panel, Tag } from '../components.jsx'
+import { PageTitle, Panel, Tag } from '../components'
 
-const TEMPLATES = [
+type TemplateCategory = '技术' | '商务' | '价格' | '寻源'
+
+interface TemplateEntry {
+  name: string
+  category: TemplateCategory
+  from: string
+  updated: string
+}
+
+const TEMPLATES: TemplateEntry[] = [
   { name: '技术方案（政务云）', category: '技术', from: '某省政务云项目 · 2025 中标', updated: '2026-08' },
   { name: '技术指标响应表', category: '技术', from: '企业通用模板', updated: '2026-08' },
   { name: '自主可控说明', category: '技术', from: '信创项目模板', updated: '2026-07' },
@@ -10,7 +19,13 @@ const TEMPLATES = [
   { name: '产品指标对比表', category: '寻源', from: '选型标准模板', updated: '2026-07' },
   { name: '问询函模板', category: '商务', from: '企业通用模板', updated: '2026-05' },
 ]
-const catTag = { 技术: 'blue', 商务: 'purple', 价格: 'amber', 寻源: 'green' }
+
+const catTag: Record<TemplateCategory, string> = {
+  技术: 'blue',
+  商务: 'purple',
+  价格: 'amber',
+  寻源: 'green',
+}
 
 export default function TemplatesCenter() {
   return (

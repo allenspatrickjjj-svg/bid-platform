@@ -2,24 +2,24 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
 Handoff Status: ACTIVE
 
-Reason: user-authorized manual takeover after V1.0-64 completed cleanly
+Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）后交回；WorkBuddy 接续 Phase 13.1 Batch C 第二小组（最小页面功能组）
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `3866101`（V1.0-66 public component contracts，已推送且 CI 四道门禁全绿）
-- Working tree: CLEAN after V1.0-66 implementation commit
+- Baseline HEAD: `ca09cb1`（V1.0-67 认证页 TSX，已推送且 CI 四道门禁全绿）
+- Working tree: DIRTY（V1.0-68 Phase 13.1 Batch C 第二小组待提交：`pages/{TemplatesCenter,AnalysisCenter,DocumentsCenter}.tsx` + `tests/static-pages.test.tsx` + `App.jsx` 导入更新；对应 3 个 `.jsx` 已删除）
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C authentication pages（V1.0-67）
+- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C 第二小组：最小页面功能组（V1.0-68，WorkBuddy 接续）
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -82,10 +82,14 @@ Reason: user-authorized manual takeover after V1.0-64 completed cleanly
 **V1.0-65 Batch A 已提交 `b88b04f`、推送且 CI 四道门禁全绿。** 主线按小批次继续：
 
 1. **当前批次**：提交登录/强制改密 TSX 小组并确认 CI。
-2. **下一批**：重新审计最小页面功能组；每次只迁移一个小组，保持视觉、HTTP 与认证行为不变。
-3. **剩余内联样式收敛**：内联 style 仍有约 380 处，可继续按页抽离。
-4. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
-5. 回归基线：后端 968 passed；前端 65 passed。
+2. **下一批（已在本批完成）**：最小页面功能组第一小组 —— `TemplatesCenter` / `AnalysisCenter` /
+   `DocumentsCenter` 三页（合计约 118 行）迁移为 TSX，视觉、HTTP 与认证行为不变。
+3. **再下一批**：继续按小组迁移剩余页面，建议顺序 `KnowledgeBase`(56) → `SelectionCenter`(61) →
+   `ResultsCenter`(65) → `AnalyticsCenter`(83) → `BidProjectCenter`(107)；复杂页
+   （Workspace 类、含图表与表单编排）单独成批。
+4. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
+5. **Phase 13.3 收口**：配置写入与 Gateway 拓扑图待做。
+6. 回归基线：后端 968 passed；前端 71 passed（typecheck + Vitest）。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -93,6 +97,15 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-68（Phase 13.1 Batch C 第二小组：最小页面功能组，本批次提交后由 CI 复核）**：
+  将 `TemplatesCenter`(33 行) / `AnalysisCenter`(40) / `DocumentsCenter`(45) 三页迁移为 TSX
+  （合计约 118 行，为剩余页面中最小、依赖最少的一组），原 3 个 `.jsx` 删除、`App.jsx` 导入改为
+  无扩展名（沿用 V1.0-67 约定）。类型化要点：`TemplateCategory`/`DocStatus` 联合类型 +
+  `Record<…, string>` 标签映射（替代此前散写的对象字面量）、`ScoreItem` 结构 +
+  `useDashboard` 返回 `UnknownRecord` 处的显式收窄、`AnalysisCenterProps.cat` 限定为
+  `'技术' | '商务' | '价格'`。运行时行为零改动（视觉 / HTTP / 认证均不变）。
+  新增 `tests/static-pages.test.tsx`（3 项）：模板页渲染全部 8 个条目；另两页在无数据时
+  走加载分支（SSR 下 `useEffect` 不执行）；mock `useSearchParams` 以绕过无 Router 上下文。
 - **V1.0-66 committed as `3866101`（Phase 13.1 public component contracts）**：
   `components.d.ts` 覆盖 24/24 导出，React 18 类型依赖与导出一致性守卫落地；
   typecheck、66 tests、build 和 CI 四道门禁全绿。
@@ -243,6 +256,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
   - `frontend-test` = success（V1.0-60 新增，Node 22 + `npm ci` + `npm test`，28 passed）；
   - `docker-build` = success（独立 workflow）。
   - run `34675268010`（CI，2m20s）/ `34675268011`（docker-build，45s）。
+- **前端单测（V1.0-68）**：**71 passed（7 文件）**（68 → 71，新增 `static-pages.test.tsx` 3 项）。
+- **类型检查（V1.0-68）**：`npm run typecheck` **exit 0**。
+- **前端构建（V1.0-68）**：`vite build` 通过（77 modules，dist 341.87 KB，与迁移前基本一致 → 运行时零改动）。
 - **类型检查（V1.0-64，Phase 13.1）**：`npm run typecheck`（`tsc --noEmit`）**exit 0**；
   已加入 CI `frontend-test` 门禁，在 `npm test` **之前**执行。
 - **前端单测（V1.0-64）**：**65 passed（5 文件）**，与 V1.0-63 持平（本批为类型化改造，行为不变）。
@@ -310,4 +326,4 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
-2026-09-12 +08:00 — Codex 完成 V1.0-66：commit `3866101` 已推送；CI run `34696098005` 与 docker-build `34696098061` 四道门禁全绿。本地 typecheck、66 tests、77-module build 通过。下一步：Batch C 页面分组 TSX 迁移。
+2026-09-12 +08:00 — WorkBuddy 接棒 Codex（其完成 V1.0-65~67）。已复核 V1.0-67 CI（run `34696491837` 三 job + docker-build `34696491852` 全绿），并推进 Phase 13.1 Batch C 第二小组：TemplatesCenter / AnalysisCenter / DocumentsCenter 三页迁移 TSX（V1.0-68，待提交并推送后由 CI 复核）。本地验证：typecheck exit 0、npm test 71 passed、vite build 通过（77 modules，341.87 KB）。写入锁已切回 workbuddy。下一步：继续按小组迁移剩余页面（KnowledgeBase → SelectionCenter → ResultsCenter → AnalyticsCenter → BidProjectCenter）/ 内联样式收敛 / 13.3 配置台写入收口。

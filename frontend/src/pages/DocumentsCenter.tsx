@@ -1,7 +1,23 @@
-import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
+import {
+  PageTitle,
+  Panel,
+  Tag,
+  useProjects,
+  useProjectParam,
+  useDashboard,
+  ProjectSelect,
+  LoadingBlock,
+} from '../components'
 
-const DOC_TYPES = [
+type DocStatus = '已完成' | '进行中' | '未开始'
+
+interface DocTypeEntry {
+  name: string
+  files: string[]
+  status: DocStatus
+}
+
+const DOC_TYPES: DocTypeEntry[] = [
   { name: '招标文件', files: ['招标文件（正本）', '招标文件（副本）'], status: '已完成' },
   { name: '澄清文件', files: ['澄清回复函'], status: '已完成' },
   { name: '技术方案', files: ['技术方案书', '技术指标响应表', '自主可控说明'], status: '进行中' },
@@ -11,7 +27,12 @@ const DOC_TYPES = [
   { name: '人员资料', files: ['项目团队名单', '人员证书'], status: '未开始' },
   { name: '最终投标文件', files: ['合稿装订', '电子标上传'], status: '未开始' },
 ]
-const statusTag = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
+
+const statusTag: Record<DocStatus, string> = {
+  '已完成': 'green',
+  '进行中': 'amber',
+  '未开始': 'gray',
+}
 
 export default function DocumentsCenter() {
   const projects = useProjects()

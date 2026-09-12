@@ -1,13 +1,41 @@
-import { useState } from 'react'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, useDashboard, ProjectSelect, LoadingBlock } from '../components.jsx'
+import {
+  PageTitle,
+  Panel,
+  Tag,
+  useProjects,
+  useProjectParam,
+  useDashboard,
+  ProjectSelect,
+  LoadingBlock,
+} from '../components'
 
-const catMeta = {
+type AnalysisCategory = '技术' | '商务' | '价格'
+
+interface CategoryMeta {
+  icon: string
+  desc: string
+}
+
+const catMeta: Record<AnalysisCategory, CategoryMeta> = {
   技术: { icon: '⚙️', desc: '技术方案、技术指标、自主可控、三化、六性等评审内容解读与响应' },
   商务: { icon: '💼', desc: '资质、业绩、售后服务、进度安排等商务条款解读与响应' },
   价格: { icon: '💰', desc: '报价评分办法解读、价格策略与测算' },
 }
 
-export default function AnalysisCenter({ cat }) {
+interface ScoreItem {
+  id: number
+  name: string
+  max_score: number
+  category: string
+  requirement?: string
+  strategy?: string
+}
+
+export interface AnalysisCenterProps {
+  cat: AnalysisCategory
+}
+
+export default function AnalysisCenter({ cat }: AnalysisCenterProps) {
   const meta = catMeta[cat]
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
@@ -15,7 +43,8 @@ export default function AnalysisCenter({ cat }) {
   const d = useDashboard(id)
 
   if (!d) return <LoadingBlock />
-  const items = d.scores.filter((s) => s.category === cat)
+  // useDashboard 返回后端仪表盘聚合（结构随后端演进），此处按评分项数组读取
+  const items = ((d.scores as ScoreItem[] | undefined) ?? []).filter((s) => s.category === cat)
 
   return (
     <>
