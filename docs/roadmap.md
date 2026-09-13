@@ -3,7 +3,7 @@
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
 > 当前位置：**Phase 13 前端平台化基本完成**（13.1 TypeScript 迁移 ✅ V1.0-64~80、13.2/13.3/13.4/13.5 ✅）；
-> 下一阶段：**Phase 9.3 对话式投标助手**（legacy User → TenantUser 身份桥阻塞已于 V1.0-50~54 解除）
+> 下一阶段：**Phase 9 已全部完成**（9.1~9.4 ✅，V1.0-81~85，含确认闭环前端接入）；后续候选：内联样式收敛（约 380 处）、Phase 10.4 遗留小项
 
 ---
 
@@ -20,7 +20,7 @@
 | Phase 6 | Docker | ✅ 完成（V1.0-33：多阶段全栈镜像 + compose 持久化） | 中 |
 | Phase 7 | 组织 / 租户 | ✅ 完成（V1.0-38：legacy 身份成员映射、10 表 tenant_id、请求/ORM 隔离） | **高** |
 | Phase 8 | RAG | ✅ 完成（8.1~8.4：legacy 索引、VectorStore、授权增强、服务端引用溯源） | 中 |
-| Phase 9 | AI Agent | ◑ 部分（9.1 Tool Registry、9.2 投标工具已完成；下一项 9.3 对话助手） | 中 |
+| Phase 9 | AI Agent | ✅ 完成（9.1~9.4：工具注册、投标工具集、对话助手、人工确认机制含前端面板，V1.0-43~85） | 中 |
 | Phase 10 | Workflow | ✅ 完成（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48、10.4 Agent 联动 V1.0-50~54） | — |
 | Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
 | Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
@@ -174,7 +174,7 @@
 | 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | ✅ 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务（V1.0-44） |
 | 9.3 | ✅ 对话式投标助手（V1.0-81 工具目录 / V1.0-82 服务端对话闭环 / V1.0-83 前端 `/assistant`：服务端授权任务选择、Recommendation 非 Final、工具调用审计；点击级浏览器验收为 `REAL INTEGRATION BLOCKED`） |
-| 9.4 | ✅ 人工确认机制（V1.0-84：服务端确认凭据签发/执行——绑定主体/工具/Task Scope/参数快照，TTL+单次使用，append-only 审计；对话内写操作维持 fail closed，确认走显式两步 HTTP 流程） |
+| 9.4 | ✅ 人工确认机制（V1.0-84：服务端确认凭据签发/执行——绑定主体/工具/Task Scope/参数快照，TTL+单次使用，append-only 审计；对话内写操作维持 fail closed，确认走显式两步 HTTP 流程。V1.0-85：`/assistant` 前端「写工具人工确认」面板，两步签发/执行 UI，客户端只回传 confirmation_id） |
 
 ---
 

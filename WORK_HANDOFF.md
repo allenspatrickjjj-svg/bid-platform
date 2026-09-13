@@ -14,16 +14,19 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `084ca7d`（V1.0-84 Phase 9.4 写工具可信人工确认机制，已推送，CI 监控中）
-- Working tree: clean（V1.0-84 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `0f63591`（V1.0-85 确认闭环前端接入 /assistant，已推送，CI 四道门禁全绿）
+- Working tree: clean（V1.0-85 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: V1.0-84 — Phase 9.4 写工具可信人工确认机制（已提交 `084ca7d` + 推送，CI 监控中）
-- Current checkpoint: 签发/执行两步确认闭环 + 两张新表（Alembic 94a001）+ 16 项新测试；
-  本地验证：后端全量 **1018 passed**、迁移守卫（56 表零漂移）、真实 uvicorn + 临时 SQLite
-  HTTP 冒烟（签发 → 执行创建真实 pending Job → 重放 403 → 匿名 401）全通过。
-- Sub-stage:
+- Task: V1.0-85 — Phase 9 收口：确认闭环前端接入 `/assistant`（已提交 `0f63591` + 推送，CI 全绿）
+- Current checkpoint: `/assistant` 新增「写工具人工确认」面板——两步流程
+  （① 签发确认凭据 → ② 单次执行），参数快照由服务端固化，客户端执行阶段只回传
+  `confirmation_id`，不触碰身份/租户/确认字段（红线由守卫测试断言）。
+  本地验证：`tsc --noEmit` exit 0、vitest **76 passed**（74→76，+2）、
+  `vite build` 通过（357.88 KB）；CI 四道门禁全绿（run `34753376564` + `34753376470`）。
+- **Phase 9（AI Agent）全部完成（9.1~9.4 ✅，V1.0-43~85）**。
+- Sub-stage（历史要点，详见 Completed 段）:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
   - **Phase 13.3 完成（V1.0-58）**：AI 平台配置台（只读，密钥永不外泄红线）+ App 侧边栏污染 bug 修复。
@@ -82,10 +85,16 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-84 已提交 `084ca7d` 并推送，CI 监控中（run `34752286635` +
-docker-build `34752286631`）。CI 全绿后提交本 checkpoint；下一项按 roadmap 顺序进入
-**Phase 12（策略中心深化）或内联样式收敛（约 380 处）**，以 roadmap 实际优先级为准。
-本会话新增的确认端点（confirmations/executions）前端入口可在后续 UI 增量中接入 `/assistant`。
+**当前权威恢复点**：V1.0-85 已提交 `0f63591` 并推送，CI 四道门禁全绿（本 checkpoint 同树验证）。
+**Phase 9 全部完成**。下一项按 roadmap 候选优先级（无硬性顺序，建议顺序如下）：
+
+1. **内联样式收敛（约 380 处）**：按页抽离到 `styles.css` / 设计令牌（`theme.ts`），
+   纯样式改动、零行为变更，可分小批推进；守卫测试可扩展「新页面不得新增内联 style」。
+2. **确认端点真实 HTTP 冒烟脚本前端联调**（可选）：V1.0-84 已有自包含冒烟脚本，UI 侧
+   联调需本地模型或 503 路径验证。
+3. **Phase 10.4 遗留（独立小 TASK，不阻塞）**：投标流程模板挂接工具节点；
+   编排场景写操作的 `confirmation_ref` 来源（V1.0-85 面板模式可复用）。
+4. **Phase 12 云部署**：按约定不做云主机/CD/HTTPS，仅余 GitHub Actions + 镜像（已通）。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -134,6 +143,19 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-85（COMPLETED，commit `0f63591`，CI 四道门禁全绿）**：确认闭环前端接入 `/assistant`。
+  - `api.js`/`api.d.ts`：新增 `issueAgentConfirmation`/`executeAgentConfirmation` 与
+    `AgentConfirmationIssued`/`AgentExecutionResponse` 契约类型。
+  - `Assistant.tsx`：右栏新增「写工具人工确认」面板（具名导出 `ConfirmationPanel` 供单测）——
+    选写工具（risk ≠ read）+ JSON 参数（≤8000 字符、本地预检对象）→ ① 签发凭据
+    （展示工具/过期时间/服务端固化参数快照）→ ② 单次执行（只回传 `confirmation_id`，
+    展示执行结果并标注 AI Recommendation 非 Final）；执行失败时凭据已消费，本地状态复位。
+  - 守卫测试 +2：空态、两步流程与「无 principal_id/confirmation_ref/tenant_id/user_id
+    输入」红线断言；vitest **76 passed**、`tsc --noEmit` exit 0、`vite build` 通过。
+- **V1.0-84（COMPLETED，commit `084ca7d` + `081fd8a` + checkpoint `e9efb01`）**：
+  Phase 9.4 写工具可信人工确认机制——签发/执行两步确认闭环 + `agent_confirmations`/
+  `agent_confirmation_events` 两表（Alembic 94a001）+ 16 项新测试；本地后端全量 1018 passed；
+  真实 uvicorn + 临时 SQLite HTTP 冒烟全过；CI 抓出 pg_smoke 硬编码 54 表断言（→56）已修。
 - **V1.0-82（COMPLETED，commit `028dba0`）**：新增 `POST /api/agents/{agent_id}/chat`；
   模型决策严格二选一、最多 3 次工具调用，服务端主体与工具安全链不可绕过，客户端身份/确认字段无效，
   返回始终 `final=false`。专项 20、full/strict 1000、compile、前端 71 与真实 HTTP 503 通过；
@@ -406,6 +428,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-85，commit `0f63591`）**：`test`/`test-postgres`/`frontend-test`
+  均 success（run `34753376564`）；`docker-build` success（run `34753376470`）。
+  本地：`tsc --noEmit` exit 0；vitest **76 passed（7 文件）**（74→76）；`vite build` 通过。
 - **本地全门禁（V1.0-83，commit `7e15aa1`）**：后端专项（agent_console）exit 0；后端全量
   **1002 passed**（`--basetemp` 隔离取真实汇总，0 failed）；前端 `tsc --noEmit` exit 0；
   vitest **74 passed**（71→74：api 契约守卫 2 项 + Assistant SSR 守卫 1 项，含 security-scan 8 项）；
@@ -544,6 +569,11 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **V1.0-85 完成，Phase 9（AI Agent）全部收官**。`/assistant` 接入
+写工具人工确认面板（两步签发/执行 UI），客户端只回传 `confirmation_id`；roadmap 已校准
+（Phase 9 → ✅，下一阶段指针更新）。下一项按 Next Exact Step 候选清单推进（首选内联样式收敛）。
+写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **Phase 13.1 收官后校准权威指针 + 交接 Phase 9.3**。校准 `docs/roadmap.md`
 （Phase 13 全完成、Phase 11 全完成、下一项 Phase 9.3 阻塞已解除）与 `PROJECT_CONTEXT.md`

@@ -15,6 +15,12 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-85：**Phase 9 收口——确认闭环前端接入 `/assistant`**。新增
+> 「写工具人工确认」面板：两步流程（① 签发确认凭据 → ② 单次执行），参数快照由服务端
+> 固化，客户端执行阶段只回传 `confirmation_id`，不触碰身份/租户/确认字段（红线由守卫测试
+> 断言）。`api.js`/`api.d.ts` 新增 `issueAgentConfirmation`/`executeAgentConfirmation`
+> 及契约类型；vitest 76 passed（+2）、tsc exit 0、vite build 通过。
+
 > 2026-09-13 V1.0-84：Phase 9.4 写工具可信人工确认机制。新增
 > `POST /api/agents/{agent_id}/confirmations`（签发：身份桥+RBAC+Task Scope+Schema 全量预检，
 > TTL 600s 单次使用，参数快照固化）与 `POST /api/agents/{agent_id}/executions`
