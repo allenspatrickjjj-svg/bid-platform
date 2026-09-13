@@ -104,6 +104,67 @@ class IdentityBindingEvent(Base):
     created_at = Column(String, nullable=False)
 
 
+class AgentConfirmation(Base):
+    """Phase 9.4 — 写工具的可信人工确认凭据（状态表）。
+
+    生命周期：``issued`` →（服务端执行成功或失败都算已消费）``consumed``；
+    过期判定按 ``expires_at`` 与服务端当前时间比较，过期行状态置 ``expired``。
+    单次使用以条件 UPDATE（``status='issued'`` 才允许置 ``consumed``）保证并发安全。
+    ``arguments_json`` 是**签发时刻的参数快照**：执行时只能用快照，
+    客户端在执行阶段不能新增或改写任何参数。
+    """
+
+    __tablename__ = "agent_confirmations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('issued', 'consumed', 'expired', 'rejected')",
+            name="ck_agent_confirmation_status"),
+        Index("ix_agent_confirmation_principal", "tenant_id", "principal_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    confirmation_id = Column(String, unique=True, nullable=False)  # 对外凭据 id（uuid hex）
+    tenant_id = Column(Integer, nullable=False)
+    # TenantUser 主体 id；不设外键（与审计表同理：主体删除不影响凭据历史语义）。
+    principal_id = Column(Integer, nullable=False)
+    agent_id = Column(String, nullable=False)
+    tool_name = Column(String, nullable=False)
+    task_id = Column(String, nullable=False)
+    arguments_json = Column(Text, nullable=False)
+    status = Column(String, nullable=False, default="issued")
+    issued_at = Column(String, nullable=False)
+    expires_at = Column(String, nullable=False)
+    consumed_at = Column(String)
+    request_id = Column(String)
+
+
+class AgentConfirmationEvent(Base):
+    """Phase 9.4 — 确认凭据审计事件（append-only）。
+
+    只记录「谁在何时为哪个 Agent/工具签发 / 消费 / 拒绝了哪个确认凭据」。
+    事件行永不更新、永不删除——拒绝以新增 ``reject`` 事件表达。
+    """
+
+    __tablename__ = "agent_confirmation_events"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('issue', 'consume', 'reject')",
+            name="ck_agent_confirmation_event_action"),
+        Index("ix_agent_confirmation_event_scope",
+              "tenant_id", "principal_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    confirmation_id = Column(String, nullable=False)
+    tenant_id = Column(Integer, nullable=False)
+    principal_id = Column(Integer, nullable=False)
+    agent_id = Column(String, nullable=False)
+    tool_name = Column(String, nullable=False)
+    action = Column(String, nullable=False)
+    detail = Column(Text)
+    created_at = Column(String, nullable=False)
+
+
 class SessionToken(Base):
     __tablename__ = "session_tokens"
 
