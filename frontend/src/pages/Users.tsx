@@ -1,11 +1,34 @@
 import { useState, useEffect, useCallback } from 'react'
-import { EmptyBlock } from '../components.jsx'
+import { EmptyBlock } from '../components'
+import { api, type UnknownRecord } from '../api'
 
-import { api } from '../api.js'
+// 页内视图模型：不扩张共享契约 AuthUser（仅含 id/name/username/role/title，无 created_at）
+interface UserRow {
+  id: number
+  username: string
+  name: string
+  role: string
+  title?: string
+  created_at?: string
+}
 
-function UserModal({ user, onClose, onSaved }) {
+interface UserForm {
+  username: string
+  name: string
+  role: string
+  title: string
+  password: string
+}
+
+interface UserModalProps {
+  user?: UserRow | null
+  onClose: () => void
+  onSaved: () => void
+}
+
+function UserModal({ user, onClose, onSaved }: UserModalProps) {
   const isNew = !user
-  const [form, setForm] = useState({ username: '', name: '', role: 'member', title: '', password: '' })
+  const [form, setForm] = useState<UserForm>({ username: '', name: '', role: 'member', title: '', password: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -20,15 +43,15 @@ function UserModal({ user, onClose, onSaved }) {
         if (!form.username.trim()) { setError('用户名不能为空'); setLoading(false); return }
         if (!form.password.trim()) { setError('密码不能为空'); setLoading(false); return }
         await api.createUser({ username: form.username.trim(), name: form.name.trim(), role: form.role, title: form.title.trim(), password: form.password })
-      } else {
-        const data = { name: form.name.trim(), role: form.role, title: form.title.trim() }
+      } else if (user) {
+        const data: UnknownRecord = { name: form.name.trim(), role: form.role, title: form.title.trim() }
         if (form.password.trim()) data.password = form.password
         await api.updateUser(user.id, data)
       }
       onSaved()
       onClose()
     } catch (e) {
-      setError(e.message || '操作失败')
+      setError((e as Error).message || '操作失败')
     } finally {
       setLoading(false)
     }
@@ -89,7 +112,13 @@ function UserModal({ user, onClose, onSaved }) {
   )
 }
 
-function ConfirmDialog({ message, onConfirm, onCancel }) {
+interface ConfirmDialogProps {
+  message: string
+  onConfirm: () => void
+  onCancel: () => void
+}
+
+function ConfirmDialog({ message, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <div className="mask" onClick={onCancel}>
       <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
@@ -106,21 +135,21 @@ function ConfirmDialog({ message, onConfirm, onCancel }) {
 }
 
 export default function Users() {
-  const [users, setUsers] = useState([])
+  const [users, setUsers] = useState<UserRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showNew, setShowNew] = useState(false)
-  const [editing, setEditing] = useState(null)
-  const [deleting, setDeleting] = useState(null)
+  const [editing, setEditing] = useState<UserRow | null>(null)
+  const [deleting, setDeleting] = useState<UserRow | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const list = await api.getUsers()
+      const list = await api.getUsers() as unknown as UserRow[]
       setUsers(list)
       setError('')
     } catch (e) {
-      setError(e.message || '加载失败')
+      setError((e as Error).message || '加载失败')
     } finally {
       setLoading(false)
     }
@@ -130,11 +159,12 @@ export default function Users() {
 
   const handleDelete = async () => {
     try {
+      if (!deleting) return
       await api.deleteUser(deleting.id)
       setDeleting(null)
       load()
     } catch (e) {
-      alert(e.message || '删除失败')
+      alert((e as Error).message || '删除失败')
     }
   }
 
@@ -147,7 +177,7 @@ export default function Users() {
       {loading ? (
         <EmptyBlock><div className="spin dark" /></EmptyBlock>
       ) : error ? (
-        <EmptyBlock style={{color: 'var(--red)'}}>{error}</EmptyBlock>
+        <EmptyBlock style={{ color: 'var(--red)' }}>{error}</EmptyBlock>
       ) : users.length === 0 ? (
         <EmptyBlock>暂无用户数据</EmptyBlock>
       ) : (

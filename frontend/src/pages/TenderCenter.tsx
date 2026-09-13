@@ -1,10 +1,13 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
+  StatGrid, EmptyBlock, LoadingBlock, type FormField,
+} from '../components'
+import { api, type UnknownRecord } from '../api'
 
 const TENANT = 1
 
-const TENDER_FIELDS = [
+const TENDER_FIELDS: FormField[] = [
   { key: 'title', label: '招标项目名称', required: true, placeholder: '如：XX 信息化平台建设项目' },
   { key: 'code', label: '招标编号', placeholder: '如：ZB-2026-001' },
   { key: 'tenderer', label: '招标人（采购单位）', placeholder: '采购单位名称' },
@@ -14,15 +17,54 @@ const TENDER_FIELDS = [
   { key: 'open_time', label: '开标时间', placeholder: 'YYYY-MM-DD HH:mm' },
 ]
 
-const STATUS_TONE = { draft: 'gray', active: 'blue', closed: 'red' }
-const STATUS_LABEL = { draft: '草稿', active: '进行中', closed: '已截止' }
+const STATUS_TONE: Record<string, string> = { draft: 'gray', active: 'blue', closed: 'red' }
+const STATUS_LABEL: Record<string, string> = { draft: '草稿', active: '进行中', closed: '已截止' }
+
+interface TenderRow {
+  id: number
+  title: string
+  code?: string
+  tenderer?: string
+  agency?: string
+  budget?: string | number | null
+  bid_deadline?: string
+  status: string
+}
+
+interface TenderSection {
+  id: number
+  order_index?: number | string
+  title?: string
+  content?: string
+}
+
+interface TenderRequirement {
+  id: number
+  name?: string
+  category?: string
+  requirement_type?: string
+  content?: string
+}
+
+interface TenderDocument {
+  id: number
+  title?: string
+  file_type?: string
+}
+
+interface TenderDetail {
+  tender: TenderRow
+  sections: TenderSection[]
+  requirements: TenderRequirement[]
+  documents: TenderDocument[]
+}
 
 export default function TenderCenter() {
-  const [tenders, setTenders] = useState(null)
-  const [projects, setProjects] = useState([])
+  const [tenders, setTenders] = useState<TenderRow[] | null>(null)
+  const [projects, setProjects] = useState<UnknownRecord[]>([])
   const [showAdd, setShowAdd] = useState(false)
-  const [detail, setDetail] = useState(null) // { tender, sections, requirements, documents }
-  const [detailId, setDetailId] = useState(null)
+  const [detail, setDetail] = useState<TenderDetail | null>(null)
+  const [detailId, setDetailId] = useState<number | null>(null)
   const [sectionForm, setSectionForm] = useState(false)
   const [reqForm, setReqForm] = useState(false)
   const [docForm, setDocForm] = useState(false)
@@ -32,11 +74,14 @@ export default function TenderCenter() {
 
   useEffect(() => {
     Promise.all([api.listTenders(TENANT), api.listBidProjects(TENANT)])
-      .then(([ts, ps]) => { setTenders(ts); setProjects(ps) })
-      .catch((e) => { notify(e.message, 'err'); setTenders([]) })
+      .then(([ts, ps]) => {
+        setTenders(ts as unknown as TenderRow[])
+        setProjects(ps)
+      })
+      .catch((e) => { notify((e as Error).message, 'err'); setTenders([]) })
   }, [reloadKey])
 
-  const loadDetail = useCallback(async (t) => {
+  const loadDetail = useCallback(async (t: TenderRow) => {
     if (detailId === t.id) { setDetailId(null); setDetail(null); return }
     try {
       const [sections, requirements, documents] = await Promise.all([
@@ -45,40 +90,55 @@ export default function TenderCenter() {
         api.listTenderDocuments(t.id, TENANT),
       ])
       setDetailId(t.id)
-      setDetail({ tender: t, sections, requirements, documents })
-    } catch (e) { notify(e.message, 'err') }
+      setDetail({
+        tender: t,
+        sections: sections as unknown as TenderSection[],
+        requirements: requirements as unknown as TenderRequirement[],
+        documents: documents as unknown as TenderDocument[],
+      })
+    } catch (e) { notify((e as Error).message, 'err') }
   }, [detailId])
 
   if (!tenders) return <LoadingBlock />
 
-  const createTender = async (form) => {
-    const payload = { ...form, budget: form.budget === '' ? null : form.budget }
+  const createTender = async (form: UnknownRecord) => {
+    const payload: UnknownRecord = { ...form, budget: (form.budget as string) === '' ? null : form.budget }
     await api.createTender(TENANT, payload)
     setShowAdd(false)
     notify('招标已创建')
     reload()
   }
 
-  const addSection = async (form) => {
-    await api.createTenderSection(detailId, { title: form.title, order_index: Number(form.order_index) || 0, content: form.content })
+  const addSection = async (form: UnknownRecord) => {
+    if (detailId == null) return
+    await api.createTenderSection(detailId, { title: form.title as string, order_index: Number(form.order_index) || 0, content: form.content as string })
     notify('章节已新增'); refreshDetail()
   }
-  const addRequirement = async (form) => {
-    await api.createTenderRequirement(detailId, { name: form.name, category: form.category, requirement_type: form.requirement_type, content: form.content })
+  const addRequirement = async (form: UnknownRecord) => {
+    if (detailId == null) return
+    await api.createTenderRequirement(detailId, { name: form.name as string, category: form.category as string, requirement_type: form.requirement_type as string, content: form.content as string })
     notify('要求已新增'); refreshDetail()
   }
-  const addDocument = async (form) => {
-    await api.createTenderDocument(detailId, { title: form.title, file_type: form.file_type, content: form.content })
+  const addDocument = async (form: UnknownRecord) => {
+    if (detailId == null) return
+    await api.createTenderDocument(detailId, { title: form.title as string, file_type: form.file_type as string, content: form.content as string })
     notify('文档已登记'); refreshDetail()
   }
   const refreshDetail = async () => {
+    if (detailId == null) return
     const [sections, requirements, documents] = await Promise.all([
       api.listTenderSections(detailId, TENANT),
       api.listTenderRequirements(detailId, TENANT),
       api.listTenderDocuments(detailId, TENANT),
     ])
     const t = tenders.find((x) => x.id === detailId)
-    setDetail({ tender: t, sections, requirements, documents })
+    if (!t) return
+    setDetail({
+      tender: t,
+      sections: sections as unknown as TenderSection[],
+      requirements: requirements as unknown as TenderRequirement[],
+      documents: documents as unknown as TenderDocument[],
+    })
   }
 
   const activeCount = tenders.filter((t) => t.status === 'active' || t.status === 'draft').length
