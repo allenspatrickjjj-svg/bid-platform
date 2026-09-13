@@ -1,20 +1,95 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
+import { api, type UnknownRecord } from '../api'
 
-const ADAPTER_TONE = { openai_compat: 'blue', anthropic: 'purple', doubao: 'amber', relay: 'gray', custom: 'gray' }
+const ADAPTER_TONE: Record<string, string> = { openai_compat: 'blue', anthropic: 'purple', doubao: 'amber', relay: 'gray', custom: 'gray' }
 const REF_PATTERN = /^(env|vault|file):/
+
+interface ProviderInfo {
+  provider_id: string
+  display_name?: string
+  adapter?: string
+  base_url?: string
+  capabilities?: string[]
+  model_count?: number
+  secret_ref?: string
+  enabled?: boolean
+  secret_configured?: boolean | null
+}
+
+interface ModelInfo {
+  model_id: string
+  provider_id?: string
+  display_name?: string
+  context_window?: number | string
+  capabilities?: string[]
+  input_cost?: number | string
+  output_cost?: number | string
+  tags?: string[]
+  enabled?: boolean
+}
+
+interface RoutingCap {
+  primary?: string
+  degraded?: string
+  fallback?: string[]
+  execution_mode?: string
+}
+
+interface RoutingInfo {
+  default_strategy?: string
+  default_execution_mode?: string
+  capabilities?: Record<string, RoutingCap>
+}
+
+interface PlatformSummary {
+  providers_enabled?: number
+  providers_total?: number
+  models_enabled?: number
+  models_total?: number
+  unresolved_secret_providers: string[]
+}
+
+interface ConfigInfo {
+  config_dir?: string
+  files: { providers?: string; models?: string; routing?: string }
+  env?: string
+}
+
+interface PlatformConfig {
+  summary: PlatformSummary
+  config: ConfigInfo
+  providers?: ProviderInfo[]
+  models?: ModelInfo[]
+  routing?: RoutingInfo
+  notes?: string[]
+}
+
+interface ProviderEdit {
+  enabled?: boolean
+  api_key_ref?: string
+  base_url?: string
+}
+
+interface ModelEdit {
+  enabled?: boolean
+}
+
+interface RoutingDraft {
+  default_strategy: string
+  default_execution_mode: string
+}
 
 // AI 网关分层拓扑（只读可视化；密钥解析只接环境变量引用，绝不展示明文）
 function GatewayTopology() {
-  const box = (x, label, sub, fill = '#16213e', stroke = '#3b82f6') => (
+  const box = (x: number, label: string, sub: string, fill = '#16213e', stroke = '#3b82f6') => (
     <g>
       <rect x={x} y={54} width={96} height={44} rx={8} fill={fill} stroke={stroke} strokeWidth={1.5} />
       <text x={x + 48} y={76} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="#dbe7ff">{label}</text>
       <text x={x + 48} y={92} textAnchor="middle" fontSize={9.5} fill="#7f93b8">{sub}</text>
     </g>
   )
-  const arrow = (x1, x2) => (
+  const arrow = (x1: number, x2: number) => (
     <line x1={x1} y1={76} x2={x2} y2={76} stroke="#5b7bbf" strokeWidth={1.6} markerEnd="url(#ah)" />
   )
   return (
@@ -54,45 +129,45 @@ function GatewayTopology() {
 }
 
 export default function PlatformConsole() {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(null)
+  const [data, setData] = useState<PlatformConfig | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReload] = useState(0)
 
   // 编辑态（merge-by-id：只下发被改字段，未展示字段原样保留）
-  const [providerEdits, setProviderEdits] = useState({})
-  const [modelEdits, setModelEdits] = useState({})
-  const [routingDraft, setRoutingDraft] = useState({ default_strategy: '', default_execution_mode: '' })
-  const [saving, setSaving] = useState(null)
+  const [providerEdits, setProviderEdits] = useState<Record<string, ProviderEdit>>({})
+  const [modelEdits, setModelEdits] = useState<Record<string, ModelEdit>>({})
+  const [routingDraft, setRoutingDraft] = useState<RoutingDraft>({ default_strategy: '', default_execution_mode: '' })
+  const [saving, setSaving] = useState<string | null>(null)
   const [editErr, setEditErr] = useState('')
 
   useEffect(() => {
     let alive = true
     setError(null)
     api.aiPlatformConfig()
-      .then((d) => alive && setData(d))
-      .catch((e) => { notify(e.message, 'err'); alive && setError(e.message) })
+      .then((d) => { if (alive) setData(d as unknown as PlatformConfig) })
+      .catch((e) => { notify((e as Error).message, 'err'); if (alive) setError((e as Error).message) })
     return () => { alive = false }
   }, [reloadKey])
 
   useEffect(() => {
     if (!data) return
-    const pe = {}
+    const pe: Record<string, ProviderEdit> = {}
     ;(data.providers || []).forEach((p) => {
       pe[p.provider_id] = { enabled: !!p.enabled, api_key_ref: p.secret_ref || '', base_url: p.base_url || '' }
     })
     setProviderEdits(pe)
-    const me = {}
+    const me: Record<string, ModelEdit> = {}
     ;(data.models || []).forEach((m) => { me[m.model_id] = { enabled: !!m.enabled } })
     setModelEdits(me)
     setRoutingDraft({
-      default_strategy: (data.routing || {}).default_strategy || '',
-      default_execution_mode: (data.routing || {}).default_execution_mode || '',
+      default_strategy: data.routing?.default_strategy || '',
+      default_execution_mode: data.routing?.default_execution_mode || '',
     })
   }, [data])
 
-  const setProvider = (id, patch) =>
+  const setProvider = (id: string, patch: Partial<ProviderEdit>) =>
     setProviderEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
-  const setModel = (id, patch) =>
+  const setModel = (id: string, patch: Partial<ModelEdit>) =>
     setModelEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
 
   const saveProviders = async () => {
@@ -105,38 +180,38 @@ export default function PlatformConsole() {
           setSaving(null); return
         }
       }
-      const payload = {
+      const payload: UnknownRecord = {
         providers: Object.entries(providerEdits).map(([id, e]) => ({
           id, enabled: !!e.enabled, api_key_ref: (e.api_key_ref || '').trim(), base_url: e.base_url || '',
         })),
       }
       const resp = await api.aiPlatformUpdate('providers', payload)
-      setData(resp); notify('Provider 配置已保存并热重载', 'ok')
-    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+      setData(resp as unknown as PlatformConfig); notify('Provider 配置已保存并热重载', 'ok')
+    } catch (e) { notify((e as Error).message, 'err'); setEditErr((e as Error).message) }
     finally { setSaving(null) }
   }
 
   const saveModels = async () => {
     setSaving('models'); setEditErr('')
     try {
-      const payload = {
+      const payload: UnknownRecord = {
         models: Object.entries(modelEdits).map(([id, e]) => ({ id, enabled: !!e.enabled })),
       }
       const resp = await api.aiPlatformUpdate('models', payload)
-      setData(resp); notify('Model 配置已保存并热重载', 'ok')
-    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+      setData(resp as unknown as PlatformConfig); notify('Model 配置已保存并热重载', 'ok')
+    } catch (e) { notify((e as Error).message, 'err'); setEditErr((e as Error).message) }
     finally { setSaving(null) }
   }
 
   const saveRouting = async () => {
     setSaving('routing'); setEditErr('')
     try {
-      const payload = {}
+      const payload: UnknownRecord = {}
       if (routingDraft.default_strategy) payload.default_strategy = routingDraft.default_strategy
       if (routingDraft.default_execution_mode) payload.default_execution_mode = routingDraft.default_execution_mode
       const resp = await api.aiPlatformUpdate('routing', payload)
-      setData(resp); notify('Routing 配置已保存并热重载', 'ok')
-    } catch (e) { notify(e.message, 'err'); setEditErr(e.message) }
+      setData(resp as unknown as PlatformConfig); notify('Routing 配置已保存并热重载', 'ok')
+    } catch (e) { notify((e as Error).message, 'err'); setEditErr((e as Error).message) }
     finally { setSaving(null) }
   }
 
@@ -329,7 +404,7 @@ export default function PlatformConsole() {
                 <tr key={p.provider_id}>
                   <td><code>{p.provider_id}</code></td>
                   <td>{p.display_name}</td>
-                  <td><Tag tone={ADAPTER_TONE[p.adapter] || 'gray'}>{p.adapter}</Tag></td>
+                  <td><Tag tone={ADAPTER_TONE[p.adapter || ''] || 'gray'}>{p.adapter}</Tag></td>
                   <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.base_url || '—'}
                   </td>
