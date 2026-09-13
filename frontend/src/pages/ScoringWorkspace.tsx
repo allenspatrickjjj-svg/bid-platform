@@ -1,16 +1,46 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
+  StatGrid, EmptyBlock, LoadingBlock,
+} from '../components'
+import { api, type UnknownRecord } from '../api'
 
 const TENANT = 1
 
+interface TenderOption {
+  id: number
+  name: string
+  title?: string
+}
+
+interface ScoreCardRow {
+  id: number
+  name?: string
+  tender_id?: number
+  total_score?: number
+  description?: string
+}
+
+interface ScoreItemRow {
+  id: number
+  name?: string
+  category?: string
+  weight: number
+  max_score: number
+  current_score?: number | null
+}
+
+interface WeightedData {
+  weighted_total?: number
+}
+
 export default function ScoringWorkspace() {
-  const [cards, setCards] = useState(null)
-  const [tenders, setTenders] = useState([])
+  const [cards, setCards] = useState<ScoreCardRow[] | null>(null)
+  const [tenders, setTenders] = useState<TenderOption[]>([])
   const [showAdd, setShowAdd] = useState(false)
-  const [cardId, setCardId] = useState(null)
-  const [items, setItems] = useState([])
-  const [weighted, setWeighted] = useState(null)
+  const [cardId, setCardId] = useState<number | null>(null)
+  const [items, setItems] = useState<ScoreItemRow[]>([])
+  const [weighted, setWeighted] = useState<WeightedData | null>(null)
   const [itemForm, setItemForm] = useState(false)
   const [reloadKey, setReload] = useState(0)
 
@@ -18,31 +48,36 @@ export default function ScoringWorkspace() {
 
   useEffect(() => {
     Promise.all([api.listScoreCards(TENANT), api.listTenders(TENANT)])
-      .then(([cs, ts]) => { setCards(cs); setTenders(ts) })
-      .catch((e) => { notify(e.message, 'err'); setCards([]) })
+      .then(([cs, ts]) => {
+        setCards(cs as unknown as ScoreCardRow[])
+        setTenders(ts as unknown as TenderOption[])
+      })
+      .catch((e) => { notify((e as Error).message, 'err'); setCards([]) })
   }, [reloadKey])
 
-  const loadCard = useCallback(async (cid) => {
+  const loadCard = useCallback(async (cid: number) => {
     if (cardId === cid) { setCardId(null); setItems([]); setWeighted(null); return }
     setCardId(cid)
     const [its, w] = await Promise.all([api.listScoreItems(cid, TENANT), api.getWeighted(cid, TENANT)])
-    setItems(its)
-    setWeighted(w)
+    setItems(its as unknown as ScoreItemRow[])
+    setWeighted(w as unknown as WeightedData)
   }, [cardId])
 
   if (!cards) return <LoadingBlock />
 
-  const createCard = async (form) => {
-    const tdr = tenders.find((t) => t.name === form.tender)
+  const createCard = async (form: UnknownRecord) => {
+    const tdr = tenders.find((t) => t.name === (form.tender as string))
     await api.createScoreCard(TENANT, { tender_id: tdr?.id, name: form.name, total_score: Number(form.total_score) || 100 })
     setShowAdd(false); notify('评分卡已创建'); reload()
   }
-  const createItem = async (form) => {
+  const createItem = async (form: UnknownRecord) => {
+    if (cardId == null) return
     await api.createScoreItem(cardId, { name: form.name, category: form.category, weight: Number(form.weight) || 0, max_score: Number(form.max_score) || 0 })
     setItemForm(false); notify('评分项已新增'); loadCard(cardId)
   }
-  const setScore = async (item) => {
-    const v = window.prompt(`设置「${item.name}」的 AI 推荐分（0-${item.max_score}）`, item.current_score ?? '')
+  const setScore = async (item: ScoreItemRow) => {
+    if (cardId == null) return
+    const v = window.prompt(`设置「${item.name}」的 AI 推荐分（0-${item.max_score}）`, String(item.current_score ?? ''))
     if (v == null) return
     await api.updateScoreItem(item.id, { current_score: Number(v) })
     notify('评分已更新'); loadCard(cardId)
