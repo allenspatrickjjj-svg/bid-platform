@@ -73,6 +73,38 @@ export interface AiPlatformConfigResponse extends UnknownRecord {
   notes?: string[]
 }
 
+export interface AgentTool extends UnknownRecord {
+  name: string
+  description: string
+  permission: string
+  risk: 'read' | 'write' | 'external'
+  requires_task_scope: boolean
+  input_schema: UnknownRecord
+}
+
+export interface AgentTaskScope extends UnknownRecord {
+  task_id: string
+  project_id?: Id | null
+  objective?: string
+  status?: string
+  created_at?: string | null
+}
+
+export interface AgentToolCall extends UnknownRecord {
+  tool: string
+  arguments: UnknownRecord
+  result: UnknownRecord
+}
+
+export interface AgentChatResponse extends UnknownRecord {
+  agent_id: string
+  task_id: string
+  reply: string
+  tool_calls: AgentToolCall[]
+  tool_call_count: number
+  final: false
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -101,6 +133,9 @@ export interface ApiClient {
   rewriteModule(projectId: Id, module: unknown, category: string, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
   suggestStrategy(projectId: Id, item: UnknownRecord): Promise<UnknownRecord>
   getDocHistory(): Promise<UnknownRecord[]>
+  getAgentTools(agentId?: string): Promise<{ tools: AgentTool[]; tool_count: number }>
+  getAgentTasks(agentId?: string): Promise<{ tasks: AgentTaskScope[]; task_count: number }>
+  chatWithAgent(agentId: string, message: string, taskId: string): Promise<AgentChatResponse>
 
   create(entity: string, data: UnknownRecord): Promise<UnknownRecord>
   update(entity: string, id: Id, data: UnknownRecord): Promise<UnknownRecord>

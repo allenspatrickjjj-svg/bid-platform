@@ -33,7 +33,9 @@ from ai.agent.tools import (
 )
 from ai.service import AIServiceError, AIServiceUnavailableError, get_service
 from identity_bridge import resolve_principal
+from rbac import has_permission
 from structured_logging import current_request_id, current_trace_id
+import task_package
 
 
 MAX_MESSAGE_CHARS = 8000
@@ -116,6 +118,46 @@ def list_agent_tools(
         "principal_id": principal.id,
         "tool_count": len(tools),
         "tools": [_tool_payload(item) for item in tools],
+    }
+
+
+def list_agent_tasks(
+    db: Session,
+    *,
+    agent_id: str,
+    tenant_id: int,
+    user_id: int,
+) -> dict[str, Any]:
+    """列出当前主体可见、且明确分配给 Agent 的任务范围摘要。"""
+    principal = resolve_principal(db, user_id, tenant_id)
+    if principal is None:
+        raise PrincipalNotBoundError(
+            "会话用户在当前租户未绑定 TenantUser 主体（fail closed）")
+
+    runtime = build_bid_agent_runtime(db)
+    try:
+        agent = runtime.registry.get(agent_id)
+    except AgentNotFoundError as exc:
+        raise AgentCatalogNotFoundError(f"Agent 不存在: {agent_id}") from exc
+
+    permissions = {item.permission for item in runtime.list_tools(agent_id)}
+    if not any(has_permission(db, tenant_id, principal.id, code)
+               for code in permissions):
+        raise AgentChatToolRejectedError("无权查看 Agent 任务范围")
+
+    tasks = [item for item in task_package.list_task_packages(db, tenant_id)
+             if item.agent == agent.agent_id]
+    return {
+        "agent_id": agent.agent_id,
+        "tenant_id": tenant_id,
+        "task_count": len(tasks),
+        "tasks": [{
+            "task_id": item.task_id,
+            "project_id": item.project_id,
+            "objective": item.objective or "",
+            "status": item.status,
+            "created_at": item.created_at,
+        } for item in tasks],
     }
 
 

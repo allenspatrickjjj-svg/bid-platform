@@ -102,3 +102,24 @@ describe('错误语义', () => {
     await expect(api.aiPlatformConfig()).rejects.toThrow('请求失败: 503')
   })
 })
+
+describe('Agent 对话契约', () => {
+  it('只发送 message 与 task_id，不发送身份或确认字段', async () => {
+    const calls = stubFetch(() => jsonResponse({ reply: 'ok', tool_calls: [], final: false }))
+    await api.chatWithAgent('bid-assistant', '查询项目', 'task-7')
+    expect(calls[0].url).toBe('/api/agents/bid-assistant/chat')
+    expect(JSON.parse(calls[0].options.body)).toEqual({
+      message: '查询项目', task_id: 'task-7',
+    })
+  })
+
+  it('工具与任务范围目录使用编码后的 Agent 路径', async () => {
+    const calls = stubFetch(() => jsonResponse({ tools: [], tasks: [] }))
+    await api.getAgentTools('bid assistant')
+    await api.getAgentTasks('bid assistant')
+    expect(calls.map((call) => call.url)).toEqual([
+      '/api/agents/bid%20assistant/tools',
+      '/api/agents/bid%20assistant/tasks',
+    ])
+  })
+})

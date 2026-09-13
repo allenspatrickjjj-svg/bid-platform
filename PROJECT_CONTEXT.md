@@ -15,6 +15,11 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-83：Phase 9.3 前端投标智能助手。新增 `/assistant`，由服务端返回
+> 当前 TenantUser 经 RBAC 可见且明确分配给 `bid-assistant` 的 Task Scope；页面展示工具目录、
+> 内存对话、Recommendation 非 Final 标识与可展开工具调用审计。前端只发送 message + task_id，
+> 不提供 tenant/user/principal/confirmation 输入。
+
 > 2026-09-13 V1.0-82：Phase 9.3 服务端对话闭环。新增
 > `POST /api/agents/{agent_id}/chat`：模型只产出严格 `{reply}` / `{tool,arguments}` 决策，
 > 服务端最多执行 3 次工具并回灌不可信结果；主体来自身份桥，工具仍经 allowlist、RBAC、Task Scope、

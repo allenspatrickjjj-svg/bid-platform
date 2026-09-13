@@ -26,6 +26,7 @@ from agent_console import (
     AgentChatToolRejectedError,
     PrincipalNotBoundError,
     chat_with_agent,
+    list_agent_tasks,
     list_agent_tools,
 )
 from ai.agent.bid_tools import bid_tool_definitions
@@ -304,6 +305,29 @@ def test_chat_executes_real_read_tool_through_rbac_and_task_scope(mem_db):
     result = _chat(mem_db, provider, task_id=package.task_id)
     assert result["tool_calls"][0]["result"]["project"]["id"] == project.id
     assert result["reply"] == "已读取授权项目"
+
+
+def test_agent_tasks_lists_only_assigned_scopes_after_rbac(mem_db):
+    rbac.ensure_system_rbac(mem_db)
+    organization = tenant.create_organization(mem_db, 9201, "task-list-org", "部门")
+    role = rbac.create_role(mem_db, 9201, "task-list-reader", "Task Reader")
+    rbac.assign_permission_to_role(mem_db, role.id, "project.read")
+    tenant.add_membership(
+        mem_db, 9201, organization.id, 9209, role_code=role.code)
+    task_package.create_task_package(
+        mem_db, 9201, agent=AGENT_ID, objective="可见任务", task_id="task-visible")
+    task_package.create_task_package(
+        mem_db, 9201, agent="another-agent", objective="不可见任务", task_id="task-hidden")
+    result = list_agent_tasks(
+        mem_db, agent_id=AGENT_ID, tenant_id=9201, user_id=9202)
+    assert result["task_count"] == 1
+    assert result["tasks"][0]["task_id"] == "task-visible"
+
+
+def test_agent_tasks_requires_rbac_permission(mem_db):
+    with pytest.raises(AgentChatToolRejectedError):
+        list_agent_tasks(
+            mem_db, agent_id=AGENT_ID, tenant_id=9201, user_id=9202)
 
 
 def test_chat_rejects_model_tool_outside_allowlist(mem_db):

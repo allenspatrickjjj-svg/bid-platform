@@ -1,6 +1,7 @@
 """Phase 9.3 — Agent 工具目录与对话闭环 HTTP 面（fail closed）。
 
 GET /api/agents/{agent_id}/tools
+GET /api/agents/{agent_id}/tasks
 POST /api/agents/{agent_id}/chat
 
 - 身份 / 租户一律取自**服务端会话与已校验的租户成员关系**（``require_password_current`` +
@@ -25,6 +26,7 @@ from agent_console import (
     PrincipalNotBoundError,
     _default_decision_provider,
     chat_with_agent,
+    list_agent_tasks,
     list_agent_tools,
 )
 from ai.service import AIServiceError, AIServiceUnavailableError
@@ -57,6 +59,25 @@ def agent_tools(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except AgentCatalogNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{agent_id}/tasks")
+def agent_tasks(
+    agent_id: str,
+    tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """列出当前服务端主体可见、明确分配给该 Agent 的任务范围摘要。"""
+    try:
+        return list_agent_tasks(
+            db, agent_id=agent_id, tenant_id=tenant_id, user_id=user.id)
+    except PrincipalNotBoundError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AgentCatalogNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentChatToolRejectedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.post("/{agent_id}/chat")

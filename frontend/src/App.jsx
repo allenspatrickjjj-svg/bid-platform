@@ -31,6 +31,7 @@ import Observability from './pages/Observability'
 import PlatformConsole from './pages/PlatformConsole'
 import RetrospectiveCenter from './pages/RetrospectiveCenter'
 import WorkflowDesigner from './pages/WorkflowDesigner'
+import Assistant from './pages/Assistant'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
@@ -41,6 +42,7 @@ const MODULES = [
     { icon: '🏠', label: '首页总指挥台', path: '/' },
     { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
     { icon: '🧩', label: '流程编排工作台', path: '/workflow' },
+    { icon: '✦', label: '投标智能助手', path: '/assistant' },
   ]},
   { group: '投标作战域', items: [
     { icon: '🏢', label: '投标企业中心', path: '/enterprises' },
@@ -176,6 +178,7 @@ export default function App() {
             <Route path="/ai-tasks" element={<AITaskCenter />} />
             <Route path="/retrospective" element={<RetrospectiveCenter />} />
             <Route path="/workflow" element={<WorkflowDesigner />} />
+            <Route path="/assistant" element={<Assistant />} />
             <Route path="/observability" element={<Observability />} />
             <Route path="/platform" element={<PlatformConsole />} />
             <Route path="/biddoc" element={<BidDocAnalysis />} />

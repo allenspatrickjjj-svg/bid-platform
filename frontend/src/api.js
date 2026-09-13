@@ -107,6 +107,15 @@ export const api = {
     request('/api/ai/strategy', body({ project_id: projectId, ...item })),
   getDocHistory: () => request('/api/ai/documents'),
 
+  // ---- Phase 9.3 对话式投标助手（服务端身份 / Task Scope 权威）----
+  getAgentTools: (agentId = 'bid-assistant') =>
+    request(`/api/agents/${encodeURIComponent(agentId)}/tools`),
+  getAgentTasks: (agentId = 'bid-assistant') =>
+    request(`/api/agents/${encodeURIComponent(agentId)}/tasks`),
+  chatWithAgent: (agentId, message, taskId) =>
+    request(`/api/agents/${encodeURIComponent(agentId)}/chat`,
+      body({ message, task_id: taskId })),
+
   // ---- 写：通用 CRUD ----
   create: (entity, data) => request(`/api/crud/${entity}`, body(data)),
   update: (entity, id, data) => request(`/api/crud/${entity}/${id}`, patch(data)),
