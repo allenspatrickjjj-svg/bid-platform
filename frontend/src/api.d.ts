@@ -203,6 +203,9 @@ export interface ApiClient {
   addStrength(id: Id, data: UnknownRecord): Promise<UnknownRecord>
   addWeakness(id: Id, data: UnknownRecord): Promise<UnknownRecord>
   generateSwotFromScoreCard(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listCapabilities(tenantId?: number): Promise<UnknownRecord[]>
+  createCapability(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  generateSwotFromCapabilities(id: Id, data: UnknownRecord): Promise<UnknownRecord>
 
   listSolutions(tenantId?: number): Promise<UnknownRecord[]>
   createSolution(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>

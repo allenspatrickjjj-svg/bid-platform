@@ -5,7 +5,7 @@
   Task Scope 未授权给 Agent 拒绝 / 正常签发（TTL + 参数快照 + issue 审计）；
 - 执行：正常消费（真实创建 pending Job）+ consume 审计 / 单次使用 / 跨主体拒绝 /
   过期拒绝 / 未知凭据拒绝 / 跨 Agent 拒绝；
-- 迁移：由 test_alembic_migration 的 56 表零漂移守卫覆盖。
+- 迁移：由 test_alembic_migration 的 57 表零漂移守卫覆盖。
 
 隔离：独立内存 SQLite engine + StaticPool + monkeypatch，绝不触碰真实 bid_platform.db
 （遵循 tests/test_test_isolation.py 红线；局部引擎变量必须叫 tmp_engine）。

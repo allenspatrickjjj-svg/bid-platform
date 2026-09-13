@@ -41,6 +41,13 @@ interface ScoreCardOption {
   name: string
 }
 
+interface CapabilityRow {
+  id: number
+  name: string
+  evidence_type?: string
+  verified_by?: string
+}
+
 interface ScoreItemOption {
   id: number
   name: string
@@ -68,15 +75,18 @@ export default function StrategyWorkspace() {
   const [scoreCards, setScoreCards] = useState<ScoreCardOption[]>([])
   const [scoreItems, setScoreItems] = useState<ScoreItemOption[]>([])
   const [selectedCard, setSelectedCard] = useState<number | null>(null)
+  // Phase 12.4 — 企业能力（仅「已核实事实能力」可被策略消费）
+  const [capabilities, setCapabilities] = useState<CapabilityRow[]>([])
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
-    Promise.all([api.listStrategies(TENANT), api.listTenders(TENANT), api.listScoreCards(TENANT)])
-      .then(([ss, ts, cs]) => {
+    Promise.all([api.listStrategies(TENANT), api.listTenders(TENANT), api.listScoreCards(TENANT), api.listCapabilities(TENANT)])
+      .then(([ss, ts, cs, caps]) => {
         setStrategies(ss as unknown as StrategyRow[])
         setTenders(ts as unknown as TenderOption[])
         setScoreCards(cs as unknown as ScoreCardOption[])
+        setCapabilities(caps as unknown as CapabilityRow[])
       })
       .catch((e) => { notify((e as Error).message, 'err'); setStrategies([]) })
   }, [reloadKey])
@@ -122,6 +132,13 @@ export default function StrategyWorkspace() {
     setSwotForm(null); notify('已新增'); loadSwot(sid)
   }
 
+  // Phase 12.4 — 企业能力 → 优势（仅已核实事实能力；AI 推断由服务端跳过，绝不作为企业事实）
+  const generateFromCapabilities = async () => {
+    if (sid == null) return
+    const res = await api.generateSwotFromCapabilities(sid, { tenant_id: TENANT }) as unknown as { created_count: number; skipped_inference: number; skipped_existing: number }
+    notify(`已生成 ${res.created_count} 条能力优势${res.skipped_inference ? `（AI 推断 ${res.skipped_inference} 条未采纳）` : ''}`)
+    loadSwot(sid)
+  }
   // Phase 12.3 — 评分驱动：按确定性规则（高/低权重 × 达标/失分）一键生成 SWOT
   const generateFromScoreCard = async () => {
     if (sid == null || !selectedCard) { notify('请先选择评分卡', 'err'); return }
@@ -210,6 +227,12 @@ export default function StrategyWorkspace() {
             </select>
             <span style={{ color: 'var(--text-3)', fontSize: 12 }}>已载入 {scoreItems.length} 个评分项</span>
             <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={generateFromScoreCard}>⚡ 从评分项生成 SWOT</button>
+            {/* Phase 12.4 — 企业能力：事实能力可消费，AI 推断仅展示不采纳 */}
+            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={generateFromCapabilities}>🧩 从企业能力生成优势</button>
+            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>
+              企业能力：事实 {capabilities.filter((c) => c.evidence_type === 'human_fact' && c.verified_by).length} / AI 推断{' '}
+              {capabilities.filter((c) => c.evidence_type !== 'human_fact' || !c.verified_by).length}（推断不作为企业事实）
+            </span>
           </div>
           {swotKeys.map((k) => (
             <div key={k}>

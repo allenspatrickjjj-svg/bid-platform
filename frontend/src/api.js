@@ -180,6 +180,9 @@ export const api = {
   addWeakness: (id, data) => request(`/api/strategies/${id}/weaknesses`, body({ tenant_id: 1, ...data })),
   // Phase 12.3 — 评分驱动策略：由评分卡确定性生成 SWOT（provenance=score_item）
   generateSwotFromScoreCard: (id, data) => request(`/api/strategies/${id}/swot/from-score-card`, body(data)),
+  // Phase 12.4 — 企业能力（Capability Matching）
+  listCapabilities: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/capabilities`),
+  generateSwotFromCapabilities: (id, data) => request(`/api/strategies/${id}/swot/from-capabilities`, body(data)),
 
   // ---- 方案工作台 + AI 闭环（V1.0-10）----
   listSolutions: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/solutions`),

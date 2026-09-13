@@ -923,6 +923,37 @@ class Weakness(Base):
 
 
 # =====================================================================
+# Phase 12.4 — Capability Matching（企业能力 → 策略）
+# =====================================================================
+# 设计红线：**事实能力 ≠ AI 推断**。
+# - ``evidence_type=human_fact``   企业事实（须有核实人 verified_by），可被策略消费；
+# - ``evidence_type=ai_inference`` AI 推断，**永远不得作为企业事实进入策略**。
+
+
+class EnterpriseCapability(Base):
+    """企业能力（资质 / 业绩 / 技术 / 服务 / 人力 / 财务）。
+
+    Phase 12.4：作为「企业能力 → 策略」的可信输入源；策略侧只允许消费
+    ``evidence_type=human_fact`` 且已核实的能力行。
+    """
+    __tablename__ = "enterprise_capabilities"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    enterprise_id = Column(Integer, ForeignKey("enterprises.id"), nullable=False)
+    category = Column(String, default="qualification")   # qualification/performance/technical/service/manpower/financial
+    name = Column(String, nullable=False)                # 能力名称
+    level = Column(String)                               # 等级 / 规模描述
+    valid_until = Column(String)                         # 有效期（ISO 日期，可空）
+    evidence_ref = Column(String)                        # 证据引用（证书编号 / 知识库文档）
+    evidence_type = Column(String, nullable=False, default="human_fact",
+                            server_default="human_fact")  # human_fact / ai_inference
+    verified_by = Column(String)                         # 核实人（human_fact 必填）
+    verified_at = Column(String)                         # 核实时刻
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
 # TASK-017 — Solution Workspace（方案工作区）
 # =====================================================================
 # 说明：
