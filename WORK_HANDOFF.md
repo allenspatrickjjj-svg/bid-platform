@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `fdd6ee5`（V1.0-77 Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 两页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: clean（V1.0-77 已推送 origin/master，CI 四道门禁全绿）
+- Baseline HEAD: `3665cc3`（V1.0-80 Phase 13.1 收尾：启用 noUncheckedIndexedAccess + 4 处索引修复，已推送，CI 四道门禁全绿）
+- Working tree: clean（**Phase 13.1 前端 TS 渐进迁移全部完成：pages 31 个 .tsx / 0 个 .jsx**）
 
 ## Current Work
 
@@ -79,14 +79,17 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 两页迁移 TSX）已收口**：
-commit `fdd6ee5` 已推送 origin/master，CI 四道门禁全绿（run `34737661435` 三 job + docker-build `34737661479`）；
-本地 `tsc --noEmit` exit 0（本批一次通过）。
+**✅ Phase 13.1 前端 TypeScript 渐进迁移 —— 已全部完成（V1.0-74~80 收口）**：
+`frontend/src/pages` **31 个页面全部 .tsx，0 个 .jsx**；tsconfig 已收紧（V1.0-80 启用 `noUncheckedIndexedAccess`）。
+V1.0-74~80 全部已推送 origin/master，每批 CI 四道门禁全绿。
 
-主线按小批次继续（CI 全绿后自动推进，不等待人工确认）：
+**下一阶段（待按 roadmap 决定，CI 全绿后自动推进，不等待人工确认）**：
 
-1. **下一批（V1.0-78，进行中）**：`PlatformConsole`(408) + `WorkflowDesigner`(534) —— 最后两页（最大）。
-2. **收尾**：检查残留 `.jsx`（应清零）→ 收紧 TS 配置 → Phase 13.1 收官。
+1. **内联样式收敛**：`frontend/src` 内联 style 约 380 处，可继续按页抽离为设计令牌/class。
+2. **非页面 JS 收口（可选）**：`src` 根的 `App.jsx`/`main.jsx`/`components.jsx`/`GlobalSearch.jsx`/
+   `CitationText.jsx`/`KnowledgeSourcePicker.jsx` 仍为 JS（有 `.d.ts` 契约者不受影响）；
+   若要彻底 TS 化可单独成 TASK，注意 `checkJs` 开启会连带检查这些文件。
+3. 回归基线：后端 968 passed；前端 typecheck（含 noUncheckedIndexedAccess）exit 0 + vitest 71。
 3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 4. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -96,6 +99,24 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-80（Phase 13.1 收尾：启用 noUncheckedIndexedAccess 收紧 TS 配置，已提交 `3665cc3` + 推送，CI 四道门禁全绿）**：
+  `pages` 下 31 个 `.tsx` / 0 个 `.jsx`（页面迁移 100% 完成）后，tsconfig 新增 `noUncheckedIndexedAccess: true`。
+  实测仅暴露 4 处遗留索引越界，零行为改动修复：`CostCenter`（导入方式单选数组断言 `as [string,string][]`）、
+  `Observability`（`WINDOWS[windowIdx]?.window_minutes` / `?.label`）、`WorkflowDesigner`（`nodes[0]?.node_id ?? null`）。
+  本地 `tsc --noEmit`（含新开关）exit 0。
+- **V1.0-79（Phase 13.1 Batch C 第十二小组：WorkflowDesigner 迁移 TSX —— 最后一页，已提交 `c650977` + 推送，CI 四道门禁全绿）**：
+  `WorkflowDesigner.jsx`(534) → `.tsx`，`App.jsx` 一处导入去扩展名；git 识别 1 rename（82%）。视觉/HTTP/认证行为零改动。
+  类型化要点：`computeLayers` 用 `new Map<string,WfNode>(... as [string,WfNode])`、`byId.get(id)?.depends_on`；
+  新增 `WfNode/WorkflowDef/WorkflowCatalog/ActionInfo/ConditionInfo/TemplateInfo/RunNode/ValidateResult/RunResult/TemplateInstantiateResult` 视图模型；
+  `getWorkflowTemplates` 契约声明 `UnknownRecord[]` 但运行时取 `r.templates` → 断言 `{ templates?: TemplateInfo[] }`；
+  `NodeConfigEditor` 形参 `action:string/config?:UnknownRecord/onChange`；`payload(): UnknownRecord`；`doRun` 的 `input: unknown`。
+  本批 `tsc` **一次通过**。
+- **V1.0-78（Phase 13.1 Batch C 第十一小组：PlatformConsole 迁移 TSX，已提交 `0f9ec33` + 推送，CI 四道门禁全绿）**：
+  `PlatformConsole.jsx`(408) → `.tsx`；git 识别 1 rename（82%）。为守「单文件小批次」把原计划的
+  `PlatformConsole + WorkflowDesigner` 拆为 V1.0-78 / V1.0-79。类型化要点：`aiPlatformConfig/aiPlatformUpdate`
+  返回 `AiPlatformConfigResponse`（缺 `summary`/`config`）→ 边界 `as unknown as PlatformConfig`；`GatewayTopology`
+  的 `box/arrow` 形参类型化；`providerEdits/modelEdits: Record<string, ProviderEdit/ModelEdit>`；`saveRouting`
+  的 `payload: UnknownRecord`；`routing` 读取用 `data.routing?.x || ''`。本批 `tsc` **一次通过**。
 - **V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 迁移 TSX，已提交 `fdd6ee5` + 推送，CI 四道门禁全绿）**：
   `ProjectDashboard.jsx`(318) → `.tsx`、`Observability.jsx`(355) → `.tsx`，`App.jsx` 两处导入去扩展名；
   git 识别 2 rename（Observability 76% / ProjectDashboard 81%）。视觉/HTTP/认证行为零改动。
@@ -341,6 +362,13 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-80，commit `3665cc3`，推送 `c650977..3665cc3`）**：
+  启用 `noUncheckedIndexedAccess`（tsconfig）+ 4 处索引越界修复；`test`/`test-postgres`/`frontend-test` 均 success
+  （run `34738259219`）；`docker-build` success（run `34738259233`）。本地 `tsc --noEmit` exit 0。
+- **CI 四道门禁全绿（V1.0-79，commit `c650977`，推送 `0f9ec33..c650977`）**：
+  `WorkflowDesigner` 迁移 TSX（最后一页）；run `34738132682` 三 job + docker-build `34738132651` 均 success。
+- **CI 四道门禁全绿（V1.0-78，commit `0f9ec33`，推送 `6a2116a..0f9ec33`）**：
+  `PlatformConsole` 迁移 TSX；run `34737946144` 三 job + docker-build `34737946140` 均 success。
 - **CI 四道门禁全绿（V1.0-77，commit `fdd6ee5`，推送 `e06de3d..fdd6ee5`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34737661435`）；
   `docker-build` success（run `34737661479`）。本地 `tsc --noEmit` exit 0（本批一次通过）。
@@ -464,6 +492,13 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **Phase 13.1 前端 TypeScript 渐进迁移全部完成**。V1.0-78（PlatformConsole `0f9ec33`）、
+V1.0-79（WorkflowDesigner `c650977`，最后一页）、V1.0-80（tsconfig 收紧 `3665cc3`）均已推送且 CI 四道门禁全绿。
+`frontend/src/pages` **31 个页面全部 .tsx / 0 个 .jsx**；tsconfig 新增 `noUncheckedIndexedAccess`（实测仅暴露 4 处索引越界，
+零行为改动修复）。V1.0-74~80 全程沿用反脆弱流程（单文件小批次 / 写完即 git add / `node fs.unlinkSync` 删源文件 /
+`git show :file` 校验 staged blob / 本地 `node node_modules/typescript/bin/tsc --noEmit`）。**下一阶段按 roadmap 决定
+（内联样式收敛 or 非页面 JS 收口），CI 全绿后自动推进，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard.jsx(318)/Observability.jsx(355) 迁移 TSX）已推送 `e06de3d..fdd6ee5`，**CI 四道门禁全绿**（CI run `34737661435` 三 job + docker-build run `34737661479`）。本地 `tsc --noEmit` exit 0（本批一次通过）。至此已迁移 **29 页**，剩余 **2 页**（PlatformConsole/WorkflowDesigner，为最大两页）；**CI 全绿后自动进入 V1.0-78，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
