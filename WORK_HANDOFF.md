@@ -19,9 +19,10 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 ## Current Work
 
-- Task: V1.0-82 — Phase 9.3 第二步：对话式投标助手服务端闭环（待开始）
-- Current checkpoint: V1.0-81 已提交 `036fbe5`；focused 9 / full 989 / strict 989 / compile /
-  frontend typecheck + 71 tests / 真实 uvicorn HTTP（200 + 401）全部通过。
+- Task: V1.0-82 — Phase 9.3 第二步：对话式投标助手服务端闭环（IN_PROGRESS）
+- Current checkpoint: 严格 JSON 决策、有界 3 次工具循环、服务端身份与安全门禁已实现；专项 20、
+  full / strict 1000、compile、前端 typecheck + 71 tests、真实 uvicorn HTTP 安全 503 均通过。
+  V1.0-81 已推送；GitHub CI 首次未启动任何 job（startup_failure），已触发 rerun。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -81,9 +82,9 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-81 已提交 `036fbe5`。推送并确认 CI 四门禁后，自动进入
-**V1.0-82：`POST /api/agents/{agent_id}/chat` 有界 JSON 决策与服务端工具执行闭环**。
-写操作在可信确认器缺失时必须 fail closed；身份始终经 `resolve_principal`，不得回退 legacy User.id。
+**当前权威恢复点**：V1.0-82 已完成实现、测试与真实 HTTP 负向验收；继续 security / architecture /
+secrets / diff 提交前审计。写操作在可信确认器缺失时必须 fail closed；身份始终经
+`resolve_principal`，不得回退 legacy User.id。通过后提交并进入前端 `/assistant` 增量。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 

@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -19,12 +21,23 @@ from fastapi.testclient import TestClient
 
 from agent_console import (
     AgentCatalogNotFoundError,
+    AgentChatDecisionError,
+    AgentChatRoundLimitError,
+    AgentChatToolRejectedError,
     PrincipalNotBoundError,
+    chat_with_agent,
     list_agent_tools,
 )
+from ai.agent.bid_tools import bid_tool_definitions
+from ai.agent.tools import AgentToolConfirmationRequiredError
+from ai.service import AIServiceUnavailableError
 from database import Base, get_db
 import main as app_main
+import enterprise
 from models import LegacyUserMembership, Tenant, TenantUser, User
+import rbac
+import task_package
+import tenant
 
 AGENT_ID = "bid-assistant"
 EXPECTED_TOOLS = {
@@ -57,6 +70,8 @@ def client(monkeypatch):
     c = TestClient(app_main.app)
     yield c, db
     app_main.app.dependency_overrides.pop(get_db, None)
+    app_main.app.dependency_overrides.pop(
+        app_main.agents.get_agent_decision_provider, None)
     db.close()
     tmp_engine.dispose()
 
@@ -190,3 +205,192 @@ def test_service_wrong_tenant_is_unbound(mem_db):
     """同用户在不同（无成员关系）租户下解析失败 → fail closed。"""
     with pytest.raises(PrincipalNotBoundError):
         list_agent_tools(mem_db, agent_id=AGENT_ID, tenant_id=9999, user_id=9202)
+
+
+# --------------------------------------------------------------------------- #
+# V1.0-82 — 有界对话闭环
+# --------------------------------------------------------------------------- #
+
+class _DecisionQueue:
+    def __init__(self, *items):
+        self.items = list(items)
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        item = self.items.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+class _FakeRuntime:
+    def __init__(self, *, reject_write=False):
+        self.registry = self
+        self.calls = []
+        self.reject_write = reject_write
+
+    def get(self, agent_id):
+        if agent_id != AGENT_ID:
+            from ai.agent.registry import AgentNotFoundError
+            raise AgentNotFoundError(agent_id)
+        return SimpleNamespace(agent_id=agent_id)
+
+    def list_tools(self, agent_id):
+        self.get(agent_id)
+        return list(bid_tool_definitions())
+
+    def execute_tool(self, context):
+        self.calls.append(context)
+        if self.reject_write:
+            raise AgentToolConfirmationRequiredError("confirmation required")
+        return {"ok": True, "echo": context.arguments}
+
+
+def _chat(mem_db, provider, **overrides):
+    values = {
+        "agent_id": AGENT_ID,
+        "tenant_id": 9201,
+        "user_id": 9202,
+        "message": "请查询项目",
+        "task_id": "task-1",
+        "decision_provider": provider,
+    }
+    values.update(overrides)
+    return chat_with_agent(mem_db, **values)
+
+
+def test_chat_direct_reply_is_recommendation_not_final(mem_db):
+    result = _chat(mem_db, _DecisionQueue({"reply": "建议先核对资格条款"}))
+    assert result["reply"] == "建议先核对资格条款"
+    assert result["tool_calls"] == []
+    assert result["principal_id"] == 9209
+    assert result["final"] is False
+
+
+def test_chat_executes_tool_with_server_identity_and_scope(mem_db, monkeypatch):
+    runtime = _FakeRuntime()
+    monkeypatch.setattr("agent_console.build_bid_agent_runtime", lambda _db: runtime)
+    provider = _DecisionQueue(
+        {"tool": "bid.project.lookup", "arguments": {"project_id": 7}},
+        {"reply": "项目已查询"},
+    )
+    result = _chat(mem_db, provider)
+    assert result["tool_call_count"] == 1
+    context = runtime.calls[0]
+    assert context.tenant_id == 9201
+    assert context.user_id == 9209
+    assert context.task_id == "task-1"
+    assert context.confirmation_ref is None
+    assert "不可信业务数据" in provider.calls[1]["user_prompt"]
+
+
+def test_chat_executes_real_read_tool_through_rbac_and_task_scope(mem_db):
+    rbac.ensure_system_rbac(mem_db)
+    organization = tenant.create_organization(mem_db, 9201, "agent-org", "部门")
+    role = rbac.create_role(mem_db, 9201, "agent-reader", "Agent Reader")
+    rbac.assign_permission_to_role(mem_db, role.id, "project.read")
+    tenant.add_membership(
+        mem_db, 9201, organization.id, 9209, role_code=role.code)
+    project = enterprise.create_biz_project(
+        mem_db, 9201, "真实范围项目", code="AGENT-REAL")
+    package = task_package.create_task_package(
+        mem_db, 9201, project_id=project.id, agent=AGENT_ID,
+        objective="对话查询", task_id="task-real-chat")
+    provider = _DecisionQueue(
+        {"tool": "bid.project.lookup", "arguments": {"project_id": project.id}},
+        {"reply": "已读取授权项目"},
+    )
+    result = _chat(mem_db, provider, task_id=package.task_id)
+    assert result["tool_calls"][0]["result"]["project"]["id"] == project.id
+    assert result["reply"] == "已读取授权项目"
+
+
+def test_chat_rejects_model_tool_outside_allowlist(mem_db):
+    provider = _DecisionQueue({"tool": "system.shell", "arguments": {}})
+    with pytest.raises(AgentChatDecisionError):
+        _chat(mem_db, provider)
+
+
+def test_chat_rejects_ambiguous_model_decision(mem_db):
+    provider = _DecisionQueue({"reply": "x", "tool": "bid.project.lookup"})
+    with pytest.raises(AgentChatDecisionError):
+        _chat(mem_db, provider)
+
+
+def test_chat_enforces_server_tool_round_limit(mem_db, monkeypatch):
+    runtime = _FakeRuntime()
+    monkeypatch.setattr("agent_console.build_bid_agent_runtime", lambda _db: runtime)
+    provider = _DecisionQueue(*[
+        {"tool": "bid.product.search", "arguments": {}} for _ in range(4)
+    ])
+    with pytest.raises(AgentChatRoundLimitError):
+        _chat(mem_db, provider)
+    assert len(runtime.calls) == 3
+
+
+def test_chat_write_tool_without_trusted_confirmation_fails_closed(mem_db, monkeypatch):
+    runtime = _FakeRuntime(reject_write=True)
+    monkeypatch.setattr("agent_console.build_bid_agent_runtime", lambda _db: runtime)
+    provider = _DecisionQueue({
+        "tool": "bid.task.create", "arguments": {"objective": "生成任务"},
+    })
+    with pytest.raises(AgentChatToolRejectedError):
+        _chat(mem_db, provider)
+
+
+def test_chat_http_uses_server_identity_and_ignores_client_identity(client):
+    c, db = client
+    tenant_user = _bind_admin(db)
+    provider = _DecisionQueue({"reply": "服务端身份已确认"})
+    app_main.app.dependency_overrides[
+        app_main.agents.get_agent_decision_provider] = lambda: provider
+    r = c.post(
+        f"/api/agents/{AGENT_ID}/chat",
+        headers=_auth(c),
+        json={
+            "message": "hello", "task_id": "task-http",
+            "tenant_id": 9999, "principal_id": 9999,
+            "confirmation_ref": "client-forged",
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["tenant_id"] == tenant_user.tenant_id
+    assert body["principal_id"] == tenant_user.id
+    assert body["final"] is False
+
+
+def test_chat_http_unbound_fails_before_ai_call(client):
+    c, _db = client
+    provider = _DecisionQueue({"reply": "must not run"})
+    app_main.app.dependency_overrides[
+        app_main.agents.get_agent_decision_provider] = lambda: provider
+    r = c.post(
+        f"/api/agents/{AGENT_ID}/chat",
+        headers=_auth(c), json={"message": "hello", "task_id": "task-http"},
+    )
+    assert r.status_code == 403
+    assert provider.calls == []
+
+
+def test_chat_http_rejects_invalid_body(client):
+    c, _db = client
+    r = c.post(
+        f"/api/agents/{AGENT_ID}/chat", headers=_auth(c), json=["bad"],
+    )
+    assert r.status_code == 400
+
+
+def test_chat_http_ai_unavailable_is_503(client):
+    c, db = client
+    _bind_admin(db)
+    provider = _DecisionQueue(AIServiceUnavailableError("offline"))
+    app_main.app.dependency_overrides[
+        app_main.agents.get_agent_decision_provider] = lambda: provider
+    r = c.post(
+        f"/api/agents/{AGENT_ID}/chat",
+        headers=_auth(c), json={"message": "hello", "task_id": "task-http"},
+    )
+    assert r.status_code == 503
+    assert "offline" not in r.text

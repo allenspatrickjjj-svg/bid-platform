@@ -15,6 +15,11 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-82：Phase 9.3 服务端对话闭环。新增
+> `POST /api/agents/{agent_id}/chat`：模型只产出严格 `{reply}` / `{tool,arguments}` 决策，
+> 服务端最多执行 3 次工具并回灌不可信结果；主体来自身份桥，工具仍经 allowlist、RBAC、Task Scope、
+> JSON Schema 与 Human Accept 门禁。客户端身份/租户/确认字段被忽略，输出始终 `final=false`。
+
 > 2026-09-13 V1.0-81：Phase 9.3 第一步 Agent 工具目录 HTTP 面完成。新增
 > `GET /api/agents/{agent_id}/tools`，会话身份与已校验租户经 `resolve_principal` 解析为
 > TenantUser 主体；未绑定 403、跨租户 404、未知 Agent 404。仅返回 Agent allowlist 与可信注册中心

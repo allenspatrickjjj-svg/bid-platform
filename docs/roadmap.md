@@ -173,7 +173,7 @@
 | --- | --- |
 | 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | ✅ 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务（V1.0-44） |
-| 9.3 | ◑ 进行中（**V1.0-81 第一步已交付**：`GET /api/agents/{agent_id}/tools` 只读工具目录，经身份桥解析主体、未绑定 403 fail-closed、未执行任何工具；**下一步 V1.0-82 对话闭环** `POST /api/agents/{agent_id}/chat`，见 `docs/V1.0-81-agent-tool-catalog.md`） |
+| 9.3 | ◑ 进行中（V1.0-81 工具目录已完成；**V1.0-82 服务端对话闭环已实现、验证中**：`POST /api/agents/{agent_id}/chat` 严格 JSON 决策 + 最多 3 次工具调用，身份/RBAC/Task Scope/写操作确认均服务端权威；下一增量为前端对话页，见 `docs/V1.0-82-agent-chat-loop.md`） |
 | 9.4 | ⏸ 人工确认机制（可在 9.3 后基于同一身份链落地） |
 
 ---
