@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { api } from '../api.js'
-import { Tag, useDashboard, useReload, FormModal, Modal, notify, confirmDelete, toneOf, StatGrid, LoadingBlock, EmptyRow } from '../components.jsx'
+import { api, type UnknownRecord } from '../api'
+import { Tag, useDashboard, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid, LoadingBlock, EmptyRow, type FormField } from '../components'
 
 const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
 
-const PROJECT_FIELDS = [
+const CATS = ['技术', '商务', '价格'] as const
+
+const PROJECT_FIELDS: FormField[] = [
   { key: 'name', label: '项目名称', required: true },
   { key: 'project_code', label: '项目编号', half: true },
   { key: 'tenderer', label: '招标单位', half: true },
@@ -21,14 +23,14 @@ const PROJECT_FIELDS = [
   { key: 'description', label: '建设内容概况', type: 'textarea', rows: 3 },
 ]
 
-const TASK_FIELDS = [
+const TASK_FIELDS: FormField[] = [
   { key: 'name', label: '任务名称', required: true },
   { key: 'assignee', label: '负责人', half: true },
   { key: 'deadline', label: '截止时间', half: true },
   { key: 'status', label: '状态', type: 'select', options: ['未开始', '进行中', '已完成'], default: '未开始' },
 ]
 
-const RESULT_FIELDS = [
+const RESULT_FIELDS: FormField[] = [
   { key: 'result', label: '投标结果', type: 'select', options: ['中标', '未中标', '流标', '待定'], half: true, default: '中标' },
   { key: 'rank', label: '名次', type: 'number', half: true, default: 1 },
   { key: 'bid_amount', label: '中标金额（万元）', type: 'number', half: true, default: 0 },
@@ -40,7 +42,90 @@ const RESULT_FIELDS = [
 
 const TASK_FLOW = ['未开始', '进行中', '已完成']
 
-function Stepper({ stage, onPick }) {
+interface ProjectRow extends UnknownRecord {
+  id: number
+  name?: string
+  tenderer?: string
+  agency?: string
+  budget?: string | number
+  project_code?: string
+  status?: string
+  owner?: string
+  days_left?: number
+  deadline?: string
+  stage: string
+  completion?: number
+  risk_level?: string
+  description?: string
+  scale?: string
+}
+
+interface ScoreRow {
+  category?: string
+  current_score: number
+  target_score: number
+  max_score: number
+}
+
+interface ProductRow {
+  id: number
+  name?: string
+  sourcing_status: string
+  compared_count?: number
+}
+
+interface TaskRow extends UnknownRecord {
+  id: number
+  name: string
+  assignee?: string
+  deadline?: string
+  status: string
+}
+
+interface SchemeRow {
+  id: number
+  name?: string
+  progress?: number
+}
+
+interface InquiryRow {
+  id: number
+  status?: string
+  question?: string
+  source?: string
+}
+
+interface CostRow {
+  estimated_cost: number
+  gross_margin: number
+}
+
+interface ResultRow extends UnknownRecord {
+  result?: string
+  rank?: number
+  bid_amount?: number
+  score?: number
+  purchase_unit?: string
+  reason?: string
+}
+
+interface DashboardData {
+  project: ProjectRow
+  scores: ScoreRow[]
+  products: ProductRow[]
+  tasks: TaskRow[]
+  schemes: SchemeRow[]
+  inquiries: InquiryRow[]
+  cost?: CostRow | null
+  result?: ResultRow | null
+}
+
+interface StepperProps {
+  stage: string
+  onPick?: (s: string) => void
+}
+
+function Stepper({ stage, onPick }: StepperProps) {
   const curIdx = Math.max(0, STAGES.indexOf(stage))
   return (
     <div className="steps">
@@ -62,44 +147,61 @@ export default function ProjectDashboard() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [rk, bump] = useReload()
-  const d = useDashboard(id, rk)
-  const [editing, setEditing] = useState(null)
-  const [taskEditing, setTaskEditing] = useState(null)
+  const dash = useDashboard(id, rk)
+  const [editing, setEditing] = useState<ProjectRow | null>(null)
+  const [taskEditing, setTaskEditing] = useState<TaskRow | 'new' | null>(null)
   const [resultOpen, setResultOpen] = useState(false)
 
-  if (!d) return <LoadingBlock />
+  if (!dash) return <LoadingBlock />
+  const d = dash as unknown as DashboardData
   const p = d.project
 
   const totalScore = d.scores.reduce((a, s) => a + s.current_score, 0)
-  const byCat = { 技术: d.scores.filter((s) => s.category === '技术'), 商务: d.scores.filter((s) => s.category === '商务'), 价格: d.scores.filter((s) => s.category === '价格') }
-  const catTarget = { 技术: byCat.技术.reduce((a, s) => a + s.target_score, 0), 商务: byCat.商务.reduce((a, s) => a + s.target_score, 0), 价格: byCat.价格.reduce((a, s) => a + s.target_score, 0) }
-  const catCur = { 技术: byCat.技术.reduce((a, s) => a + s.current_score, 0), 商务: byCat.商务.reduce((a, s) => a + s.current_score, 0), 价格: byCat.价格.reduce((a, s) => a + s.current_score, 0) }
-  const catMax = { 技术: byCat.技术.reduce((a, s) => a + s.max_score, 0), 商务: byCat.商务.reduce((a, s) => a + s.max_score, 0), 价格: byCat.价格.reduce((a, s) => a + s.max_score, 0) }
+  const byCat = {
+    技术: d.scores.filter((s) => s.category === '技术'),
+    商务: d.scores.filter((s) => s.category === '商务'),
+    价格: d.scores.filter((s) => s.category === '价格'),
+  }
+  const catTarget = {
+    技术: byCat.技术.reduce((a, s) => a + s.target_score, 0),
+    商务: byCat.商务.reduce((a, s) => a + s.target_score, 0),
+    价格: byCat.价格.reduce((a, s) => a + s.target_score, 0),
+  }
+  const catCur = {
+    技术: byCat.技术.reduce((a, s) => a + s.current_score, 0),
+    商务: byCat.商务.reduce((a, s) => a + s.current_score, 0),
+    价格: byCat.价格.reduce((a, s) => a + s.current_score, 0),
+  }
+  const catMax = {
+    技术: byCat.技术.reduce((a, s) => a + s.max_score, 0),
+    商务: byCat.商务.reduce((a, s) => a + s.max_score, 0),
+    价格: byCat.价格.reduce((a, s) => a + s.max_score, 0),
+  }
 
-  const sourcingTag = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
+  const sourcingTag: Record<string, string> = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
   const selected = d.products.filter((pr) => pr.sourcing_status === '已选型').length
   const doneTasks = d.tasks.filter((t) => t.status === '已完成').length
 
-  const saveProject = async (form) => {
+  const saveProject = async (form: UnknownRecord) => {
     await api.update('project', p.id, form)
     notify('项目信息已保存')
     setEditing(null)
     bump()
   }
 
-  const gotoStage = async (stage) => {
+  const gotoStage = async (stage: string) => {
     if (stage === p.stage) return
     await api.update('project', p.id, { stage })
     notify(`项目阶段已推进到「${stage}」`)
     bump()
   }
 
-  const saveTask = async (form) => {
-    const payload = { ...form, project_id: Number(id) }
+  const saveTask = async (form: UnknownRecord) => {
+    const payload: UnknownRecord = { ...form, project_id: Number(id) }
     if (taskEditing === 'new') {
       await api.create('task', payload)
       notify('任务已新增，项目完成度已重算')
-    } else {
+    } else if (taskEditing) {
       await api.update('task', taskEditing.id, payload)
       notify('任务已更新')
     }
@@ -107,21 +209,21 @@ export default function ProjectDashboard() {
     bump()
   }
 
-  const cycleTask = async (t) => {
+  const cycleTask = async (t: TaskRow) => {
     const next = TASK_FLOW[(TASK_FLOW.indexOf(t.status) + 1) % TASK_FLOW.length]
     await api.update('task', t.id, { status: next })
     notify(`「${t.name}」→ ${next}`)
     bump()
   }
 
-  const delTask = async (t) => {
+  const delTask = async (t: TaskRow) => {
     if (!confirmDelete(t.name)) return
     await api.remove('task', t.id)
     notify('任务已删除')
     bump()
   }
 
-  const saveResult = async (form) => {
+  const saveResult = async (form: UnknownRecord) => {
     await api.saveResult(p.id, form)
     notify('开标结果已录入，项目状态同步更新')
     setResultOpen(false)
@@ -172,7 +274,7 @@ export default function ProjectDashboard() {
         <div className="panel">
           <div className="panel-h"><span className="t">评审得分作战地图</span><span className="more" onClick={() => navigate('/scores')}>评分详情 →</span></div>
           <div className="panel-b">
-            {['技术', '商务', '价格'].map((c) => (
+            {CATS.map((c) => (
               <div className="score-row" key={c}>
                 <div className="s-name">{c}部分</div>
                 <div className="s-bar"><div className="bar"><i style={{ width: `${Math.min(100, (catCur[c] / catMax[c]) * 100)}%` }} /></div></div>
