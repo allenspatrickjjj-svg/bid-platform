@@ -14,15 +14,15 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `036fbe5`（V1.0-81 Agent 工具目录 HTTP 面）
-- Working tree: clean（V1.0-81 已提交；等待 push / CI 后进入 V1.0-82）
+- Baseline HEAD: `028dba0`（V1.0-82 Agent 服务端有界对话闭环）
+- Working tree: clean（V1.0-82 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: V1.0-82 — Phase 9.3 第二步：对话式投标助手服务端闭环（IN_PROGRESS）
-- Current checkpoint: 严格 JSON 决策、有界 3 次工具循环、服务端身份与安全门禁已实现；专项 20、
-  full / strict 1000、compile、前端 typecheck + 71 tests、真实 uvicorn HTTP 安全 503 均通过。
-  V1.0-81 已推送；GitHub CI 首次未启动任何 job（startup_failure），已触发 rerun。
+- Task: V1.0-83 — Phase 9.3 第三步：前端 `/assistant` 对话页（待开始）
+- Current checkpoint: V1.0-82 已提交 `028dba0`；专项 20 / full 1000 / strict 1000 / compile /
+  frontend typecheck + 71 tests / 真实 uvicorn HTTP 503 语义全部通过。V1.0-81 已推送；GitHub CI
+  三次均未启动任何 job（startup_failure），docker-build 仍 queued，属于远程 runner 阻塞。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -82,9 +82,9 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-82 已完成实现、测试与真实 HTTP 负向验收；继续 security / architecture /
-secrets / diff 提交前审计。写操作在可信确认器缺失时必须 fail closed；身份始终经
-`resolve_principal`，不得回退 legacy User.id。通过后提交并进入前端 `/assistant` 增量。
+**当前权威恢复点**：V1.0-82 已提交 `028dba0`。提交本 checkpoint 后推送；远程 CI runner
+`startup_failure` 不阻塞本地独立工作。下一项 V1.0-83 前端 `/assistant`：消费 tools/chat 契约，
+不得允许客户端身份或 confirmation 输入；清晰展示 Recommendation（非 Final）与工具调用审计。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -133,6 +133,10 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-82（COMPLETED，commit `028dba0`）**：新增 `POST /api/agents/{agent_id}/chat`；
+  模型决策严格二选一、最多 3 次工具调用，服务端主体与工具安全链不可绕过，客户端身份/确认字段无效，
+  返回始终 `final=false`。专项 20、full/strict 1000、compile、前端 71 与真实 HTTP 503 通过；
+  本机模型未配置，真实模型调用标记 `REAL INTEGRATION BLOCKED`，未用 fake 冒充。
 - **V1.0-81（COMPLETED，commit `036fbe5`）**：新增 `agent_console.list_agent_tools` 与
   `GET /api/agents/{agent_id}/tools`。服务端会话 User + 已授权 tenant 经身份桥解析 TenantUser；
   未绑定 403、跨租户 404、未知 Agent 404；只返回 4 个声明工具的安全元数据，不执行工具、不写库。
