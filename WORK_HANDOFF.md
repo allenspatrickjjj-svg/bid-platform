@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `6722667`（V1.0-76 Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 两页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: clean（V1.0-76 已推送 origin/master，CI 四道门禁全绿）
+- Baseline HEAD: `fdd6ee5`（V1.0-77 Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 两页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: clean（V1.0-77 已推送 origin/master，CI 四道门禁全绿）
 
 ## Current Work
 
@@ -79,15 +79,14 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 两页迁移 TSX）已收口**：
-commit `6722667` 已推送 origin/master，CI 四道门禁全绿（run `34736939781` 三 job + docker-build `34736939804`）；
+**V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 两页迁移 TSX）已收口**：
+commit `fdd6ee5` 已推送 origin/master，CI 四道门禁全绿（run `34737661435` 三 job + docker-build `34737661479`）；
 本地 `tsc --noEmit` exit 0（本批一次通过）。
 
 主线按小批次继续（CI 全绿后自动推进，不等待人工确认）：
 
-1. **下一批（V1.0-77，进行中）**：`ProjectDashboard`(318) + `Observability`(355)。
-2. **后续批次**：V1.0-78 PlatformConsole + WorkflowDesigner
-   → 检查残留 `.jsx` + 收紧 TS 配置 → Phase 13.1 收官。
+1. **下一批（V1.0-78，进行中）**：`PlatformConsole`(408) + `WorkflowDesigner`(534) —— 最后两页（最大）。
+2. **收尾**：检查残留 `.jsx`（应清零）→ 收紧 TS 配置 → Phase 13.1 收官。
 3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 4. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -97,6 +96,17 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard/Observability 迁移 TSX，已提交 `fdd6ee5` + 推送，CI 四道门禁全绿）**：
+  `ProjectDashboard.jsx`(318) → `.tsx`、`Observability.jsx`(355) → `.tsx`，`App.jsx` 两处导入去扩展名；
+  git 识别 2 rename（Observability 76% / ProjectDashboard 81%）。视觉/HTTP/认证行为零改动。
+  类型化要点：ProjectDashboard——`useDashboard` 返回 `UnknownRecord` → 整页收窄为 `DashboardData`、
+  `CATS as const` 使中文键对象 `catCur/catTarget/catMax` 以联合键索引、`ProjectRow/TaskRow/ResultRow extends UnknownRecord`
+  （作 `FormModal initial` 需隐式索引签名）、**移除未使用的 `Modal` 导入**、`taskEditing` 联合态 `else if` 收窄；
+  Observability——`MetricsChart` 形参类型化（`MetricBucket` 带索引签名以支持 `d[metric]`）、
+  局部视图模型 `TraceRow/TraceSummary/AuditRow/AlertsView/MetricsData`（后端 `AiAlerts` 的 `sample` 字段不在契约内，故页面自定义）、
+  `WINDOWS[windowIdx]`/`SERIES_METRICS` 复用 store 导出、分桶组映射用联合键数组断言、
+  `activeFilter`（`Record<string,string>`）→ `QueryParams`、trace 详情字段数组断言 `[string, unknown][]`。
+  本批 `tsc --noEmit` **一次通过**。
 - **V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 迁移 TSX，已提交 `6722667` + 推送，CI 四道门禁全绿）**：
   `SolutionWorkspace.jsx`(188) → `.tsx`、`BidDocAnalysis.jsx`(296) → `.tsx`，`App.jsx` 两处导入去扩展名；
   git 识别 2 rename（BidDocAnalysis 85% / SolutionWorkspace 68%）。视觉/HTTP/认证行为零改动。
@@ -331,6 +341,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-77，commit `fdd6ee5`，推送 `e06de3d..fdd6ee5`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34737661435`）；
+  `docker-build` success（run `34737661479`）。本地 `tsc --noEmit` exit 0（本批一次通过）。
 - **CI 四道门禁全绿（V1.0-76，commit `6722667`，推送 `c1fba01..6722667`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34736939781`）；
   `docker-build` success（run `34736939804`）。本地 `tsc --noEmit` exit 0（本批一次通过）。
@@ -451,6 +464,8 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — V1.0-77（Phase 13.1 Batch C 第十小组：ProjectDashboard.jsx(318)/Observability.jsx(355) 迁移 TSX）已推送 `e06de3d..fdd6ee5`，**CI 四道门禁全绿**（CI run `34737661435` 三 job + docker-build run `34737661479`）。本地 `tsc --noEmit` exit 0（本批一次通过）。至此已迁移 **29 页**，剩余 **2 页**（PlatformConsole/WorkflowDesigner，为最大两页）；**CI 全绿后自动进入 V1.0-78，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace.jsx(188)/BidDocAnalysis.jsx(296) 迁移 TSX）已推送 `c1fba01..6722667`，**CI 四道门禁全绿**（CI run `34736939781` 三 job + docker-build run `34736939804`）。本地 `tsc --noEmit` exit 0（本批一次通过）。至此已迁移 **27 页**，剩余 **4 页**（ProjectDashboard/Observability/PlatformConsole/WorkflowDesigner）；**CI 全绿后自动进入 V1.0-77，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
