@@ -83,13 +83,38 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 `frontend/src/pages` **31 个页面全部 .tsx，0 个 .jsx**；tsconfig 已收紧（V1.0-80 启用 `noUncheckedIndexedAccess`）。
 V1.0-74~80 全部已推送 origin/master，每批 CI 四道门禁全绿。
 
-**下一阶段（待按 roadmap 决定，CI 全绿后自动推进，不等待人工确认）**：
+**下一阶段（roadmap 已校准）：Phase 9.3 — 对话式投标助手（V1.0-81 起步）。**
 
-1. **内联样式收敛**：`frontend/src` 内联 style 约 380 处，可继续按页抽离为设计令牌/class。
-2. **非页面 JS 收口（可选）**：`src` 根的 `App.jsx`/`main.jsx`/`components.jsx`/`GlobalSearch.jsx`/
-   `CitationText.jsx`/`KnowledgeSourcePicker.jsx` 仍为 JS（有 `.d.ts` 契约者不受影响）；
-   若要彻底 TS 化可单独成 TASK，注意 `checkJs` 开启会连带检查这些文件。
-3. 回归基线：后端 968 passed；前端 typecheck（含 noUncheckedIndexedAccess）exit 0 + vitest 71。
+阻塞已解除（身份桥 V1.0-50~54）。以下为**已侦察确认**的关键事实，下一执行器可直接开工：
+
+- **Agent 框架已备**：`backend/ai/agent/`（`AgentRuntime.execute`/`execute_tool`/`list_tools`、
+  `AgentRegistry`、`AgentToolRegistry`、`AgentToolExecutionContext`）；`backend/ai/agent/bid_tools.py`
+  提供 `build_bid_agent_runtime(db, confirmation_verifier=...)` + 4 个投标工具
+  （`bid.project.lookup` / `bid.product.search` / `bid.cost.calculate` / `bid.task.create`）。
+- **身份桥唯一入口**：`backend/identity_bridge.py: resolve_principal(db, user_id, tenant_id) -> TenantUser|None`（全 fail closed）。
+  **禁止**按 id/名称猜测或静默建成员关系；`permissions_of_user` 按 **TenantUser 主键**查权限，传 legacy `User.id` 会数字碰撞越权。
+- **桥接样板**：`backend/agent_tool_bridge.py`（`AgentToolBridge.invoke` 已示范
+  「principal_id → `AgentToolExecutionContext(user_id=principal_id)` → `runtime.execute_tool`」，本模块允许 import 数据层与 agent 实现）。
+- **⚠️ AI 层不支持原生工具调用**：`ai/entities.AIRequest` 无 `tools`/`tool_choice`；`routers/ai.py` 现仅
+  knowledge-sources / config / test / documents / rewrite / strategy。→ 编排须走**JSON 结构化决策**（沿用
+  `chat_json` 口径：让模型输出 `{tool,arguments}` 或 `{reply}`），由服务端执行工具后回灌，有界轮次。
+
+**V1.0-81 建议范围**（先做 A，再做 B）：
+
+- **A（低风险，建议先做）**：**Agent 工具目录 HTTP 面** `GET /api/agents/{agent_id}/tools`（PROTECTED、租户隔离）——
+  先 `resolve_principal` 解析主体，**未绑定 → 403（fail closed）**；再返回该 agent 对该 tenant 的可用工具元数据
+  （name / description / risk / 入参 schema）。**不调用 LLM**，可纯后端 pytest 覆盖。
+- **B（对话闭环）**：`POST /api/agents/{agent_id}/chat` —— system（含工具目录）+ 用户消息 → 模型输出 JSON 决策 →
+  服务端经 `AgentRuntime` 以 principal 执行工具（有界轮次）→ 返回 `{reply, tool_calls[]}`；写操作无确认器时 fail closed。
+- 前端 `/assistant` 对话页（可选，随后续增量）。
+
+**验证**：新增 pytest（A 面建议 ≥8 项：未登录 401 / 未绑定 403 / 跨租户 / 工具元数据正确 / 有界轮次 / 写操作 fail closed）；
+本地跑**新增测试文件**；CI 四道门禁全绿；前端改动须 `tsc --noEmit` exit 0。
+**纪律**：沿用反脆弱 Git 流程（写完即 `git add`、`node fs.unlinkSync` 删源文件、`git show :file` 校验 staged blob）；
+禁假成功（须真实启动 + 真实请求）；每批 code commit + docs checkpoint。
+
+**前端可选项（非阻塞）**：内联样式收敛（约 380 处）；`src` 根非页面 JS 收口（可选）。
+**回归基线**：后端 968 passed；前端 typecheck（含 `noUncheckedIndexedAccess`）exit 0 + vitest 71。
 3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 4. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
@@ -492,6 +517,14 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **Phase 13.1 收官后校准权威指针 + 交接 Phase 9.3**。校准 `docs/roadmap.md`
+（Phase 13 全完成、Phase 11 全完成、下一项 Phase 9.3 阻塞已解除）与 `PROJECT_CONTEXT.md`
+（版本日志补 V1.0-80、修正「前端为 JavaScript」的过时描述）。**下一 TASK = Phase 9.3 对话式投标助手
+（V1.0-81 起步）**，已把已侦察事实（Agent 框架位置 / 身份桥唯一入口 / AI 层不支持原生工具调用 → 走 JSON
+结构化决策）与建议范围（A：工具目录 HTTP 面 fail-closed；B：对话闭环）写入上方 Next Exact Step。
+**本会话主动交棒**：上下文预算已高度消耗，为避免交付未验证的半成品（违反「禁假成功」纪律），
+Phase 9.3 交由下一执行器以全新上下文执行。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **Phase 13.1 前端 TypeScript 渐进迁移全部完成**。V1.0-78（PlatformConsole `0f9ec33`）、
 V1.0-79（WorkflowDesigner `c650977`，最后一页）、V1.0-80（tsconfig 收紧 `3665cc3`）均已推送且 CI 四道门禁全绿。

@@ -15,6 +15,8 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-80：**Phase 13.1 前端 TypeScript 渐进迁移完成**——`frontend/src/pages` **31 个页面全部 `.tsx` / 0 个 `.jsx`**（V1.0-68~79 分 12 小组迁移），tsconfig 收紧 `noUncheckedIndexedAccess`（实测仅 4 处索引越界，零行为改动修复）。本地 `tsc --noEmit` exit 0 + vitest 71；每批 CI 四道门禁全绿。同日校准 `docs/roadmap.md` 指针。
+
 > 2026-09-12 V1.0-67：Phase 13.1 首个页面 TSX 小组。`LoginPage.jsx` / `ForceChangePassword.jsx` 分别迁移为 `.tsx`，接入 `AuthUser` API 契约，补齐 props、表单事件和 `unknown` 异常收窄；`App.jsx` 改用无扩展名导入。Vitest include 扩展到 TS/TSX，新增两项 SSR 契约测试，认证/会话过期/强制改密运行时语义及 UI 不变。typecheck、68 tests、77-module build 通过。
 
 > 2026-09-12 V1.0-66：Phase 13.1 公共组件 contract typing（commit `3866101`）。保留 406 行 `components.jsx` 运行时，新增 `components.d.ts`，以 React 18 类型为 24/24 个公共导出建立 props、hook tuple、表单与回调契约；引入匹配 React 18 的 `@types/react` / `@types/react-dom`。设计系统扫描扩展到 TS/TSX，并新增运行时导出与声明导出一一对应守卫。typecheck 通过，前端 66 tests、77-module build 与 GitHub Actions 四道门禁全绿；无 UI/HTTP/后端行为变化。
@@ -55,7 +57,7 @@
 > **本文档是本仓库的唯一权威项目上下文文档（Single Source of Truth）。**
 > 任何 Agent / 开发者 / 审计者开始工作前，必须先阅读本文档。
 > 详细设计见 `docs/`，本文档负责回答「这个项目是什么、现在在哪、往哪去、什么不能做」。
-> 最后更新：2026-09-11（V1.0-51，Phase 10.4-D 第一步：`identity_bridge.py` 服务端身份解析器，纯只读 + 全量 fail closed + 解析≠授权；全量 839 passed、strict 0。此前 V1.0-50 Phase 10.4-C 身份桥 schema 基础：裁决已批准 = User 登录身份 / TenantUser RBAC 身份 / `LegacyUserMembership.tenant_user_id` 可空桥 + 同租户复合外键，迁移 `104c001` 非破坏性，全量 821 passed；同日 V1.0-49 结构化日志 + TraceID（Phase 11.1，818 passed）、V1.0-48 投标流程模板、V1.0-47 可视化编排、V1.0-46 双执行器协议）
+> 最后更新：2026-09-13（V1.0-80：Phase 13.1 前端 TypeScript 渐进迁移完成，31 页全 `.tsx` / 0 `.jsx`、tsconfig 收紧 `noUncheckedIndexedAccess`；后端 968 passed、前端 typecheck exit 0 + vitest 71、CI 四道门禁全绿。此前条目：V1.0-51，Phase 10.4-D 第一步：`identity_bridge.py` 服务端身份解析器，纯只读 + 全量 fail closed + 解析≠授权；全量 839 passed、strict 0。此前 V1.0-50 Phase 10.4-C 身份桥 schema 基础：裁决已批准 = User 登录身份 / TenantUser RBAC 身份 / `LegacyUserMembership.tenant_user_id` 可空桥 + 同租户复合外键，迁移 `104c001` 非破坏性，全量 821 passed；同日 V1.0-49 结构化日志 + TraceID（Phase 11.1，818 passed）、V1.0-48 投标流程模板、V1.0-47 可视化编排、V1.0-46 双执行器协议）
 >
 > （V1.0-35 历史条目：首登强制改密：users.must_change_password + Alembic 增量迁移 + 业务路由 403 门禁 + /change-password 自助改密 + 全屏强制改密界面；598 回归全过 + 真实服务器 15 步 HTTP 链路 + 真实 Chrome 点击 E2E 全过）
 
@@ -279,7 +281,7 @@ WorkBuddy / Executor
 | --- | --- |
 | 数据库 | **SQLite**（`backend/bid_platform.db`，文件级，已 gitignore） |
 | 后端 | FastAPI + SQLAlchemy，**单端口 18080**（同时托管前端构建产物 + SPA 回退；18080 因 8123 被系统占用） |
-| 前端 | Vite + React 18 + React Router 6（JavaScript，非 TypeScript），构建产物 `frontend/dist/` |
+| 前端 | Vite + React 18 + React Router 6（**页面已全量 TypeScript 化**：`src/pages` 31 个 `.tsx` / 0 `.jsx`；`src` 根保留 App/main/components/CitationText/GlobalSearch/KnowledgeSourcePicker 的 JS + `.d.ts` 契约；tsconfig `strict` + `noUncheckedIndexedAccess`），构建产物 `frontend/dist/` |
 | Python 环境 | venv 位于 `~/.workbuddy/binaries/python/envs/default`（Windows 结构，用 `Scripts/` 目录） |
 | Node 环境 | `~/.workbuddy/binaries/node/versions/22.22.2-2` |
 
