@@ -14,14 +14,14 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `72a7a01`（Phase 13.1 收官后的权威指针校准与 Phase 9.3 交接）
-- Working tree: dirty（V1.0-81 正在 VERIFYING；仅任务源码、测试、文档及两份待清理 pytest 日志）
+- Baseline HEAD: `036fbe5`（V1.0-81 Agent 工具目录 HTTP 面）
+- Working tree: clean（V1.0-81 已提交；等待 push / CI 后进入 V1.0-82）
 
 ## Current Work
 
-- Task: V1.0-81 — Phase 9.3 第一步：Agent 工具目录 HTTP 面（Codex 接管验证）
-- Current checkpoint: 实现与测试已完成；focused 9 / full 989 / strict 989 / compile / frontend
-  typecheck + 71 tests / 真实 uvicorn HTTP（200 + 401）均通过，正在做提交前审计。
+- Task: V1.0-82 — Phase 9.3 第二步：对话式投标助手服务端闭环（待开始）
+- Current checkpoint: V1.0-81 已提交 `036fbe5`；focused 9 / full 989 / strict 989 / compile /
+  frontend typecheck + 71 tests / 真实 uvicorn HTTP（200 + 401）全部通过。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -81,8 +81,7 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 ## Next Exact Step
 
-**当前权威恢复点（V1.0-81）**：完成提交前 security / architecture / secrets / diff 审计，提交
-`feat(agent): expose tenant-scoped agent tool catalog`；推送并确认 CI 四门禁后，自动进入
+**当前权威恢复点**：V1.0-81 已提交 `036fbe5`。推送并确认 CI 四门禁后，自动进入
 **V1.0-82：`POST /api/agents/{agent_id}/chat` 有界 JSON 决策与服务端工具执行闭环**。
 写操作在可信确认器缺失时必须 fail closed；身份始终经 `resolve_principal`，不得回退 legacy User.id。
 
@@ -133,7 +132,7 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
-- **V1.0-81（VERIFYING）**：新增 `agent_console.list_agent_tools` 与
+- **V1.0-81（COMPLETED，commit `036fbe5`）**：新增 `agent_console.list_agent_tools` 与
   `GET /api/agents/{agent_id}/tools`。服务端会话 User + 已授权 tenant 经身份桥解析 TenantUser；
   未绑定 403、跨租户 404、未知 Agent 404；只返回 4 个声明工具的安全元数据，不执行工具、不写库。
   新增 9 项隔离测试；全量/strict 均 989 passed；真实 uvicorn HTTP 健康、登录、目录 200、未登录 401。
