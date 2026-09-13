@@ -2,7 +2,8 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 13.1 TypeScript 渐进迁移；V1.0-67 认证入口页面 TSX 小组验证中**
+> 当前位置：**Phase 13 前端平台化基本完成**（13.1 TypeScript 迁移 ✅ V1.0-64~80、13.2/13.3/13.4/13.5 ✅）；
+> 下一阶段：**Phase 9.3 对话式投标助手**（legacy User → TenantUser 身份桥阻塞已于 V1.0-50~54 解除）
 
 ---
 
@@ -21,9 +22,9 @@
 | Phase 8 | RAG | ✅ 完成（8.1~8.4：legacy 索引、VectorStore、授权增强、服务端引用溯源） | 中 |
 | Phase 9 | AI Agent | ◑ 部分（9.1 Tool Registry、9.2 投标工具已完成；下一项 9.3 对话助手） | 中 |
 | Phase 10 | Workflow | ✅ 完成（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48、10.4 Agent 联动 V1.0-50~54） | — |
-| Phase 11 | Observability | ◑ 部分（trace/audit + `/api/ops` 已建；无结构化日志与指标） | 低 |
+| Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
 | Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
-| Phase 13 | 前端平台化 | ◑ 部分（13.2/13.4/13.5 已完成；13.1 渐进迁移中；13.3 写入能力待收口） | 中 |
+| Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
@@ -172,8 +173,8 @@
 | --- | --- |
 | 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | ✅ 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务（V1.0-44） |
-| 9.3 | ⚠️ ARCHITECTURE BLOCKER：对话式投标助手需先裁决 legacy User → TenantUser 身份桥 |
-| 9.4 | ⏸ 人工确认机制（依赖 9.3 同一可信身份桥） |
+| 9.3 | ▶ 对话式投标助手（**阻塞已解除**：身份桥 V1.0-50~54 已落地；以 `resolve_principal` 解析出的 TenantUser 主体调用 Agent 工具，**禁止**按 id/名称猜测或静默建成员关系）—— 下一项 |
+| 9.4 | ⏸ 人工确认机制（可在 9.3 后基于同一身份链落地） |
 
 ---
 
@@ -195,7 +196,7 @@
 | 11.1 | ✅ 结构化日志（JSON）+ TraceID 全链路（V1.0-49） |
 | 11.2 | ✅ 指标采集（V1.0-55 后端 `GET /api/tenants/{id}/ai/metrics`：时间窗口 + 分桶序列 + p50/p95 + 错误率 + provider/model/agent 分解；V1.0-56 前端 `/observability` 时间序列面板） |
 | 11.3 | ✅ 健康检查与告警（V1.0-57 `GET /api/tenants/{id}/ai/alerts`：错误率 / P95 延迟 / 成本三规则 + warning·critical 分级 + 小样本抑制；前端 `/observability` 告警面板。`/api/ops/status` 为既有进程级健康检查） |
-| 11.4 | 测试体系补齐：pytest（后端）+ vitest（前端） |
+| 11.4 | ✅ 测试体系（pytest 968 后端 + vitest 71 前端 + CI 四道门禁 test / test-postgres / frontend-test / docker-build；浏览器 E2E 按需补充） |
 
 ---
 
@@ -215,9 +216,9 @@
 
 | 任务 | 内容 |
 | --- | --- |
-| 13.1 | ⏳ TypeScript 渐进迁移（V1.0-64：theme + 三个 store；V1.0-65：API；V1.0-66：公共组件契约；V1.0-67：登录/强制改密 TSX） |
+| 13.1 | ✅ TypeScript 渐进迁移完成（V1.0-64~80：theme+store、API 契约 `api.d.ts`、组件契约 `components.d.ts`、**全部 31 个页面 `.tsx` / 0 个 `.jsx`**、tsconfig 收紧 `noUncheckedIndexedAccess`） |
 | 13.2 | ✅ 状态管理（zustand，V1.0-61） |
-| 13.3 | AI 平台管理界面：Provider / Router / Gateway 配置台（V1.0-58 已交付**只读**配置台 `/platform`：Provider / Model / Routing 装配现状 + 密钥引用状态；配置写入与 Gateway 拓扑图待做） |
+| 13.3 | ✅ AI 平台管理界面（V1.0-58 只读配置台 `/platform`：Provider / Model / Routing 装配现状 + 密钥引用状态；**V1.0-69 配置写入收口**：merge-by-id 写回 + 密钥红线递归扫描 + 原子写 + 热重载 + Gateway 拓扑 SVG） |
 | 13.4 | ✅ 组件库与设计系统统一（V1.0-62/63） |
 | 13.5 | ✅ 前端单测体系（Vitest + CI，V1.0-60；浏览器 E2E 按重要功能持续补充） |
 
@@ -254,12 +255,18 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4
 
 ## 下一步推荐
 
-### Phase 10.1 — Workflow Engine（Phase 9.3/9.4 身份桥阻塞期间的独立项）
+### Phase 9.3 — 对话式投标助手（身份桥阻塞已解除，下一项）
 
-Phase 9.2 已由 V1.0-44 完成。Phase 9.3 需要把当前 legacy User 会话安全映射到
-TenantUser/RBAC 主体；仓库没有可靠映射，禁止按 id/名称猜测或静默创建成员关系，详见
-[Phase 9.3 blocker](phase-9.3-identity-blocker.md)。9.3 与依赖同一可信确认身份的 9.4
-暂停；按自主执行契约继续独立的 10.1 Workflow Engine 基础设施。
+Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 曾因
+「legacy User 会话无法安全映射到 TenantUser/RBAC 主体」阻塞（见
+[phase-9.3-identity-blocker.md](phase-9.3-identity-blocker.md)）；该阻塞已由身份桥
+（V1.0-50~54：schema → `resolve_principal` 解析器 + 绑定签发审计 → 注入 Workflow →
+节点调用 Agent 工具）解除。
+
+9.3 可以「`resolve_principal` 解析出的 TenantUser 主体」调用 Agent 工具；**仍然禁止**
+按 id/名称猜测、等同或静默创建成员关系（见 roadmap Frozen Boundaries）。Phase 9.4
+人工确认机制可在 9.3 之后基于同一身份链落地。Phase 13 前端平台化已基本完成
+（13.1~13.5 全部 ✅）。
 
 ---
 
