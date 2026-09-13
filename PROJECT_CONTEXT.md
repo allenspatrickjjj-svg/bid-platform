@@ -15,6 +15,16 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-14 V1.0-90：**Phase 12.5a Strategy Versioning / Human Approval**。新增
+> `tender_strategy_versions`（迁移 125001，append-only 快照 + `UNIQUE(strategy_id, version_no)`；
+> 业务表数 **57 → 58**，pg_smoke 与迁移守卫基线已同步）。状态机
+> `draft → submitted → approved / rejected`（rejected 可修订重提，approved 终态），
+> 非法流转拒绝。**红线：AI Recommendation ≠ Approved Strategy**——批准必须携带人工
+> 操作者 `created_by`（缺失 400），approved 快照只能由显式人工批准产生；
+> `latest_approved_version` 未批准返回 None（下游 fail closed）。REST 新增
+> submit/approve/reject/versions/approved-version；前端加状态列 + 审批按钮 + 版本时间线。
+> 测试 +13；后端全量 **1071 passed**；真实 uvicorn 冒烟 SMOKE_OK。
+>
 > 2026-09-13 V1.0-89：**Phase 12.4 Capability Matching（企业能力 → 策略）**。新增
 > `enterprise_capabilities` 表（迁移 124001，业务表数 **56 → 57**，pg_smoke 与迁移守卫
 > 基线已同步）+ `backend/capability.py` / `routers/capability.py`。

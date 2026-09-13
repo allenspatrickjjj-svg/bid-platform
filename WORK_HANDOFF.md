@@ -14,22 +14,23 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `01e85d6`（V1.0-89 Phase 12.4 Capability Matching，已推送，CI 监控中）
-- Working tree: clean（V1.0-89 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `b8e77fa`（V1.0-90 Phase 12.5a Strategy Versioning / Human Approval，已推送，CI 监控中）
+- Working tree: clean（V1.0-90 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: **V1.0-89 — Phase 12.4 Capability Matching（COMPLETED，commit `01e85d6`，CI 监控中）**
-- 新表 `enterprise_capabilities`（迁移 `124001`，inspect 幂等 + 对称降级 + 两索引）；
-  **业务表数 56 → 57**（pg_smoke + 迁移守卫基线已同步，避免历史「漏改致 test-postgres 失败」）。
-- 新增 `backend/capability.py`（能力登记 + 能力→策略）+ `routers/capability.py`
-  （已注册 main PROTECTED）。
-- **红线落地：AI 推断 ≠ 企业事实**——`human_fact` 必须携带 `verified_by`（缺失即拒）；
-  `ai_inference` 可登记但生成策略时一律跳过并计数，永不作为企业事实。
-- 能力 → 策略：仅已核实事实能力生成 Strength，provenance 标注
-  `source_type=capability` + `source_ref=能力#{id} {name}`，已生成项幂等跳过。
-- 前端：策略页「🧩 从企业能力生成优势」+ 事实/推断计数展示。
-- 测试 +16（服务层 10 + HTTP 6）。本地：后端全量 **1058 passed**、tsc exit 0、
+- Task: **V1.0-90 — Phase 12.5a Versioning / Human Approval（COMPLETED，commit `b8e77fa`，CI 监控中）**
+- 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
+  version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
+- 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
+  approved 为终态），非法流转给出允许集合并拒绝。
+- **红线：AI Recommendation ≠ Approved Strategy**——`approve` 必须携带人工操作者
+  `created_by`，缺失即 400；approved 快照只能由显式人工批准产生。
+- 版本快照 append-only：提交与批准各落一版（payload = 策略字段 + SWOT 全景）；
+  `latest_approved_version` 未批准返回 None（下游 fail closed）。
+- REST：`POST submit/approve/reject` + `GET versions` + `GET approved-version`。
+- 前端：策略列表加状态列；SWOT 面板加提交/批准/驳回 + 版本时间线（带操作者）。
+- 测试 +13（服务层 8 + HTTP 5）。本地：后端全量 **1071 passed**、tsc exit 0、
   vitest 78 passed、vite build 通过、真实 uvicorn 冒烟 SMOKE_OK。
 - 上一阶段要点（详见 Completed 段）：
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
@@ -90,27 +91,25 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-89（Phase 12.4 Capability Matching）已提交 `01e85d6` 并推送，
-CI 监控中（全绿后提交本 checkpoint）。**业务表数基线已由 56 升至 57**。
+**当前权威恢复点**：V1.0-90（Phase 12.5a Versioning / Human Approval）已提交 `b8e77fa` 并推送，
+CI 监控中（全绿后提交本 checkpoint）。**业务表数基线已由 57 升至 58**。
 
-**下一项：Phase 12.5 — Strategy Versioning / Human Approval + Strategy→Solution/Agent 消费**
-（discovery 判定的最大缺口，建议拆两个小批实施，勿合并）：
+**下一项：Phase 12.5b — Strategy → Solution / Agent 消费**（12.5a 已提供"哪一版被批准"的地基）：
 
-**12.5a Versioning / Approval**（先做，因后续消费都依赖"哪版策略被消费"）：
-1. 新增 `tender_strategy_versions`（快照表：strategy_id / version / payload_json /
-   变更说明 / created_by / created_at）。**表数 57 → 58**（务必同步 pg_smoke + 迁移守卫）。
-2. `TenderStrategy.status` 流转端点（`draft → submitted → approved / rejected`），
-   维持 **AI Recommendation ≠ Approved Strategy**：只有显式人工批准才置 approved。
-3. 复用 Solution 域已有版本化范式（见 `backend/solution.py`）保持一致性。
+1. **`task_package.build_allowed_context(strategy_id=...)` 收紧为「仅已批准策略」**
+   （`backend/task_package.py:113`）：调 `latest_approved_version`，
+   - 无已批准版本 → 抛 `TaskPackageError`（**未批准策略不得进入 AI 任务上下文**）；
+   - 有 → 注入 `strategy.approved_version_no`、`competitive_strategy`、SWOT 摘要
+     （strengths/risks 计数与 top 条目）、目标分（现有 score_items 已含）。
+2. **`solutions.strategy_id` 前端透传**（`SolutionWorkspace.tsx`）：新建方案时可关联策略，
+   **下拉只列已批准策略**（`GET /api/tenants/{tid}/strategies` 过滤 `status=approved`）。
+3. **MCP `get_strategy` 真实调用方**：让 AI 任务读取策略时走既有只读 MCP 工具（只读边界不变）。
+4. **测试**：未批准不可打包 / 已批准可打包且带 version_no / 策略快照内容断言 / 跨租户。
+5. **纪律**：不改 Agent 工具 allowlist 与确认机制；AI 侧仅**读**策略（不获得写权限）；
+   如需新表或改表数，务必同步 pg_smoke + 迁移守卫（现基线 **58**）。
 
-**12.5b Strategy → Solution / Agent 消费**（后做）：
-4. `solutions.strategy_id` 前端透传（当前仅有 schema + 服务层校验，前端不传）。
-5. AI Task Package 携带 strategy context（`task_package.py`：strategy_id / version /
-   competitive_strategy / 目标分），并让 MCP `get_strategy` 有真实调用方。
-6. 纪律：不改 Agent 工具 allowlist / 确认机制；AI 侧仅读策略，不获得写权限。
-
-**测试**：版本快照/批准流转/未批准不得被消费/AI draft 读到 strategy/跨租户。
-更远队列：12.6 Review / Score Simulation 策略维度。内联样式挂账 TD-13（不占主线）。
+更远队列：12.6 Review / Score Simulation 策略维度（AI 评审判断"方案是否落实策略"、
+仿真给出策略执行前/后预估）。内联样式挂账 TD-13（不占主线）。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -453,6 +452,11 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **本地全门禁（V1.0-90，commit `b8e77fa`）**：后端全量 **1071 passed**
+  （1058→1071：版本化/批准 +13）；迁移守卫（**58 表**零漂移 + 新表升降级真实跑通）；
+  `tsc --noEmit` exit 0；vitest **78 passed**；`vite build` 通过（JS 361.94 KB）；
+  **真实 uvicorn 冒烟 SMOKE_OK**（提交 v1 → 未批准 null → 缺操作者 400 → 批准 v2 →
+  终态拒绝 → draft 直达批准 400 → 跨租户 404）。CI 监控中。
 - **本地全门禁（V1.0-89，commit `01e85d6`）**：后端全量 **1058 passed**
   （1042→1058：能力域 +16）；迁移守卫（**57 表**零漂移 + 新表升降级真实跑通）；
   `tsc --noEmit` exit 0；vitest **78 passed**；`vite build` 通过（JS 359.76 KB）；
@@ -609,6 +613,12 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-14 +08:00 — **V1.0-90 Phase 12.5a Strategy Versioning / Human Approval 完成（`b8e77fa`）**。
+新表 `tender_strategy_versions`（57→58，pg_smoke 已同步）+ 状态机（draft→submitted→
+approved/rejected）+ 批准必须带人工操作者（AI 推荐 ≠ 已批准策略）+ 版本快照 append-only；
+后端 1071 passed、真实 uvicorn 冒烟 SMOKE_OK。下一 TASK = Phase 12.5b（Strategy→Solution/
+Agent 消费，范围已写入 Next Exact Step）。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **V1.0-89 Phase 12.4 Capability Matching 完成（`01e85d6`）**。新表
 `enterprise_capabilities`（56→57，pg_smoke 已同步）+ 能力服务/路由 + 事实能力/AI 推断硬分界；

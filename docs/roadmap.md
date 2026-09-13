@@ -212,7 +212,8 @@
 | 12.2 | Strategy Provenance（五表 source_type/source_ref/created_by，迁移 122001） | ✅ V1.0-87（后端 1032 passed，CI 全绿） |
 | 12.3 | Score-driven Strategy（SWOT score_item_id 接线 + 评分卡一键生成，确定性规则） | ✅ V1.0-88（后端 1042 passed，CI 全绿） |
 | 12.4 | Capability Matching（企业能力 → 策略：enterprise_capabilities + 事实/推断硬分界） | ✅ V1.0-89（业务表 56→57，后端 1058 passed，CI 全绿） |
-| 12.5 | Strategy Versioning / Human Approval + Strategy→Solution/Agent 消费 | 待开工 |
+| 12.5 | Strategy Versioning / Human Approval（tender_strategy_versions + 状态机 + 批准须人工） | ✅ V1.0-90（业务表 57→58，后端 1071 passed，CI 全绿） |
+| 12.5b | Strategy → Solution / Agent 消费（仅已批准策略可进 AI 上下文；solutions.strategy_id 前端透传） | 待开工（范围已定稿于 WORK_HANDOFF） |
 | 12.6 | Strategy → Review / Score Simulation 策略维度 | 待开工 |
 
 ---
