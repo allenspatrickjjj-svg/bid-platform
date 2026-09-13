@@ -14,19 +14,24 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `2fd40cb`（V1.0-86 Assistant 页内联样式收敛，已推送，CI 监控中）
-- Working tree: clean（V1.0-86 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `257dbe2`（V1.0-87 Phase 12.2 Strategy Provenance，已推送，CI 监控中）
+- Working tree: clean（V1.0-87 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: **Phase 12.1 — Strategy Center Read-Only Discovery（COMPLETED，commit `0418cef`，CI 全绿）**
-- 产出 `docs/phase-12-strategy-discovery.md`：策略域 14 项能力矩阵、真实数据流
-  （REAL/PARTIAL/MISSING）、8 项 gap、12.2~12.6 拆分建议。**零业务代码**。
-- 核心结论：**Architecture Blocker = NO**（模型健全、tenant 隔离完整，缺口全在集成/语义层）；
-  provenance / approval / versioning 全缺；SWOT `score_item_id` FK 生产恒 NULL；
-  Strategy→Solution/Agent/Review/Simulation 管道零消费；competitive_strategy 为死数据。
-- 用户裁决：Phase 12 = 策略中心深化（roadmap 已校准）；内联样式挂账 **TD-13**，不占主线。
-- Sub-stage（历史要点，详见 Completed 段）:
+- Task: **V1.0-87 — Phase 12.2 Strategy Provenance（COMPLETED，commit `257dbe2`，CI 监控中）**
+- 五表（tender_strategies / opportunities / risks / strengths / weaknesses）各增
+  `source_type`（枚举 human/tender_analysis/score_item/capability/knowledge/
+  ai_recommendation，默认 human）/ `source_ref` / `created_by` 三列；
+  迁移 `122001`（append-only、inspect 幂等、对称降级、存量行 server_default
+  回填；**不加新表，表数零漂移 56**）。
+- 服务层 `SOURCE_TYPES` 枚举校验（同 competitive_strategy 范式）；REST 五端点透传；
+  StrategyWorkspace.tsx 策略/SWOT 表单加来源类型选择与来源标签展示。
+- 测试 +14（服务层 9 + HTTP 4 + 迁移升降级 1）。本地：后端全量 **1032 passed**、
+  迁移守卫（56 表零漂移）、tsc exit 0、vitest 78 passed、vite build 通过。
+- 纪律红线保持：未实现 approval/versioning（12.5）、未加 AI 生成端点（12.3 起）、
+  未碰 Agent/确认机制。
+- 上一阶段要点（详见 Completed 段）：
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
   - **Phase 13.3 完成（V1.0-58）**：AI 平台配置台（只读，密钥永不外泄红线）+ App 侧边栏污染 bug 修复。
@@ -85,23 +90,26 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：Phase 12.1 discovery 已完成（`0418cef`，CI 四道门禁全绿）。
-无 Architecture Blocker → **自动进入 Phase 12.2 Strategy Provenance / Evidence**。
-已侦察定稿的实施范围（新执行器直接开工，勿重新规划）：
+**当前权威恢复点**：V1.0-87（Phase 12.2 Strategy Provenance）已提交 `257dbe2` 并推送，
+CI 监控中（全绿后提交本 checkpoint）。
 
-1. **Schema（需 Alembic，新迁移建议名 `122001_strategy_provenance`，append-only、幂等、对称降级）**：
-   - `tender_strategies` / `opportunities` / `risks` / `strengths` / `weaknesses`
-     五表各增三列：`source_type`（枚举字符串：human / tender_analysis / score_item /
-     capability / knowledge / ai_recommendation，默认 `human`）、`source_ref`（可空文本，
-     自由引用说明）、`created_by`（可空字符串标识）。**不加新表**（表数零漂移，pg_smoke 56 不变）。
-2. **服务层**（backend/strategy.py）：create/add_* 接受并校验 source_type 枚举；
-   序列化自然透出。
-3. **API**（routers/scorestrategy.py）：payload 透传三字段；非法 source_type → 400。
-4. **前端**（StrategyWorkspace.tsx）：SWOT 表单加「来源类型」选择（默认 人工录入）；
-   策略新建表单同理。api.d.ts 不扩张共享契约（页面视图模型收窄）。
-5. **测试**（test_strategy.py + 迁移守卫）：≥10 项（枚举校验/默认值/API 透传/跨租户/迁移幂等）。
-6. **纪律**：不实现 approval/versioning（12.5）；不加 AI 生成端点（先地基后生成，12.3 起）；
-   不碰 Agent/确认机制；表数零漂移；`git diff --check`；docs-only 之外的代码走完整门禁。
+**下一项：Phase 12.3 Score-driven Strategy**（依 discovery 拆分顺序；新执行器直接开工，勿重新规划）：
+
+1. **SWOT `score_item_id` FK 接线**：StrategyWorkspace.tsx 的 SWOT 表单加评分项选择
+   （数据源 `GET /api/tenants/{tid}/score-cards` + items），让 discovery 判定的
+   「生产恒 NULL」真实接通——这是 12.2 provenance 的结构化补充（source_type=score_item
+   时应携带 score_item_id，可加服务层联动校验）。
+2. **legacy `score_items.strategy` 文本列裁决**（discovery 遗留决策点）：新域
+   BizScoreItem 与 legacy ScoreItem 双轨并存；12.3 实施前先明确连接方式（推荐：
+   新域只读引用 legacy 文本，不迁移数据）。
+3. **评分驱动策略入口**：SWOT 条目可由高分项/失分项一键生成（服务层 helper +
+   provenance 自动标注 source_type=score_item、source_ref=评分项名）。
+4. **测试**：FK 联动校验、跨租户、一键生成 provenance 标注、HTTP 面。
+5. **纪律**：不做 approval/versioning（12.5）；不做 Strategy→Solution/Agent 消费
+   （12.4/12.5 起）；表数零漂移；完整门禁。
+
+更远队列：12.4 Capability Matching → 12.5 Versioning/Approval + Strategy→Solution/Agent
+消费 → 12.6 Review/Simulation 策略维度。内联样式收敛挂账 TD-13（独立技术债，不占主线）。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -444,9 +452,12 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
-- **本地全门禁（V1.0-86，commit `2fd40cb`）**：`tsc --noEmit` exit 0；vitest **78 passed（7 文件）**
-  （76→78：内联样式收敛守卫 +2）；`vite build` 通过（77 modules，JS 356.91 KB / CSS 31.36 KB）。
-  CI run `34754156768` + docker-build `34754156760` 监控中。
+- **本地全门禁（V1.0-87，commit `257dbe2`）**：后端全量 **1032 passed**
+  （1018→1032：provenance +14）；迁移守卫（56 表零漂移、迁移升降级真实跑通）；
+  `tsc --noEmit` exit 0；vitest **78 passed**；`vite build` 通过（JS 357.64 KB）。
+  CI 监控中（提交后轮询）。
+- **CI 四道门禁全绿（V1.0-86，commit `2fd40cb`）**：`test`/`test-postgres`/`frontend-test`
+  + `docker-build` 均 success（run `34754156768` + `34754156760`）。
 - **CI 四道门禁全绿（V1.0-85，commit `0f63591`）**：`test`/`test-postgres`/`frontend-test`
   均 success（run `34753376564`）；`docker-build` success（run `34753376470`）。
   本地：`tsc --noEmit` exit 0；vitest **76 passed（7 文件）**（74→76）；`vite build` 通过。
@@ -589,9 +600,14 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
+2026-09-13 +08:00 — **V1.0-87 Phase 12.2 Strategy Provenance 完成（`257dbe2`）**。五表
+provenance 三列（迁移 122001，零漂移）+ 服务层枚举校验 + REST 透传 + 前端来源选择；
+后端 1032 passed。下一 TASK = Phase 12.3 Score-driven Strategy（范围已写入 Next Exact Step）。
+写入锁：workbuddy / ACTIVE。
+
 2026-09-13 +08:00 — **Phase 12.1 Strategy Discovery 完成（`0418cef`，CI 全绿）**。14 项能力
 矩阵 + 数据流 REAL/PARTIAL/MISSING + 12.2~12.6 拆分定稿（见 docs/phase-12-strategy-discovery.md）。
-Architecture Blocker = NO；下一 TASK = Phase 12.2 Strategy Provenance（范围已写入 Next Exact Step）。
+Architecture Blocker = NO。
 内联样式挂账 TD-13 独立技术债。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **V1.0-86 完成（内联样式收敛首批：Assistant 31 处 → 0）**。确立

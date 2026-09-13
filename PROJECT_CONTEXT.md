@@ -15,6 +15,14 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-87：**Phase 12.2 Strategy Provenance（策略来源追溯）**。五表
+> （tender_strategies / opportunities / risks / strengths / weaknesses）各增
+> `source_type`（六值枚举，默认 human）/ `source_ref` / `created_by` 三列；
+> 迁移 122001（inspect 幂等 + 对称降级 + 存量行回填，不加新表、表数零漂移 56）；
+> 服务层 SOURCE_TYPES 枚举校验 + REST 五端点透传 + StrategyWorkspace 来源选择/标签。
+> 测试 +14；后端全量 **1032 passed**、tsc exit 0、vitest 78 passed、vite build 通过。
+> 纪律：approval/versioning（12.5）与 AI 生成端点（12.3 起）未动。
+>
 > 2026-09-13 V1.0-86：**内联样式收敛首批——Assistant 页 31 处 → 0**。styles.css 新增
 > `as-*` 语义类 27 个（对齐既有 `wf-*` 页面范式），视觉等价改造；顺带修复真实缺陷：
 > 原 `color: var(--cyan)` 引用未定义变量静默失效（同 V1.0-62 `--ic-purple` 类），

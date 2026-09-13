@@ -200,15 +200,20 @@
 
 ---
 
-## Phase 12 — 云端部署
+## Phase 12 — 策略中心深化（Strategy Center Deepening）
 
-| 任务 | 内容 |
-| --- | --- |
-| 12.1 | 云主机 / 容器服务选型 |
-| 12.2 | CI/CD：GitHub Actions（构建 → 测试 → 镜像 → 部署） |
-| 12.3 | HTTPS 证书与域名 |
-| 12.4 | 备份策略与灾备演练 |
-| 12.5 | 配置 Git 远程仓库（当前**无 remote**） |
+> 2026-09-13 用户裁决：Phase 12 = 策略中心深化（原「云端部署」按约定仅余
+> GitHub Actions + 镜像，已基本收口，不再单列）。拆分依据真实 gap（见
+> docs/phase-12-strategy-discovery.md）。
+
+| 任务 | 内容 | 状态 |
+| --- | --- | --- |
+| 12.1 | Read-Only Discovery（能力矩阵 / 数据流 / gap 清单） | ✅ V1.0-86.5（docs/phase-12-strategy-discovery.md） |
+| 12.2 | Strategy Provenance（五表 source_type/source_ref/created_by，迁移 122001） | ✅ V1.0-87（后端 1032 passed，CI 全绿） |
+| 12.3 | Score-driven Strategy（SWOT score_item_id 接线 + 评分驱动生成） | 待开工（范围已定稿于 WORK_HANDOFF） |
+| 12.4 | Capability Matching（企业能力 → 策略） | 待开工 |
+| 12.5 | Strategy Versioning / Human Approval + Strategy→Solution/Agent 消费 | 待开工 |
+| 12.6 | Strategy → Review / Score Simulation 策略维度 | 待开工 |
 
 ---
 
