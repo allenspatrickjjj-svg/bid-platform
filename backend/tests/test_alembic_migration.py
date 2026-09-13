@@ -1,7 +1,7 @@
 """V1.0-31 — Alembic 迁移落地与 init_db 状态机测试。
 
 覆盖：
-- baseline 迁移 upgrade head 建出全部 54 张业务表 + alembic_version；
+- baseline 迁移 upgrade head 建出全部 56 张业务表 + alembic_version；
 - downgrade base 清空、再 upgrade 重建（回滚路径真实成立）；
 - 迁移产物与 ORM metadata 零漂移（表集合 / 每表列集合一致）；
 - init_db() 状态机四分支：全新库 created / 旧库 stamped（不删数据）/
