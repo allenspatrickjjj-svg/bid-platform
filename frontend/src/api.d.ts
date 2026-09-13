@@ -206,6 +206,11 @@ export interface ApiClient {
   listCapabilities(tenantId?: number): Promise<UnknownRecord[]>
   createCapability(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
   generateSwotFromCapabilities(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  submitStrategy(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  approveStrategy(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  rejectStrategy(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listStrategyVersions(id: Id, tenantId?: number): Promise<UnknownRecord[]>
+  getApprovedVersion(id: Id, tenantId?: number): Promise<UnknownRecord | null>
 
   listSolutions(tenantId?: number): Promise<UnknownRecord[]>
   createSolution(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>

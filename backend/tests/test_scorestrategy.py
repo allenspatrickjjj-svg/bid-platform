@@ -266,6 +266,100 @@ class TestProvenanceApi:
         assert r.status_code == 200 and r.json()["source_type"] == "human"
 
 
+class TestStrategyApprovalApi:
+    """Phase 12.5a — 策略状态流转 / 版本 REST 面。"""
+
+    def test_submit_approve_and_versions_flow(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "审批流策略"},
+                     headers=auth).json()["id"]
+
+        r = c.post(f"/api/strategies/{sid}/submit",
+                   json={"tenant_id": t.id, "note": "提交评审", "created_by": "user-1"},
+                   headers=auth)
+        assert r.status_code == 200 and r.json()["status"] == "submitted"
+
+        # 未批准时 approved-version 必须为 null（下游 fail closed）
+        r = c.get(f"/api/strategies/{sid}/approved-version?tenant_id={t.id}",
+                  headers=auth)
+        assert r.status_code == 200 and r.json() is None
+
+        r = c.post(f"/api/strategies/{sid}/approve",
+                   json={"tenant_id": t.id, "note": "人工批准", "created_by": "boss-1"},
+                   headers=auth)
+        assert r.status_code == 200 and r.json()["status"] == "approved"
+
+        r = c.get(f"/api/strategies/{sid}/versions?tenant_id={t.id}", headers=auth)
+        versions = r.json()
+        assert [v["version_no"] for v in versions] == [1, 2]
+        assert versions[-1]["status"] == "approved"
+
+        r = c.get(f"/api/strategies/{sid}/approved-version?tenant_id={t.id}",
+                  headers=auth)
+        assert r.json()["version_no"] == 2 and r.json()["created_by"] == "boss-1"
+
+    def test_approve_without_operator_400(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        c.post(f"/api/strategies/{sid}/submit",
+               json={"tenant_id": t.id, "created_by": "user-1"}, headers=auth)
+        r = c.post(f"/api/strategies/{sid}/approve",
+                   json={"tenant_id": t.id}, headers=auth)
+        assert r.status_code == 400
+
+    def test_illegal_transition_400(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        r = c.post(f"/api/strategies/{sid}/approve",
+                   json={"tenant_id": t.id, "created_by": "boss"}, headers=auth)
+        assert r.status_code == 400      # draft 不能直达 approved
+
+    def test_reject_and_resubmit(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        c.post(f"/api/strategies/{sid}/submit",
+               json={"tenant_id": t.id, "created_by": "user-1"}, headers=auth)
+        r = c.post(f"/api/strategies/{sid}/reject",
+                   json={"tenant_id": t.id, "reason": "风险论证不足",
+                         "created_by": "boss-1"}, headers=auth)
+        assert r.status_code == 200 and r.json()["status"] == "rejected"
+        r2 = c.post(f"/api/strategies/{sid}/submit",
+                    json={"tenant_id": t.id, "note": "修订后再提",
+                          "created_by": "user-1"}, headers=auth)
+        assert r2.status_code == 200 and r2.json()["status"] == "submitted"
+
+    def test_cross_tenant_404(self, client):
+        c, db = client
+        auth = _login(c)
+        t1 = _make_tenant(db, "va")
+        t2 = _make_tenant(db, "vb")
+        tdr1 = _make_tender(db, t1.id)
+        sid = c.post(f"/api/tenants/{t1.id}/strategies",
+                     json={"tender_id": tdr1.id, "name": "s"}, headers=auth).json()["id"]
+        c.post(f"/api/strategies/{sid}/submit",
+               json={"tenant_id": t1.id, "created_by": "user-1"}, headers=auth)
+        r = c.post(f"/api/strategies/{sid}/approve",
+                   json={"tenant_id": t2.id, "created_by": "boss"}, headers=auth)
+        assert r.status_code == 404
+        r2 = c.get(f"/api/strategies/{sid}/versions?tenant_id={t2.id}", headers=auth)
+        assert r2.status_code == 404
+
 class TestScoreDrivenApi:
     """Phase 12.3 — 评分驱动 SWOT 生成端点。"""
 

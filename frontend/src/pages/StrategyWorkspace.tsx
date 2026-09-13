@@ -9,6 +9,9 @@ const TENANT = 1
 const CS_LABEL: Record<string, string> = { aggressive: '激进', balanced: '均衡', conservative: '保守', low_price: '低价', differentiation: '差异化' }
 // Phase 12.2 — Strategy Provenance：来源类型（与后端 SOURCE_TYPES 对齐）
 const SOURCE_LABEL: Record<string, string> = { human: '人工录入', tender_analysis: '招标分析', score_item: '评分项', capability: '企业能力', knowledge: '知识库', ai_recommendation: 'AI 推荐' }
+// Phase 12.5a — 策略状态（AI 推荐 ≠ 已批准：approved 只能由人工批准产生）
+const STATUS_LABEL: Record<string, string> = { draft: '草稿', submitted: '待评审', approved: '已批准', rejected: '已驳回' }
+const STATUS_TONE: Record<string, string> = { draft: 'gray', submitted: 'amber', approved: 'green', rejected: 'red' }
 
 type SwotKey = 'opportunities' | 'risks' | 'strengths' | 'weaknesses'
 
@@ -24,6 +27,15 @@ interface StrategyRow {
   tender_id?: number
   competitive_strategy: string
   summary?: string
+  status?: string
+}
+
+interface StrategyVersionRow {
+  id: number
+  version_no: number
+  status: string
+  note?: string
+  created_by?: string
 }
 
 interface SwotItem {
@@ -77,6 +89,8 @@ export default function StrategyWorkspace() {
   const [selectedCard, setSelectedCard] = useState<number | null>(null)
   // Phase 12.4 — 企业能力（仅「已核实事实能力」可被策略消费）
   const [capabilities, setCapabilities] = useState<CapabilityRow[]>([])
+  // Phase 12.5a — 版本快照
+  const [versions, setVersions] = useState<StrategyVersionRow[]>([])
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
@@ -91,12 +105,34 @@ export default function StrategyWorkspace() {
       .catch((e) => { notify((e as Error).message, 'err'); setStrategies([]) })
   }, [reloadKey])
 
+  const loadVersions = useCallback(async (id: number) => {
+    try {
+      const vs = await api.listStrategyVersions(id, TENANT)
+      setVersions(vs as unknown as StrategyVersionRow[])
+    } catch { setVersions([]) }
+  }, [])
+
   const loadSwot = useCallback(async (id: number) => {
-    if (sid === id) { setSid(null); setSwot(null); return }
+    if (sid === id) { setSid(null); setSwot(null); setVersions([]); return }
     setSid(id)
     const s = await api.getStrategySwot(id, TENANT)
     setSwot(s as unknown as SwotData)
-  }, [sid])
+    loadVersions(id)
+  }, [sid, loadVersions])
+
+  // Phase 12.5a — 提交 / 批准 / 驳回（批准必须带操作者：AI 推荐 ≠ 已批准策略）
+  const transition = async (action: 'submit' | 'approve' | 'reject') => {
+    if (sid == null) return
+    const operator = (window.prompt('操作者标识（批准必填，如 user-1 / boss-1）') || '').trim()
+    const note = action === 'submit' ? '提交评审' : action === 'approve' ? '人工批准' : (window.prompt('驳回理由') || '驳回')
+    const payload = { tenant_id: TENANT, created_by: operator, ...(action === 'reject' ? { reason: note } : { note }) }
+    try {
+      if (action === 'submit') await api.submitStrategy(sid, payload)
+      else if (action === 'approve') await api.approveStrategy(sid, payload)
+      else await api.rejectStrategy(sid, payload)
+      notify('状态已更新'); setReload((k) => k + 1); loadVersions(sid)
+    } catch (e) { notify((e as Error).message, 'err') }
+  }
 
   // 选中评分卡 → 载入其评分项（供 SWOT 表单关联与一键生成使用）
   const loadScoreItems = useCallback(async (cardId: number) => {
@@ -194,14 +230,15 @@ export default function StrategyWorkspace() {
       <Panel title="策略列表">
         <div style={{ overflowX: 'auto' }}>
           <table>
-            <thead><tr><th>策略名称</th><th>招标</th><th>竞争策略</th><th>摘要</th><th>操作</th></tr></thead>
+            <thead><tr><th>策略名称</th><th>招标</th><th>竞争策略</th><th>状态</th><th>摘要</th><th>操作</th></tr></thead>
             <tbody>
-              {strategies.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无策略</td></tr>}
+              {strategies.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无策略</td></tr>}
               {strategies.map((s) => (
                 <tr key={s.id}>
                   <td style={{ fontWeight: 600 }}>{s.name}</td>
                   <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
                   <td><Tag tone="blue">{CS_LABEL[s.competitive_strategy] || s.competitive_strategy}</Tag></td>
+                  <td><Tag tone={STATUS_TONE[s.status || 'draft']}>{STATUS_LABEL[s.status || 'draft'] || s.status}</Tag></td>
                   <td style={{ color: 'var(--text-2)', maxWidth: 280 }}>{s.summary || '—'}</td>
                   <td><button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => loadSwot(s.id)}>{sid === s.id ? '收起' : 'SWOT'}</button></td>
                 </tr>
@@ -234,6 +271,26 @@ export default function StrategyWorkspace() {
               {capabilities.filter((c) => c.evidence_type !== 'human_fact' || !c.verified_by).length}（推断不作为企业事实）
             </span>
           </div>
+          {/* Phase 12.5a — 状态流转 + 版本快照（append-only） */}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('submit')}>📤 提交评审</button>
+            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('approve')}>✅ 人工批准</button>
+            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('reject')}>⛔ 驳回</button>
+            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>
+              版本 {versions.length} 个{versions.length ? `（最新 v${versions[versions.length - 1]?.version_no} ${STATUS_LABEL[versions[versions.length - 1]?.status || ''] || ''}）` : ''}
+              ；AI 推荐 ≠ 已批准策略
+            </span>
+          </div>
+          {versions.length > 0 && (
+            <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 12.5 }}>
+              {versions.map((v) => (
+                <span key={v.id} style={{ marginRight: 10 }}>
+                  <Tag tone={STATUS_TONE[v.status] || 'gray'}>v{v.version_no} {STATUS_LABEL[v.status] || v.status}</Tag>
+                  {v.created_by ? ` · ${v.created_by}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
           {swotKeys.map((k) => (
             <div key={k}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 4px' }}>

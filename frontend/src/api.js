@@ -183,6 +183,12 @@ export const api = {
   // Phase 12.4 — 企业能力（Capability Matching）
   listCapabilities: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/capabilities`),
   generateSwotFromCapabilities: (id, data) => request(`/api/strategies/${id}/swot/from-capabilities`, body(data)),
+  // Phase 12.5a — 策略状态流转与版本快照（Human Approval）
+  submitStrategy: (id, data) => request(`/api/strategies/${id}/submit`, body(data)),
+  approveStrategy: (id, data) => request(`/api/strategies/${id}/approve`, body(data)),
+  rejectStrategy: (id, data) => request(`/api/strategies/${id}/reject`, body(data)),
+  listStrategyVersions: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}/versions?tenant_id=${tenantId}`),
+  getApprovedVersion: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}/approved-version?tenant_id=${tenantId}`),
 
   // ---- 方案工作台 + AI 闭环（V1.0-10）----
   listSolutions: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/solutions`),

@@ -17,6 +17,8 @@
 """
 from __future__ import annotations
 
+import datetime
+
 from sqlalchemy.orm import Session
 
 from database import serialize
@@ -26,6 +28,7 @@ from models import (
     Risk,
     Strength,
     TenderStrategy,
+    TenderStrategyVersion,
     Weakness,
 )
 from scoring import get_score_card, list_score_items
@@ -316,6 +319,123 @@ def generate_swot_from_score_card(db: Session, tenant_id: int, strategy_id: int,
         "created": created,
         "created_count": sum(len(v) for v in created.values()),
     }
+
+
+# ----------------------------------------------------------------------
+# Phase 12.5a — 策略状态流转与版本快照（Human Approval）
+# ----------------------------------------------------------------------
+# 红线：**AI Recommendation ≠ Approved Strategy**。
+# 策略只能由显式人工动作进入 approved；AI 生成的任何内容都停留在 draft/推荐态。
+
+STRATEGY_STATUSES = {"draft", "submitted", "approved", "rejected"}
+
+# 允许的流转：from -> {to...}
+_STATUS_TRANSITIONS = {
+    "draft": {"submitted"},
+    "submitted": {"approved", "rejected"},
+    "rejected": {"submitted"},           # 驳回后可修订再提交
+    "approved": set(),                   # 已批准为终态（修改需新建版本/新策略）
+}
+
+
+def _assert_transition(current: str, target: str) -> None:
+    allowed = _STATUS_TRANSITIONS.get(current, set())
+    if target not in allowed:
+        raise StrategyError(
+            f"非法状态流转: {current} → {target}"
+            f"（当前状态允许: {', '.join(sorted(allowed)) or '无'}）")
+
+
+def _snapshot_payload(s: TenderStrategy, swot: dict) -> str:
+    import json
+    return json.dumps({
+        "name": s.name,
+        "summary": s.summary,
+        "competitive_strategy": s.competitive_strategy,
+        "source_type": s.source_type,
+        "source_ref": s.source_ref,
+        "created_by": s.created_by,
+        "swot": {k: v for k, v in swot.items() if k != "strategy_id"},
+    }, ensure_ascii=False)
+
+
+def _next_version_no(db: Session, strategy_id: int) -> int:
+    last = (db.query(TenderStrategyVersion)
+            .filter(TenderStrategyVersion.strategy_id == strategy_id)
+            .order_by(TenderStrategyVersion.version_no.desc()).first())
+    return (last.version_no + 1) if last else 1
+
+
+def _write_version(db: Session, s: TenderStrategy, status: str, note: str,
+                   created_by: str) -> TenderStrategyVersion:
+    swot = get_strategy_swot(db, s.tenant_id, s.id)
+    v = TenderStrategyVersion(
+        tenant_id=s.tenant_id, strategy_id=s.id, version_no=_next_version_no(db, s.id),
+        status=status, payload_json=_snapshot_payload(s, swot),
+        note=note, created_by=created_by,
+        created_at=datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+    )
+    db.add(v)
+    db.commit()
+    db.refresh(v)
+    return v
+
+
+def submit_strategy(db: Session, tenant_id: int, strategy_id: int,
+                    note: str = "", created_by: str = "") -> TenderStrategy:
+    """提交评审：draft/rejected → submitted（落 submitted 快照）。"""
+    s = _assert_strategy_tenant(db, tenant_id, strategy_id)
+    _assert_transition(s.status or "draft", "submitted")
+    s.status = "submitted"
+    db.commit()
+    db.refresh(s)
+    _write_version(db, s, "submitted", note or "提交评审", created_by)
+    return s
+
+
+def approve_strategy(db: Session, tenant_id: int, strategy_id: int,
+                     note: str = "", created_by: str = "") -> TenderStrategy:
+    """人工批准：submitted → approved（**仅此路径可产生 approved**）。"""
+    s = _assert_strategy_tenant(db, tenant_id, strategy_id)
+    created_by = (created_by or "").strip()
+    if not created_by:
+        raise StrategyError("批准必须携带操作者 created_by（AI 推荐 ≠ 已批准策略）")
+    _assert_transition(s.status or "draft", "approved")
+    s.status = "approved"
+    db.commit()
+    db.refresh(s)
+    _write_version(db, s, "approved", note or "人工批准", created_by)
+    return s
+
+
+def reject_strategy(db: Session, tenant_id: int, strategy_id: int,
+                    reason: str = "", created_by: str = "") -> TenderStrategy:
+    """驳回：submitted → rejected（需说明理由，可修订后重新提交）。"""
+    s = _assert_strategy_tenant(db, tenant_id, strategy_id)
+    _assert_transition(s.status or "draft", "rejected")
+    s.status = "rejected"
+    db.commit()
+    db.refresh(s)
+    _write_version(db, s, "rejected", reason or "驳回", created_by)
+    return s
+
+
+def list_strategy_versions(db: Session, tenant_id: int,
+                           strategy_id: int) -> list[TenderStrategyVersion]:
+    _assert_strategy_tenant(db, tenant_id, strategy_id)
+    return (db.query(TenderStrategyVersion)
+            .filter(TenderStrategyVersion.strategy_id == strategy_id)
+            .order_by(TenderStrategyVersion.version_no).all())
+
+
+def latest_approved_version(db: Session, tenant_id: int,
+                            strategy_id: int) -> TenderStrategyVersion | None:
+    """最近一个**已批准**版本（未批准返回 None —— 下游消费据此 fail closed）。"""
+    _assert_strategy_tenant(db, tenant_id, strategy_id)
+    return (db.query(TenderStrategyVersion)
+            .filter(TenderStrategyVersion.strategy_id == strategy_id,
+                    TenderStrategyVersion.status == "approved")
+            .order_by(TenderStrategyVersion.version_no.desc()).first())
 
 
 # ----------------------------------------------------------------------

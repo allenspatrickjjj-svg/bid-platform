@@ -333,6 +333,100 @@ class TestScoreDrivenStrategy:
 
 
 # =====================================================================
+# Phase 12.5a — 策略状态流转与版本快照（Human Approval）
+# =====================================================================
+
+class TestStrategyApproval:
+
+    def test_submit_then_approve_creates_versions(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        strategy_service.add_strength(db, t.id, s.id, "技术领先")
+        assert s.status == "draft"
+
+        submitted = strategy_service.submit_strategy(db, t.id, s.id,
+                                                     note="提交评审", created_by="user-1")
+        assert submitted.status == "submitted"
+        versions = strategy_service.list_strategy_versions(db, t.id, s.id)
+        assert len(versions) == 1 and versions[0].status == "submitted"
+        assert versions[0].version_no == 1
+
+        approved = strategy_service.approve_strategy(db, t.id, s.id,
+                                                     note="人工批准", created_by="boss-1")
+        assert approved.status == "approved"
+        versions = strategy_service.list_strategy_versions(db, t.id, s.id)
+        assert [v.version_no for v in versions] == [1, 2]
+        assert versions[-1].status == "approved" and versions[-1].created_by == "boss-1"
+
+    def test_version_snapshot_contains_strategy_and_swot(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t, "快照策略")
+        strategy_service.add_risk(db, t.id, s.id, "工期紧张", level="high")
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        payload = __import__("json").loads(
+            strategy_service.list_strategy_versions(db, t.id, s.id)[0].payload_json)
+        assert payload["name"] == "快照策略"
+        assert payload["competitive_strategy"] == "balanced"
+        assert len(payload["swot"]["risks"]) == 1
+
+    def test_approve_without_operator_rejected(self, db):
+        """红线：AI 推荐 ≠ 已批准策略；批准必须携带人类操作者。"""
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        with pytest.raises(StrategyError):
+            strategy_service.approve_strategy(db, t.id, s.id, created_by="")
+
+    def test_illegal_transitions_rejected(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        with pytest.raises(StrategyError):        # draft 不能直接批准
+            strategy_service.approve_strategy(db, t.id, s.id, created_by="boss")
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        with pytest.raises(StrategyError):        # submitted 不能再次提交
+            strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+
+    def test_reject_then_resubmit_flow(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        rejected = strategy_service.reject_strategy(db, t.id, s.id,
+                                                    reason="风险论证不足",
+                                                    created_by="boss-1")
+        assert rejected.status == "rejected"
+        strategy_service.submit_strategy(db, t.id, s.id, note="修订后再提",
+                                         created_by="user-1")
+        assert s.status == "submitted"
+        assert len(strategy_service.list_strategy_versions(db, t.id, s.id)) == 3
+
+    def test_approved_is_terminal(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        strategy_service.approve_strategy(db, t.id, s.id, created_by="boss-1")
+        with pytest.raises(StrategyError):        # 已批准为终态
+            strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+
+    def test_latest_approved_version_fail_closed(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        assert strategy_service.latest_approved_version(db, t.id, s.id) is None
+        strategy_service.submit_strategy(db, t.id, s.id, created_by="user-1")
+        assert strategy_service.latest_approved_version(db, t.id, s.id) is None  # 仅提交≠批准
+        strategy_service.approve_strategy(db, t.id, s.id, created_by="boss-1")
+        v = strategy_service.latest_approved_version(db, t.id, s.id)
+        assert v is not None and v.status == "approved"
+
+    def test_cross_tenant_approval_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        s_a = _make_strategy(db, ta, "策略A")
+        strategy_service.submit_strategy(db, ta.id, s_a.id, created_by="user-1")
+        with pytest.raises(CrossTenantError):
+            strategy_service.approve_strategy(db, tb.id, s_a.id, created_by="boss")
+
+
+# =====================================================================
 # Tenant Isolation & 边界
 # =====================================================================
 

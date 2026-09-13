@@ -34,6 +34,11 @@ TASK-015（Scoring）/ TASK-016（Tender Strategy）此前的服务层能力
     POST   /api/strategies/{sid}/weaknesses          新增劣势
     POST   /api/strategies/{sid}/swot/from-score-card Phase 12.3：由评分卡确定性生成 SWOT
                                                      （评分驱动策略，provenance=score_item）
+    POST   /api/strategies/{sid}/submit               Phase 12.5a：提交评审（落 submitted 快照）
+    POST   /api/strategies/{sid}/approve              人工批准（仅此路径可 approved，须带 created_by）
+    POST   /api/strategies/{sid}/reject               驳回（须说明理由，可修订后重提）
+    GET    /api/strategies/{sid}/versions             策略版本快照列表（?tenant_id=）
+    GET    /api/strategies/{sid}/approved-version     最近已批准版本（无则 null）
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -70,6 +75,11 @@ from strategy import (
     get_strategy,
     get_strategy_swot,
     list_strategies,
+    list_strategy_versions,
+    latest_approved_version,
+    approve_strategy,
+    reject_strategy,
+    submit_strategy,
 )
 
 router = APIRouter(prefix="/api", tags=["bidops-scoring-strategy"])
@@ -247,6 +257,63 @@ def get_strategy_api(strategy_id: int, tenant_id: int = Query(...),
         if s.tenant_id != tenant_id:
             raise CrossTenantError("策略不属于该租户")
         return serialize(s)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/strategies/{strategy_id}/submit")
+def submit_strategy_api(strategy_id: int, payload: dict = Body(...),
+                        db: Session = Depends(get_db)):
+    """Phase 12.5a — 提交评审（draft/rejected → submitted，落快照）。"""
+    try:
+        return serialize(submit_strategy(
+            db, payload.get("tenant_id"), strategy_id,
+            note=payload.get("note", ""), created_by=payload.get("created_by", "")))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/strategies/{strategy_id}/approve")
+def approve_strategy_api(strategy_id: int, payload: dict = Body(...),
+                         db: Session = Depends(get_db)):
+    """Phase 12.5a — 人工批准（submitted → approved，必须携带 created_by）。"""
+    try:
+        return serialize(approve_strategy(
+            db, payload.get("tenant_id"), strategy_id,
+            note=payload.get("note", ""), created_by=payload.get("created_by", "")))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/strategies/{strategy_id}/reject")
+def reject_strategy_api(strategy_id: int, payload: dict = Body(...),
+                        db: Session = Depends(get_db)):
+    """Phase 12.5a — 驳回（submitted → rejected，需说明理由）。"""
+    try:
+        return serialize(reject_strategy(
+            db, payload.get("tenant_id"), strategy_id,
+            reason=payload.get("reason", ""), created_by=payload.get("created_by", "")))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/strategies/{strategy_id}/versions")
+def list_strategy_versions_api(strategy_id: int, tenant_id: int = Query(...),
+                               db: Session = Depends(get_db)):
+    try:
+        return [serialize(v) for v in
+                list_strategy_versions(db, tenant_id, strategy_id)]
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/strategies/{strategy_id}/approved-version")
+def approved_version_api(strategy_id: int, tenant_id: int = Query(...),
+                         db: Session = Depends(get_db)):
+    """最近一个**已批准**版本；不存在返回 null（下游据此 fail closed）。"""
+    try:
+        v = latest_approved_version(db, tenant_id, strategy_id)
+        return serialize(v) if v else None
     except Exception as e:
         raise _err(e)
 

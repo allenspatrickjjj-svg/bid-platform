@@ -953,6 +953,29 @@ class EnterpriseCapability(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
+class TenderStrategyVersion(Base):
+    """策略版本快照（Phase 12.5a）：**append-only，永不覆盖**。
+
+    语义对齐 SolutionVersion（方案域既有版本化范式）：每次策略进入新状态
+    （提交 / 批准）生成一个快照版本，正文与 SWOT 一并固化，供后续
+    Strategy→Solution/Agent 消费时明确「消费的是哪一版策略」。
+
+    红线：AI Recommendation ≠ Approved Strategy
+    ——只有显式人工批准（`approve`）才产生 ``status=approved`` 的快照。
+    """
+    __tablename__ = "tender_strategy_versions"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    version_no = Column(Integer, nullable=False)          # 递增版本号
+    status = Column(String, nullable=False)               # 快照时刻的策略状态（submitted/approved）
+    payload_json = Column(Text, nullable=False)           # 策略字段 + SWOT 全景快照
+    note = Column(String)                                 # 版本说明（如 "提交评审" / "人工批准"）
+    created_by = Column(String)                           # 操作者标识
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
 # =====================================================================
 # TASK-017 — Solution Workspace（方案工作区）
 # =====================================================================
