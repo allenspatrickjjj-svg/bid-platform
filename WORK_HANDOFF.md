@@ -2,24 +2,26 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
 Handoff Status: ACTIVE
 
-Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）后交回；WorkBuddy 接续 Phase 13.1 Batch C 第二小组（最小页面功能组）
+Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBuddy 留下的 V1.0-81 未提交实现
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `3665cc3`（V1.0-80 Phase 13.1 收尾：启用 noUncheckedIndexedAccess + 4 处索引修复，已推送，CI 四道门禁全绿）
-- Working tree: clean（**Phase 13.1 前端 TS 渐进迁移全部完成：pages 31 个 .tsx / 0 个 .jsx**）
+- Baseline HEAD: `72a7a01`（Phase 13.1 收官后的权威指针校准与 Phase 9.3 交接）
+- Working tree: dirty（V1.0-81 正在 VERIFYING；仅任务源码、测试、文档及两份待清理 pytest 日志）
 
 ## Current Work
 
-- Task: Phase 13.1 — TypeScript 渐进迁移 / Batch C 第三小组：V1.0-70 五页迁移（WorkBuddy）
+- Task: V1.0-81 — Phase 9.3 第一步：Agent 工具目录 HTTP 面（Codex 接管验证）
+- Current checkpoint: 实现与测试已完成；focused 9 / full 989 / strict 989 / compile / frontend
+  typecheck + 71 tests / 真实 uvicorn HTTP（200 + 401）均通过，正在做提交前审计。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -79,6 +81,13 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
+**当前权威恢复点（V1.0-81）**：完成提交前 security / architecture / secrets / diff 审计，提交
+`feat(agent): expose tenant-scoped agent tool catalog`；推送并确认 CI 四门禁后，自动进入
+**V1.0-82：`POST /api/agents/{agent_id}/chat` 有界 JSON 决策与服务端工具执行闭环**。
+写操作在可信确认器缺失时必须 fail closed；身份始终经 `resolve_principal`，不得回退 legacy User.id。
+
+下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
+
 **✅ Phase 13.1 前端 TypeScript 渐进迁移 —— 已全部完成（V1.0-74~80 收口）**：
 `frontend/src/pages` **31 个页面全部 .tsx，0 个 .jsx**；tsconfig 已收紧（V1.0-80 启用 `noUncheckedIndexedAccess`）。
 V1.0-74~80 全部已推送 origin/master，每批 CI 四道门禁全绿。
@@ -123,6 +132,11 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 写操作在编排场景下的可信确认通道（`confirmation_ref` 来源）。
 
 ## Completed In Current Task
+
+- **V1.0-81（VERIFYING）**：新增 `agent_console.list_agent_tools` 与
+  `GET /api/agents/{agent_id}/tools`。服务端会话 User + 已授权 tenant 经身份桥解析 TenantUser；
+  未绑定 403、跨租户 404、未知 Agent 404；只返回 4 个声明工具的安全元数据，不执行工具、不写库。
+  新增 9 项隔离测试；全量/strict 均 989 passed；真实 uvicorn HTTP 健康、登录、目录 200、未登录 401。
 
 - **V1.0-80（Phase 13.1 收尾：启用 noUncheckedIndexedAccess 收紧 TS 配置，已提交 `3665cc3` + 推送，CI 四道门禁全绿）**：
   `pages` 下 31 个 `.tsx` / 0 个 `.jsx`（页面迁移 100% 完成）后，tsconfig 新增 `noUncheckedIndexedAccess: true`。

@@ -15,6 +15,11 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-81：Phase 9.3 第一步 Agent 工具目录 HTTP 面完成。新增
+> `GET /api/agents/{agent_id}/tools`，会话身份与已校验租户经 `resolve_principal` 解析为
+> TenantUser 主体；未绑定 403、跨租户 404、未知 Agent 404。仅返回 Agent allowlist 与可信注册中心
+> 交集的工具元数据，不执行工具、不写库；解析不代替 RBAC / Task Scope / 写操作人工确认。
+
 > 2026-09-13 V1.0-80：**Phase 13.1 前端 TypeScript 渐进迁移完成**——`frontend/src/pages` **31 个页面全部 `.tsx` / 0 个 `.jsx`**（V1.0-68~79 分 12 小组迁移），tsconfig 收紧 `noUncheckedIndexedAccess`（实测仅 4 处索引越界，零行为改动修复）。本地 `tsc --noEmit` exit 0 + vitest 71；每批 CI 四道门禁全绿。同日校准 `docs/roadmap.md` 指针。
 
 > 2026-09-12 V1.0-67：Phase 13.1 首个页面 TSX 小组。`LoginPage.jsx` / `ForceChangePassword.jsx` 分别迁移为 `.tsx`，接入 `AuthUser` API 契约，补齐 props、表单事件和 `unknown` 异常收窄；`App.jsx` 改用无扩展名导入。Vitest include 扩展到 TS/TSX，新增两项 SSR 契约测试，认证/会话过期/强制改密运行时语义及 UI 不变。typecheck、68 tests、77-module build 通过。

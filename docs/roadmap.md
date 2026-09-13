@@ -173,7 +173,7 @@
 | --- | --- |
 | 9.1 | ✅ Agent 框架：工具注册（Tool Registry，V1.0-43） |
 | 9.2 | ✅ 投标场景工具集：查项目 / 查产品库 / 算成本 / 生成任务（V1.0-44） |
-| 9.3 | ▶ 对话式投标助手（**阻塞已解除**：身份桥 V1.0-50~54 已落地；以 `resolve_principal` 解析出的 TenantUser 主体调用 Agent 工具，**禁止**按 id/名称猜测或静默建成员关系）—— 下一项 |
+| 9.3 | ◑ 进行中（**V1.0-81 第一步已交付**：`GET /api/agents/{agent_id}/tools` 只读工具目录，经身份桥解析主体、未绑定 403 fail-closed、未执行任何工具；**下一步 V1.0-82 对话闭环** `POST /api/agents/{agent_id}/chat`，见 `docs/V1.0-81-agent-tool-catalog.md`） |
 | 9.4 | ⏸ 人工确认机制（可在 9.3 后基于同一身份链落地） |
 
 ---
