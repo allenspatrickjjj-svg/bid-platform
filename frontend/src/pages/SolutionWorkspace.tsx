@@ -1,34 +1,93 @@
 import { useEffect, useState, useCallback } from 'react'
-import { PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components.jsx'
-import { api } from '../api.js'
+import {
+  PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
+  StatGrid, EmptyBlock, LoadingBlock,
+} from '../components'
+import { api, type UnknownRecord } from '../api'
 
 const TENANT = 1
-const SEV_TONE = { critical: 'red', high: 'red', medium: 'amber', low: 'gray' }
+const SEV_TONE: Record<string, string> = { critical: 'red', high: 'red', medium: 'amber', low: 'gray' }
+
+interface TenderOption {
+  id: number
+  name: string
+  title?: string
+}
+
+interface SolutionRow {
+  id: number
+  name?: string
+  tender_id?: number
+  current_version?: number
+  description?: string
+}
+
+interface SectionRow {
+  id: number
+  title?: string
+}
+
+interface ChapterRow {
+  id: number
+  order_index?: number | string
+  title?: string
+  sections?: SectionRow[]
+}
+
+interface IssueRow {
+  id: number
+  severity: string
+  category?: string
+  location?: string
+  suggestion?: string
+}
+
+interface ReviewDetail {
+  solution_version?: number
+  summary?: string
+  execution_mode?: string
+  issues?: IssueRow[]
+}
+
+interface RiskRow {
+  severity?: string
+}
+
+interface SimDetail {
+  expected_score?: number | string
+  score_range_min?: number | string
+  score_range_max?: number | string
+  loss_items?: unknown[]
+  risk_items?: RiskRow[]
+}
 
 export default function SolutionWorkspace() {
-  const [solutions, setSolutions] = useState(null)
-  const [tenders, setTenders] = useState([])
+  const [solutions, setSolutions] = useState<SolutionRow[] | null>(null)
+  const [tenders, setTenders] = useState<TenderOption[]>([])
   const [showAdd, setShowAdd] = useState(false)
-  const [sol, setSol] = useState(null)          // 当前方案
-  const [chapters, setChapters] = useState([])
-  const [reviews, setReviews] = useState([])
-  const [sims, setSims] = useState([])
-  const [reviewDetail, setReviewDetail] = useState(null)
-  const [simDetail, setSimDetail] = useState(null)
+  const [sol, setSol] = useState<SolutionRow | null>(null)          // 当前方案
+  const [chapters, setChapters] = useState<ChapterRow[]>([])
+  const [reviews, setReviews] = useState<UnknownRecord[]>([])
+  const [sims, setSims] = useState<UnknownRecord[]>([])
+  const [reviewDetail, setReviewDetail] = useState<ReviewDetail | null>(null)
+  const [simDetail, setSimDetail] = useState<SimDetail | null>(null)
   const [chForm, setChForm] = useState(false)
-  const [secForm, setSecForm] = useState(null)   // 章节 id
-  const [writeForm, setWriteForm] = useState(null) // 小节 {id,title}
+  const [secForm, setSecForm] = useState<number | null>(null)       // 章节 id
+  const [writeForm, setWriteForm] = useState<SectionRow | null>(null) // 小节 {id,title}
   const [reloadKey, setReload] = useState(0)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
     Promise.all([api.listSolutions(TENANT), api.listTenders(TENANT)])
-      .then(([ss, ts]) => { setSolutions(ss); setTenders(ts) })
-      .catch((e) => { notify(e.message, 'err'); setSolutions([]) })
+      .then(([ss, ts]) => {
+        setSolutions(ss as unknown as SolutionRow[])
+        setTenders(ts as unknown as TenderOption[])
+      })
+      .catch((e) => { notify((e as Error).message, 'err'); setSolutions([]) })
   }, [reloadKey])
 
-  const openSolution = useCallback(async (s) => {
+  const openSolution = useCallback(async (s: SolutionRow) => {
     if (sol?.id === s.id) { setSol(null); setChapters([]); setReviews([]); setSims([]); setReviewDetail(null); setSimDetail(null); return }
     setSol(s)
     const [chs, rvs, sms] = await Promise.all([
@@ -36,30 +95,52 @@ export default function SolutionWorkspace() {
       api.listReviews(s.id, TENANT),
       api.listSimulations(s.id, TENANT),
     ])
-    setChapters(chs); setReviews(rvs); setSims(sms)
+    setChapters(chs as unknown as ChapterRow[])
+    setReviews(rvs)
+    setSims(sms)
     setReviewDetail(null); setSimDetail(null)
   }, [sol])
 
   if (!solutions) return <LoadingBlock />
 
-  const createSolution = async (form) => {
-    const tdr = tenders.find((t) => t.name === form.tender)
+  const createSolution = async (form: UnknownRecord) => {
+    const tdr = tenders.find((t) => t.name === (form.tender as string))
     await api.createSolution(TENANT, { tender_id: tdr?.id, name: form.name, description: form.description })
     setShowAdd(false); notify('方案已创建'); reload()
   }
-  const createChapter = async (form) => { await api.createChapter(sol.id, { title: form.title, order_index: Number(form.order_index) || 0 }); setChForm(false); notify('章节已新增'); refresh() }
-  const createSection = async (form) => { await api.createSection(secForm, { title: form.title, order_index: Number(form.order_index) || 0 }); setSecForm(null); notify('小节已新增'); refresh() }
-  const writeContent = async (form) => {
+  const createChapter = async (form: UnknownRecord) => {
+    if (sol == null) return
+    await api.createChapter(sol.id, { title: form.title, order_index: Number(form.order_index) || 0 }); setChForm(false); notify('章节已新增'); refresh()
+  }
+  const createSection = async (form: UnknownRecord) => {
+    if (secForm == null) return
+    await api.createSection(secForm, { title: form.title, order_index: Number(form.order_index) || 0 }); setSecForm(null); notify('小节已新增'); refresh()
+  }
+  const writeContent = async (form: UnknownRecord) => {
+    if (sol == null || writeForm == null) return
     await api.writeSectionContent(sol.id, writeForm.id, { content_type: form.content_type, content: form.content })
     setWriteForm(null); notify('内容已写入（新版本）'); refresh()
   }
-  const runReview = async () => { const r = await api.runReview(sol.id, { execution_mode: 'simulated' }); setReviewDetail(await api.getReview(r.id, TENANT)); notify('AI 评审完成'); refresh() }
-  const runSim = async () => { const s = await api.runSimulate(sol.id, {}); setSimDetail(await api.getSimulation(s.id, TENANT)); notify('评分模拟完成'); refresh() }
+  const runReview = async () => {
+    if (sol == null) return
+    const r = await api.runReview(sol.id, { execution_mode: 'simulated' }) as unknown as { id: number }
+    setReviewDetail((await api.getReview(r.id, TENANT)) as unknown as ReviewDetail)
+    notify('AI 评审完成'); refresh()
+  }
+  const runSim = async () => {
+    if (sol == null) return
+    const s = await api.runSimulate(sol.id, {}) as unknown as { id: number }
+    setSimDetail((await api.getSimulation(s.id, TENANT)) as unknown as SimDetail)
+    notify('评分模拟完成'); refresh()
+  }
   const refresh = async () => {
+    if (sol == null) return
     const [chs, rvs, sms] = await Promise.all([
       api.listChapters(sol.id, TENANT), api.listReviews(sol.id, TENANT), api.listSimulations(sol.id, TENANT),
     ])
-    setChapters(chs); setReviews(rvs); setSims(sms)
+    setChapters(chs as unknown as ChapterRow[])
+    setReviews(rvs)
+    setSims(sms)
   }
 
   return (
@@ -144,7 +225,7 @@ export default function SolutionWorkspace() {
                   <StatCard label="得分区间" value={`${simDetail.score_range_min} ~ ${simDetail.score_range_max}`} bg="var(--ic-blue)" tone="primary" />
                   <StatCard label="失分项" value={(simDetail.loss_items || []).length} bg="var(--ic-red)" tone="up" />
                 </StatGrid>
-                {(simDetail.risk_items || []).length > 0 && <div style={{ marginTop: 8 }}><strong>风险项：</strong>{simDetail.risk_items.map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
+                {(simDetail.risk_items || []).length > 0 && <div style={{ marginTop: 8 }}><strong>风险项：</strong>{(simDetail.risk_items || []).map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
                 <div style={{ marginTop: 8 }}><button className="btn ghost" onClick={() => setSimDetail(null)}>关闭详情</button></div>
               </div>
             )}

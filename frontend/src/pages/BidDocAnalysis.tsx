@@ -1,37 +1,85 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api.js'
-import CitationText from '../CitationText.jsx'
-import KnowledgeSourcePicker from '../KnowledgeSourcePicker.jsx'
-import { ProjectSelect, useProjects, notify, AISettingsModal, EngineBadge, Tag, EmptyRow } from '../components.jsx'
+import { api, type UnknownRecord } from '../api'
+import CitationText, { type CitationItem } from '../CitationText'
+import KnowledgeSourcePicker from '../KnowledgeSourcePicker'
+import { ProjectSelect, useProjects, notify, AISettingsModal, EngineBadge, Tag, EmptyRow } from '../components'
 
-const catColor = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
-const taskTag = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
+const catColor: Record<string, string> = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
+const taskTag: Record<string, string> = { '已完成': 'green', '进行中': 'amber', '未开始': 'gray' }
+
+interface ProjectInfo {
+  project_name?: string
+  project_code?: string
+  tenderer?: string
+  agency?: string
+  budget?: string
+  deadline?: string
+  open_time?: string
+}
+
+interface ScoreItem {
+  category: string
+  name?: string
+  max?: number
+  requirement?: string
+}
+
+interface RiskItem {
+  type?: string
+  desc?: string
+}
+
+interface TaskItem {
+  name?: string
+  assignee?: string
+  deadline?: string
+  status: string
+}
+
+interface AnalysisResult {
+  engine?: string
+  filename?: string
+  note?: string
+  source_chars?: number
+  reference_summary?: string
+  project_info: ProjectInfo
+  score_items: ScoreItem[]
+  abolishments: string[]
+  risks: RiskItem[]
+  tasks: TaskItem[]
+  citations?: CitationItem[]
+}
+
+interface ApplyResult {
+  created_scores: number
+  created_tasks: number
+}
 
 export default function BidDocAnalysis() {
   const navigate = useNavigate()
   const projects = useProjects()
-  const [result, setResult] = useState(null)
-  const [targetId, setTargetId] = useState(null)
+  const [result, setResult] = useState<AnalysisResult | null>(null)
+  const [targetId, setTargetId] = useState<number | null>(null)
   const [applying, setApplying] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [fileName, setFileName] = useState('')
+  const [, setFileName] = useState('')
   const [drag, setDrag] = useState(false)
   const [tab, setTab] = useState('全部')
   const [showSample, setShowSample] = useState(false)
   const [sample, setSample] = useState('')
   const [pasting, setPasting] = useState(false)
   const [rawText, setRawText] = useState('')
-  const [aiCfg, setAiCfg] = useState(null)
+  const [aiCfg, setAiCfg] = useState<UnknownRecord | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [sourceIds, setSourceIds] = useState([])
-  const fileRef = useRef(null)
+  const [sourceIds, setSourceIds] = useState<number[]>([])
+  const fileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     api.getAIConfig().then(setAiCfg).catch(console.error)
   }, [])
 
-  const runAnalyze = async (file, text = null) => {
+  const runAnalyze = async (file: File | null, text: string | null = null) => {
     setLoading(true)
     setShowSample(false)
     try {
@@ -41,16 +89,16 @@ export default function BidDocAnalysis() {
       else fd.append('filename', '某市政务云项目_招标文件.pdf')
       setFileName(file ? file.name : (text ? '粘贴的招标文件原文' : '某市政务云项目_招标文件.pdf'))
       const r = await api.analyzeDoc(fd, sourceIds)
-      setResult(r)
+      setResult(r as unknown as AnalysisResult)
       setTab('全部')
     } catch (e) {
-      notify(e.message || '解析失败', 'err')
+      notify((e as Error).message || '解析失败', 'err')
     } finally {
       setLoading(false)
     }
   }
 
-  const onDrop = (e) => {
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault(); setDrag(false)
     const f = e.dataTransfer.files[0]
     if (f) runAnalyze(f)
@@ -58,31 +106,33 @@ export default function BidDocAnalysis() {
 
   const loadSample = async () => {
     const r = await api.getSampleDoc()
-    setSample(r.content)
+    setSample(r.content as string)
     setShowSample(true)
   }
 
   const items = result ? (tab === '全部' ? result.score_items : result.score_items.filter((s) => s.category === tab)) : []
   const tid = targetId ?? projects[0]?.id
   const realEngine = aiCfg?.enabled && aiCfg?.configured
-  const cited = (text, fieldPath) => (
+  const cited = (text: string | null | undefined, fieldPath: string) => (
     <CitationText text={text} citations={result?.citations} fieldPath={fieldPath} />
   )
 
   const applyToProject = async () => {
+    if (!result) return
     if (!tid) { notify('请先选择目标项目', 'err'); return }
     setApplying(true)
     try {
-      const r = await api.applyAnalysis(tid, result.score_items, result.tasks)
+      const r = await api.applyAnalysis(tid, result.score_items, result.tasks) as unknown as ApplyResult
       notify(`已写入项目：评分点 ${r.created_scores} 项、任务 ${r.created_tasks} 条${r.created_scores + r.created_tasks === 0 ? '（已存在，跳过重复项）' : ''}`)
     } catch (e) {
-      notify(e.message || '写入失败', 'err')
+      notify((e as Error).message || '写入失败', 'err')
     } finally {
       setApplying(false)
     }
   }
 
   const createProjectFromDoc = async () => {
+    if (!result) return
     const info = result.project_info
     const budget = parseFloat(String(info.budget).replace(/[^\d.]/g, '')) || 0
     const p = await api.create('project', {
@@ -96,9 +146,9 @@ export default function BidDocAnalysis() {
       stage: '评审分析',
       status: '进行中',
       risk_level: '中',
-    })
+    }) as unknown as { id: number }
     notify('已用解析结果创建项目，正在写入评分点与任务…')
-    const r = await api.applyAnalysis(p.id, result.score_items, result.tasks)
+    const r = await api.applyAnalysis(p.id, result.score_items, result.tasks) as unknown as ApplyResult
     notify(`项目创建完成：评分点 ${r.created_scores} 项、任务 ${r.created_tasks} 条`)
     navigate(`/project/${p.id}`)
   }
@@ -110,14 +160,14 @@ export default function BidDocAnalysis() {
           <span className="t">📄 招标文件智能解读</span>
           <span className="more" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ color: 'var(--text-3)' }}>当前引擎：</span>
-            <Tag tone={realEngine ? 'green' : 'gray'}>{realEngine ? `✦ ${aiCfg?.model || '大模型'}` : '⚙ 规则化模拟'}</Tag>
+            <Tag tone={realEngine ? 'green' : 'gray'}>{realEngine ? `✦ ${String(aiCfg?.model || '大模型')}` : '⚙ 规则化模拟'}</Tag>
             <button className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setSettingsOpen(true)}>⚙ AI 引擎设置</button>
           </span>
         </div>
         <div className="panel-b">
           <div
             className={`upload-zone ${drag ? 'drag' : ''}`}
-            onClick={() => fileRef.current.click()}
+            onClick={() => fileRef.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
             onDragLeave={() => setDrag(false)}
             onDrop={onDrop}
@@ -125,7 +175,7 @@ export default function BidDocAnalysis() {
             <div className="big">📤</div>
             <div className="u-t">点击上传招标文件，或拖拽到此处</div>
             <div className="u-s">支持 PDF / Word / 纯文本，自动提取原文后由{realEngine ? '大模型' : '规则引擎'}解析评审标准、废标条款并生成任务清单</div>
-            <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.txt,.md" onChange={(e) => e.target.files[0] && runAnalyze(e.target.files[0])} />
+            <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.txt,.md" onChange={(e) => { const f = e.target.files?.[0]; if (f) runAnalyze(f) }} />
             <div style={{ marginTop: 14, display: 'flex', gap: 10, justifyContent: 'center' }}>
               <button className="btn ghost" onClick={(e) => { e.stopPropagation(); loadSample() }}>查看示例招标文件</button>
               <button className="btn ghost" onClick={(e) => { e.stopPropagation(); setPasting((v) => !v) }}>✎ 粘贴原文</button>
