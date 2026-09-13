@@ -2,27 +2,26 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
 Handoff Status: ACTIVE
 
-Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBuddy 留下的 V1.0-81 未提交实现
+Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒完成本地全门禁复核并收口提交
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `028dba0`（V1.0-82 Agent 服务端有界对话闭环）
-- Working tree: clean（V1.0-82 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `7e15aa1`（V1.0-83 Phase 9.3 前端投标智能助手 /assistant，已推送，CI 监控中）
+- Working tree: clean（V1.0-83 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: V1.0-83 — Phase 9.3 第三步：前端 `/assistant` 对话页（待开始）
-- Current checkpoint: V1.0-82 已提交 `028dba0`；专项 20 / full 1000 / strict 1000 / compile /
-  frontend typecheck + 71 tests / 真实 uvicorn HTTP 503 语义全部通过。V1.0-81 已推送；GitHub CI
-  三次均未启动任何 job（startup_failure），docker-build 仍 queued，属于远程 runner 阻塞。
+- Task: V1.0-83 — Phase 9.3 第三步：前端 `/assistant` 对话页（VERIFYING）
+- Current checkpoint: 页面、API 类型契约与服务端授权任务目录已实现；backend focused 22、frontend
+  typecheck、74 tests 通过。待 full / strict / build / security / architecture / real HTTP / diff。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -82,9 +81,9 @@ Reason: 用户明确要求 Codex 从 WorkBuddy 接棒；保留并完成 WorkBudd
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-82 已提交 `028dba0`。提交本 checkpoint 后推送；远程 CI runner
-`startup_failure` 不阻塞本地独立工作。下一项 V1.0-83 前端 `/assistant`：消费 tools/chat 契约，
-不得允许客户端身份或 confirmation 输入；清晰展示 Recommendation（非 Final）与工具调用审计。
+**当前权威恢复点**：V1.0-83 已完成实现与首轮专项测试。继续 full / strict / compile / frontend build /
+security / architecture / 真实 HTTP；本机没有可用浏览器自动化 surface，点击级 UI 验收单独标记
+`REAL INTEGRATION BLOCKED`，不得以 SSR 代替。通过后提交并将 Phase 9.3 标记完成。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -405,6 +404,14 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **本地全门禁（V1.0-83，commit `7e15aa1`）**：后端专项（agent_console）exit 0；后端全量
+  **1002 passed**（`--basetemp` 隔离取真实汇总，0 failed）；前端 `tsc --noEmit` exit 0；
+  vitest **74 passed**（71→74：api 契约守卫 2 项 + Assistant SSR 守卫 1 项，含 security-scan 8 项）；
+  `compileall` OK。CI run `34750675991` + docker-build `34750676124` 监控中。
+- **CI 四道门禁全绿（V1.0-82，commit `028dba0`，以 checkpoint `c40362b` 的 run 验证全树）**：
+  `test`/`test-postgres`/`frontend-test` + `docker-build` 均 success（run `34749211103` + `34749211097`）；
+  V1.0-81 代码经同树间接验证。`fd51565` 上的 CI `startup_failure`（0 jobs）为远程 runner 启动问题，
+  被后续成功 run 覆盖，非测试失败。
 - **CI 四道门禁全绿（V1.0-80，commit `3665cc3`，推送 `c650977..3665cc3`）**：
   启用 `noUncheckedIndexedAccess`（tsconfig）+ 4 处索引越界修复；`test`/`test-postgres`/`frontend-test` 均 success
   （run `34738259219`）；`docker-build` success（run `34738259233`）。本地 `tsc --noEmit` exit 0。
