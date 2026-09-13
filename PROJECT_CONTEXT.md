@@ -15,6 +15,14 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-89：**Phase 12.4 Capability Matching（企业能力 → 策略）**。新增
+> `enterprise_capabilities` 表（迁移 124001，业务表数 **56 → 57**，pg_smoke 与迁移守卫
+> 基线已同步）+ `backend/capability.py` / `routers/capability.py`。
+> **红线：AI 推断 ≠ 企业事实**——`human_fact` 必须带核实人（缺即拒），`ai_inference`
+> 可登记但永不作为企业事实进入策略（生成时跳过并计数）。能力 → 策略仅消费已核实
+> 事实能力，provenance 标注 `source_type=capability`，幂等。测试 +16；后端全量
+> **1058 passed**；真实 uvicorn 冒烟 SMOKE_OK。
+>
 > 2026-09-13 V1.0-88：**Phase 12.3 Score-driven Strategy（评分驱动策略）**。服务层
 > `generate_swot_from_score_card` 按确定性规则（高/低权重 × 达标/失分 → S/W/O/R，
 > 非 AI 推断）生成 SWOT，provenance 自动标注 `source_type=score_item` 并真实写入
