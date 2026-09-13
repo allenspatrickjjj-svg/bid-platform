@@ -130,6 +130,95 @@ class TestIntegration:
 
 
 # =====================================================================
+# Phase 12.2 — Strategy Provenance（来源追溯）
+# =====================================================================
+
+class TestProvenance:
+    """source_type / source_ref / created_by 三字段（五表共用语义）。"""
+
+    def test_default_source_type_is_human(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        assert s.source_type == "human"
+        assert s.source_ref == "" and s.created_by == ""
+
+    def test_create_strategy_with_full_provenance(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        s = strategy_service.create_strategy(
+            db, t.id, tdr.id, "评分驱动策略",
+            source_type="tender_analysis", source_ref="招标文件 3.2 节",
+            created_by="user-42")
+        assert s.source_type == "tender_analysis"
+        assert s.source_ref == "招标文件 3.2 节"
+        assert s.created_by == "user-42"
+
+    def test_empty_source_type_falls_back_to_human(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "策略",
+                                             source_type="  ")
+        assert s.source_type == "human"
+
+    def test_invalid_source_type_create_rejected(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        with pytest.raises(StrategyError):
+            strategy_service.create_strategy(db, t.id, tdr.id, "策略",
+                                             source_type="bogus")
+
+    def test_swot_accepts_all_source_types(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        for st in sorted(strategy_service.SOURCE_TYPES):
+            o = strategy_service.add_opportunity(db, t.id, s.id, f"机会-{st}",
+                                                 source_type=st)
+            assert o.source_type == st
+
+    def test_swot_invalid_source_type_rejected(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        for add in (strategy_service.add_opportunity, strategy_service.add_risk,
+                    strategy_service.add_strength, strategy_service.add_weakness):
+            with pytest.raises(StrategyError):
+                add(db, t.id, s.id, "内容", source_type="bogus")
+
+    def test_swot_default_and_provenance_fields_persisted(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        r = strategy_service.add_risk(db, t.id, s.id, "默认来源")
+        assert r.source_type == "human"
+        w = strategy_service.add_weakness(db, t.id, s.id, "带来源",
+                                          source_type="knowledge",
+                                          source_ref="KB/案例库/2025",
+                                          created_by="user-7")
+        assert w.source_type == "knowledge"
+        assert w.source_ref == "KB/案例库/2025"
+        assert w.created_by == "user-7"
+
+    def test_provenance_in_swot_serialization(self, db):
+        t = _make_tenant(db)
+        s = _make_strategy(db, t)
+        strategy_service.add_strength(db, t.id, s.id, "自有资质",
+                                      source_type="capability",
+                                      source_ref="企业能力库/资质证书",
+                                      created_by="user-1")
+        swot = strategy_service.get_strategy_swot(db, t.id, s.id)
+        item = swot["strengths"][0]
+        assert item["source_type"] == "capability"
+        assert item["source_ref"] == "企业能力库/资质证书"
+        assert item["created_by"] == "user-1"
+
+    def test_provenance_cross_tenant_still_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        s_a = _make_strategy(db, ta, "策略A")
+        with pytest.raises(CrossTenantError):
+            strategy_service.add_opportunity(db, tb.id, s_a.id, "机会",
+                                             source_type="score_item")
+
+
+# =====================================================================
 # Tenant Isolation & 边界
 # =====================================================================
 

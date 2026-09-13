@@ -226,6 +226,9 @@ def create_strategy_api(tenant_id: int, payload: dict = Body(...),
             name=payload.get("name", ""),
             summary=payload.get("summary", ""),
             competitive_strategy=payload.get("competitive_strategy", "balanced"),
+            source_type=payload.get("source_type", "human"),
+            source_ref=payload.get("source_ref", ""),
+            created_by=payload.get("created_by", ""),
         )
         return serialize(s)
     except Exception as e:
@@ -262,6 +265,9 @@ def add_opportunity_api(strategy_id: int, payload: dict = Body(...),
             content=payload.get("content", ""),
             source=payload.get("source", ""),
             score_item_id=payload.get("score_item_id"),
+            source_type=payload.get("source_type", "human"),
+            source_ref=payload.get("source_ref", ""),
+            created_by=payload.get("created_by", ""),
         )
         return serialize(o)
     except Exception as e:
@@ -278,6 +284,9 @@ def add_risk_api(strategy_id: int, payload: dict = Body(...),
             level=payload.get("level", "medium"),
             mitigation=payload.get("mitigation", ""),
             score_item_id=payload.get("score_item_id"),
+            source_type=payload.get("source_type", "human"),
+            source_ref=payload.get("source_ref", ""),
+            created_by=payload.get("created_by", ""),
         )
         return serialize(r)
     except Exception as e:
@@ -292,6 +301,9 @@ def add_strength_api(strategy_id: int, payload: dict = Body(...),
             db, payload.get("tenant_id"), strategy_id,
             content=payload.get("content", ""),
             score_item_id=payload.get("score_item_id"),
+            source_type=payload.get("source_type", "human"),
+            source_ref=payload.get("source_ref", ""),
+            created_by=payload.get("created_by", ""),
         )
         return serialize(s)
     except Exception as e:
@@ -306,6 +318,9 @@ def add_weakness_api(strategy_id: int, payload: dict = Body(...),
             db, payload.get("tenant_id"), strategy_id,
             content=payload.get("content", ""),
             score_item_id=payload.get("score_item_id"),
+            source_type=payload.get("source_type", "human"),
+            source_ref=payload.get("source_ref", ""),
+            created_by=payload.get("created_by", ""),
         )
         return serialize(w)
     except Exception as e:

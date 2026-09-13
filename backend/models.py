@@ -832,6 +832,10 @@ class TenderStrategy(Base):
     competitive_strategy = Column(String, default="balanced")  # 竞争策略（Competitive Strategy）
     status = Column(String, default="draft")             # draft/active/archived
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 12.2 — Strategy Provenance（来源追溯）
+    source_type = Column(String, nullable=False, default="human", server_default="human")
+    source_ref = Column(String)                          # 来源引用说明（可空）
+    created_by = Column(String)                          # 创建者标识（可空）
 
     opportunities = relationship("Opportunity", back_populates="strategy",
                                  cascade="all, delete-orphan")
@@ -854,6 +858,10 @@ class Opportunity(Base):
     source = Column(String)                              # 来源（如评分项/市场）
     score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)  # 承接 TASK-015
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 12.2 — Strategy Provenance（来源追溯）
+    source_type = Column(String, nullable=False, default="human", server_default="human")
+    source_ref = Column(String)                          # 来源引用说明（可空）
+    created_by = Column(String)                          # 创建者标识（可空）
 
     strategy = relationship("TenderStrategy", back_populates="opportunities")
 
@@ -870,6 +878,10 @@ class Risk(Base):
     mitigation = Column(Text)                            # 应对措施
     score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 12.2 — Strategy Provenance（来源追溯）
+    source_type = Column(String, nullable=False, default="human", server_default="human")
+    source_ref = Column(String)                          # 来源引用说明（可空）
+    created_by = Column(String)                          # 创建者标识（可空）
 
     strategy = relationship("TenderStrategy", back_populates="risks")
 
@@ -884,6 +896,10 @@ class Strength(Base):
     content = Column(Text, nullable=False)               # 优势描述
     score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 12.2 — Strategy Provenance（来源追溯）
+    source_type = Column(String, nullable=False, default="human", server_default="human")
+    source_ref = Column(String)                          # 来源引用说明（可空）
+    created_by = Column(String)                          # 创建者标识（可空）
 
     strategy = relationship("TenderStrategy", back_populates="strengths")
 
@@ -898,6 +914,10 @@ class Weakness(Base):
     content = Column(Text, nullable=False)               # 劣势描述
     score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 12.2 — Strategy Provenance（来源追溯）
+    source_type = Column(String, nullable=False, default="human", server_default="human")
+    source_ref = Column(String)                          # 来源引用说明（可空）
+    created_by = Column(String)                          # 创建者标识（可空）
 
     strategy = relationship("TenderStrategy", back_populates="weaknesses")
 

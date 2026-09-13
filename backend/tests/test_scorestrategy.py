@@ -194,3 +194,72 @@ class TestStrategyApi:
                      json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
         r = c.get(f"/api/strategies/{sid}/swot?tenant_id={t2.id}", headers=auth)
         assert r.status_code == 404
+
+
+class TestProvenanceApi:
+    """Phase 12.2 — provenance 三字段 REST 透传。"""
+
+    def test_create_strategy_source_passthrough_and_default(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        r = c.post(f"/api/tenants/{t.id}/strategies",
+                   json={"tender_id": tdr.id, "name": "带来源策略",
+                         "source_type": "tender_analysis",
+                         "source_ref": "招标公告第 4 章", "created_by": "user-9"},
+                   headers=auth)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["source_type"] == "tender_analysis"
+        assert body["source_ref"] == "招标公告第 4 章"
+        assert body["created_by"] == "user-9"
+
+        r2 = c.post(f"/api/tenants/{t.id}/strategies",
+                    json={"tender_id": tdr.id, "name": "默认来源"}, headers=auth)
+        assert r2.status_code == 200 and r2.json()["source_type"] == "human"
+
+    def test_swot_add_with_provenance_roundtrip(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        r = c.post(f"/api/strategies/{sid}/strengths",
+                   json={"tenant_id": t.id, "content": "CMMI5",
+                         "source_type": "capability",
+                         "source_ref": "企业能力库/资质", "created_by": "user-3"},
+                   headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["source_type"] == "capability"
+        swot = c.get(f"/api/strategies/{sid}/swot?tenant_id={t.id}",
+                     headers=auth).json()
+        assert swot["strengths"][0]["source_ref"] == "企业能力库/资质"
+
+    def test_invalid_source_type_400(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        r = c.post(f"/api/strategies/{sid}/opportunities",
+                   json={"tenant_id": t.id, "content": "x",
+                         "source_type": "bogus"}, headers=auth)
+        assert r.status_code == 400
+        r2 = c.post(f"/api/tenants/{t.id}/strategies",
+                    json={"tender_id": tdr.id, "name": "s2",
+                          "source_type": "bogus"}, headers=auth)
+        assert r2.status_code == 400
+
+    def test_swot_add_default_human(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        r = c.post(f"/api/strategies/{sid}/weaknesses",
+                   json={"tenant_id": t.id, "content": "无来源"}, headers=auth)
+        assert r.status_code == 200 and r.json()["source_type"] == "human"

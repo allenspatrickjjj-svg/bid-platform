@@ -50,10 +50,25 @@ class StrategyNotFoundError(StrategyError):
 
 COMPETITIVE_STRATEGIES = {"aggressive", "balanced", "conservative", "low_price", "differentiation"}
 
+# Phase 12.2 — Strategy Provenance：来源类型枚举（服务层校验，同 competitive_strategy 范式）。
+SOURCE_TYPES = {"human", "tender_analysis", "score_item", "capability", "knowledge", "ai_recommendation"}
+
+
+def _check_source(source_type: str, source_ref: str | None,
+                  created_by: str | None) -> tuple[str, str, str]:
+    """校验并规范化 provenance 三字段（非法 source_type 拒绝）。"""
+    st = (source_type or "human").strip() or "human"
+    if st not in SOURCE_TYPES:
+        raise StrategyError(f"非法来源类型: {source_type}（可选: {', '.join(sorted(SOURCE_TYPES))}）")
+    return st, (source_ref or "").strip(), (created_by or "").strip()
+
 
 def create_strategy(db: Session, tenant_id: int, tender_id: int, name: str,
                     summary: str = "",
-                    competitive_strategy: str = "balanced") -> TenderStrategy:
+                    competitive_strategy: str = "balanced",
+                    source_type: str = "human",
+                    source_ref: str = "",
+                    created_by: str = "") -> TenderStrategy:
     name = (name or "").strip()
     if not name:
         raise StrategyError("策略名称不能为空")
@@ -63,8 +78,10 @@ def create_strategy(db: Session, tenant_id: int, tender_id: int, name: str,
         raise CrossTenantError("招标不属于指定租户，拒绝跨租户绑定")
     if competitive_strategy not in COMPETITIVE_STRATEGIES:
         raise StrategyError(f"非法竞争策略: {competitive_strategy}")
+    st, sref, cby = _check_source(source_type, source_ref, created_by)
     s = TenderStrategy(tenant_id=tenant_id, tender_id=tender_id, name=name,
-                       summary=summary, competitive_strategy=competitive_strategy)
+                       summary=summary, competitive_strategy=competitive_strategy,
+                       source_type=st, source_ref=sref, created_by=cby)
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -110,14 +127,19 @@ def _check_score_item(db, tenant_id: int, score_item_id: int | None) -> None:
 
 def add_opportunity(db: Session, tenant_id: int, strategy_id: int,
                     content: str, source: str = "",
-                    score_item_id: int | None = None) -> Opportunity:
+                    score_item_id: int | None = None,
+                    source_type: str = "human",
+                    source_ref: str = "",
+                    created_by: str = "") -> Opportunity:
     _assert_strategy_tenant(db, tenant_id, strategy_id)
     content = (content or "").strip()
     if not content:
         raise StrategyError("机会描述不能为空")
     _check_score_item(db, tenant_id, score_item_id)
+    st, sref, cby = _check_source(source_type, source_ref, created_by)
     o = Opportunity(tenant_id=tenant_id, strategy_id=strategy_id,
-                    content=content, source=source, score_item_id=score_item_id)
+                    content=content, source=source, score_item_id=score_item_id,
+                    source_type=st, source_ref=sref, created_by=cby)
     db.add(o)
     db.commit()
     db.refresh(o)
@@ -126,7 +148,10 @@ def add_opportunity(db: Session, tenant_id: int, strategy_id: int,
 
 def add_risk(db: Session, tenant_id: int, strategy_id: int, content: str,
              level: str = "medium", mitigation: str = "",
-             score_item_id: int | None = None) -> Risk:
+             score_item_id: int | None = None,
+             source_type: str = "human",
+             source_ref: str = "",
+             created_by: str = "") -> Risk:
     _assert_strategy_tenant(db, tenant_id, strategy_id)
     content = (content or "").strip()
     if not content:
@@ -134,8 +159,10 @@ def add_risk(db: Session, tenant_id: int, strategy_id: int, content: str,
     if level not in ("high", "medium", "low"):
         raise StrategyError("风险等级只能是 high/medium/low")
     _check_score_item(db, tenant_id, score_item_id)
+    st, sref, cby = _check_source(source_type, source_ref, created_by)
     r = Risk(tenant_id=tenant_id, strategy_id=strategy_id, content=content,
-             level=level, mitigation=mitigation, score_item_id=score_item_id)
+             level=level, mitigation=mitigation, score_item_id=score_item_id,
+             source_type=st, source_ref=sref, created_by=cby)
     db.add(r)
     db.commit()
     db.refresh(r)
@@ -143,14 +170,19 @@ def add_risk(db: Session, tenant_id: int, strategy_id: int, content: str,
 
 
 def add_strength(db: Session, tenant_id: int, strategy_id: int, content: str,
-                 score_item_id: int | None = None) -> Strength:
+                 score_item_id: int | None = None,
+                 source_type: str = "human",
+                 source_ref: str = "",
+                 created_by: str = "") -> Strength:
     _assert_strategy_tenant(db, tenant_id, strategy_id)
     content = (content or "").strip()
     if not content:
         raise StrategyError("优势描述不能为空")
     _check_score_item(db, tenant_id, score_item_id)
+    st, sref, cby = _check_source(source_type, source_ref, created_by)
     s = Strength(tenant_id=tenant_id, strategy_id=strategy_id,
-                 content=content, score_item_id=score_item_id)
+                 content=content, score_item_id=score_item_id,
+                 source_type=st, source_ref=sref, created_by=cby)
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -158,14 +190,19 @@ def add_strength(db: Session, tenant_id: int, strategy_id: int, content: str,
 
 
 def add_weakness(db: Session, tenant_id: int, strategy_id: int, content: str,
-                 score_item_id: int | None = None) -> Weakness:
+                 score_item_id: int | None = None,
+                 source_type: str = "human",
+                 source_ref: str = "",
+                 created_by: str = "") -> Weakness:
     _assert_strategy_tenant(db, tenant_id, strategy_id)
     content = (content or "").strip()
     if not content:
         raise StrategyError("劣势描述不能为空")
     _check_score_item(db, tenant_id, score_item_id)
+    st, sref, cby = _check_source(source_type, source_ref, created_by)
     w = Weakness(tenant_id=tenant_id, strategy_id=strategy_id,
-                 content=content, score_item_id=score_item_id)
+                 content=content, score_item_id=score_item_id,
+                 source_type=st, source_ref=sref, created_by=cby)
     db.add(w)
     db.commit()
     db.refresh(w)

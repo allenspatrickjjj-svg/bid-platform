@@ -120,6 +120,42 @@ class TestBaselineMigration:
                 drift.append(f"{tbl}: 缺列={sorted(missing)} 多列={sorted(extra)}")
         assert not drift, "列漂移：\n" + "\n".join(drift)
 
+    def test_phase_122_provenance_upgrade_and_downgrade(self, tmp_url, tmp_engine):
+        """Phase 12.2：五表 provenance 三列 — 升级建列 / 存量行回填 human / 对称降级。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "94a001")
+        before = {c["name"] for c in inspect(tmp_engine).get_columns("tender_strategies")}
+        assert not {"source_type", "source_ref", "created_by"} & before
+
+        # 存量行：迁移加列后 source_type 必须被 server_default 回填为 human。
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) VALUES (902, 'prov-t', 'Prov T')"))
+            conn.execute(text(
+                "INSERT INTO tenders (id, tenant_id, title) VALUES (902, 902, 'Prov Tender')"))
+            conn.execute(text(
+                "INSERT INTO tender_strategies (id, tenant_id, tender_id, name) "
+                "VALUES (902, 902, 902, '存量策略')"))
+
+        command.upgrade(cfg, "head")
+        for tbl in ("tender_strategies", "opportunities", "risks",
+                    "strengths", "weaknesses"):
+            cols = {c["name"] for c in inspect(tmp_engine).get_columns(tbl)}
+            assert {"source_type", "source_ref", "created_by"} <= cols, tbl
+        with tmp_engine.connect() as conn:
+            st = conn.execute(text(
+                "SELECT source_type, source_ref, created_by "
+                "FROM tender_strategies WHERE id=902")).one()
+        assert st[0] == "human" and st[1] is None and st[2] is None
+
+        command.downgrade(cfg, "94a001")
+        for tbl in ("tender_strategies", "opportunities", "risks",
+                    "strengths", "weaknesses"):
+            cols = {c["name"] for c in inspect(tmp_engine).get_columns(tbl)}
+            assert not {"source_type", "source_ref", "created_by"} & cols, tbl
+
     def test_phase_81_source_identity_upgrade_and_downgrade(self, tmp_url, tmp_engine):
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "72a003")
