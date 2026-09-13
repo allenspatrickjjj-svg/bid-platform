@@ -27,15 +27,15 @@ function toneForRisk(risk: AgentTool['risk']): string {
 function ToolAudit({ response }: { response: AgentChatResponse }) {
   if (!response.tool_calls.length) return null
   return (
-    <details style={{ marginTop: 10 }}>
-      <summary style={{ cursor: 'pointer', color: 'var(--cyan)', fontSize: 12.5 }}>
+    <details className="as-audit">
+      <summary className="as-audit-summary">
         查看 {response.tool_call_count} 次服务端工具调用
       </summary>
-      <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+      <div className="as-audit-list">
         {response.tool_calls.map((call, index) => (
-          <div key={`${call.tool}-${index}`} style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+          <div key={`${call.tool}-${index}`} className="as-card">
             <div><Tag tone="blue">{call.tool}</Tag></div>
-            <pre style={{ margin: '8px 0 0', whiteSpace: 'pre-wrap', fontSize: 11.5, color: 'var(--text-2)' }}>
+            <pre className="as-pre audit">
               {JSON.stringify({ arguments: call.arguments, result: call.result }, null, 2)}
             </pre>
           </div>
@@ -115,8 +115,8 @@ export function ConfirmationPanel({ tools, taskId }: { tools: AgentTool[]; taskI
     <Panel title="✍ 写工具人工确认">
       {writeTools.length === 0 && <EmptyBlock>当前无可用写工具</EmptyBlock>}
       {writeTools.length > 0 && (
-        <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ color: 'var(--text-3)', fontSize: 12, lineHeight: 1.6 }}>
+        <div className="as-stack">
+          <div className="as-note">
             签发前由服务端重验身份 / 权限 / 任务范围 / 参数 Schema；参数快照固化后执行阶段不可改写，
             凭据 10 分钟内单次有效。执行阶段客户端只回传凭据编号。
           </div>
@@ -134,7 +134,7 @@ export function ConfirmationPanel({ tools, taskId }: { tools: AgentTool[]; taskI
             <textarea rows={4} maxLength={ARGUMENTS_MAX_CHARS} value={confArgs}
               onChange={(event) => setConfArgs(event.target.value)} />
           </label>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div className="as-actions">
             <button className="btn" type="button" disabled={!confTool || !taskId || issuing} onClick={() => void issue()}>
               {issuing ? '签发中…' : '① 签发确认凭据'}
             </button>
@@ -144,26 +144,26 @@ export function ConfirmationPanel({ tools, taskId }: { tools: AgentTool[]; taskI
           </div>
 
           {issued && (
-            <div style={{ padding: 10, border: '1px solid var(--amber, #d9a441)', borderRadius: 8 }}>
-              <div style={{ marginBottom: 6 }}>
+            <div className="as-card-amber">
+              <div className="as-box-head">
                 <Tag tone="amber">凭据已签发</Tag>
-                <span style={{ marginLeft: 8, color: 'var(--text-3)', fontSize: 12 }}>
+                <span className="as-box-meta">
                   {issued.tool_name} · 过期 {issued.expires_at}
                 </span>
               </div>
-              <div style={{ color: 'var(--text-3)', fontSize: 11.5, marginBottom: 4 }}>参数快照（服务端固化，不可改写）</div>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, color: 'var(--text-2)' }}>
+              <div className="as-box-label">参数快照（服务端固化，不可改写）</div>
+              <pre className="as-pre">
                 {JSON.stringify(issued.arguments, null, 2)}
               </pre>
             </div>
           )}
 
           {execResult && (
-            <div style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
-              <div style={{ marginBottom: 6 }}>
+            <div className="as-card">
+              <div className="as-box-head">
                 <Tag tone="blue">执行结果（AI Recommendation，非 Final）</Tag>
               </div>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, color: 'var(--text-2)' }}>
+              <pre className="as-pre">
                 {JSON.stringify(execResult.result, null, 2)}
               </pre>
             </div>
@@ -235,9 +235,9 @@ export default function Assistant() {
       {error && <Panel title="暂不可用"><EmptyBlock>{error}</EmptyBlock></Panel>}
 
       {!loading && !error && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(260px, 1fr)', gap: 14 }}>
+        <div className="as-layout">
           <Panel title="对话">
-            <label className="field" style={{ marginBottom: 12 }}>
+            <label className="field as-field-lead">
               <span className="f-label">授权任务范围</span>
               <select value={taskId} onChange={(event) => setTaskId(event.target.value)}>
                 {tasks.length === 0 && <option value="">暂无可用任务范围</option>}
@@ -249,24 +249,20 @@ export default function Assistant() {
               </select>
             </label>
 
-            <div style={{ minHeight: 260, display: 'grid', alignContent: 'start', gap: 10, marginBottom: 12 }}>
+            <div className="as-thread">
               {history.length === 0 && (
                 <EmptyBlock>选择授权任务后，可让助手查询项目、产品或进行成本测算。</EmptyBlock>
               )}
               {history.map((item) => (
-                <div key={item.id} style={{
-                  padding: 12,
-                  borderRadius: 10,
-                  border: '1px solid var(--border)',
-                  background: item.role === 'user' ? 'rgba(47,198,247,.08)' : 'var(--panel-2)',
-                }}>
-                  <div style={{ marginBottom: 6 }}>
+                <div key={item.id}
+                  className={`as-bubble ${item.role === 'user' ? 'as-bubble-user' : 'as-bubble-ai'}`}>
+                  <div className="as-box-head">
                     <Tag tone={item.role === 'user' ? 'blue' : 'amber'}>
                       {item.role === 'user' ? '你' : 'AI Recommendation'}
                     </Tag>
-                    {item.response && <span style={{ marginLeft: 8, color: 'var(--text-3)', fontSize: 12 }}>非 Final</span>}
+                    {item.response && <span className="as-box-meta">非 Final</span>}
                   </div>
-                  <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{item.text}</div>
+                  <div className="as-msg-text">{item.text}</div>
                   {item.response && <ToolAudit response={item.response} />}
                 </div>
               ))}
@@ -279,8 +275,8 @@ export default function Assistant() {
                   placeholder="例如：查询当前项目并给出资格条款核对建议"
                   onChange={(event) => setMessage(event.target.value)} />
               </label>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
-                <span style={{ color: 'var(--text-3)', fontSize: 12 }}>不会直接产生 Final；写操作仍需可信人工确认</span>
+              <div className="as-form-foot">
+                <span className="as-note">不会直接产生 Final；写操作仍需可信人工确认</span>
                 <button className="btn" type="submit" disabled={!taskId || !message.trim() || sending}>
                   {sending ? '处理中…' : '发送'}
                 </button>
@@ -288,17 +284,17 @@ export default function Assistant() {
             </form>
           </Panel>
 
-          <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+          <div className="as-side">
             <Panel title={`可用工具（${tools.length}）`}>
               {tools.length === 0 && <EmptyBlock>当前无可用工具</EmptyBlock>}
-              <div style={{ display: 'grid', gap: 9 }}>
+              <div className="as-tool-list">
                 {tools.map((tool) => (
-                  <div key={tool.name} style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <strong style={{ fontSize: 12.5 }}>{tool.name}</strong>
+                  <div key={tool.name} className="as-card">
+                    <div className="as-row-between">
+                      <strong className="as-tool-name">{tool.name}</strong>
                       <Tag tone={toneForRisk(tool.risk)}>{tool.risk}</Tag>
                     </div>
-                    <div style={{ color: 'var(--text-2)', fontSize: 12, lineHeight: 1.6, marginTop: 5 }}>
+                    <div className="as-tool-desc">
                       {tool.description}
                     </div>
                   </div>

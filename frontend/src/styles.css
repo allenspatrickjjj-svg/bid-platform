@@ -510,3 +510,31 @@ tr:last-child td { border-bottom: none; }
 .wf-result-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
 .wf-result-err { margin-top: 5px; color: var(--red); font-size: 11.5px; }
 .wf-result-out { margin-top: 6px; padding: 7px 9px; border-radius: 7px; background: rgba(2, 6, 18, .5); color: var(--text-2); font-size: 11.5px; white-space: pre-wrap; word-break: break-all; max-height: 130px; overflow: auto; }
+
+/* ---- Assistant（投标智能助手）语义类 —— V1.0-86 内联样式收敛 ---- */
+.as-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 14px; }
+.as-side { display: grid; gap: 14px; align-content: start; }
+.as-stack { display: grid; gap: 10px; }
+.as-tool-list { display: grid; gap: 9px; }
+.as-thread { min-height: 260px; display: grid; align-content: start; gap: 10px; margin-bottom: 12px; }
+.as-field-lead { margin-bottom: 12px; }
+.as-audit { margin-top: 10px; }
+.as-audit-summary { cursor: pointer; color: var(--cyan, var(--primary)); font-size: 12.5px; }
+.as-audit-list { display: grid; gap: 8px; margin-top: 8px; }
+.as-card { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.as-card-amber { padding: 10px; border: 1px solid var(--amber); border-radius: 8px; }
+.as-pre { margin: 0; white-space: pre-wrap; font-size: 11.5px; color: var(--text-2); }
+.as-pre.audit { margin: 8px 0 0; }
+.as-box-head { margin-bottom: 6px; }
+.as-box-meta { margin-left: 8px; color: var(--text-3); font-size: 12px; }
+.as-box-label { margin-bottom: 4px; color: var(--text-3); font-size: 11.5px; }
+.as-actions { display: flex; gap: 8px; align-items: center; }
+.as-form-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.as-row-between { display: flex; justify-content: space-between; gap: 8px; }
+.as-note { color: var(--text-3); font-size: 12px; line-height: 1.6; }
+.as-tool-name { font-size: 12.5px; }
+.as-tool-desc { margin-top: 5px; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.as-bubble { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.as-bubble-user { background: rgba(47, 198, 247, .08); }
+.as-bubble-ai { background: var(--panel-2); }
+.as-msg-text { white-space: pre-wrap; line-height: 1.7; }

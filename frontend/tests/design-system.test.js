@@ -134,6 +134,28 @@ describe('组件库采用度（防止新增组件无人使用）', () => {
   })
 })
 
+describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
+  const assistantPath = join(SRC, 'pages', 'Assistant.tsx')
+  const assistant = readFileSync(assistantPath, 'utf8')
+
+  it('Assistant.tsx 内联 style 已清零（统一走 styles.css 的 as-* 语义类）', () => {
+    const hits = assistant.match(/style=\{\{/g) || []
+    expect(hits, 'Assistant.tsx 仍残留内联 style').toEqual([])
+  })
+
+  it('Assistant.tsx 引用的每个 as-* 类都在 styles.css 中有定义', () => {
+    const used = new Set()
+    for (const m of assistant.matchAll(/className=["'`]([^"'`]+)["'`]/g)) {
+      for (const name of m[1].split(/\s+/)) {
+        if (name.startsWith('as-')) used.add(name)
+      }
+    }
+    expect(used.size, '未收集到任何 as-* 类引用').toBeGreaterThan(0)
+    const missing = [...used].filter((name) => !new RegExp(`\\.${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,{.:]`).test(CSS))
+    expect(missing, `styles.css 缺少定义的类: ${missing.join(', ')}`).toEqual([])
+  })
+})
+
 describe('公共组件 TypeScript 契约', () => {
   it('components.jsx 的全部公共导出均有声明且无多余声明', () => {
     const runtime = readFileSync(join(SRC, 'components.jsx'), 'utf8')
