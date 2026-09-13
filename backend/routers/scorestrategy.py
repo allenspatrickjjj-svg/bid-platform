@@ -32,6 +32,8 @@ TASK-015（Scoring）/ TASK-016（Tender Strategy）此前的服务层能力
     POST   /api/strategies/{sid}/risks               新增风险
     POST   /api/strategies/{sid}/strengths           新增优势
     POST   /api/strategies/{sid}/weaknesses          新增劣势
+    POST   /api/strategies/{sid}/swot/from-score-card Phase 12.3：由评分卡确定性生成 SWOT
+                                                     （评分驱动策略，provenance=score_item）
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -56,6 +58,7 @@ from scoring import (
     update_score_item,
 )
 from strategy import (
+    HIGH_WEIGHT_THRESHOLD,
     StrategyError,
     StrategyNotFoundError,
     add_opportunity,
@@ -63,6 +66,7 @@ from strategy import (
     add_strength,
     add_weakness,
     create_strategy,
+    generate_swot_from_score_card,
     get_strategy,
     get_strategy_swot,
     list_strategies,
@@ -243,6 +247,21 @@ def get_strategy_api(strategy_id: int, tenant_id: int = Query(...),
         if s.tenant_id != tenant_id:
             raise CrossTenantError("策略不属于该租户")
         return serialize(s)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.post("/strategies/{strategy_id}/swot/from-score-card")
+def generate_swot_api(strategy_id: int, payload: dict = Body(...),
+                      db: Session = Depends(get_db)):
+    """Phase 12.3 — 由评分卡确定性生成 SWOT（评分驱动策略，provenance=score_item）。"""
+    try:
+        return generate_swot_from_score_card(
+            db, payload.get("tenant_id"), strategy_id,
+            card_id=payload.get("card_id"),
+            weight_threshold=payload.get("weight_threshold", HIGH_WEIGHT_THRESHOLD),
+            created_by=payload.get("created_by", ""),
+        )
     except Exception as e:
         raise _err(e)
 

@@ -28,6 +28,7 @@ from models import (
     TenderStrategy,
     Weakness,
 )
+from scoring import get_score_card, list_score_items
 from tenant import get_tenant
 from tender import get_tender, CrossTenantError
 
@@ -222,6 +223,98 @@ def get_strategy_swot(db: Session, tenant_id: int, strategy_id: int) -> dict:
                       db.query(Strength).filter(Strength.strategy_id == strategy_id).all()],
         "weaknesses": [_swot_dict(w) for w in
                        db.query(Weakness).filter(Weakness.strategy_id == strategy_id).all()],
+    }
+
+
+# ----------------------------------------------------------------------
+# Phase 12.3 — Score-driven Strategy（评分驱动策略）
+# ----------------------------------------------------------------------
+
+HIGH_WEIGHT_THRESHOLD = 0.2  # 高权重评分项阈值（20%）
+_MIN_GAP = 1e-6              # 浮点容差：|gap| <= 阈值视为已达标
+
+
+def _score_gap(item) -> float:
+    """评分项缺口 = 目标分 - 当前分（无目标分时以满分兜底）。"""
+    target = item.target_score if item.target_score is not None else (item.max_score or 0.0)
+    current = item.current_score or 0.0
+    return float(target) - float(current)
+
+
+def _risk_level(gap: float) -> str:
+    if gap > 2:
+        return "high"
+    if gap > 0.5:
+        return "medium"
+    return "low"
+
+
+def generate_swot_from_score_card(db: Session, tenant_id: int, strategy_id: int,
+                                  card_id: int,
+                                  weight_threshold: float = HIGH_WEIGHT_THRESHOLD,
+                                  created_by: str = "") -> dict:
+    """由评分卡一键生成 SWOT 条目（**确定性规则，非 AI 推断**）。
+
+    分类规则（每个评分项只落一类；已生成过的评分项不重复生成）：
+    - 有缺口（target - current > 0）：高权重 → Risk（等级按缺口幅度）；
+      低权重 → Weakness
+    - 已达标（gap <= 0）：高权重 → Strength；低权重 → Opportunity
+
+    provenance 自动标注：`source_type=score_item`、
+    `source_ref="评分项#{id} {name}"`、`score_item_id=item.id`（12.2 地基的真实消费）。
+    """
+    _assert_strategy_tenant(db, tenant_id, strategy_id)
+    card = get_score_card(db, card_id)
+    if card.tenant_id != tenant_id:
+        raise CrossTenantError("评分卡不属于指定租户，拒绝跨租户生成")
+    items = list_score_items(db, tenant_id, card_id)
+
+    linked: set[int] = set()
+    for model in (Opportunity, Risk, Strength, Weakness):
+        for row in db.query(model).filter(model.strategy_id == strategy_id).all():
+            if row.score_item_id is not None:
+                linked.add(row.score_item_id)
+
+    created: dict[str, list[int]] = {"opportunities": [], "risks": [],
+                                     "strengths": [], "weaknesses": []}
+    skipped = 0
+    for item in items:
+        if item.id in linked:
+            skipped += 1
+            continue
+        gap = _score_gap(item)
+        weight = item.weight or 0.0
+        weight_pct = f"{weight:.0%}" if weight <= 1 else f"{weight:.1f}"
+        target = item.target_score if item.target_score is not None else (item.max_score or 0.0)
+        detail = (f"{item.name}（权重 {weight_pct}，目标 {target} / "
+                  f"当前 {item.current_score or 0}）")
+        kw = dict(score_item_id=item.id, source_type="score_item",
+                  source_ref=f"评分项#{item.id} {item.name}", created_by=created_by)
+        if gap > _MIN_GAP:
+            if weight >= weight_threshold:
+                created["risks"].append(add_risk(db, tenant_id, strategy_id,
+                                                 f"失分风险：{detail}",
+                                                 level=_risk_level(gap),
+                                                 **kw).id)
+            else:
+                created["weaknesses"].append(add_weakness(
+                    db, tenant_id, strategy_id, f"短板：{detail}", **kw).id)
+        else:
+            if weight >= weight_threshold:
+                created["strengths"].append(add_strength(
+                    db, tenant_id, strategy_id, f"高权重优势：{detail}", **kw).id)
+            else:
+                created["opportunities"].append(add_opportunity(
+                    db, tenant_id, strategy_id, f"可争取项：{detail}", **kw).id)
+
+    return {
+        "strategy_id": strategy_id,
+        "card_id": card_id,
+        "source_type": "score_item",
+        "total_items": len(items),
+        "skipped_existing": skipped,
+        "created": created,
+        "created_count": sum(len(v) for v in created.values()),
     }
 
 

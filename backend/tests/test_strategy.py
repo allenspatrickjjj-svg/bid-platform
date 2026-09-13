@@ -219,6 +219,120 @@ class TestProvenance:
 
 
 # =====================================================================
+# Phase 12.3 — Score-driven Strategy（评分驱动策略）
+# =====================================================================
+
+def _make_scored_items(db, tenant, tender, card):
+    """四类样本：高权重失分 / 低权重失分 / 高权重达标 / 低权重达标。"""
+    specs = [("技术方案", 0.30, 10.0, 8.0), ("售后服务", 0.10, 10.0, 6.0),
+             ("业绩案例", 0.40, 10.0, 10.0), ("本地化", 0.05, 5.0, 5.0)]
+    items = []
+    for name, weight, maxs, cur in specs:
+        it = scoring_service.add_score_item(db, tenant.id, card.id, name,
+                                            weight=weight, max_score=maxs,
+                                            target_score=maxs)
+        scoring_service.update_score_item(db, it.id, current_score=cur)
+        items.append(it)
+    return items
+
+
+class TestScoreDrivenStrategy:
+
+    def test_generate_swot_classifies_all_four_types(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "技术卡")
+        _make_scored_items(db, t, tdr, card)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "评分驱动策略")
+        res = strategy_service.generate_swot_from_score_card(
+            db, t.id, s.id, card.id, created_by="user-1")
+        assert res["created_count"] == 4
+        assert res["total_items"] == 4
+        assert all(len(v) == 1 for v in res["created"].values())
+        swot = strategy_service.get_strategy_swot(db, t.id, s.id)
+        # 分类方向：高权重失分 → 风险；低权重失分 → 劣势；高权重达标 → 优势；低权重达标 → 机会
+        assert "失分风险" in swot["risks"][0]["content"]
+        assert "短板" in swot["weaknesses"][0]["content"]
+        assert "高权重优势" in swot["strengths"][0]["content"]
+        assert "可争取项" in swot["opportunities"][0]["content"]
+
+    def test_generated_items_carry_score_item_and_provenance(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "技术卡")
+        items = _make_scored_items(db, t, tdr, card)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "策略")
+        strategy_service.generate_swot_from_score_card(db, t.id, s.id, card.id)
+        swot = strategy_service.get_strategy_swot(db, t.id, s.id)
+        linked = {row["score_item_id"] for grp in swot.values() if isinstance(grp, list)
+                  for row in grp}
+        assert linked == {it.id for it in items}   # 12.1 判定的「生产恒 NULL」已接通
+        for grp in swot.values():
+            if isinstance(grp, list):
+                for row in grp:
+                    assert row["source_type"] == "score_item"
+                    assert row["source_ref"].startswith("评分项#")
+
+    def test_generate_is_idempotent(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "技术卡")
+        _make_scored_items(db, t, tdr, card)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "策略")
+        first = strategy_service.generate_swot_from_score_card(db, t.id, s.id, card.id)
+        second = strategy_service.generate_swot_from_score_card(db, t.id, s.id, card.id)
+        assert first["created_count"] == 4
+        assert second["created_count"] == 0
+        assert second["skipped_existing"] == 4
+
+    def test_risk_level_by_gap_magnitude(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "卡")
+        for name, cur in (("大幅失分", 5.0), ("中幅失分", 9.0), ("小幅失分", 9.8)):
+            it = scoring_service.add_score_item(db, t.id, card.id, name, weight=0.3,
+                                                max_score=10.0, target_score=10.0)
+            scoring_service.update_score_item(db, it.id, current_score=cur)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "策略")
+        strategy_service.generate_swot_from_score_card(db, t.id, s.id, card.id)
+        levels = {r["content"].split("：")[1].split("（")[0]: r["level"]
+                  for r in strategy_service.get_strategy_swot(db, t.id, s.id)["risks"]}
+        assert levels["大幅失分"] == "high"
+        assert levels["中幅失分"] == "medium"
+        assert levels["小幅失分"] == "low"
+
+    def test_weight_threshold_respected(self, db):
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "卡")
+        _make_scored_items(db, t, tdr, card)
+        s = strategy_service.create_strategy(db, t.id, tdr.id, "策略")
+        res = strategy_service.generate_swot_from_score_card(db, t.id, s.id, card.id,
+                                                             weight_threshold=0.5)
+        assert res["created"]["risks"] == [] and res["created"]["strengths"] == []
+        assert len(res["created"]["weaknesses"]) == 2
+        assert len(res["created"]["opportunities"]) == 2
+
+    def test_cross_tenant_score_card_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        tdr_a = _make_tender(db, ta, "A")
+        card_a = scoring_service.create_score_card(db, ta.id, tdr_a.id, "卡A")
+        s_b = strategy_service.create_strategy(db, tb.id, _make_tender(db, tb).id, "策略B")
+        with pytest.raises(CrossTenantError):
+            strategy_service.generate_swot_from_score_card(db, tb.id, s_b.id, card_a.id)
+
+    def test_cross_tenant_strategy_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        tdr_a = _make_tender(db, ta, "A")
+        card_a = scoring_service.create_score_card(db, ta.id, tdr_a.id, "卡A")
+        s_a = strategy_service.create_strategy(db, ta.id, tdr_a.id, "策略A")
+        with pytest.raises(CrossTenantError):
+            strategy_service.generate_swot_from_score_card(db, tb.id, s_a.id, card_a.id)
+
+
+# =====================================================================
 # Tenant Isolation & 边界
 # =====================================================================
 

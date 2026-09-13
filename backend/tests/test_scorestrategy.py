@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from database import Base, get_db
 import tenant as tenant_service
 import tender as tender_service
+import scoring as scoring_service
 import main as app_main
 
 
@@ -263,3 +264,67 @@ class TestProvenanceApi:
         r = c.post(f"/api/strategies/{sid}/weaknesses",
                    json={"tenant_id": t.id, "content": "无来源"}, headers=auth)
         assert r.status_code == 200 and r.json()["source_type"] == "human"
+
+
+class TestScoreDrivenApi:
+    """Phase 12.3 — 评分驱动 SWOT 生成端点。"""
+
+    def test_generate_swot_from_score_card_flow(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "技术卡")
+        for name, weight, cur in (("技术方案", 0.3, 8.0), ("业绩案例", 0.4, 10.0)):
+            it = scoring_service.add_score_item(db, t.id, card.id, name,
+                                                weight=weight, max_score=10.0,
+                                                target_score=10.0)
+            scoring_service.update_score_item(db, it.id, current_score=cur)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "评分驱动"},
+                     headers=auth).json()["id"]
+
+        r = c.post(f"/api/strategies/{sid}/swot/from-score-card",
+                   json={"tenant_id": t.id, "card_id": card.id, "created_by": "user-1"},
+                   headers=auth)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["created_count"] == 2
+        assert body["source_type"] == "score_item"
+
+        swot = c.get(f"/api/strategies/{sid}/swot?tenant_id={t.id}", headers=auth).json()
+        rows = swot["risks"] + swot["strengths"] + swot["weaknesses"] + swot["opportunities"]
+        assert len(rows) == 2
+        assert all(row["score_item_id"] for row in rows)      # FK 真实接通，不再恒 NULL
+        assert all(row["source_type"] == "score_item" for row in rows)
+
+    def test_generate_swot_idempotent(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        card = scoring_service.create_score_card(db, t.id, tdr.id, "卡")
+        it = scoring_service.add_score_item(db, t.id, card.id, "技术方案", weight=0.3,
+                                            max_score=10.0, target_score=10.0)
+        scoring_service.update_score_item(db, it.id, current_score=8.0)
+        sid = c.post(f"/api/tenants/{t.id}/strategies",
+                     json={"tender_id": tdr.id, "name": "s"}, headers=auth).json()["id"]
+        url = f"/api/strategies/{sid}/swot/from-score-card"
+        r1 = c.post(url, json={"tenant_id": t.id, "card_id": card.id}, headers=auth)
+        r2 = c.post(url, json={"tenant_id": t.id, "card_id": card.id}, headers=auth)
+        assert r1.json()["created_count"] == 1
+        assert r2.json()["created_count"] == 0 and r2.json()["skipped_existing"] == 1
+
+    def test_generate_swot_cross_tenant_404(self, client):
+        c, db = client
+        auth = _login(c)
+        t1 = _make_tenant(db, "ga")
+        t2 = _make_tenant(db, "gb")
+        tdr1 = _make_tender(db, t1.id)
+        card1 = scoring_service.create_score_card(db, t1.id, tdr1.id, "卡1")
+        sid2 = c.post(f"/api/tenants/{t2.id}/strategies",
+                      json={"tender_id": _make_tender(db, t2.id).id, "name": "s"},
+                      headers=auth).json()["id"]
+        r = c.post(f"/api/strategies/{sid2}/swot/from-score-card",
+                   json={"tenant_id": t2.id, "card_id": card1.id}, headers=auth)
+        assert r.status_code == 404

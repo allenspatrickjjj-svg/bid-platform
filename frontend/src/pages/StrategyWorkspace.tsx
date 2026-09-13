@@ -33,6 +33,20 @@ interface SwotItem {
   mitigation?: string
   source_type?: string
   source_ref?: string
+  score_item_id?: number | null
+}
+
+interface ScoreCardOption {
+  id: number
+  name: string
+}
+
+interface ScoreItemOption {
+  id: number
+  name: string
+  weight?: number
+  target_score?: number | null
+  current_score?: number | null
 }
 
 interface SwotData {
@@ -50,14 +64,19 @@ export default function StrategyWorkspace() {
   const [swot, setSwot] = useState<SwotData | null>(null)
   const [swotForm, setSwotForm] = useState<SwotKey | null>(null)
   const [reloadKey, setReload] = useState(0)
+  // Phase 12.3 — 评分驱动策略：评分卡 / 评分项选择源
+  const [scoreCards, setScoreCards] = useState<ScoreCardOption[]>([])
+  const [scoreItems, setScoreItems] = useState<ScoreItemOption[]>([])
+  const [selectedCard, setSelectedCard] = useState<number | null>(null)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
-    Promise.all([api.listStrategies(TENANT), api.listTenders(TENANT)])
-      .then(([ss, ts]) => {
+    Promise.all([api.listStrategies(TENANT), api.listTenders(TENANT), api.listScoreCards(TENANT)])
+      .then(([ss, ts, cs]) => {
         setStrategies(ss as unknown as StrategyRow[])
         setTenders(ts as unknown as TenderOption[])
+        setScoreCards(cs as unknown as ScoreCardOption[])
       })
       .catch((e) => { notify((e as Error).message, 'err'); setStrategies([]) })
   }, [reloadKey])
@@ -69,6 +88,15 @@ export default function StrategyWorkspace() {
     setSwot(s as unknown as SwotData)
   }, [sid])
 
+  // 选中评分卡 → 载入其评分项（供 SWOT 表单关联与一键生成使用）
+  const loadScoreItems = useCallback(async (cardId: number) => {
+    if (!cardId) { setScoreItems([]); return }
+    try {
+      const items = await api.listScoreItems(cardId, TENANT)
+      setScoreItems(items as unknown as ScoreItemOption[])
+    } catch (e) { notify((e as Error).message, 'err'); setScoreItems([]) }
+  }, [])
+
   if (!strategies) return <LoadingBlock />
 
   const createStrategy = async (form: UnknownRecord) => {
@@ -79,13 +107,33 @@ export default function StrategyWorkspace() {
 
   const addSwot = async (form: UnknownRecord) => {
     if (sid == null) return
-    const provenance = { source_type: form.source_type as string, source_ref: (form.source_ref as string) || '', created_by: '' }
+    const item = scoreItems.find((i) => i.name === (form.score_item as string))
+    const provenance = {
+      // 关联了评分项 → 来源自动标注为 score_item（12.2 provenance 的结构化消费）
+      source_type: item ? 'score_item' : (form.source_type as string),
+      source_ref: (form.source_ref as string) || (item ? `评分项#${item.id} ${item.name}` : ''),
+      created_by: '',
+      score_item_id: item?.id ?? null,
+    }
     if (swotForm === 'opportunities') await api.addOpportunity(sid, { content: form.content, source: form.source, ...provenance })
     else if (swotForm === 'risks') await api.addRisk(sid, { content: form.content, level: form.level, mitigation: form.mitigation, ...provenance })
     else if (swotForm === 'strengths') await api.addStrength(sid, { content: form.content, ...provenance })
     else if (swotForm === 'weaknesses') await api.addWeakness(sid, { content: form.content, ...provenance })
     setSwotForm(null); notify('已新增'); loadSwot(sid)
   }
+
+  // Phase 12.3 — 评分驱动：按确定性规则（高/低权重 × 达标/失分）一键生成 SWOT
+  const generateFromScoreCard = async () => {
+    if (sid == null || !selectedCard) { notify('请先选择评分卡', 'err'); return }
+    const res = await api.generateSwotFromScoreCard(sid, { tenant_id: TENANT, card_id: selectedCard }) as unknown as { created_count: number; skipped_existing: number }
+    notify(`已生成 ${res.created_count} 条${res.skipped_existing ? `（跳过已存在 ${res.skipped_existing} 条）` : ''}`)
+    loadSwot(sid)
+  }
+
+  // Phase 12.3 — 评分项关联（面板级选卡 → 载入评分项），让 score_item_id 真实落库
+  const scoreLinkFields: FormField[] = [
+    { key: 'score_item', label: '关联评分项', type: 'select', options: ['', ...scoreItems.map((i) => i.name)], default: '' },
+  ]
 
   const provenanceFields: FormField[] = [
     { key: 'source_type', label: '来源类型', type: 'select', options: Object.keys(SOURCE_LABEL), default: 'human' },
@@ -96,12 +144,12 @@ export default function StrategyWorkspace() {
     ? [{ key: 'content', label: '风险描述', required: true, type: 'textarea' },
        { key: 'level', label: '等级', type: 'select', options: ['high', 'medium', 'low'], default: 'medium' },
        { key: 'mitigation', label: '应对措施', type: 'textarea' },
-       ...provenanceFields]
+       ...scoreLinkFields, ...provenanceFields]
     : swotForm === 'opportunities'
       ? [{ key: 'content', label: '机会描述', required: true, type: 'textarea' }, { key: 'source', label: '来源', placeholder: '如：招标公告' },
-         ...provenanceFields]
+         ...scoreLinkFields, ...provenanceFields]
       : [{ key: 'content', label: '描述', required: true, type: 'textarea' },
-         ...provenanceFields]
+         ...scoreLinkFields, ...provenanceFields]
 
   const swotMeta: [string, SwotItem[] | undefined, SwotKey, string, string][] = [
     ['机会 Opportunities', swot?.opportunities, 'opportunities', 'up', 'green'],
@@ -153,6 +201,16 @@ export default function StrategyWorkspace() {
               <StatCard key={key} label={label} value={arr?.length || 0} bg={`var(--ic-${bg})`} />
             ))}
           </StatGrid>
+          {/* Phase 12.3 — 评分驱动策略：选评分卡 → 一键生成 / SWOT 表单可关联评分项 */}
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>评分来源</span>
+            <select value={selectedCard ?? ''} onChange={(e) => { const v = Number(e.target.value) || null; setSelectedCard(v); if (v) loadScoreItems(v) }} style={{ maxWidth: 220 }}>
+              <option value="">— 选择评分卡 —</option>
+              {scoreCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>已载入 {scoreItems.length} 个评分项</span>
+            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={generateFromScoreCard}>⚡ 从评分项生成 SWOT</button>
+          </div>
           {swotKeys.map((k) => (
             <div key={k}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 4px' }}>
