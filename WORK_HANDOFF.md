@@ -19,16 +19,13 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Current Work
 
-- Task: V1.0-86 — 内联样式收敛首批（已提交 `2fd40cb` + 推送，CI 监控中）
-- Current checkpoint: Assistant.tsx 内联 style **31 处 → 0**，styles.css 新增 `as-*`
-  语义类 27 个（对齐既有 `wf-*` 页面范式，视觉等价）；顺带修复真实缺陷
-  `var(--cyan)` 未定义静默失效（改 `var(--primary)` 兜底）。
-  本地：tsc exit 0、vitest **78 passed**（+2 守卫）、vite build 通过
-  （JS 356.91 KB / CSS 31.36 KB）。
-- **收敛范式已确立**：每页一个语义类前缀（`as-`/`wf-`…）+ design-system 守卫两件套
-  （页面内联清零断言 + 类与 CSS 定义一一对应）。剩余大页排队：
-  Observability(42) / BidDocAnalysis(30) / ProjectDashboard(29) / PlatformConsole(25) /
-  SchemeCenter(19) / CostCenter(18)，全 src 共约 400 处。
+- Task: **Phase 12.1 — Strategy Center Read-Only Discovery（COMPLETED，commit `0418cef`，CI 全绿）**
+- 产出 `docs/phase-12-strategy-discovery.md`：策略域 14 项能力矩阵、真实数据流
+  （REAL/PARTIAL/MISSING）、8 项 gap、12.2~12.6 拆分建议。**零业务代码**。
+- 核心结论：**Architecture Blocker = NO**（模型健全、tenant 隔离完整，缺口全在集成/语义层）；
+  provenance / approval / versioning 全缺；SWOT `score_item_id` FK 生产恒 NULL；
+  Strategy→Solution/Agent/Review/Simulation 管道零消费；competitive_strategy 为死数据。
+- 用户裁决：Phase 12 = 策略中心深化（roadmap 已校准）；内联样式挂账 **TD-13**，不占主线。
 - Sub-stage（历史要点，详见 Completed 段）:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -88,17 +85,23 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-86 已提交 `2fd40cb` 并推送（CI 监控中；全绿后提交本 checkpoint）。
-**内联样式收敛范式已确立**（V1.0-86 首批：页面语义类前缀 + design-system 守卫两件套），
-后续每批 1~2 页推进，建议顺序（按内联数降序）：
+**当前权威恢复点**：Phase 12.1 discovery 已完成（`0418cef`，CI 四道门禁全绿）。
+无 Architecture Blocker → **自动进入 Phase 12.2 Strategy Provenance / Evidence**。
+已侦察定稿的实施范围（新执行器直接开工，勿重新规划）：
 
-1. **V1.0-87：Observability.tsx（42 处）**——单页成批（最大页）。
-2. **V1.0-88：BidDocAnalysis.tsx（30）+ ProjectDashboard.tsx（29）**。
-3. **V1.0-89：PlatformConsole.tsx（25）+ SchemeCenter.tsx（19）**。
-4. 之后 CostCenter(18)/StrategyCenter(16)/SolutionWorkspace(16) 等中页两三页一批。
-
-每页步骤：抽语义类入 styles.css（复用令牌，顺带排查未定义 CSS 变量）→ 页面内联清零
-→ 守卫测试复制 V1.0-86 两件套 → tsc + vitest + build → 提交（写完即 add）→ CI 全绿。
+1. **Schema（需 Alembic，新迁移建议名 `122001_strategy_provenance`，append-only、幂等、对称降级）**：
+   - `tender_strategies` / `opportunities` / `risks` / `strengths` / `weaknesses`
+     五表各增三列：`source_type`（枚举字符串：human / tender_analysis / score_item /
+     capability / knowledge / ai_recommendation，默认 `human`）、`source_ref`（可空文本，
+     自由引用说明）、`created_by`（可空字符串标识）。**不加新表**（表数零漂移，pg_smoke 56 不变）。
+2. **服务层**（backend/strategy.py）：create/add_* 接受并校验 source_type 枚举；
+   序列化自然透出。
+3. **API**（routers/scorestrategy.py）：payload 透传三字段；非法 source_type → 400。
+4. **前端**（StrategyWorkspace.tsx）：SWOT 表单加「来源类型」选择（默认 人工录入）；
+   策略新建表单同理。api.d.ts 不扩张共享契约（页面视图模型收窄）。
+5. **测试**（test_strategy.py + 迁移守卫）：≥10 项（枚举校验/默认值/API 透传/跨租户/迁移幂等）。
+6. **纪律**：不实现 approval/versioning（12.5）；不加 AI 生成端点（先地基后生成，12.3 起）；
+   不碰 Agent/确认机制；表数零漂移；`git diff --check`；docs-only 之外的代码走完整门禁。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -585,6 +588,11 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **Phase 12.1 Strategy Discovery 完成（`0418cef`，CI 全绿）**。14 项能力
+矩阵 + 数据流 REAL/PARTIAL/MISSING + 12.2~12.6 拆分定稿（见 docs/phase-12-strategy-discovery.md）。
+Architecture Blocker = NO；下一 TASK = Phase 12.2 Strategy Provenance（范围已写入 Next Exact Step）。
+内联样式挂账 TD-13 独立技术债。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **V1.0-86 完成（内联样式收敛首批：Assistant 31 处 → 0）**。确立
 「页面语义类前缀 + design-system 守卫两件套」范式；顺带修复 `var(--cyan)` 未定义缺陷。
