@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import {
   api,
   type AgentChatResponse,
+  type AgentConfirmationIssued,
+  type AgentExecutionResponse,
   type AgentTaskScope,
   type AgentTool,
 } from '../api'
@@ -40,6 +42,135 @@ function ToolAudit({ response }: { response: AgentChatResponse }) {
         ))}
       </div>
     </details>
+  )
+}
+
+const ARGUMENTS_MAX_CHARS = 8000
+
+// 具名导出仅用于单测（SSR 下整页停在加载态，无法经默认导出触达本面板）
+export function ConfirmationPanel({ tools, taskId }: { tools: AgentTool[]; taskId: string }) {
+  const writeTools = tools.filter((tool) => tool.risk !== 'read')
+  const [confTool, setConfTool] = useState('')
+  const [confArgs, setConfArgs] = useState('{}')
+  const [issuing, setIssuing] = useState(false)
+  const [issued, setIssued] = useState<AgentConfirmationIssued | null>(null)
+  const [executing, setExecuting] = useState(false)
+  const [execResult, setExecResult] = useState<AgentExecutionResponse | null>(null)
+
+  const selected = writeTools.find((tool) => tool.name === confTool)
+
+  const parseArgs = (): Record<string, unknown> | null => {
+    try {
+      const parsed: unknown = JSON.parse(confArgs)
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        notify('参数必须是 JSON 对象', 'err')
+        return null
+      }
+      return parsed as Record<string, unknown>
+    } catch {
+      notify('参数不是合法 JSON', 'err')
+      return null
+    }
+  }
+
+  const issue = async () => {
+    if (!selected || !taskId || issuing) return
+    const args = parseArgs()
+    if (args === null) return
+    setIssuing(true)
+    setExecResult(null)
+    try {
+      const record = await api.issueAgentConfirmation(AGENT_ID, selected.name, taskId, args)
+      setIssued(record)
+      notify(`确认凭据已签发，${record.ttl_seconds} 秒内单次有效`, 'ok')
+    } catch (cause: unknown) {
+      notify(cause instanceof Error ? cause.message : '确认凭据签发失败', 'err')
+    } finally {
+      setIssuing(false)
+    }
+  }
+
+  const execute = async () => {
+    if (!issued || executing) return
+    setExecuting(true)
+    try {
+      const result = await api.executeAgentConfirmation(AGENT_ID, issued.confirmation_id)
+      setExecResult(result)
+      notify('已按凭据快照完成一次服务端执行', 'ok')
+    } catch (cause: unknown) {
+      notify(cause instanceof Error ? cause.message : '凭据执行失败', 'err')
+      // 单次使用：无论成败凭据均已消费，本地状态复位避免误以为仍可执行
+      setIssued(null)
+    } finally {
+      setExecuting(false)
+    }
+  }
+
+  const discard = () => {
+    setIssued(null)
+    setExecResult(null)
+  }
+
+  return (
+    <Panel title="✍ 写工具人工确认">
+      {writeTools.length === 0 && <EmptyBlock>当前无可用写工具</EmptyBlock>}
+      {writeTools.length > 0 && (
+        <div style={{ display: 'grid', gap: 10 }}>
+          <div style={{ color: 'var(--text-3)', fontSize: 12, lineHeight: 1.6 }}>
+            签发前由服务端重验身份 / 权限 / 任务范围 / 参数 Schema；参数快照固化后执行阶段不可改写，
+            凭据 10 分钟内单次有效。执行阶段客户端只回传凭据编号。
+          </div>
+          <label className="field">
+            <span className="f-label">写工具（授权任务：{taskId || '未选择'}）</span>
+            <select value={confTool} onChange={(event) => { setConfTool(event.target.value); discard() }}>
+              <option value="">选择写工具…</option>
+              {writeTools.map((tool) => (
+                <option key={tool.name} value={tool.name}>{tool.name}（{tool.risk}）</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="f-label">调用参数（JSON 对象，≤8000 字符）</span>
+            <textarea rows={4} maxLength={ARGUMENTS_MAX_CHARS} value={confArgs}
+              onChange={(event) => setConfArgs(event.target.value)} />
+          </label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button className="btn" type="button" disabled={!confTool || !taskId || issuing} onClick={() => void issue()}>
+              {issuing ? '签发中…' : '① 签发确认凭据'}
+            </button>
+            <button className="btn ghost" type="button" disabled={!issued || executing} onClick={() => void execute()}>
+              {executing ? '执行中…' : '② 确认执行（单次）'}
+            </button>
+          </div>
+
+          {issued && (
+            <div style={{ padding: 10, border: '1px solid var(--amber, #d9a441)', borderRadius: 8 }}>
+              <div style={{ marginBottom: 6 }}>
+                <Tag tone="amber">凭据已签发</Tag>
+                <span style={{ marginLeft: 8, color: 'var(--text-3)', fontSize: 12 }}>
+                  {issued.tool_name} · 过期 {issued.expires_at}
+                </span>
+              </div>
+              <div style={{ color: 'var(--text-3)', fontSize: 11.5, marginBottom: 4 }}>参数快照（服务端固化，不可改写）</div>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, color: 'var(--text-2)' }}>
+                {JSON.stringify(issued.arguments, null, 2)}
+              </pre>
+            </div>
+          )}
+
+          {execResult && (
+            <div style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+              <div style={{ marginBottom: 6 }}>
+                <Tag tone="blue">执行结果（AI Recommendation，非 Final）</Tag>
+              </div>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, color: 'var(--text-2)' }}>
+                {JSON.stringify(execResult.result, null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -157,22 +288,25 @@ export default function Assistant() {
             </form>
           </Panel>
 
-          <Panel title={`可用工具（${tools.length}）`}>
-            {tools.length === 0 && <EmptyBlock>当前无可用工具</EmptyBlock>}
-            <div style={{ display: 'grid', gap: 9 }}>
-              {tools.map((tool) => (
-                <div key={tool.name} style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <strong style={{ fontSize: 12.5 }}>{tool.name}</strong>
-                    <Tag tone={toneForRisk(tool.risk)}>{tool.risk}</Tag>
+          <div style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
+            <Panel title={`可用工具（${tools.length}）`}>
+              {tools.length === 0 && <EmptyBlock>当前无可用工具</EmptyBlock>}
+              <div style={{ display: 'grid', gap: 9 }}>
+                {tools.map((tool) => (
+                  <div key={tool.name} style={{ padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <strong style={{ fontSize: 12.5 }}>{tool.name}</strong>
+                      <Tag tone={toneForRisk(tool.risk)}>{tool.risk}</Tag>
+                    </div>
+                    <div style={{ color: 'var(--text-2)', fontSize: 12, lineHeight: 1.6, marginTop: 5 }}>
+                      {tool.description}
+                    </div>
                   </div>
-                  <div style={{ color: 'var(--text-2)', fontSize: 12, lineHeight: 1.6, marginTop: 5 }}>
-                    {tool.description}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Panel>
+                ))}
+              </div>
+            </Panel>
+            <ConfirmationPanel tools={tools} taskId={taskId} />
+          </div>
         </div>
       )}
     </>

@@ -115,6 +115,12 @@ export const api = {
   chatWithAgent: (agentId, message, taskId) =>
     request(`/api/agents/${encodeURIComponent(agentId)}/chat`,
       body({ message, task_id: taskId })),
+  issueAgentConfirmation: (agentId, tool, taskId, args) =>
+    request(`/api/agents/${encodeURIComponent(agentId)}/confirmations`,
+      body({ tool, task_id: taskId, arguments: args })),
+  executeAgentConfirmation: (agentId, confirmationId) =>
+    request(`/api/agents/${encodeURIComponent(agentId)}/executions`,
+      body({ confirmation_id: confirmationId })),
 
   // ---- 写：通用 CRUD ----
   create: (entity, data) => request(`/api/crud/${entity}`, body(data)),

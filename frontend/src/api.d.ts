@@ -105,6 +105,27 @@ export interface AgentChatResponse extends UnknownRecord {
   final: false
 }
 
+export interface AgentConfirmationIssued extends UnknownRecord {
+  confirmation_id: string
+  agent_id: string
+  tool_name: string
+  task_id: string
+  status: string
+  issued_at: string
+  expires_at: string
+  ttl_seconds: number
+  arguments: UnknownRecord
+}
+
+export interface AgentExecutionResponse extends UnknownRecord {
+  confirmation_id: string
+  agent_id: string
+  tool_name: string
+  task_id: string
+  result: UnknownRecord
+  final: false
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -136,6 +157,8 @@ export interface ApiClient {
   getAgentTools(agentId?: string): Promise<{ tools: AgentTool[]; tool_count: number }>
   getAgentTasks(agentId?: string): Promise<{ tasks: AgentTaskScope[]; task_count: number }>
   chatWithAgent(agentId: string, message: string, taskId: string): Promise<AgentChatResponse>
+  issueAgentConfirmation(agentId: string, tool: string, taskId: string, args: UnknownRecord): Promise<AgentConfirmationIssued>
+  executeAgentConfirmation(agentId: string, confirmationId: string): Promise<AgentExecutionResponse>
 
   create(entity: string, data: UnknownRecord): Promise<UnknownRecord>
   update(entity: string, id: Id, data: UnknownRecord): Promise<UnknownRecord>
