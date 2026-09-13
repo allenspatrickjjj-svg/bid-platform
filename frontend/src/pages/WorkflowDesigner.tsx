@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api.js'
-import { PageTitle, Panel, Tag, notify, EmptyBlock, LoadingBlock } from '../components.jsx'
+import { api, type UnknownRecord } from '../api'
+import { PageTitle, Panel, Tag, notify, EmptyBlock, LoadingBlock } from '../components'
 
 /* ------------------------------------------------------------------
  * Phase 10.2 — 可视化流程编排工作台
@@ -16,13 +16,73 @@ const COL_GAP = 254
 const ROW_GAP = 130
 const PAD = 26
 
-const STATUS_TONE = { completed: 'green', skipped: 'gray', failed: 'red', blocked: 'amber' }
-const STATUS_LABEL = { completed: '完成', skipped: '跳过', failed: '失败', blocked: '阻断' }
+const STATUS_TONE: Record<string, string> = { completed: 'green', skipped: 'gray', failed: 'red', blocked: 'amber' }
+const STATUS_LABEL: Record<string, string> = { completed: '完成', skipped: '跳过', failed: '失败', blocked: '阻断' }
 
 const DEFAULT_INPUT = JSON.stringify(
   { text: 'hello', flag: true, required: ['a'], fields: { a: '1' } }, null, 2)
 
-function emptyWorkflow() {
+interface WfNode {
+  node_id: string
+  action: string
+  depends_on?: string[]
+  condition?: string | null
+  config?: UnknownRecord
+}
+
+interface WorkflowDef {
+  workflow_id: string
+  name: string
+  nodes: WfNode[]
+}
+
+interface ActionInfo {
+  name: string
+  label?: string
+  description?: string
+}
+
+interface ConditionInfo {
+  name: string
+}
+
+interface WorkflowCatalog {
+  actions?: ActionInfo[]
+  conditions?: ConditionInfo[]
+}
+
+interface TemplateInfo {
+  template_id: string
+  name?: string
+  node_count?: number
+}
+
+interface RunNode {
+  node_id: string
+  status: string
+  error?: string
+  output?: { json?: string }
+}
+
+interface ValidateResult {
+  node_count: number
+  layers: string[][]
+}
+
+interface RunResult {
+  succeeded?: boolean
+  run_id?: string
+  nodes?: RunNode[]
+}
+
+interface TemplateInstantiateResult {
+  workflow_id: string
+  name: string
+  node_count?: number
+  definition: { nodes: WfNode[] }
+}
+
+function emptyWorkflow(): WorkflowDef {
   return {
     workflow_id: 'wf-demo',
     name: '未命名流程',
@@ -31,15 +91,15 @@ function emptyWorkflow() {
 }
 
 /** 容错分层：缺失依赖按已满足处理（服务端会给出真实报错），出现环则余下归为一层。 */
-function computeLayers(nodes) {
-  const byId = new Map(nodes.map((n) => [n.node_id, n]))
-  const remaining = new Set(nodes.map((n) => n.node_id))
-  const done = new Set()
-  const layers = []
+function computeLayers(nodes: WfNode[]): string[][] {
+  const byId = new Map<string, WfNode>(nodes.map((n) => [n.node_id, n] as [string, WfNode]))
+  const remaining = new Set<string>(nodes.map((n) => n.node_id))
+  const done = new Set<string>()
+  const layers: string[][] = []
   let guard = 0
   while (remaining.size && guard++ <= nodes.length + 1) {
     const ready = [...remaining]
-      .filter((id) => (byId.get(id).depends_on || []).every((d) => done.has(d) || !byId.has(d)))
+      .filter((id) => (byId.get(id)?.depends_on || []).every((d) => done.has(d) || !byId.has(d)))
       .sort()
     if (!ready.length) { layers.push([...remaining].sort()); break }
     layers.push(ready)
@@ -48,15 +108,15 @@ function computeLayers(nodes) {
   return layers
 }
 
-function uniqueId(nodes, prefix = 'node') {
+function uniqueId(nodes: WfNode[], prefix = 'node'): string {
   let i = nodes.length + 1
-  const used = new Set(nodes.map((n) => n.node_id))
+  const used = new Set<string>(nodes.map((n) => n.node_id))
   let id = `${prefix}${i}`
   while (used.has(id)) { i += 1; id = `${prefix}${i}` }
   return id
 }
 
-function download(filename, text) {
+function download(filename: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
   const a = document.createElement('a')
   a.href = url
@@ -65,12 +125,18 @@ function download(filename, text) {
   URL.revokeObjectURL(url)
 }
 
+interface NodeConfigEditorProps {
+  action: string
+  config?: UnknownRecord
+  onChange: (cfg: UnknownRecord) => void
+}
+
 /**
  * Phase 10.4-F — 节点参数（config）编辑器。
  * `agent.invoke_tool` 用结构化表单；其余动作退化为通用 JSON 编辑。
  * 非法 JSON 不落库（不覆盖已有 config），并在本组件内提示。
  */
-function NodeConfigEditor({ action, config, onChange }) {
+function NodeConfigEditor({ action, config, onChange }: NodeConfigEditorProps) {
   const [text, setText] = useState(() => JSON.stringify(config || {}, null, 2))
   const [jsonErr, setJsonErr] = useState('')
   const serialized = JSON.stringify(config || {})
@@ -80,19 +146,19 @@ function NodeConfigEditor({ action, config, onChange }) {
     setJsonErr('')
   }, [serialized, action])
 
-  const patch = (part) => onChange({ ...(config || {}), ...part })
+  const patch = (part: UnknownRecord) => onChange({ ...(config || {}), ...part })
 
   if (action === 'agent.invoke_tool') {
     return (
       <>
         <label className="field">
           <span className="f-label">Agent ID</span>
-          <input value={config?.agent_id || ''} placeholder="如 bid-assistant"
+          <input value={String(config?.agent_id || '')} placeholder="如 bid-assistant"
             onChange={(e) => patch({ agent_id: e.target.value })} />
         </label>
         <label className="field">
           <span className="f-label">工具名 Tool</span>
-          <input value={config?.tool_name || ''} placeholder="如 bid.project.lookup"
+          <input value={String(config?.tool_name || '')} placeholder="如 bid.project.lookup"
             onChange={(e) => patch({ tool_name: e.target.value })} />
         </label>
         <div className="field">
@@ -145,27 +211,27 @@ function NodeConfigEditor({ action, config, onChange }) {
 }
 
 export default function WorkflowDesigner() {
-  const [catalog, setCatalog] = useState(null)
-  const [wf, setWf] = useState(emptyWorkflow)
-  const [selected, setSelected] = useState('start')
+  const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null)
+  const [wf, setWf] = useState<WorkflowDef>(emptyWorkflow)
+  const [selected, setSelected] = useState<string | null>('start')
   const [inputText, setInputText] = useState(DEFAULT_INPUT)
-  const [check, setCheck] = useState(null)
-  const [run, setRun] = useState(null)
+  const [check, setCheck] = useState<ValidateResult | null>(null)
+  const [run, setRun] = useState<RunResult | null>(null)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
-  const [templates, setTemplates] = useState([])
+  const [templates, setTemplates] = useState<TemplateInfo[]>([])
   const [templateId, setTemplateId] = useState('')
-  const fileRef = useRef(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
-    api.getWorkflowCatalog().then(setCatalog).catch((e) => setErr(e.message))
+    api.getWorkflowCatalog().then((d) => setCatalog(d as unknown as WorkflowCatalog)).catch((e) => setErr((e as Error).message))
     api.getWorkflowTemplates()
-      .then((r) => setTemplates(r.templates || []))
+      .then((r) => setTemplates(((r as unknown) as { templates?: TemplateInfo[] }).templates || []))
       .catch(() => setTemplates([]))
   }, [])
 
   const actionMap = useMemo(() => {
-    const m = {}
+    const m: Record<string, ActionInfo> = {}
     ;(catalog?.actions || []).forEach((a) => { m[a.name] = a })
     return m
   }, [catalog])
@@ -176,7 +242,7 @@ export default function WorkflowDesigner() {
   const layers = useMemo(() => computeLayers(wf.nodes), [wf.nodes])
 
   const layout = useMemo(() => {
-    const pos = {}
+    const pos: Record<string, { x: number; y: number }> = {}
     layers.forEach((layer, li) => layer.forEach((id, ri) => {
       pos[id] = { x: PAD + li * COL_GAP, y: PAD + ri * ROW_GAP }
     }))
@@ -187,16 +253,16 @@ export default function WorkflowDesigner() {
   const canvasH = PAD * 2 + Math.max(1, ...layers.map((l) => l.length)) * ROW_GAP
 
   const statusOf = useMemo(() => {
-    const m = {}
+    const m: Record<string, RunNode> = {}
     ;(run?.nodes || []).forEach((n) => { m[n.node_id] = n })
     return m
   }, [run])
 
-  const setNode = useCallback((id, patch) => {
+  const setNode = useCallback((id: string, patch: Partial<WfNode>) => {
     setWf((w) => ({ ...w, nodes: w.nodes.map((n) => (n.node_id === id ? { ...n, ...patch } : n)) }))
   }, [])
 
-  const addNode = useCallback((action) => {
+  const addNode = useCallback((action: string) => {
     setWf((w) => {
       const id = uniqueId(w.nodes)
       setSelected(id)
@@ -204,7 +270,7 @@ export default function WorkflowDesigner() {
     })
   }, [])
 
-  const removeNode = useCallback((id) => {
+  const removeNode = useCallback((id: string) => {
     setWf((w) => {
       const nodes = w.nodes
         .filter((n) => n.node_id !== id)
@@ -216,7 +282,7 @@ export default function WorkflowDesigner() {
     setCheck(null)
   }, [])
 
-  const renameNode = useCallback((oldId, rawId) => {
+  const renameNode = useCallback((oldId: string, rawId: string) => {
     const id = String(rawId || '').trim()
     if (!id || id === oldId) return
     setWf((w) => ({
@@ -229,7 +295,7 @@ export default function WorkflowDesigner() {
     setSelected(id)
   }, [])
 
-  const payload = useCallback(() => ({
+  const payload = useCallback((): UnknownRecord => ({
     workflow_id: wf.workflow_id.trim(),
     name: wf.name.trim(),
     nodes: wf.nodes.map((n) => ({
@@ -245,30 +311,30 @@ export default function WorkflowDesigner() {
   const doValidate = async () => {
     setErr(''); setCheck(null); setBusy('validate')
     try {
-      const r = await api.validateWorkflow(payload())
+      const r = await api.validateWorkflow(payload()) as unknown as ValidateResult
       setCheck(r)
       notify(`校验通过 · ${r.node_count} 个节点 · ${r.layers.length} 层`)
     } catch (e) {
-      setErr(e.message)
+      setErr((e as Error).message)
       notify('校验失败', 'err')
     } finally { setBusy('') }
   }
 
   const doRun = async () => {
     setErr(''); setBusy('run')
-    let input
+    let input: unknown
     try {
       input = inputText.trim() ? JSON.parse(inputText) : {}
     } catch {
       setBusy(''); setErr('运行入参不是合法 JSON'); notify('运行入参不是合法 JSON', 'err'); return
     }
     try {
-      const r = await api.runWorkflow({ ...payload(), input })
+      const r = await api.runWorkflow({ ...payload(), input }) as unknown as RunResult
       setRun(r)
       setCheck(null)
       notify(r.succeeded ? '试运行完成' : '试运行存在失败节点', r.succeeded ? 'ok' : 'err')
     } catch (e) {
-      setErr(e.message)
+      setErr((e as Error).message)
       notify('试运行失败', 'err')
     } finally { setBusy('') }
   }
@@ -278,7 +344,7 @@ export default function WorkflowDesigner() {
     notify('已导出流程定义')
   }
 
-  const doImport = (file) => {
+  const doImport = (file: File) => {
     const reader = new FileReader()
     reader.onload = () => {
       try {
@@ -286,12 +352,12 @@ export default function WorkflowDesigner() {
         if (!data || typeof data !== 'object' || !Array.isArray(data.nodes) || !data.nodes.length) {
           throw new Error('缺少 nodes 数组')
         }
-        const nodes = data.nodes.map((n) => ({
+        const nodes: WfNode[] = data.nodes.map((n: UnknownRecord) => ({
           node_id: String(n.node_id || ''),
           action: String(n.action || ''),
           depends_on: Array.isArray(n.depends_on) ? n.depends_on.map(String) : [],
-          condition: n.condition || null,
-          config: (n.config && typeof n.config === 'object' && !Array.isArray(n.config)) ? n.config : {},
+          condition: (n.condition as string) || null,
+          config: (n.config && typeof n.config === 'object' && !Array.isArray(n.config)) ? n.config as UnknownRecord : {},
         }))
         if (nodes.some((n) => !n.node_id || !n.action)) throw new Error('节点缺少 node_id 或 action')
         setWf({ workflow_id: String(data.workflow_id || 'wf-imported'),
@@ -300,7 +366,7 @@ export default function WorkflowDesigner() {
         setRun(null); setCheck(null); setErr('')
         notify('已导入流程定义')
       } catch (e) {
-        notify(`导入失败：${e.message}`, 'err')
+        notify(`导入失败：${(e as Error).message}`, 'err')
       }
     }
     reader.readAsText(file)
@@ -309,13 +375,13 @@ export default function WorkflowDesigner() {
   const doClear = () => { setWf(emptyWorkflow()); setSelected('start'); setRun(null); setCheck(null); setErr('') }
 
   // Phase 10.3：模板由服务端实例化，节点结构不可由前端篡改。
-  const doLoadTemplate = async (id) => {
+  const doLoadTemplate = async (id: string) => {
     setTemplateId(id)
     if (!id) return
     setErr(''); setBusy('template')
     try {
-      const r = await api.instantiateWorkflowTemplate(id, {})
-      const nodes = r.definition.nodes.map((n) => ({
+      const r = await api.instantiateWorkflowTemplate(id, {}) as unknown as TemplateInstantiateResult
+      const nodes: WfNode[] = r.definition.nodes.map((n) => ({
         node_id: n.node_id,
         action: n.action,
         depends_on: n.depends_on || [],
@@ -327,7 +393,7 @@ export default function WorkflowDesigner() {
       setRun(null); setCheck(null)
       notify(`已载入模板「${r.name}」· ${r.node_count} 个节点`)
     } catch (e) {
-      setErr(e.message)
+      setErr((e as Error).message)
       notify('载入模板失败', 'err')
     } finally { setBusy('') }
   }
@@ -438,7 +504,7 @@ export default function WorkflowDesigner() {
                     <div className="wf-node-action">{actionMap[n.action]?.label || n.action}</div>
                     <div className="wf-node-meta">
                       {n.condition ? `条件 ${n.condition}` : '无条件'}
-                      {(n.depends_on || []).length ? ` · ↑${n.depends_on.length}` : ''}
+                      {(n.depends_on || []).length ? ` · ↑${(n.depends_on || []).length}` : ''}
                       {n.config && Object.keys(n.config).length ? ' · ⚙参数' : ''}
                     </div>
                   </button>
@@ -514,7 +580,7 @@ export default function WorkflowDesigner() {
                   <Tag tone={run.succeeded ? 'green' : 'red'}>{run.succeeded ? '全部通过' : '存在失败/阻断'}</Tag>
                   <code>run {String(run.run_id).slice(0, 8)}</code>
                 </div>
-                {run.nodes.map((n) => (
+                {(run.nodes || []).map((n) => (
                   <div key={n.node_id} className="wf-result-row">
                     <div className="wf-result-top">
                       <b>{n.node_id}</b>
