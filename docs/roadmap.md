@@ -23,7 +23,7 @@
 | Phase 9 | AI Agent | ✅ 完成（9.1~9.4：工具注册、投标工具集、对话助手、人工确认机制含前端面板，V1.0-43~85） | 中 |
 | Phase 10 | Workflow | ✅ 完成（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48、10.4 Agent 联动 V1.0-50~54） | — |
 | Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
-| Phase 12 | 云端部署 | ◑ 部分（GitHub Actions + 镜像已通；云主机/CD/HTTPS 按约定不做） | 中 |
+| Phase 12 | **策略中心深化（Strategy Center Deepening）** | ◑ 12.1 Read-Only Discovery 完成（见 docs/phase-12-strategy-discovery.md）；12.2+ 依 discovery 拆分推进。原「云端部署」按约定仅余 Actions+镜像，不再单列 | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
@@ -286,3 +286,4 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 | TD-10 | 无结构化日志与监控 | Phase 11 | ◑ 部分（Observability trace/audit + /api/ops 已建） |
 | TD-11 | 相对 `base: './'` 致子路径白屏（深链接 / 子路径刷新 / 过期回登录） | Phase 13 | ✅ V1.0-36 已清（vite `base: '/'` + `gotoLogin` 回根路径；CDP 实测 `/project/1` 正常渲染） |
 | TD-12 | 会话 token 永久有效，无过期与续期 | Phase 4 | ✅ V1.0-36 已清（见 4.5） |
+| TD-13 | 前端内联 style 约 400 处（V1.0-86 已确立收敛范式：页面语义类前缀 + design-system 守卫两件套；Assistant 页 31→0 完成） | Phase 13 | ◑ 独立技术债，按页小批专项推进，**不占用 Phase 12 主线**（用户裁决 2026-09-13） |
