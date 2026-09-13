@@ -14,18 +14,21 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `0f63591`（V1.0-85 确认闭环前端接入 /assistant，已推送，CI 四道门禁全绿）
-- Working tree: clean（V1.0-85 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `2fd40cb`（V1.0-86 Assistant 页内联样式收敛，已推送，CI 监控中）
+- Working tree: clean（V1.0-86 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: V1.0-85 — Phase 9 收口：确认闭环前端接入 `/assistant`（已提交 `0f63591` + 推送，CI 全绿）
-- Current checkpoint: `/assistant` 新增「写工具人工确认」面板——两步流程
-  （① 签发确认凭据 → ② 单次执行），参数快照由服务端固化，客户端执行阶段只回传
-  `confirmation_id`，不触碰身份/租户/确认字段（红线由守卫测试断言）。
-  本地验证：`tsc --noEmit` exit 0、vitest **76 passed**（74→76，+2）、
-  `vite build` 通过（357.88 KB）；CI 四道门禁全绿（run `34753376564` + `34753376470`）。
-- **Phase 9（AI Agent）全部完成（9.1~9.4 ✅，V1.0-43~85）**。
+- Task: V1.0-86 — 内联样式收敛首批（已提交 `2fd40cb` + 推送，CI 监控中）
+- Current checkpoint: Assistant.tsx 内联 style **31 处 → 0**，styles.css 新增 `as-*`
+  语义类 27 个（对齐既有 `wf-*` 页面范式，视觉等价）；顺带修复真实缺陷
+  `var(--cyan)` 未定义静默失效（改 `var(--primary)` 兜底）。
+  本地：tsc exit 0、vitest **78 passed**（+2 守卫）、vite build 通过
+  （JS 356.91 KB / CSS 31.36 KB）。
+- **收敛范式已确立**：每页一个语义类前缀（`as-`/`wf-`…）+ design-system 守卫两件套
+  （页面内联清零断言 + 类与 CSS 定义一一对应）。剩余大页排队：
+  Observability(42) / BidDocAnalysis(30) / ProjectDashboard(29) / PlatformConsole(25) /
+  SchemeCenter(19) / CostCenter(18)，全 src 共约 400 处。
 - Sub-stage（历史要点，详见 Completed 段）:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -85,16 +88,17 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-85 已提交 `0f63591` 并推送，CI 四道门禁全绿（本 checkpoint 同树验证）。
-**Phase 9 全部完成**。下一项按 roadmap 候选优先级（无硬性顺序，建议顺序如下）：
+**当前权威恢复点**：V1.0-86 已提交 `2fd40cb` 并推送（CI 监控中；全绿后提交本 checkpoint）。
+**内联样式收敛范式已确立**（V1.0-86 首批：页面语义类前缀 + design-system 守卫两件套），
+后续每批 1~2 页推进，建议顺序（按内联数降序）：
 
-1. **内联样式收敛（约 380 处）**：按页抽离到 `styles.css` / 设计令牌（`theme.ts`），
-   纯样式改动、零行为变更，可分小批推进；守卫测试可扩展「新页面不得新增内联 style」。
-2. **确认端点真实 HTTP 冒烟脚本前端联调**（可选）：V1.0-84 已有自包含冒烟脚本，UI 侧
-   联调需本地模型或 503 路径验证。
-3. **Phase 10.4 遗留（独立小 TASK，不阻塞）**：投标流程模板挂接工具节点；
-   编排场景写操作的 `confirmation_ref` 来源（V1.0-85 面板模式可复用）。
-4. **Phase 12 云部署**：按约定不做云主机/CD/HTTPS，仅余 GitHub Actions + 镜像（已通）。
+1. **V1.0-87：Observability.tsx（42 处）**——单页成批（最大页）。
+2. **V1.0-88：BidDocAnalysis.tsx（30）+ ProjectDashboard.tsx（29）**。
+3. **V1.0-89：PlatformConsole.tsx（25）+ SchemeCenter.tsx（19）**。
+4. 之后 CostCenter(18)/StrategyCenter(16)/SolutionWorkspace(16) 等中页两三页一批。
+
+每页步骤：抽语义类入 styles.css（复用令牌，顺带排查未定义 CSS 变量）→ 页面内联清零
+→ 守卫测试复制 V1.0-86 两件套 → tsc + vitest + build → 提交（写完即 add）→ CI 全绿。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -143,7 +147,16 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
-- **V1.0-85（COMPLETED，commit `0f63591`，CI 四道门禁全绿）**：确认闭环前端接入 `/assistant`。
+- **V1.0-86（COMPLETED，commit `2fd40cb`）**：内联样式收敛首批——Assistant 页 31 处 → 0。
+  - `styles.css` 新增 `as-*` 语义类 27 个（`as-layout`/`as-bubble*`/`as-card*`/`as-pre`/`as-note` 等）。
+  - 顺带修复真实缺陷：`color: var(--cyan)` 引用未定义变量静默失效（同 V1.0-62 `--ic-purple` 类）→ `var(--primary)` 兜底。
+  - `tests/design-system.test.js` 新增「内联样式收敛」describe +2 守卫：Assistant 内联清零、
+    `as-*` 类与 CSS 定义一一对应（后续每页复制该范式）。
+  - 本地：tsc exit 0、vitest **78 passed**、vite build 通过（JS 356.91 KB / CSS 31.36 KB）。
+- **V1.0-85（COMPLETED，commit `0f63591` + checkpoint `a5a2b85`，CI 四道门禁全绿）**：
+  确认闭环前端接入 `/assistant`——「写工具人工确认」面板（两步签发/执行 UI），
+  客户端只回传 `confirmation_id`；api.js/api.d.ts 新增两方法与契约类型；
+  守卫测试 +2；**Phase 9（AI Agent）9.1~9.4 全部收官**。
   - `api.js`/`api.d.ts`：新增 `issueAgentConfirmation`/`executeAgentConfirmation` 与
     `AgentConfirmationIssued`/`AgentExecutionResponse` 契约类型。
   - `Assistant.tsx`：右栏新增「写工具人工确认」面板（具名导出 `ConfirmationPanel` 供单测）——
@@ -428,6 +441,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **本地全门禁（V1.0-86，commit `2fd40cb`）**：`tsc --noEmit` exit 0；vitest **78 passed（7 文件）**
+  （76→78：内联样式收敛守卫 +2）；`vite build` 通过（77 modules，JS 356.91 KB / CSS 31.36 KB）。
+  CI run `34754156768` + docker-build `34754156760` 监控中。
 - **CI 四道门禁全绿（V1.0-85，commit `0f63591`）**：`test`/`test-postgres`/`frontend-test`
   均 success（run `34753376564`）；`docker-build` success（run `34753376470`）。
   本地：`tsc --noEmit` exit 0；vitest **76 passed（7 文件）**（74→76）；`vite build` 通过。
@@ -569,6 +585,10 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **V1.0-86 完成（内联样式收敛首批：Assistant 31 处 → 0）**。确立
+「页面语义类前缀 + design-system 守卫两件套」范式；顺带修复 `var(--cyan)` 未定义缺陷。
+下一项按 Next Exact Step 队列：V1.0-87 Observability（42 处）。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **V1.0-85 完成，Phase 9（AI Agent）全部收官**。`/assistant` 接入
 写工具人工确认面板（两步签发/执行 UI），客户端只回传 `confirmation_id`；roadmap 已校准

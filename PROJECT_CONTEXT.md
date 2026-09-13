@@ -15,6 +15,13 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-86：**内联样式收敛首批——Assistant 页 31 处 → 0**。styles.css 新增
+> `as-*` 语义类 27 个（对齐既有 `wf-*` 页面范式），视觉等价改造；顺带修复真实缺陷：
+> 原 `color: var(--cyan)` 引用未定义变量静默失效（同 V1.0-62 `--ic-purple` 类），
+> 改 `var(--primary)` 兜底。design-system 守卫 +2（页面内联清零断言 + `as-*` 类与
+> CSS 定义一一对应）；vitest 78 passed、tsc exit 0、vite build 通过。
+> 后续按页推进（剩余大页：Observability 42 / BidDocAnalysis 30 / ProjectDashboard 29 / PlatformConsole 25）。
+
 > 2026-09-13 V1.0-85：**Phase 9 收口——确认闭环前端接入 `/assistant`**。新增
 > 「写工具人工确认」面板：两步流程（① 签发确认凭据 → ② 单次执行），参数快照由服务端
 > 固化，客户端执行阶段只回传 `confirmation_id`，不触碰身份/租户/确认字段（红线由守卫测试
