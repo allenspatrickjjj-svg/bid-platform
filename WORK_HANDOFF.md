@@ -14,23 +14,21 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `257dbe2`（V1.0-87 Phase 12.2 Strategy Provenance，已推送，CI 监控中）
-- Working tree: clean（V1.0-87 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `6a75b57`（V1.0-88 Phase 12.3 Score-driven Strategy，已推送，CI 监控中）
+- Working tree: clean（V1.0-88 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: **V1.0-87 — Phase 12.2 Strategy Provenance（COMPLETED，commit `257dbe2`，CI 监控中）**
-- 五表（tender_strategies / opportunities / risks / strengths / weaknesses）各增
-  `source_type`（枚举 human/tender_analysis/score_item/capability/knowledge/
-  ai_recommendation，默认 human）/ `source_ref` / `created_by` 三列；
-  迁移 `122001`（append-only、inspect 幂等、对称降级、存量行 server_default
-  回填；**不加新表，表数零漂移 56**）。
-- 服务层 `SOURCE_TYPES` 枚举校验（同 competitive_strategy 范式）；REST 五端点透传；
-  StrategyWorkspace.tsx 策略/SWOT 表单加来源类型选择与来源标签展示。
-- 测试 +14（服务层 9 + HTTP 4 + 迁移升降级 1）。本地：后端全量 **1032 passed**、
-  迁移守卫（56 表零漂移）、tsc exit 0、vitest 78 passed、vite build 通过。
-- 纪律红线保持：未实现 approval/versioning（12.5）、未加 AI 生成端点（12.3 起）、
-  未碰 Agent/确认机制。
+- Task: **V1.0-88 — Phase 12.3 Score-driven Strategy（COMPLETED，commit `6a75b57`，CI 监控中）**
+- 服务层 `generate_swot_from_score_card`：确定性规则（高/低权重 × 达标/失分 → S/W/O/R，
+  **非 AI 推断**）；provenance 自动标注 `source_type=score_item` + `score_ref=评分项名`
+  + `score_item_id`；已关联项不重复（幂等）；风险等级按缺口幅度。
+- 新端点 `POST /api/strategies/{sid}/swot/from-score-card`（跨租户 404 不暴露存在性）。
+- 前端：SWOT 面板加评分卡选择（载入评分项）+「从评分项生成 SWOT」；SWOT 表单加
+  「关联评分项」选择，选中后来源自动标注 score_item（12.2 provenance 的真实消费）。
+- 测试 +10（服务层 7 + HTTP 3）。本地：后端全量 **1042 passed**、tsc exit 0、
+  vitest 78 passed、vite build 通过、真实 uvicorn 冒烟 SMOKE_OK。
+- **修复 discovery gap**：SWOT `score_item_id` 不再「生产恒 NULL」。
 - 上一阶段要点（详见 Completed 段）：
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -90,26 +88,27 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-87（Phase 12.2 Strategy Provenance）已提交 `257dbe2` 并推送，
+**当前权威恢复点**：V1.0-88（Phase 12.3 Score-driven Strategy）已提交 `6a75b57` 并推送，
 CI 监控中（全绿后提交本 checkpoint）。
 
-**下一项：Phase 12.3 Score-driven Strategy**（依 discovery 拆分顺序；新执行器直接开工，勿重新规划）：
+**下一项：Phase 12.4 Capability Matching（企业能力 → 策略）**——侦察结论：
+`Enterprise`（605 行）仅有 code/name/industry/scale/description，**无能力/资质实体**；
+`Product` 属 legacy 域且挂 `projects`。故 12.4 大概率需要：
 
-1. **SWOT `score_item_id` FK 接线**：StrategyWorkspace.tsx 的 SWOT 表单加评分项选择
-   （数据源 `GET /api/tenants/{tid}/score-cards` + items），让 discovery 判定的
-   「生产恒 NULL」真实接通——这是 12.2 provenance 的结构化补充（source_type=score_item
-   时应携带 score_item_id，可加服务层联动校验）。
-2. **legacy `score_items.strategy` 文本列裁决**（discovery 遗留决策点）：新域
-   BizScoreItem 与 legacy ScoreItem 双轨并存；12.3 实施前先明确连接方式（推荐：
-   新域只读引用 legacy 文本，不迁移数据）。
-3. **评分驱动策略入口**：SWOT 条目可由高分项/失分项一键生成（服务层 helper +
-   provenance 自动标注 source_type=score_item、source_ref=评分项名）。
-4. **测试**：FK 联动校验、跨租户、一键生成 provenance 标注、HTTP 面。
-5. **纪律**：不做 approval/versioning（12.5）；不做 Strategy→Solution/Agent 消费
-   （12.4/12.5 起）；表数零漂移；完整门禁。
+1. **决策点（实施前先确认）**：新增 `enterprise_capabilities` 能力表（名称/类别/等级/
+   有效期/证据引用）→ **表数 56→57**，需同步改 pg_smoke 与迁移守卫基线。
+   替代方案：先用 `Knowledge` 证据引用承载（不加表），但无法表达「等级/有效期」。
+2. **事实 vs AI 推断硬分界**（用户红线）：能力行须有 `evidence_type`
+   （human_fact / ai_inference）+ `verified_by`/`verified_at`；**未核实的能力不得
+   作为企业事实进入策略**（策略侧只允许消费 human_fact）。
+3. **策略侧消费**：SWOT 生成支持 `source_type=capability`；新增「能力匹配」视图
+   （能力 ↔ 评分项 ↔ 策略条目）。
+4. **测试**：能力 CRUD + 事实/推断分界 + 跨租户 + 策略消费 provenance。
+5. **纪律**：不做 approval/versioning（12.5）；不动 Agent/确认机制；表数变更需
+   同步 pg_smoke + 迁移守卫（历史上漏改曾致 test-postgres 失败）。
 
-更远队列：12.4 Capability Matching → 12.5 Versioning/Approval + Strategy→Solution/Agent
-消费 → 12.6 Review/Simulation 策略维度。内联样式收敛挂账 TD-13（独立技术债，不占主线）。
+更远队列：12.5 Versioning/Approval + Strategy→Solution/Agent 消费 →
+12.6 Review/Simulation 策略维度。内联样式收敛挂账 TD-13（不占主线）。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -452,6 +451,10 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **本地全门禁（V1.0-88，commit `6a75b57`）**：后端全量 **1042 passed**
+  （1032→1042：评分驱动 +10）；`tsc --noEmit` exit 0；vitest **78 passed**；
+  `vite build` 通过（JS 359.02 KB）；**真实 uvicorn 冒烟 SMOKE_OK**（临时 SQLite：
+  生成 3 条 → SWOT 全带 score_item_id → 重放 0 条 → 跨租户 404）。CI 监控中。
 - **本地全门禁（V1.0-87，commit `257dbe2`）**：后端全量 **1032 passed**
   （1018→1032：provenance +14）；迁移守卫（56 表零漂移、迁移升降级真实跑通）；
   `tsc --noEmit` exit 0；vitest **78 passed**；`vite build` 通过（JS 357.64 KB）。
@@ -599,6 +602,11 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — **V1.0-88 Phase 12.3 Score-driven Strategy 完成（`6a75b57`）**。评分驱动
+SWOT 生成（确定性规则 + provenance 自动标注 + 幂等）+ 前端评分项关联与一键生成；
+后端 1042 passed、真实 uvicorn 冒烟 SMOKE_OK。下一 TASK = Phase 12.4 Capability Matching
+（含「是否新增能力表」决策点，范围已写入 Next Exact Step）。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — **V1.0-87 Phase 12.2 Strategy Provenance 完成（`257dbe2`）**。五表
 provenance 三列（迁移 122001，零漂移）+ 服务层枚举校验 + REST 透传 + 前端来源选择；

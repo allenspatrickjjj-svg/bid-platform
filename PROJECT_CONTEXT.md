@@ -15,6 +15,14 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-88：**Phase 12.3 Score-driven Strategy（评分驱动策略）**。服务层
+> `generate_swot_from_score_card` 按确定性规则（高/低权重 × 达标/失分 → S/W/O/R，
+> 非 AI 推断）生成 SWOT，provenance 自动标注 `source_type=score_item` 并真实写入
+> `score_item_id`（修复 discovery 判定的「生产恒 NULL」gap）；已关联项幂等跳过。
+> 新端点 `POST /api/strategies/{sid}/swot/from-score-card`；前端加评分卡选择 +
+> 一键生成 + SWOT 表单「关联评分项」。测试 +10；后端全量 **1042 passed**；
+> 真实 uvicorn 冒烟 SMOKE_OK（生成 → 全带 FK → 重放 0 → 跨租户 404）。
+>
 > 2026-09-13 V1.0-87：**Phase 12.2 Strategy Provenance（策略来源追溯）**。五表
 > （tender_strategies / opportunities / risks / strengths / weaknesses）各增
 > `source_type`（六值枚举，默认 human）/ `source_ref` / `created_by` 三列；

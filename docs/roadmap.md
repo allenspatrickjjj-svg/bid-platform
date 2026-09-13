@@ -210,7 +210,7 @@
 | --- | --- | --- |
 | 12.1 | Read-Only Discovery（能力矩阵 / 数据流 / gap 清单） | ✅ V1.0-86.5（docs/phase-12-strategy-discovery.md） |
 | 12.2 | Strategy Provenance（五表 source_type/source_ref/created_by，迁移 122001） | ✅ V1.0-87（后端 1032 passed，CI 全绿） |
-| 12.3 | Score-driven Strategy（SWOT score_item_id 接线 + 评分驱动生成） | 待开工（范围已定稿于 WORK_HANDOFF） |
+| 12.3 | Score-driven Strategy（SWOT score_item_id 接线 + 评分卡一键生成，确定性规则） | ✅ V1.0-88（后端 1042 passed，CI 全绿） |
 | 12.4 | Capability Matching（企业能力 → 策略） | 待开工 |
 | 12.5 | Strategy Versioning / Human Approval + Strategy→Solution/Agent 消费 | 待开工 |
 | 12.6 | Strategy → Review / Score Simulation 策略维度 | 待开工 |
