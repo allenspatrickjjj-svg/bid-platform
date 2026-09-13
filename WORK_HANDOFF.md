@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `32a0b3a`（V1.0-73 Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText.d.ts 契约，已推送，CI 四道门禁全绿）
-- Working tree: clean（V1.0-73 已推送 origin/master，CI 四道门禁全绿）
+- Baseline HEAD: `1cb8170`（V1.0-74 Phase 13.1 Batch C 第七小组：Users/TenderCenter 两页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: clean（V1.0-74 已推送 origin/master，CI 四道门禁全绿）
 
 ## Current Work
 
@@ -79,17 +79,17 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约）已收口**：commit `32a0b3a`
-已推送 origin/master，CI 四道门禁全绿（run `34725503300` 三 job + docker-build `34725503320`）；
-本地 `tsc --noEmit` exit 0（抓出并修复 1 处：SchemeCenter `citations?: unknown` → `CitationItem[]`）。
+**V1.0-74（Phase 13.1 Batch C 第七小组：Users/TenderCenter 两页迁移 TSX）已收口**：commit `1cb8170`
+已推送 origin/master，CI 四道门禁全绿（run `34736375962` 三 job + docker-build `34736375961`）；
+本地 `tsc --noEmit` exit 0（抓出并修复 1 处：`UserModal` 的 `user` 由必填 → 可选）。
 
-主线按小批次继续：
+主线按小批次继续（CI 全绿后自动推进，不等待人工确认）：
 
-1. **下一批（V1.0-74，待做）**：继续迁移剩余中等页面（`Users`(195) / `TenderCenter`(220)）→
-   复杂页（Workspace 类、WorkflowDesigner、Observability、PlatformConsole、ProjectDashboard、
-   BidDocAnalysis）单独成批。
-2. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
-3. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
+1. **下一批（V1.0-75，进行中）**：`StrategyWorkspace`(140) + `ScoringWorkspace`(133)。
+2. **后续批次**：V1.0-76 SolutionWorkspace + BidDocAnalysis → V1.0-77 ProjectDashboard + Observability
+   → V1.0-78 PlatformConsole + WorkflowDesigner → 检查残留 `.jsx` + 收紧 TS 配置 → Phase 13.1 收官。
+3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
+4. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
 
 Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 - 投标流程模板（`bid_workflow.py`）挂接工具节点；
@@ -97,6 +97,17 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-74（Phase 13.1 Batch C 第七小组：Users/TenderCenter 迁移 TSX，已提交 `1cb8170` + 推送，CI 四道门禁全绿）**：
+  `Users.jsx`(195) → `Users.tsx`(226)、`TenderCenter.jsx`(220) → `TenderCenter.tsx`(281)，
+  `App.jsx` 两处导入去扩展名；git 识别 2 rename（Users 82% / TenderCenter 75%）。视觉/HTTP/认证行为零改动。
+  类型化要点：Users 页内定义 `UserRow`（含 `created_at`，`AuthUser` 无此字段且**不扩张共享契约**）与 `UserForm`，
+  `getUsers()` 返回 `AuthUser[]`，边界 `as unknown as UserRow[]` 收窄（否则渲染 `created_at` 为 `unknown` 报错）；
+  TenderCenter 的 `TENDER_FIELDS: FormField[]`、`STATUS_TONE/STATUS_LABEL: Record<string,string>`（支持 `t.status` 动态索引）、
+  五个视图模型（TenderRow/Section/Requirement/Document/Detail）、三个 `list*` API 边界收窄、
+  `FormModal` 的 `onSubmit(form: UnknownRecord)` 回调形参显式标注（否则 noImplicitAny）、
+  `detailId` 经 `if (detailId == null) return` 守卫收窄为 number。**tsc 抓出并修复 1 处**：
+  `UserModalProps.user` 必填 → 可选（新建分支 `<UserModal onClose onSaved />` 不传 user）。本地 typecheck exit 0。
+  删除源文件用 `node fs.unlinkSync` + `git add` 记录（**未用 `git rm`**）；`App.jsx` 变更经 `git show :file` 校验 staged blob。
 - **V1.0-73（Phase 13.1 Batch C 第六小组：三页迁移 TSX + CitationText 契约，本次提交）**：
   `InquiryCenter`(146) / `CostCenter`(180) / `SchemeCenter`(189) 由 `.jsx` 迁移为 `.tsx`，
   `App.jsx` 三处导入去扩展名；沿用 V1.0-70 约定，视觉/HTTP/认证行为零改动。
@@ -297,6 +308,10 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-74，commit `1cb8170`，推送 `632e4d3..1cb8170`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34736375962`）；
+  `docker-build` success（run `34736375961`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处：
+  `UserModal` 的 `user` 由必填 → 可选，兼容新建分支不传 user）。
 - **CI 四道门禁全绿（V1.0-73，commit `32a0b3a`，推送 `722d0d2..32a0b3a`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34725503300`）；
   `docker-build` success（run `34725503320`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处）。
@@ -407,6 +422,8 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — V1.0-74（Phase 13.1 Batch C 第七小组：Users.jsx(195)/TenderCenter.jsx(220) 迁移 TSX）已推送 `632e4d3..1cb8170`，**CI 四道门禁全绿**（CI run `34736375962` 三 job + docker-build run `34736375961`）。本地 `tsc --noEmit` exit 0（抓出并修复 1 处：`UserModal.user` 必填 → 可选）。至此已迁移 **23 页**，剩余 **8 页**（StrategyWorkspace/ScoringWorkspace/SolutionWorkspace/BidDocAnalysis/ProjectDashboard/Observability/PlatformConsole/WorkflowDesigner）；**CI 全绿后自动进入 V1.0-75，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
 2026-09-12 +08:00 — V1.0-73（Phase 13.1 Batch C 第六小组：InquiryCenter/CostCenter/SchemeCenter 三页迁移 TSX + CitationText.d.ts 契约）已推送 `722d0d2..32a0b3a`，**CI 四道门禁全绿**（CI run `34725503300` 三 job + docker-build run `34725503320`）。首提交 `722d0d2` 因 D: 挂载闪断致 App.jsx 残留 SchemeCenter/CostCenter `.jsx` 导入、docker-build 失败，已以 node 直写 + `git show :file` 校验 staged blob 修复（commit `32a0b3a`）。至此已迁移 **21 页**，剩余 **10 页**（Users/TenderCenter + 8 复杂页）；写入锁：workbuddy / ACTIVE。
 
