@@ -14,8 +14,8 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `8523234`（V1.0-75 Phase 13.1 Batch C 第八小组：StrategyWorkspace/ScoringWorkspace 两页迁移 TSX，已推送，CI 四道门禁全绿）
-- Working tree: clean（V1.0-75 已推送 origin/master，CI 四道门禁全绿）
+- Baseline HEAD: `6722667`（V1.0-76 Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 两页迁移 TSX，已推送，CI 四道门禁全绿）
+- Working tree: clean（V1.0-76 已推送 origin/master，CI 四道门禁全绿）
 
 ## Current Work
 
@@ -79,14 +79,14 @@ Reason: Codex 完成 V1.0-65~67（API 契约 / 组件契约 / 认证页 TSX）�
 
 ## Next Exact Step
 
-**V1.0-75（Phase 13.1 Batch C 第八小组：StrategyWorkspace/ScoringWorkspace 两页迁移 TSX）已收口**：
-commit `8523234` 已推送 origin/master，CI 四道门禁全绿（run `34736677034` 三 job + docker-build `34736677025`）；
+**V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 两页迁移 TSX）已收口**：
+commit `6722667` 已推送 origin/master，CI 四道门禁全绿（run `34736939781` 三 job + docker-build `34736939804`）；
 本地 `tsc --noEmit` exit 0（本批一次通过）。
 
 主线按小批次继续（CI 全绿后自动推进，不等待人工确认）：
 
-1. **下一批（V1.0-76，进行中）**：`SolutionWorkspace`(188) + `BidDocAnalysis`(296)。
-2. **后续批次**：V1.0-77 ProjectDashboard + Observability → V1.0-78 PlatformConsole + WorkflowDesigner
+1. **下一批（V1.0-77，进行中）**：`ProjectDashboard`(318) + `Observability`(355)。
+2. **后续批次**：V1.0-78 PlatformConsole + WorkflowDesigner
    → 检查残留 `.jsx` + 收紧 TS 配置 → Phase 13.1 收官。
 3. **剩余内联样式收敛**：内联 style 约有 380 处，可继续按页抽离。
 4. 回归基线：后端 968 passed；前端 typecheck exit 0 + vitest 71（CI frontend-test 复核通过）。
@@ -97,6 +97,18 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Completed In Current Task
 
+- **V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace/BidDocAnalysis 迁移 TSX，已提交 `6722667` + 推送，CI 四道门禁全绿）**：
+  `SolutionWorkspace.jsx`(188) → `.tsx`、`BidDocAnalysis.jsx`(296) → `.tsx`，`App.jsx` 两处导入去扩展名；
+  git 识别 2 rename（BidDocAnalysis 85% / SolutionWorkspace 68%）。视觉/HTTP/认证行为零改动。
+  类型化要点：SolutionWorkspace——`sol/secForm/writeForm` 多处可空 → 各 handler 前置 null 守卫收窄、
+  `SEV_TONE: Record<string,string>`、`runReview/runSim` 返回值就地收窄为 `{ id: number }` 再取详情、
+  `risk_items` 统一用 `(x || [])` 以通过 TS 收窄；BidDocAnalysis——新增
+  `AnalysisResult/ProjectInfo/ScoreItem/RiskItem/TaskItem/ApplyResult` 视图模型、`CitationText` 用其 `.d.ts`
+  （`import CitationText, { type CitationItem }`）、`KnowledgeSourcePicker.jsx` 无 `.d.ts` 经 allowJs 推断、
+  `aiCfg: UnknownRecord` 以免 `setAiCfg` 与 `getAIConfig().then/onSaved` 双向赋值冲突、`cited()` 形参收窄为
+  `string|null|undefined`、`ScoreItem.category`/`TaskItem.status` 设必填（否则动态索引报错）、
+  `e.target.files?.[0]` 处理 `FileList|null`、`fileRef.current?.click()`、只写死状态 `fileName` 用 `const [, setFileName]`、
+  `onDrop` 形参用 react 的 `DragEvent<HTMLDivElement>`。本批 `tsc --noEmit` **一次通过**。
 - **V1.0-75（Phase 13.1 Batch C 第八小组：StrategyWorkspace/ScoringWorkspace 迁移 TSX，已提交 `8523234` + 推送，CI 四道门禁全绿）**：
   `StrategyWorkspace.jsx`(140) → `.tsx`、`ScoringWorkspace.jsx`(133) → `.tsx`，`App.jsx` 两处导入去扩展名；
   git 识别 2 rename（ScoringWorkspace 77% / StrategyWorkspace 70%）。视觉/HTTP/认证行为零改动。
@@ -319,6 +331,9 @@ Phase 10.4 遗留（未做，独立小 TASK，不阻塞主线）：
 
 ## Validation
 
+- **CI 四道门禁全绿（V1.0-76，commit `6722667`，推送 `c1fba01..6722667`）**：
+  `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34736939781`）；
+  `docker-build` success（run `34736939804`）。本地 `tsc --noEmit` exit 0（本批一次通过）。
 - **CI 四道门禁全绿（V1.0-75，commit `8523234`，推送 `95aa992..8523234`）**：
   `test` / `test-postgres` / `frontend-test`（typecheck + vitest 71）均 success（run `34736677034`）；
   `docker-build` success（run `34736677025`）。本地 `tsc --noEmit` exit 0（本批一次通过）。
@@ -436,6 +451,8 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-13 +08:00 — V1.0-76（Phase 13.1 Batch C 第九小组：SolutionWorkspace.jsx(188)/BidDocAnalysis.jsx(296) 迁移 TSX）已推送 `c1fba01..6722667`，**CI 四道门禁全绿**（CI run `34736939781` 三 job + docker-build run `34736939804`）。本地 `tsc --noEmit` exit 0（本批一次通过）。至此已迁移 **27 页**，剩余 **4 页**（ProjectDashboard/Observability/PlatformConsole/WorkflowDesigner）；**CI 全绿后自动进入 V1.0-77，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
 2026-09-13 +08:00 — V1.0-75（Phase 13.1 Batch C 第八小组：StrategyWorkspace.jsx(140)/ScoringWorkspace.jsx(133) 迁移 TSX）已推送 `95aa992..8523234`，**CI 四道门禁全绿**（CI run `34736677034` 三 job + docker-build run `34736677025`）。本地 `tsc --noEmit` exit 0（本批一次通过）。至此已迁移 **25 页**，剩余 **6 页**（SolutionWorkspace/BidDocAnalysis/ProjectDashboard/Observability/PlatformConsole/WorkflowDesigner）；**CI 全绿后自动进入 V1.0-76，不等待人工确认**。写入锁：workbuddy / ACTIVE。
 
