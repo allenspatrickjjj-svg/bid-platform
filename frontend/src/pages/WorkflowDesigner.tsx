@@ -362,7 +362,7 @@ export default function WorkflowDesigner() {
         if (nodes.some((n) => !n.node_id || !n.action)) throw new Error('节点缺少 node_id 或 action')
         setWf({ workflow_id: String(data.workflow_id || 'wf-imported'),
           name: String(data.name || '导入的流程'), nodes })
-        setSelected(nodes[0].node_id)
+        setSelected(nodes[0]?.node_id ?? null)
         setRun(null); setCheck(null); setErr('')
         notify('已导入流程定义')
       } catch (e) {

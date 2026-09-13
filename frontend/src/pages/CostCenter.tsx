@@ -183,7 +183,7 @@ export default function CostCenter() {
         >
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 12 }}>
             <span style={{ fontSize: 13, color: 'var(--text-2)' }}>导入方式：</span>
-            {[['append', '追加到现有清单'], ['replace', '清空后覆盖']].map(([v, label]) => (
+            {([['append', '追加到现有清单'], ['replace', '清空后覆盖']] as [string, string][]).map(([v, label]) => (
               <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
                 <input type="radio" checked={mode === v} onChange={() => setMode(v)} style={{ width: 'auto' }} />{label}
               </label>

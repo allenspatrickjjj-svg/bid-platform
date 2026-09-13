@@ -183,7 +183,7 @@ export default function Observability() {
   // Phase 11.3：窗口告警（与指标同窗口、同过滤条件）
   useEffect(() => {
     let alive = true
-    api.aiAlerts(tenantId, { ...activeFilter, window_minutes: WINDOWS[windowIdx].window_minutes })
+    api.aiAlerts(tenantId, { ...activeFilter, window_minutes: WINDOWS[windowIdx]?.window_minutes })
       .then((d) => { if (alive) setAlerts(d as unknown as AlertsView) })
       .catch((e) => { notify((e as Error).message, 'err'); if (alive) setAlerts(null) })
     return () => { alive = false }
@@ -269,7 +269,7 @@ export default function Observability() {
       )}
 
       <Panel
-        title={`指标时间序列（${WINDOWS[windowIdx].label}）`}
+        title={`指标时间序列（${WINDOWS[windowIdx]?.label}）`}
         extra={
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {WINDOWS.map((cfg, i) => (
