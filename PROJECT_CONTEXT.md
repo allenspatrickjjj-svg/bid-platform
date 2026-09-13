@@ -15,6 +15,12 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-13 V1.0-84：Phase 9.4 写工具可信人工确认机制。新增
+> `POST /api/agents/{agent_id}/confirmations`（签发：身份桥+RBAC+Task Scope+Schema 全量预检，
+> TTL 600s 单次使用，参数快照固化）与 `POST /api/agents/{agent_id}/executions`
+> （消费 + confirmation_ref 经 AgentRuntime 完整门禁执行）。新增 agent_confirmations 状态表
+> 与 agent_confirmation_events append-only 审计表（Alembic 94a001）。对话闭环写操作维持 fail closed。
+
 > 2026-09-13 V1.0-83：Phase 9.3 前端投标智能助手。新增 `/assistant`，由服务端返回
 > 当前 TenantUser 经 RBAC 可见且明确分配给 `bid-assistant` 的 Task Scope；页面展示工具目录、
 > 内存对话、Recommendation 非 Final 标识与可展开工具调用审计。前端只发送 message + task_id，

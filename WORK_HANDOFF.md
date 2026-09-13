@@ -14,14 +14,15 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `7e15aa1`（V1.0-83 Phase 9.3 前端投标智能助手 /assistant，已推送，CI 监控中）
-- Working tree: clean（V1.0-83 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `084ca7d`（V1.0-84 Phase 9.4 写工具可信人工确认机制，已推送，CI 监控中）
+- Working tree: clean（V1.0-84 已提交；仅本 checkpoint 文档待提交）
 
 ## Current Work
 
-- Task: V1.0-83 — Phase 9.3 第三步：前端 `/assistant` 对话页（VERIFYING）
-- Current checkpoint: 页面、API 类型契约与服务端授权任务目录已实现；backend focused 22、frontend
-  typecheck、74 tests 通过。待 full / strict / build / security / architecture / real HTTP / diff。
+- Task: V1.0-84 — Phase 9.4 写工具可信人工确认机制（已提交 `084ca7d` + 推送，CI 监控中）
+- Current checkpoint: 签发/执行两步确认闭环 + 两张新表（Alembic 94a001）+ 16 项新测试；
+  本地验证：后端全量 **1018 passed**、迁移守卫（56 表零漂移）、真实 uvicorn + 临时 SQLite
+  HTTP 冒烟（签发 → 执行创建真实 pending Job → 重放 403 → 匿名 401）全通过。
 - Sub-stage:
   - **Phase 10 全部完成（V1.0-53 / 54）**：身份解析器注入 Workflow + 节点以 TenantUser 主体调用 Agent 工具（`agent.invoke_tool` + `AgentToolBridge`）。
   - **Phase 11.2 / 11.3 完成（V1.0-55 / 56 / 57）**：AI 指标采集时间序列、告警规则（error_rate / p95 / cost + 小样本抑制）。
@@ -81,9 +82,10 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-83 已完成实现与首轮专项测试。继续 full / strict / compile / frontend build /
-security / architecture / 真实 HTTP；本机没有可用浏览器自动化 surface，点击级 UI 验收单独标记
-`REAL INTEGRATION BLOCKED`，不得以 SSR 代替。通过后提交并将 Phase 9.3 标记完成。
+**当前权威恢复点**：V1.0-84 已提交 `084ca7d` 并推送，CI 监控中（run `34752286635` +
+docker-build `34752286631`）。CI 全绿后提交本 checkpoint；下一项按 roadmap 顺序进入
+**Phase 12（策略中心深化）或内联样式收敛（约 380 处）**，以 roadmap 实际优先级为准。
+本会话新增的确认端点（confirmations/executions）前端入口可在后续 UI 增量中接入 `/assistant`。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
