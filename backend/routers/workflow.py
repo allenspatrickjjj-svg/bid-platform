@@ -1,4 +1,4 @@
-"""Phase 10.2 / 10.3 — 可视化流程编排 HTTP 面。
+"""Phase 10.2 / 10.3 / 10.4-G — 可视化流程编排 HTTP 面。
 
 10.1 引擎是纯编排内核、没有 HTTP 面；10.2 为「可视化编排」补上动作目录、
 服务端 DAG 校验与确定性试运行；10.3 在此基础上补上**投标流程模板**：
@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -31,17 +32,30 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from agent_tool_bridge import build_workflow_agent_bridge
+from ai.agent import AgentToolError
 from auth import require_password_current
 from database import get_db
 from identity_bridge import DbPrincipalResolver
 import bid_workflow
 from legacy_tenant_http import require_legacy_tenant
+from agent_confirmation import (
+    AgentConfirmationInputError,
+    AgentConfirmationRejectedError,
+    consume_workflow_confirmation,
+    issue_confirmation,
+    load_workflow_confirmation,
+)
+from agent_console import (
+    AgentCatalogNotFoundError,
+    PrincipalNotBoundError,
+)
 from workflow import (
     WorkflowDefinition,
     WorkflowDefinitionError,
     WorkflowEngine,
     WorkflowExecutionContext,
     WorkflowNode,
+    WorkflowNodeContext,
     WorkflowRegistrationError,
     build_workflow_task_id,
 )
@@ -335,3 +349,186 @@ def workflow_template_instantiate(
         "layers": [[node.node_id for node in layer] for layer in layers],
         "order": [node.node_id for layer in layers for node in layer],
     }
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G4 — 工作流写工具两步可信确认（ADR 决策2/3）
+# --------------------------------------------------------------------------- #
+
+def _definition_hash(definition: WorkflowDefinition) -> str:
+    """服务端权威的 workflow 定义哈希（规范化序列化后 sha256，前 16 hex）。
+
+    凭据绑定该哈希：DAG / 节点 / 节点 config 任何改动都会改变哈希，使旧凭据
+    在 execute 校验时「DAG 已被改动」而 fail closed（ADR 决策2）。
+    """
+    canonical = json.dumps(
+        {
+            "workflow_id": definition.workflow_id,
+            "nodes": [
+                {
+                    "node_id": n.node_id,
+                    "action": n.action,
+                    "depends_on": list(n.depends_on),
+                    "condition": n.condition,
+                    "config": n.config,
+                }
+                for n in definition.nodes
+            ],
+        },
+        ensure_ascii=False, sort_keys=True, default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def _target_write_node(definition: WorkflowDefinition, node_id: Any) -> WorkflowNode:
+    if not isinstance(node_id, str) or not node_id.strip():
+        raise HTTPException(status_code=400, detail="node_id 必须是非空字符串")
+    node_id = node_id.strip()
+    for node in definition.nodes:
+        if node.node_id == node_id:
+            if node.action != "agent.invoke_tool":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"节点 {node_id} 不是 agent.invoke_tool 工具节点")
+            return node
+    raise HTTPException(status_code=404, detail=f"目标节点不存在: {node_id}")
+
+
+@router.post("/confirmations/prepare")
+def workflow_confirmation_prepare(
+    payload: Any = Body(default=None),
+    tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """【第一步】为工作流写工具节点签发绑定 workflow 坐标的确认凭据。
+
+    服务端权威：解析目标节点、解析/校验参数（含 G3 绑定）、确认真实 Task Scope，
+    再按 ``definition_hash + run_id + node_id`` 绑定签发。客户端拿不到参数与
+    workflow 坐标，只得到不透明 ``confirmation_id``（ADR 决策2）。
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+    definition = _runnable_definition(payload)
+    node = _target_write_node(definition, payload.get("node_id"))
+
+    raw_input = payload.get("input") if isinstance(payload.get("input"), dict) else {}
+    config = node.config or {}
+    arguments = config.get("arguments", {})
+    if not isinstance(arguments, dict):
+        raise HTTPException(status_code=400, detail="目标节点 arguments 必须是对象")
+
+    # run scope：与 /run 同构（本次 prepare 即该写节点的运行 scope；客户端不提供
+    # 现成 run 时服务端生成一个 run_id，凭据绑定它，execute 必须复用同一 run）。
+    import uuid as _uuid
+    run_id = str(payload.get("run_id") or _uuid.uuid4().hex)
+    task_id = build_workflow_task_id(definition.workflow_id, run_id)
+    # 真实 Task Scope 必须存在（G1 已建）；不存在则服务端按最小权限补建。
+    try:
+        task_package_service.get_scoped_task_package(db, tenant_id, task_id)
+    except task_package_service.TaskPackageError:
+        task_package_service.create_task_package(
+            db, tenant_id, agent="",
+            objective=f"workflow:{definition.workflow_id}",
+            input_data=raw_input,
+            allowed_context={"workflow_id": definition.workflow_id,
+                             "workflow_run_id": run_id, "source": "workflow_run"},
+            task_id=task_id,
+        )
+
+    # 解析 G3 绑定（在工作流上下文：input 已知，依赖输出在 prepare 阶段尚不可得，
+    # 故此处仅解析 input 根的绑定；依赖输出绑定在 execute 的真实 run 内解析）。
+    bind_context = WorkflowExecutionContext(
+        tenant_id=tenant_id, user_id=user.id, task_id=task_id, input=raw_input)
+    from workflow_runtime import resolve_arguments, BindResolutionError
+    try:
+        resolved = resolve_arguments(arguments, WorkflowNodeContext(
+            workflow=bind_context, node=node, dependency_results={}))
+    except BindResolutionError as exc:
+        raise HTTPException(status_code=400, detail=f"参数绑定解析失败: {exc}") from exc
+
+    def_hash = _definition_hash(definition)
+    try:
+        return issue_confirmation(
+            db,
+            agent_id=str(config.get("agent_id") or "").strip(),
+            tenant_id=tenant_id,
+            user_id=user.id,
+            tool_name=config.get("tool_name"),
+            task_id=task_id,
+            arguments=resolved,
+            workflow_definition_hash=def_hash,
+            workflow_run_id=run_id,
+            workflow_node_id=node.node_id,
+        )
+    except (PrincipalNotBoundError, AgentCatalogNotFoundError,
+            AgentConfirmationInputError, AgentConfirmationRejectedError) as exc:
+        raise _map_wf_confirmation_errors(exc) from exc
+
+
+@router.post("/confirmations/execute")
+def workflow_confirmation_execute(
+    payload: Any = Body(default=None),
+    tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """【第二步】只收不透明 confirmation_id，服务端重载快照并在工作流上下文执行写节点。
+
+    决策3：凭据缺 / 失效 / 坐标不一致 → 拒绝（在工作流内即节点 FAILED、整跑失败），
+    且不产生任何写副作用。客户端不能改写参数 / 身份 / 租户 / scope / 节点 / 定义。
+    """
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+    definition = _runnable_definition(payload)
+    node = _target_write_node(definition, payload.get("node_id"))
+    confirmation_id = payload.get("confirmation_id")
+    run_id = payload.get("run_id")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise HTTPException(status_code=400, detail="run_id 必须是非空字符串")
+    run_id = run_id.strip()
+    task_id = build_workflow_task_id(definition.workflow_id, run_id)
+    config = node.config or {}
+    agent_id = str(config.get("agent_id") or "").strip()
+    def_hash = _definition_hash(definition)
+
+    try:
+        record, principal = load_workflow_confirmation(
+            db,
+            tenant_id=tenant_id,
+            user_id=user.id,
+            confirmation_id=confirmation_id,
+            agent_id=agent_id,
+            task_id=task_id,
+            workflow_definition_hash=def_hash,
+            workflow_run_id=run_id,
+            workflow_node_id=node.node_id,
+        )
+        result = consume_workflow_confirmation(
+            db, record, tenant_id=tenant_id, agent_id=agent_id,
+        )
+    except (PrincipalNotBoundError, AgentCatalogNotFoundError,
+            AgentConfirmationInputError, AgentConfirmationRejectedError) as exc:
+        raise _map_wf_confirmation_errors(exc) from exc
+    except AgentToolError as exc:
+        raise HTTPException(status_code=403, detail="工具执行被安全策略拒绝") from exc
+
+    return {
+        "confirmation_id": record.confirmation_id,
+        "workflow_id": definition.workflow_id,
+        "run_id": run_id,
+        "node_id": node.node_id,
+        "invoked": True,
+        "result": result,
+        "final": False,      # 写工具只产 Recommendation，绝不产 Final
+    }
+
+
+def _map_wf_confirmation_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, PrincipalNotBoundError):
+        return HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, AgentCatalogNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, AgentConfirmationInputError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=403, detail=str(exc))

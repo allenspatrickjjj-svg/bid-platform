@@ -569,3 +569,256 @@ class TestArgumentBinding:
         result = _run(VALID_CONFIG, resolver, invoker)
         assert result.nodes[0].status.value == "completed"
         assert invoker.calls[0]["arguments"] == {"keyword": "x"}
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G4 — write-tool 两步可信确认（ADR 决策2/3）
+# --------------------------------------------------------------------------- #
+
+WF_WRITE_TOOL = "bid.task.create"
+
+
+def _wf_write_payload(run_id=None, node_overrides=None, node_id="w1"):
+    config = {"agent_id": "bid-assistant", "tool_name": WF_WRITE_TOOL,
+              "arguments": {"objective": "工作流两步确认创建任务"}}
+    if node_overrides:
+        config.update(node_overrides)
+    payload = {
+        "workflow_id": "wf-write", "name": "写确认流程",
+        "nodes": [{"node_id": "w1", "action": "agent.invoke_tool",
+                   "config": config}],
+        "node_id": node_id,                      # 顶层：目标写节点（prepare/execute 读它）
+    }
+    if run_id is not None:
+        payload["run_id"] = run_id
+    return payload
+
+
+def _prepare_workflow_write_principal(db):
+    """给 seed admin 绑定 TenantUser + 授予 project.write（bid.task.create 权限）。
+
+    注意：不预建 run scope —— prepare 端点应按最小权限服务端补建（决策1/G1）。
+    """
+    import rbac
+    import tenant as tenant_mod
+    from models import LegacyUserMembership, TenantUser, User
+    admin = db.query(User).filter(User.username == "admin").first()
+    membership = (db.query(LegacyUserMembership)
+                  .filter(LegacyUserMembership.user_id == admin.id).one())
+    tenant_user = db.query(TenantUser).filter(
+        TenantUser.id == membership.tenant_user_id).first()
+    if tenant_user is None:
+        tenant_user = TenantUser(
+            tenant_id=membership.tenant_id,
+            username=f"tu-{admin.username}-{admin.id}",
+            password_hash="x", status="active")
+        db.add(tenant_user)
+        db.flush()
+        membership.tenant_user_id = tenant_user.id
+        db.commit()
+    rbac.ensure_system_rbac(db)
+    org = tenant_mod.create_organization(db, membership.tenant_id, "wf-org", "部门")
+    role = rbac.create_role(db, membership.tenant_id, "wf-writer", "WF Writer")
+    rbac.assign_permission_to_role(db, role.id, "project.write")
+    tenant_mod.add_membership(
+        db, membership.tenant_id, org.id, tenant_user.id, role_code=role.code)
+    return membership.tenant_id, tenant_user
+
+
+class TestWorkflowConfirmation:
+
+    def test_prepare_issues_bound_confirmation_and_builds_scope(self, client):
+        """prepare：签发绑定 def_hash+run_id+node_id 的凭据，且服务端补建真实 run scope。"""
+        import task_package as tp
+        from models import AgentConfirmation
+        c, db = client
+        tenant_id, _tu = _prepare_workflow_write_principal(db)
+        r = c.post("/api/workflow/confirmations/prepare",
+                   json=_wf_write_payload(), headers=_auth(c))
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["status"] == "issued"
+        assert body["tool_name"] == WF_WRITE_TOOL
+        # 客户端只拿到不透明 confirmation_id，拿不到 workflow 坐标之外的写权限
+        assert body["confirmation_id"]
+
+        record = (db.query(AgentConfirmation)
+                  .filter(AgentConfirmation.confirmation_id == body["confirmation_id"])
+                  .one())
+        run_id = record.workflow_run_id
+        assert record.workflow_node_id == "w1"
+        assert record.workflow_definition_hash            # 非空：绑定 DAG 哈希
+        assert record.task_id == f"workflow:wf-write:{run_id}"
+        # run scope 已被服务端补建（最小权限 agent=""）
+        pkg = tp.get_scoped_task_package(db, tenant_id, record.task_id)
+        assert pkg.agent == ""
+
+    def test_prepare_rejects_non_tool_node(self, client):
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        payload = {"workflow_id": "wf-x", "name": "x",
+                   "nodes": [{"node_id": "e1", "action": "input.echo"}]}
+        r = c.post("/api/workflow/confirmations/prepare",
+                   json=dict(payload, node_id="e1"), headers=_auth(c))
+        assert r.status_code == 400, r.text
+
+    def test_prepare_rejects_unknown_node_404(self, client):
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        r = c.post("/api/workflow/confirmations/prepare",
+                   json=dict(_wf_write_payload(), node_id="ghost"),
+                   headers=_auth(c))
+        assert r.status_code == 404, r.text
+
+    def test_prepare_requires_auth(self, client):
+        c, _db = client
+        r = c.post("/api/workflow/confirmations/prepare",
+                   json=_wf_write_payload())
+        assert r.status_code == 401
+
+    def test_execute_happy_path_two_step(self, client):
+        """两步：prepare 签发 → execute 只收 confirmation_id 重载快照执行写工具。"""
+        import job
+        from models import AgentConfirmation
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        r1 = c.post("/api/workflow/confirmations/prepare",
+                    json=_wf_write_payload(), headers=headers)
+        assert r1.status_code == 200, r1.text
+        body = r1.json()
+        record = (db.query(AgentConfirmation)
+                  .filter(AgentConfirmation.confirmation_id == body["confirmation_id"])
+                  .one())
+        run_id = record.workflow_run_id
+
+        # execute：传完整 definition + node_id + run_id + confirmation_id
+        r2 = c.post("/api/workflow/confirmations/execute",
+                    json=dict(_wf_write_payload(run_id=run_id),
+                              node_id="w1",
+                              confirmation_id=body["confirmation_id"]),
+                    headers=headers)
+        assert r2.status_code == 200, r2.text
+        out = r2.json()
+        assert out["invoked"] is True
+        assert out["final"] is False                  # 写工具只产 Recommendation
+        assert out["node_id"] == "w1"
+        assert out["run_id"] == run_id
+        # 真实创建 pending Job（写工具的 Recommendation 载体）
+        job_id = out["result"]["job_id"]
+        assert db.query(job.AIJob).filter(job.AIJob.id == job_id).one().status == job.PENDING
+        # 凭据已单次消费
+        assert (db.query(AgentConfirmation)
+                .filter(AgentConfirmation.confirmation_id == body["confirmation_id"])
+                .one().status) == "consumed"
+
+    def test_execute_missing_confirmation_fails_no_side_effect(self, client):
+        """决策3：缺确认 → 拒绝且零写副作用（不创建 Job）。"""
+        import job
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        before = db.query(job.AIJob).count()
+        r = c.post("/api/workflow/confirmations/execute",
+                   json=dict(_wf_write_payload(run_id="run-ghost"),
+                             node_id="w1", confirmation_id="deadbeef" * 4),
+                   headers=headers)
+        assert r.status_code in (400, 403), r.text
+        assert db.query(job.AIJob).count() == before      # 零副作用
+
+    def test_execute_rejects_run_id_tampering(self, client):
+        """坐标篡改：把凭据挪到别的 run → 拒绝。"""
+        import job
+        from models import AgentConfirmation
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        r1 = c.post("/api/workflow/confirmations/prepare",
+                    json=_wf_write_payload(), headers=headers)
+        body = r1.json()
+        before = db.query(job.AIJob).count()
+        # 用别的 run_id 执行同一凭据 → 坐标不一致拒绝
+        r2 = c.post("/api/workflow/confirmations/execute",
+                    json=dict(_wf_write_payload(run_id="run-TAMPERED"),
+                              node_id="w1",
+                              confirmation_id=body["confirmation_id"]),
+                    headers=headers)
+        assert r2.status_code == 403, r2.text
+        assert db.query(job.AIJob).count() == before
+        # 凭据仍是 issued（未被盗用消费）
+        assert (db.query(AgentConfirmation)
+                .filter(AgentConfirmation.confirmation_id == body["confirmation_id"])
+                .one().status) == "issued"
+
+    def test_execute_rejects_dag_tampering(self, client):
+        """DAG 篡改：签发后改动节点 config → definition_hash 变化 → 拒绝。"""
+        import job
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        r1 = c.post("/api/workflow/confirmations/prepare",
+                    json=_wf_write_payload(), headers=headers)
+        body = r1.json()
+        record_run = (db.query(__import__("models").AgentConfirmation)
+                      .filter_by(confirmation_id=body["confirmation_id"]).one()
+                      .workflow_run_id)
+        before = db.query(job.AIJob).count()
+        # 篡改 arguments（改动 DAG → def_hash 变化）
+        tampered = _wf_write_payload(run_id=record_run,
+                                     node_overrides={"arguments": {"objective": "被篡改的目标"}})
+        r2 = c.post("/api/workflow/confirmations/execute",
+                    json=dict(tampered, node_id="w1",
+                              confirmation_id=body["confirmation_id"]),
+                    headers=headers)
+        assert r2.status_code == 403, r2.text
+        assert db.query(job.AIJob).count() == before
+
+    def test_execute_rejects_node_tampering(self, client):
+        """坐标篡改：把凭据挪到同 DAG 的另一个写节点 → 拒绝。"""
+        import job
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        # 两个写节点的 DAG
+        payload = _wf_write_payload()
+        payload["nodes"].append({
+            "node_id": "w2", "action": "agent.invoke_tool",
+            "config": {"agent_id": "bid-assistant", "tool_name": WF_WRITE_TOOL,
+                       "arguments": {"objective": "第二个写节点"}}})
+        r1 = c.post("/api/workflow/confirmations/prepare",
+                    json=dict(payload, node_id="w1"), headers=headers)
+        assert r1.status_code == 200, r1.text
+        body = r1.json()
+        from models import AgentConfirmation
+        run_id = (db.query(AgentConfirmation)
+                  .filter_by(confirmation_id=body["confirmation_id"]).one()
+                  .workflow_run_id)
+        before = db.query(job.AIJob).count()
+        # 用 w1 的凭据执行 w2 → 节点坐标不一致拒绝
+        r2 = c.post("/api/workflow/confirmations/execute",
+                    json=dict(payload, run_id=run_id, node_id="w2",
+                              confirmation_id=body["confirmation_id"]),
+                    headers=headers)
+        assert r2.status_code == 403, r2.text
+        assert db.query(job.AIJob).count() == before
+
+    def test_execute_single_use(self, client):
+        """凭据单次消费：第二次 execute 拒绝。"""
+        from models import AgentConfirmation
+        c, db = client
+        _prepare_workflow_write_principal(db)
+        headers = _auth(c)
+        r1 = c.post("/api/workflow/confirmations/prepare",
+                    json=_wf_write_payload(), headers=headers)
+        body = r1.json()
+        run_id = (db.query(AgentConfirmation)
+                  .filter_by(confirmation_id=body["confirmation_id"]).one()
+                  .workflow_run_id)
+        exec_payload = dict(_wf_write_payload(run_id=run_id), node_id="w1",
+                            confirmation_id=body["confirmation_id"])
+        r2 = c.post("/api/workflow/confirmations/execute",
+                    json=exec_payload, headers=headers)
+        assert r2.status_code == 200, r2.text
+        r3 = c.post("/api/workflow/confirmations/execute",
+                    json=exec_payload, headers=headers)
+        assert r3.status_code == 403, r3.text

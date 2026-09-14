@@ -127,8 +127,18 @@ def issue_confirmation(
     task_id: Any,
     arguments: Any,
     request_id: Optional[str] = None,
+    # Phase 10.4-G2/G4 — 可选工作流绑定（ADR 决策2）：非 workflow 确认三者为 None。
+    workflow_definition_hash: Optional[str] = None,
+    workflow_run_id: Optional[str] = None,
+    workflow_node_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """为写工具签发短时效、单次使用的人工确认凭据（服务端全量预检）。"""
+    """为写工具签发短时效、单次使用的人工确认凭据（服务端全量预检）。
+
+    workflow 三字段（ADR 决策2）由服务端在 prepare 阶段注入：把凭据绑定到
+    「哪个 workflow 定义哈希 / 哪次运行 / 哪个节点」，与既有
+    （principal/tenant/agent/tool/task_id/参数快照）同源校验，防凭据被挂到
+    被改动的 DAG / 节点。普通（对话）确认不传，三列保持 NULL。
+    """
     tool_name = _require_text(tool_name, "tool_name", MAX_TOOL_NAME_CHARS)
     task_id = _require_text(task_id, "task_id", MAX_TASK_ID_CHARS)
     if not isinstance(arguments, dict):
@@ -180,13 +190,18 @@ def issue_confirmation(
         expires_at=(issued_at + datetime.timedelta(
             seconds=CONFIRMATION_TTL_SECONDS)).isoformat(timespec="seconds"),
         request_id=request_id or current_request_id(),
+        workflow_definition_hash=(workflow_definition_hash or None),
+        workflow_run_id=(workflow_run_id or None),
+        workflow_node_id=(workflow_node_id or None),
     )
     db.add(record)
     db.flush()
     _audit(db, confirmation_id=record.confirmation_id, tenant_id=tenant_id,
            principal_id=principal.id, agent_id=agent.agent_id,
            tool_name=tool_name, action="issue",
-           detail=f"ttl_seconds={CONFIRMATION_TTL_SECONDS}")
+           detail=f"ttl_seconds={CONFIRMATION_TTL_SECONDS}"
+                  + (f" wf={workflow_definition_hash}/{workflow_run_id}/{workflow_node_id}"
+                     if workflow_run_id else ""))
     db.commit()
     return {
         "confirmation_id": record.confirmation_id,
@@ -198,6 +213,9 @@ def issue_confirmation(
         "expires_at": record.expires_at,
         "ttl_seconds": CONFIRMATION_TTL_SECONDS,
         "arguments": arguments,
+        "workflow_definition_hash": record.workflow_definition_hash,
+        "workflow_run_id": record.workflow_run_id,
+        "workflow_node_id": record.workflow_node_id,
     }
 
 
@@ -323,3 +341,148 @@ def execute_confirmed(
         "result": result,
         "final": False,
     }
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G4 — 工作流写工具可信确认（ADR 决策2/3）
+# --------------------------------------------------------------------------- #
+
+def load_workflow_confirmation(
+    db: Session,
+    *,
+    tenant_id: int,
+    user_id: int,
+    confirmation_id: Any,
+    agent_id: str,
+    task_id: str,
+    workflow_definition_hash: str,
+    workflow_run_id: str,
+    workflow_node_id: str,
+) -> tuple["AgentConfirmation", Any]:
+    """【工作流写确认 execute 第一步】重载凭据并做全量绑定校验（**不消费**）。
+
+    与 ``execute_confirmed`` 的区别：本函数为「在工作流 run 上下文内执行」服务，
+    凭据由服务端注入桥而非客户端持有，因此**只校验不消费**——真正的单次消费
+    在执行成功路径由调用方执行（避免校验通过但引擎未跑造成的凭据被吞）。
+
+    校验（任一不过即 reject 审计并抛错，fail closed）：
+    - 凭据存在、归属当前租户 + 当前主体、签发给当前 Agent；
+    - 状态 issued、未过期；
+    - Task Scope 归属当前租户且（若非空）授权给该 Agent；
+    - RBAC 权限仍具备（签发 → 执行窗口内可能变化）；
+    - **工作流坐标一致**：task_id / definition_hash / run_id / node_id 全部与
+      本次 run 的实际值相等（防凭据被挂到被改动的 DAG / 节点 / 别的 run）。
+    """
+    confirmation_id = _require_text(
+        confirmation_id, "confirmation_id", MAX_TOOL_NAME_CHARS)
+
+    principal = resolve_principal(db, user_id, tenant_id)
+    if principal is None:
+        raise PrincipalNotBoundError(
+            "会话用户在当前租户未绑定 TenantUser 主体（fail closed）")
+
+    record = (db.query(AgentConfirmation)
+              .filter(AgentConfirmation.confirmation_id == confirmation_id)
+              .with_for_update()
+              .first())
+    if record is None:
+        raise AgentConfirmationRejectedError("确认凭据不存在或已失效")
+
+    def _reject(detail: str) -> AgentConfirmationRejectedError:
+        _audit(db, confirmation_id=record.confirmation_id,
+               tenant_id=record.tenant_id, principal_id=record.principal_id,
+               agent_id=record.agent_id, tool_name=record.tool_name,
+               action="reject", detail=detail)
+        db.commit()
+        return AgentConfirmationRejectedError(detail)
+
+    if record.tenant_id != tenant_id or record.principal_id != principal.id:
+        raise _reject("凭据归属与当前主体不一致")
+    if record.agent_id != agent_id:
+        raise _reject("凭据未签发给当前 Agent")
+    if record.status != "issued":
+        raise _reject(f"凭据状态不可执行（{record.status}）")
+    if _now() >= datetime.datetime.fromisoformat(record.expires_at):
+        record.status = "expired"
+        raise _reject("凭据已过期")
+
+    # RBAC + Task Scope 复核
+    runtime = build_bid_agent_runtime(db)
+    try:
+        definition, _agent = _load_definition(runtime, agent_id, record.tool_name)
+    except (AgentCatalogNotFoundError, AgentConfirmationInputError) as exc:
+        raise _reject(str(exc)) from exc
+    if not has_permission(db, tenant_id, principal.id, definition.permission):
+        raise _reject(f"缺少工具所需权限 {definition.permission}")
+    try:
+        package = task_package.get_scoped_task_package(db, tenant_id, record.task_id)
+    except task_package.TaskPackageError as exc:
+        raise _reject(str(exc)) from exc
+    if package.agent and package.agent != agent_id:
+        raise _reject("Task Scope 未授权给当前 Agent")
+
+    # 工作流坐标一致性（防凭据被挪用到别的 run / 节点 / 被改动的定义）
+    if (record.task_id or "") != (task_id or ""):
+        raise _reject("凭据 Task Scope 与本次运行不一致")
+    if (record.workflow_definition_hash or "") != (workflow_definition_hash or ""):
+        raise _reject("凭据未绑定当前 workflow 定义（DAG 已被改动或非本次签发）")
+    if (record.workflow_run_id or "") != (workflow_run_id or ""):
+        raise _reject("凭据未绑定当前 workflow 运行")
+    if (record.workflow_node_id or "") != (workflow_node_id or ""):
+        raise _reject("凭据未绑定当前 workflow 节点")
+
+    return record, principal
+
+
+def consume_workflow_confirmation(
+    db: Session, record: "AgentConfirmation", *, tenant_id: int,
+    agent_id: str, request_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """【工作流写确认 execute 第二步】单次消费并以 verifier 注入执行快照参数。
+
+    前置：``load_workflow_confirmation`` 已完成全量校验（本函数假设记录仍 issued）。
+    采用条件 UPDATE 原子消费，随后携带 ``confirmation_ref`` 经完整门禁执行工具，
+    返回执行结果（写工具只产 Recommendation，final=False）。
+    """
+    # 单次消费：前置 ``load_workflow_confirmation`` 已用 with_for_update 行锁重载，
+    # 此处以 validated ORM 对象变更消费（租户会话守卫禁止 query.update() 等 Core 写，
+    # 见 execute_confirmed 同款约定）；行锁内并发重复执行只有一方见到 issued。
+    if record.status != "issued":
+        raise AgentConfirmationRejectedError("凭据已被消费或并发冲突")
+    record.status = "consumed"
+    record.consumed_at = _now_iso()
+    db.commit()
+
+    principal_id = record.principal_id
+
+    def _verifier(definition, ctx) -> bool:
+        return (
+            definition.name == record.tool_name
+            and ctx.confirmation_ref == record.confirmation_id
+            and int(ctx.tenant_id or 0) == tenant_id
+            and int(ctx.user_id or 0) == principal_id
+            and (ctx.task_id or "") == record.task_id
+        )
+
+    confirmed_runtime = build_bid_agent_runtime(db, confirmation_verifier=_verifier)
+    context = AgentToolExecutionContext(
+        agent_id=agent_id,
+        tool_name=record.tool_name,
+        arguments=json.loads(record.arguments_json),
+        tenant_id=tenant_id,
+        user_id=principal_id,
+        task_id=record.task_id,
+        confirmation_ref=record.confirmation_id,
+        request_id=request_id or current_request_id() or record.request_id,
+        metadata={"source": "workflow_confirmation",
+                  "principal_id": principal_id,
+                  "workflow_run_id": record.workflow_run_id,
+                  "workflow_node_id": record.workflow_node_id},
+    )
+    result = confirmed_runtime.execute_tool(context)
+    _audit(db, confirmation_id=record.confirmation_id, tenant_id=tenant_id,
+           principal_id=principal_id, agent_id=agent_id,
+           tool_name=record.tool_name, action="consume",
+           detail=f"wf={record.workflow_run_id}/{record.workflow_node_id}")
+    db.commit()
+    return result
