@@ -484,3 +484,88 @@ def _tenant_of(db):
     """返回首个租户 id（seed 默认用户 admin 归属租户 1）。"""
     from models import Tenant
     return db.query(Tenant).order_by(Tenant.id).first().id
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G3 — server-owned 读工具参数绑定 DSL（ADR §5）
+# --------------------------------------------------------------------------- #
+
+class TestArgumentBinding:
+
+    def test_bind_from_input_resolved(self):
+        from workflow import WorkflowNode, WorkflowEngine
+        resolver = _Resolver({"id": 9, "status": "active"})
+        invoker = _Invoker()
+        cfg = {"agent_id": "a", "tool_name": "t",
+               "arguments": {"project_id": {"$bind": "input.project_id"}}}
+        definition = WorkflowDefinition("wf-b", "wf-b",
+                                        (WorkflowNode("n1", "agent.invoke_tool", config=cfg),))
+        context = WorkflowExecutionContext(
+            tenant_id=1, user_id=2, task_id="s", input={"project_id": 123})
+        result = WorkflowEngine(build_registry(resolver, invoker)).execute(definition, context)
+        assert result.nodes[0].status.value == "completed"
+        assert invoker.calls[0]["arguments"] == {"project_id": 123}
+
+    def test_bind_from_dependency_output_resolved(self):
+        from workflow import WorkflowNode, WorkflowEngine
+        resolver = _Resolver({"id": 9, "status": "active"})
+        invoker = _Invoker()
+        nodes = (
+            WorkflowNode("src", "input.echo"),
+            WorkflowNode("use", "agent.invoke_tool",
+                         config={"agent_id": "a", "tool_name": "t",
+                                 "arguments": {"q": {"$bind": "dependencies.src.output.input.keyword"}}},
+                         depends_on=("src",)),
+        )
+        definition = WorkflowDefinition("wf-dep", "wf-dep", nodes)
+        context = WorkflowExecutionContext(
+            tenant_id=1, user_id=2, task_id="s", input={"keyword": "hello"})
+        result = WorkflowEngine(build_registry(resolver, invoker)).execute(definition, context)
+        use_node = result.get("use")
+        assert use_node.status.value == "completed", use_node.error
+        assert invoker.calls[0]["arguments"] == {"q": "hello"}
+
+    def test_bind_rejects_unknown_root(self):
+        from workflow import WorkflowNode, WorkflowEngine
+        invoker = _Invoker()
+        cfg = {"agent_id": "a", "tool_name": "t",
+               "arguments": {"x": {"$bind": "system.secret"}}}
+        definition = WorkflowDefinition("wf-x", "wf-x",
+                                        (WorkflowNode("n1", "agent.invoke_tool", config=cfg),))
+        context = WorkflowExecutionContext(tenant_id=1, user_id=2, task_id="s", input={})
+        result = WorkflowEngine(build_registry(_Resolver({"id": 1, "status": "active"}), invoker)).execute(definition, context)
+        assert result.nodes[0].status.value == "failed"      # fail closed
+        assert result.succeeded is False
+        assert invoker.calls == []
+
+    def test_bind_missing_path_fails_closed(self):
+        from workflow import WorkflowNode, WorkflowEngine
+        invoker = _Invoker()
+        cfg = {"agent_id": "a", "tool_name": "t",
+               "arguments": {"x": {"$bind": "input.nonexistent.deep"}}}
+        definition = WorkflowDefinition("wf-m", "wf-m",
+                                        (WorkflowNode("n1", "agent.invoke_tool", config=cfg),))
+        context = WorkflowExecutionContext(tenant_id=1, user_id=2, task_id="s", input={"a": 1})
+        result = WorkflowEngine(build_registry(_Resolver({"id": 1, "status": "active"}), invoker)).execute(definition, context)
+        assert result.nodes[0].status.value == "failed"
+        assert invoker.calls == []
+
+    def test_bind_missing_dependency_fails_closed(self):
+        from workflow import WorkflowNode, WorkflowEngine
+        invoker = _Invoker()
+        cfg = {"agent_id": "a", "tool_name": "t",
+               "arguments": {"x": {"$bind": "dependencies.ghost.output.y"}}}
+        definition = WorkflowDefinition("wf-g", "wf-g",
+                                        (WorkflowNode("n1", "agent.invoke_tool", config=cfg),))
+        context = WorkflowExecutionContext(tenant_id=1, user_id=2, task_id="s", input={})
+        result = WorkflowEngine(build_registry(_Resolver({"id": 1, "status": "active"}), invoker)).execute(definition, context)
+        assert result.nodes[0].status.value == "failed"
+        assert invoker.calls == []
+
+    def test_literal_arguments_unchanged(self):
+        """无占位符时字面量原样透传（既有行为零影响）。"""
+        resolver = _Resolver({"id": 7, "status": "active"})
+        invoker = _Invoker()
+        result = _run(VALID_CONFIG, resolver, invoker)
+        assert result.nodes[0].status.value == "completed"
+        assert invoker.calls[0]["arguments"] == {"keyword": "x"}

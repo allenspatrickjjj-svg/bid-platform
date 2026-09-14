@@ -596,4 +596,8 @@ class TestNoPersistence:
         assert c.post("/api/workflow/run", headers=headers,
                       json={**definition, "input": GOOD_INPUT}).status_code == 200
         assert c.get("/api/workflow/templates", headers=headers).status_code == 200
-        assert counts() == before
+        after = counts()
+        # Phase 10.4-G1：run 会创建一行 run 级 AITaskPackage（真实 Task Scope，预期 +1）；
+        # 除此之外**其余全部业务表**行数必须零变化（确定性模板仍无副作用）。
+        assert after.pop("ai_task_packages", 0) == before.pop("ai_task_packages", 0) + 1
+        assert after == before

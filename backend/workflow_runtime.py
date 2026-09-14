@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+import json
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
@@ -74,6 +75,85 @@ class AgentToolInvoker(Protocol):
 
 # 运行入参上限（与 routers/workflow.py 的校验共用同一常量语义）
 MAX_INPUT_CHARS = 20000
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G3 — server-owned 读工具参数绑定 DSL（ADR 决策/§5）
+# --------------------------------------------------------------------------- #
+# 只允许以 ``input`` 或 ``dependencies.<node_id>.output`` 为根的显式路径；
+# 禁止任意表达式 / 代码 / 模板 / SQL / HTTP。占位符形态：``{"$bind": "<path>"}``。
+# 执行前解析 → 尺寸/深度上限 → 结果再交工具层注册的 JSON Schema 校验。
+
+BIND_KEY = "$bind"
+BIND_MAX_DEPTH = 6            # 路径最大段数（防超深引用）
+BIND_MAX_RESOLVED_CHARS = 4000  # 解析结果序列化上限（防超大注入）
+
+
+class BindResolutionError(WorkflowError):
+    """参数绑定解析失败（路径非法 / 引用缺失 / 超限）。"""
+
+
+def _is_bind_marker(value: Any) -> bool:
+    return isinstance(value, dict) and set(value.keys()) == {BIND_KEY}
+
+
+def _lookup_path(root: Any, segments: list[str], full_path: str) -> Any:
+    cur = root
+    for seg in segments:
+        if isinstance(cur, dict) and seg in cur:
+            cur = cur[seg]
+        elif isinstance(cur, list) and seg.isdigit() and int(seg) < len(cur):
+            cur = cur[int(seg)]
+        else:
+            raise BindResolutionError(f"绑定路径不可解析: {full_path}（缺失 {seg!r}）")
+    return cur
+
+
+def _resolve_bind_path(path: str, context: WorkflowNodeContext) -> Any:
+    """解析单条绑定路径（仅 input / dependencies.<node>.output 两棵根）。"""
+    path = path.strip()
+    if not path:
+        raise BindResolutionError("绑定路径不能为空")
+    segments = [s for s in path.split(".") if s != ""]
+    if not segments:
+        raise BindResolutionError(f"绑定路径非法: {path!r}")
+    if len(segments) > BIND_MAX_DEPTH:
+        raise BindResolutionError(f"绑定路径超过深度上限 {BIND_MAX_DEPTH}: {path!r}")
+    root = segments[0]
+    if root == "input":
+        return _lookup_path(context.workflow.input, segments[1:], path)
+    if root == "dependencies":
+        # dependencies.<node_id>.output.<sub...>
+        if len(segments) < 3 or segments[2] != "output":
+            raise BindResolutionError(
+                f"dependencies 绑定必须形如 dependencies.<node_id>.output.<path>: {path!r}")
+        node_id = segments[1]
+        if node_id not in context.dependency_results:
+            raise BindResolutionError(f"引用的上游节点无输出: {node_id!r}")
+        return _lookup_path(context.dependency_results[node_id], segments[3:], path)
+    raise BindResolutionError(
+        f"绑定路径根必须为 input 或 dependencies，实际 {root!r}: {path!r}")
+
+
+def resolve_arguments(arguments: Any, context: WorkflowNodeContext) -> Any:
+    """递归解析 ``config.arguments`` 中的绑定占位符，返回解析后的参数对象。
+
+    - 非绑定值原样保留（字面量）。
+    - ``{"$bind": path}`` 解析为对应值；结果再施加尺寸上限。
+    - 任何解析失败抛 ``BindResolutionError``（fail closed，不落半个未解析对象）。
+    """
+    if _is_bind_marker(arguments):
+        value = _resolve_bind_path(str(arguments[BIND_KEY]), context)
+        encoded = json.dumps(value, ensure_ascii=False, default=str)
+        if len(encoded) > BIND_MAX_RESOLVED_CHARS:
+            raise BindResolutionError(
+                f"绑定解析结果超过 {BIND_MAX_RESOLVED_CHARS} 字符上限")
+        return value
+    if isinstance(arguments, dict):
+        return {k: resolve_arguments(v, context) for k, v in arguments.items()}
+    if isinstance(arguments, list):
+        return [resolve_arguments(v, context) for v in arguments]
+    return arguments
 
 
 # --------------------------------------------------------------------------- #
@@ -145,6 +225,15 @@ def _make_invoke_tool_action(
         if not isinstance(arguments, dict):
             return {"invoked": False, "reason": "invalid_tool_config",
                     "detail": "config.arguments 必须是对象"}
+        # Phase 10.4-G3：解析 server-owned 绑定占位符（input / dependencies.*.output）。
+        # 解析失败 → 向上抛，由引擎标记 FAILED（fail closed，不用半个未解析参数调用）。
+        try:
+            resolved_arguments = resolve_arguments(arguments, context)
+        except BindResolutionError as exc:
+            raise WorkflowError(f"工具参数绑定解析失败: {exc}") from exc
+        if not isinstance(resolved_arguments, dict):
+            return {"invoked": False, "reason": "invalid_tool_config",
+                    "detail": "config.arguments 解析后必须是对象"}
         if resolver is None:
             return {"invoked": False, "reason": "principal_resolver_not_configured"}
         principal = resolver.resolve(
@@ -157,7 +246,7 @@ def _make_invoke_tool_action(
         result = invoker.invoke(
             agent_id=agent_id.strip(),
             tool_name=tool_name.strip(),
-            arguments=arguments,
+            arguments=resolved_arguments,
             tenant_id=context.workflow.tenant_id,
             principal_id=int(principal["id"]),
             task_id=context.workflow.task_id,
@@ -512,7 +601,7 @@ ACTION_SPECS: tuple[dict[str, Any], ...] = (
     {
         "name": "agent.invoke_tool",
         "label": "调用 Agent 工具",
-        "description": "以身份桥解析出的 TenantUser 主体调用 Agent 已声明的工具（config: agent_id / tool_name / arguments）。未绑定主体一律拒绝；权限/范围/写操作确认等门禁失败则该节点 FAILED。",
+        "description": "以身份桥解析出的 TenantUser 主体调用 Agent 已声明的工具（config: agent_id / tool_name / arguments）。arguments 支持 server-owned 绑定占位符 {\"$bind\": \"input.x\" | \"dependencies.<node>.output.y\"}（仅限该两棵根，无表达式/模板），执行前解析并过 JSON Schema。未绑定主体一律拒绝；权限/范围/写操作确认等门禁失败则该节点 FAILED。",
         "category": "Agent",
     },
     {
