@@ -101,7 +101,7 @@ export default function RetrospectiveCenter() {
       <PageTitle title="🔄 飞轮复盘与知识回流"
         sub="投标结果复盘 → 经验沉淀到企业投标经验库，形成「更多项目 → 更多知识 → 更强方案」飞轮" />
 
-      <div className="grid-4" style={{ marginBottom: 16 }}>
+      <div className="grid-4 rc-gap-b">
         <StatCard label="在库招标" value={tenders.length} tone="blue" />
         <StatCard label="投标经验库" value={expKb ? expKb.document_count : 0} tone="teal" />
         <StatCard label="复盘沉淀文档" value={totalRetro} tone="green" />
@@ -114,17 +114,17 @@ export default function RetrospectiveCenter() {
             <EmptyBlock>暂无招标项目</EmptyBlock>
           ) : (
             <table>
-              <thead><tr><th>招标</th><th>状态</th><th style={{ width: 220 }}>操作</th></tr></thead>
+              <thead><tr><th>招标</th><th>状态</th><th className="rc-col-ops">操作</th></tr></thead>
               <tbody>
                 {tenders.map((t) => (
                   <tr key={t.id}>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{t.title}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{t.tenderer || '—'}</div>
+                      <div className="rc-strong">{t.title}</div>
+                      <div className="rc-meta">{t.tenderer || '—'}</div>
                     </td>
                     <td><Tag tone={t.status === 'active' ? 'green' : 'gray'}>{t.status}</Tag></td>
                     <td>
-                      <span className="btn sm" style={{ marginRight: 6 }}
+                      <span className="btn sm rc-mr"
                         onClick={() => void runFlywheel(t)}>
                         {busy === `run-${t.id}` ? '编排中…' : '▶ 飞轮编排'}
                       </span>
@@ -138,7 +138,7 @@ export default function RetrospectiveCenter() {
               </tbody>
             </table>
           )}
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 10, lineHeight: 1.7 }}>
+          <div className="rc-note">
             🔒 <b>Knowledge Gate</b>：飞轮编排只做分析/评审/模拟，<b>不沉淀知识</b>；
             只有「人工确认并沉淀」（Human Accept）后，复盘经验才写入企业投标经验库。
           </div>
@@ -152,12 +152,12 @@ export default function RetrospectiveCenter() {
           ) : (
             <div>
               {docs.map((d) => (
-                <div key={d.id} className="card" style={{ marginBottom: 10, padding: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontWeight: 600 }}>{d.title}</span>
+                <div key={d.id} className="card rc-card">
+                  <div className="rc-row-between">
+                    <span className="rc-strong">{d.title}</span>
                     <Tag tone="green">复盘</Tag>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 4 }}>
+                  <div className="rc-sub">
                     来源：{d.source} · {d.created_at}
                   </div>
                 </div>

@@ -82,28 +82,28 @@ export default function EnterpriseCenter() {
       </StatGrid>
 
       <Panel title="企业档案">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="ec-scroll">
           <table>
             <thead>
               <tr><th>企业名称</th><th>编码</th><th>行业</th><th>规模</th><th>作战项目</th><th>状态</th><th>创建时间</th></tr>
             </thead>
             <tbody>
               {enterprises.length === 0 && (
-                <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>
+                <tr><td colSpan={7} className="ec-empty">
                   暂无企业，点击右上角「新建企业」开始
                 </td></tr>
               )}
               {enterprises.map((e) => (
-                <tr key={e.id} style={{ cursor: 'pointer' }}
+                <tr key={e.id}
                   onClick={() => setSelected(selected === e.id ? null : e.id)}
-                  className={selected === e.id ? 'active' : ''}>
-                  <td style={{ fontWeight: 600 }}>{e.name}</td>
+                  className={selected === e.id ? 'ec-row-click active' : 'ec-row-click'}>
+                  <td className="ec-strong">{e.name}</td>
                   <td>{e.code || '—'}</td>
                   <td>{e.industry || '—'}</td>
                   <td>{e.scale || '—'}</td>
                   <td><Tag tone="blue">{projCount(e.id)} 个</Tag></td>
                   <td><Tag tone={e.status === 'active' ? 'green' : 'gray'}>{e.status === 'active' ? '在用' : e.status}</Tag></td>
-                  <td style={{ color: 'var(--text-2)' }}>{e.created_at}</td>
+                  <td className="ec-muted">{e.created_at}</td>
                 </tr>
               ))}
             </tbody>
@@ -113,19 +113,19 @@ export default function EnterpriseCenter() {
 
       {selected && (
         <Panel title={`企业下的作战项目（${enterprises.find((e) => e.id === selected)?.name || ''}）`}>
-          <div style={{ overflowX: 'auto' }}>
+          <div className="ec-scroll">
             <table>
               <thead><tr><th>项目名称</th><th>编码</th><th>状态</th><th>创建时间</th></tr></thead>
               <tbody>
                 {projects.filter((p) => p.enterprise_id === selected).length === 0 && (
-                  <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 20 }}>该企业下暂无作战项目</td></tr>
+                  <tr><td colSpan={4} className="ec-empty-sm">该企业下暂无作战项目</td></tr>
                 )}
                 {projects.filter((p) => p.enterprise_id === selected).map((p) => (
                   <tr key={p.id}>
-                    <td style={{ fontWeight: 600 }}>{p.name}</td>
+                    <td className="ec-strong">{p.name}</td>
                     <td>{p.code || '—'}</td>
                     <td><Tag tone="blue">{p.status}</Tag></td>
-                    <td style={{ color: 'var(--text-2)' }}>{p.created_at}</td>
+                    <td className="ec-muted">{p.created_at}</td>
                   </tr>
                 ))}
               </tbody>

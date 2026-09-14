@@ -135,24 +135,34 @@ describe('组件库采用度（防止新增组件无人使用）', () => {
 })
 
 describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
-  const assistantPath = join(SRC, 'pages', 'Assistant.tsx')
-  const assistant = readFileSync(assistantPath, 'utf8')
+  // 已收敛页面清单：每完成一页就把 { 文件名, 语义类前缀 } 加进来，
+  // 守卫自动校验「内联清零」+「引用的语义类均已定义」两件套。
+  const CONVERGED = [
+    { file: 'Assistant.tsx', prefix: 'as-' },
+    { file: 'RetrospectiveCenter.tsx', prefix: 'rc-' },
+    { file: 'EnterpriseCenter.tsx', prefix: 'ec-' },
+  ]
 
-  it('Assistant.tsx 内联 style 已清零（统一走 styles.css 的 as-* 语义类）', () => {
-    const hits = assistant.match(/style=\{\{/g) || []
-    expect(hits, 'Assistant.tsx 仍残留内联 style').toEqual([])
-  })
+  CONVERGED.forEach(({ file, prefix }) => {
+    const source = readFileSync(join(SRC, 'pages', file), 'utf8')
 
-  it('Assistant.tsx 引用的每个 as-* 类都在 styles.css 中有定义', () => {
-    const used = new Set()
-    for (const m of assistant.matchAll(/className=["'`]([^"'`]+)["'`]/g)) {
-      for (const name of m[1].split(/\s+/)) {
-        if (name.startsWith('as-')) used.add(name)
+    it(`${file} 内联 style 已清零（统一走 styles.css 的 ${prefix}* 语义类）`, () => {
+      const hits = source.match(/style=\{\{/g) || []
+      expect(hits, `${file} 仍残留内联 style`).toEqual([])
+    })
+
+    it(`${file} 引用的每个 ${prefix}* 类都在 styles.css 中有定义`, () => {
+      const used = new Set()
+      for (const m of source.matchAll(/className=["'`]([^"'`]+)["'`]/g)) {
+        for (const name of m[1].split(/\s+/)) {
+          if (name.startsWith(prefix)) used.add(name)
+        }
       }
-    }
-    expect(used.size, '未收集到任何 as-* 类引用').toBeGreaterThan(0)
-    const missing = [...used].filter((name) => !new RegExp(`\\.${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,{.:]`).test(CSS))
-    expect(missing, `styles.css 缺少定义的类: ${missing.join(', ')}`).toEqual([])
+      expect(used.size, `未收集到任何 ${prefix}* 类引用`).toBeGreaterThan(0)
+      const missing = [...used].filter(
+        (name) => !new RegExp(`\\.${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,{.:]`).test(CSS))
+      expect(missing, `styles.css 缺少定义的类: ${missing.join(', ')}`).toEqual([])
+    })
   })
 })
 

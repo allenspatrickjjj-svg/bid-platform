@@ -538,3 +538,22 @@ tr:last-child td { border-bottom: none; }
 .as-bubble-user { background: rgba(47, 198, 247, .08); }
 .as-bubble-ai { background: var(--panel-2); }
 .as-msg-text { white-space: pre-wrap; line-height: 1.7; }
+
+/* ---- RetrospectiveCenter 语义类（V1.0-86 内联收敛范式，内联 style 已清零） ---- */
+.rc-gap-b { margin-bottom: 16px; }
+.rc-col-ops { width: 220px; }
+.rc-strong { font-weight: 600; }
+.rc-meta { font-size: 12px; color: var(--text-3); }
+.rc-mr { margin-right: 6px; }
+.rc-note { font-size: 12px; color: var(--text-3); margin-top: 10px; line-height: 1.7; }
+.rc-card { margin-bottom: 10px; padding: 12px; }
+.rc-row-between { display: flex; justify-content: space-between; align-items: center; }
+.rc-sub { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+
+/* ---- EnterpriseCenter 语义类（V1.0-86 内联收敛范式，内联 style 已清零） ---- */
+.ec-scroll { overflow-x: auto; }
+.ec-empty { text-align: center; color: var(--text-2); padding: 28px; }
+.ec-empty-sm { text-align: center; color: var(--text-2); padding: 20px; }
+.ec-row-click { cursor: pointer; }
+.ec-strong { font-weight: 600; }
+.ec-muted { color: var(--text-2); }
