@@ -129,9 +129,12 @@ discovery 已标 RESOLVED。
 - 写工具执行产物恒 `final=False`（Recommendation ≠ Final，冻结边界）。
 - 未引入 `awaiting_confirmation` / durable workflow；缺确认即拒绝且**零写副作用**（已测 Job 计数不变）。
 
-**待办（网络恢复后）**：补推本地提交 `f988293..G4`（origin 仍 `be1497f`，GitHub 连接
-REAL INTEGRATION BLOCKED），并以 CI 四道门禁（test / test-postgres / frontend-test /
-docker-build）为**最终 ACCEPTED 门禁**；在真实 CI 全绿前不得标「最终 ACCEPTED」。
+**✅ 推送与 CI 已完成（2026-09-14 晚）**：`be1497f..eba853e` 已推送 origin/master
+（远程 SHA 与本地 HEAD 一致，已核 `git ls-remote`；推送遇间歇 502，重试第 3 次成功）。
+**CI 四道门禁全绿**——`CI` run `34861226230`：test / test-postgres / frontend-test 均 success；
+`docker-build` run `34861226221`：success。
+**→ Phase 10.4-G 状态：最终 ACCEPTED**（本地验收 + 真实 CI 双通过）。
+临时脚本与含凭据文件已清理，工作树干净。
 
 以下为 G 开工前的原始计划（已全部落地，保留作历史依据）：
 严格按 ADR 顺序落地，建议拆为可分别 CI 绿的小批：
