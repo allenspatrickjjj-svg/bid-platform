@@ -89,4 +89,3 @@ security contract.
   unchanged; workflows and external AI never receive direct SQL access.
 - Provider != Model and the existing AI chain remain unchanged.
 - Recommendation != Final; only Human Accept creates Final.
-
