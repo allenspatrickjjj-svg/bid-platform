@@ -43,7 +43,9 @@ from workflow import (
     WorkflowExecutionContext,
     WorkflowNode,
     WorkflowRegistrationError,
+    build_workflow_task_id,
 )
+import task_package as task_package_service
 from workflow_runtime import (
     ACTION_SPECS,
     CONDITION_SPECS,
@@ -226,11 +228,36 @@ def workflow_run(
         raise HTTPException(
             status_code=400, detail=f"input 超过 {MAX_INPUT_CHARS} 字符上限")
 
+    # Phase 10.4-G1 — 真实 Task Scope：为本次运行创建 run 级 AITaskPackage，
+    # scope id = workflow:{workflow_id}:{run_id}（服务端生成，run 间不共用）。
+    # 依据 ADR docs/adr-phase-10.4-workflow-confirmation.md §2：废弃裸
+    # workflow:{workflow_id}（无对应 AITaskPackage 行 → 确认门 100% 拒绝写工具）。
+    # allowed_context 记 workflow 坐标（最小权限、无敏感字段）；agent 留空表示
+    # 「该 run 允许任意已注册工具节点调用」，真正的 allowlist/RBAC/确认门禁在工具层。
+    import uuid as _uuid
+    run_id = _uuid.uuid4().hex
+    run_scope = build_workflow_task_id(definition.workflow_id, run_id)
+    package = task_package_service.create_task_package(
+        db,
+        tenant_id,
+        agent="",
+        objective=f"workflow:{definition.workflow_id}",
+        input_data=raw_input,
+        allowed_context={
+            "workflow_id": definition.workflow_id,
+            "workflow_run_id": run_id,
+            "source": "workflow_run",
+        },
+        task_id=run_scope,
+    )
     context = WorkflowExecutionContext(
         tenant_id=tenant_id,
         user_id=user.id,
-        task_id=f"workflow:{definition.workflow_id}",
+        task_id=run_scope,
         input=raw_input,
+        run_id=run_id,
+        metadata={"workflow_id": definition.workflow_id,
+                  "package_task_id": package.task_id},
     )
     result = WorkflowEngine(
         build_registry(DbPrincipalResolver(db), build_workflow_agent_bridge(db))

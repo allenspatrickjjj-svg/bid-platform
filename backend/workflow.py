@@ -12,6 +12,24 @@ class WorkflowError(Exception):
     """Workflow 基础错误。"""
 
 
+def build_workflow_task_id(workflow_id: str, run_id: str) -> str:
+    """Phase 10.4-G1 — 工作流运行的【真实 Task Scope】id。
+
+    裁决（ADR docs/adr-phase-10.4-workflow-confirmation.md §2）：工作流运行不再使用
+    裸 ``workflow:{workflow_id}``，而是以 run 级 scope
+    ``workflow:{workflow_id}:{run_id}`` 作为唯一 Task Scope 标识；该 id 对应一行
+    服务端创建的 ``AITaskPackage``（最小权限）。每次 run 的 ``run_id`` 不同，
+    天然避免多次运行共用同一 scope。
+
+    返回值含 ``:``（与确认机制 Task Scope 的字符串 task_id 一致格式）。
+    """
+    wf = str(workflow_id or "").strip()
+    rid = str(run_id or "").strip()
+    if not wf or not rid:
+        raise WorkflowError("build_workflow_task_id 需要非空 workflow_id 与 run_id")
+    return f"workflow:{wf}:{rid}"
+
+
 class WorkflowDefinitionError(WorkflowError):
     """Workflow DAG 定义无效。"""
 

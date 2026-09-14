@@ -413,3 +413,74 @@ class TestWorkflowAgentHttp:
         assert r.status_code == 200, r.text
         names = {a["name"] for a in r.json()["actions"]}
         assert "agent.invoke_tool" in names
+
+
+# --------------------------------------------------------------------------- #
+# Phase 10.4-G1 — 真实 AITaskPackage run scope（ADR 决策1）
+# --------------------------------------------------------------------------- #
+
+class TestRunScopeTaskPackage:
+
+    def test_build_workflow_task_id_is_run_scoped(self):
+        from workflow import build_workflow_task_id
+        scope = build_workflow_task_id("wf-bid", "run-123")
+        assert scope == "workflow:wf-bid:run-123"
+        assert scope != "workflow:wf-bid"          # 不再是裸 workflow id
+        # 不同 run → 不同 scope（不共用）
+        assert build_workflow_task_id("wf-bid", "run-456") != scope
+
+    def test_build_workflow_task_id_requires_non_empty(self):
+        import pytest as _p
+        from workflow import build_workflow_task_id, WorkflowError
+        with _p.raises(WorkflowError):
+            build_workflow_task_id("", "r1")
+        with _p.raises(WorkflowError):
+            build_workflow_task_id("wf", "")
+
+    def test_run_creates_real_task_package_with_run_scope(self, client):
+        """run 必须创建真实 AITaskPackage，scope=workflow:{wf}:{run}，且最小权限。"""
+        c, db = client
+        import task_package as tp
+        payload = _payload({"config": VALID_CONFIG})
+        r = c.post("/api/workflow/run", json=payload, headers=_auth(c))
+        assert r.status_code == 200, r.text
+        run_id = r.json()["run_id"]
+        scope = f"workflow:wf-agent:{run_id}"
+        # 真实 package 已入库，task_id == run scope
+        pkg = tp.get_scoped_task_package(db, _tenant_of(db), scope)
+        assert pkg.task_id == scope
+        assert pkg.agent == ""                      # 最小权限：不绑定单一 Agent
+        # allowed_context 无敏感字段且记 workflow 坐标
+        ctx = json.loads(pkg.allowed_context)
+        assert ctx.get("workflow_id") == "wf-agent"
+        assert ctx.get("workflow_run_id") == run_id
+
+    def test_two_runs_produce_distinct_scopes(self, client):
+        """同一模板两次运行 → 两个不同 AITaskPackage（不共用 scope）。"""
+        c, db = client
+        payload = _payload({"config": VALID_CONFIG})
+        h = _auth(c)
+        r1 = c.post("/api/workflow/run", json=payload, headers=h)
+        r2 = c.post("/api/workflow/run", json=payload, headers=h)
+        assert r1.status_code == 200 and r2.status_code == 200
+        assert r1.json()["run_id"] != r2.json()["run_id"]
+
+    def test_context_info_reports_run_scoped_task_id(self, client):
+        """context.info 节点应回显 run 级 scope（供链路核对真实 scope）。"""
+        c, db = client
+        payload = {
+            "workflow_id": "wf-ctx", "name": "ctx",
+            "nodes": [{"node_id": "n1", "action": "context.info"}],
+        }
+        r = c.post("/api/workflow/run", json=payload, headers=_auth(c))
+        assert r.status_code == 200, r.text
+        run_id = r.json()["run_id"]
+        out = json.loads(r.json()["nodes"][0]["output"]["json"])
+        assert out["task_id"] == f"workflow:wf-ctx:{run_id}"
+        assert out["run_id"] == run_id
+
+
+def _tenant_of(db):
+    """返回首个租户 id（seed 默认用户 admin 归属租户 1）。"""
+    from models import Tenant
+    return db.query(Tenant).order_by(Tenant.id).first().id
