@@ -136,6 +136,12 @@ class AgentConfirmation(Base):
     expires_at = Column(String, nullable=False)
     consumed_at = Column(String)
     request_id = Column(String)
+    # Phase 10.4-G2 — 工作流绑定字段（ADR 决策2，可空；普通确认三列为 NULL，历史不回填）。
+    # 使确认凭据绑定到「哪个 workflow 定义 / 哪次运行 / 哪个节点」，防凭据被挂到
+    # 被改动的 DAG / 节点（与 principal/tenant/agent/tool/task_id/参数快照同源校验）。
+    workflow_definition_hash = Column(String)
+    workflow_run_id = Column(String)
+    workflow_node_id = Column(String)
 
 
 class AgentConfirmationEvent(Base):

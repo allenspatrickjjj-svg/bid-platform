@@ -156,6 +156,44 @@ class TestBaselineMigration:
             cols = {c["name"] for c in inspect(tmp_engine).get_columns(tbl)}
             assert not {"source_type", "source_ref", "created_by"} & cols, tbl
 
+    def test_phase_104_g2_workflow_confirmation_binding(self, tmp_url, tmp_engine):
+        """Phase 10.4-G2：agent_confirmations 加三 workflow 绑定列 + 索引，表数仍 58，对称降级。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "126001")
+        before = {c["name"] for c in inspect(tmp_engine).get_columns("agent_confirmations")}
+        assert not {"workflow_definition_hash", "workflow_run_id",
+                    "workflow_node_id"} & before
+
+        command.upgrade(cfg, "head")
+        cols = {c["name"] for c in inspect(tmp_engine).get_columns("agent_confirmations")}
+        assert {"workflow_definition_hash", "workflow_run_id",
+                "workflow_node_id"} <= cols
+        # 索引存在且列序正确
+        indexes = inspect(tmp_engine).get_indexes("agent_confirmations")
+        assert any(ix["name"] == "ix_agent_confirmation_workflow"
+                   and ix["column_names"] == ["tenant_id", "workflow_run_id",
+                                              "workflow_node_id"]
+                   for ix in indexes), indexes
+        # 表数仍为 58（仅加列，不新增表）
+        assert len(_biz_table_names(tmp_engine)) == 58
+        # 可空：新列允许 NULL（普通确认不受影响）
+        nullable = {c["name"]: c["nullable"]
+                    for c in inspect(tmp_engine).get_columns("agent_confirmations")}
+        assert nullable["workflow_definition_hash"] is True
+        assert nullable["workflow_run_id"] is True
+        assert nullable["workflow_node_id"] is True
+
+        # 对称降级：索引与三列移除，表数仍 58
+        command.downgrade(cfg, "126001")
+        after = {c["name"] for c in inspect(tmp_engine).get_columns("agent_confirmations")}
+        assert not {"workflow_definition_hash", "workflow_run_id",
+                    "workflow_node_id"} & after
+        assert not any(ix["name"] == "ix_agent_confirmation_workflow"
+                       for ix in inspect(tmp_engine).get_indexes("agent_confirmations"))
+        assert len(_biz_table_names(tmp_engine)) == 58
+
     def test_phase_81_source_identity_upgrade_and_downgrade(self, tmp_url, tmp_engine):
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "72a003")
