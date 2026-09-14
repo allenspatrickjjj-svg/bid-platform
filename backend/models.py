@@ -1187,6 +1187,7 @@ class ScoreSimulation(Base):
     loss_items = Column(Text)                            # 失分项 JSON 列表
     risk_items = Column(Text)                            # 高风险项 JSON 列表
     improvements = Column(Text)                          # 提升建议 JSON 列表
+    strategy_impact = Column(Text)                       # Phase 12.6 策略执行前/后预估 JSON（只读消费已批准策略快照）
     execution_mode = Column(String, default="simulated") # ai / simulated
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 

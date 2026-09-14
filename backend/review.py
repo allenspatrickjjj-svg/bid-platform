@@ -15,6 +15,7 @@
     8. 禁限项 (prohibited)
     9. 格式要求 (format)
     10. 商务要求 (business)
+    11. 已批准策略落实度 (strategy_alignment)
 
 关键边界：
 - Review 是 Recommendation，不等于最终人工决定；【不自动写入 Final Solution】。
@@ -40,6 +41,8 @@ from models import (
 from tender import get_tender
 from solution import get_solution
 from enterprise import CrossTenantError
+import strategy as strategy_service
+import json
 
 
 # ----------------------------------------------------------------------
@@ -55,7 +58,7 @@ class ReviewNotFoundError(ReviewError):
 
 
 # ----------------------------------------------------------------------
-# 10 维度定义
+# 11 维度定义
 # ----------------------------------------------------------------------
 
 REVIEW_CATEGORIES = (
@@ -69,6 +72,7 @@ REVIEW_CATEGORIES = (
     "prohibited",             # 禁限项
     "format",                 # 格式要求
     "business",               # 商务要求
+    "strategy_alignment",     # 已批准策略落实度
 )
 
 SEVERITY_LEVELS = ("critical", "high", "medium", "low")
@@ -153,7 +157,7 @@ def analyze_solution(
     execution_mode: str = "simulated",
     summary: str = "",
 ) -> ReviewResult:
-    """对方案当前版本做 10 维度审查，生成 ReviewResult + ReviewIssue。
+    """对方案当前版本做 11 维度审查，生成 ReviewResult + ReviewIssue。
 
     AI 执行规则：execution_mode 显式记录 ai / simulated（不伪装真实 AI）。
     返回持久化的 ReviewResult（绑定当前 solution_version）。
@@ -164,17 +168,26 @@ def analyze_solution(
     reqs = _linked_requirements(db, solution_id)
     items = _linked_score_items(db, solution_id)
     full_text = _solution_full_text(db, tenant_id, solution_id)
+    strategy_snapshot = _approved_strategy_snapshot(db, tenant_id, sol)
+    strategy_issues = _check_strategy_alignment(strategy_snapshot, full_text)
+    strategy_conclusion = "无已批准策略"
+    if strategy_snapshot is not None:
+        strategy_conclusion = "偏离" if strategy_issues else "已落实"
+    review_summary = summary or "AI Review 分析完成"
+    review_summary += f"；策略对齐结论：{strategy_conclusion}"
 
     review = ReviewResult(
         tenant_id=tenant_id, tender_id=sol.tender_id,
         solution_id=solution_id, solution_version=sol.current_version or 0,
-        summary=summary or "AI Review 分析完成",
+        summary=review_summary,
         execution_mode=execution_mode or "simulated",
     )
     db.add(review)
     db.flush()
 
-    issues = _run_checks(db, tenant_id, sol, reqs, items, full_text)
+    issues = _run_checks(db, tenant_id, sol, reqs, items, full_text,
+                         strategy_snapshot=strategy_snapshot,
+                         strategy_issues=strategy_issues)
     for iss in issues:
         db.add(ReviewIssue(tenant_id=tenant_id, review_id=review.id, **iss))
     db.commit()
@@ -183,8 +196,10 @@ def analyze_solution(
 
 
 def _run_checks(db: Session, tenant_id: int, sol: Solution,
-                reqs: list, items: list, full_text: str) -> list[dict]:
-    """运行 10 维度结构化检查，返回 issue dict 列表。"""
+                reqs: list, items: list, full_text: str,
+                strategy_snapshot: dict | None = None,
+                strategy_issues: list[dict] | None = None) -> list[dict]:
+    """运行 11 维度结构化检查，返回 issue dict 列表。"""
     issues: list[dict] = []
     issues.extend(_check_requirement_coverage(sol, reqs))
     issues.extend(_check_score_coverage(sol, items))
@@ -196,7 +211,76 @@ def _run_checks(db: Session, tenant_id: int, sol: Solution,
     issues.extend(_check_prohibited(full_text))
     issues.extend(_check_format(full_text))
     issues.extend(_check_business(sol))
+    if strategy_issues is None:
+        strategy_issues = _check_strategy_alignment(
+            strategy_snapshot or _approved_strategy_snapshot(db, tenant_id, sol),
+            full_text)
+    issues.extend(strategy_issues)
     return issues
+
+
+def _approved_strategy_snapshot(db: Session, tenant_id: int,
+                                sol: Solution) -> dict | None:
+    """只读取方案关联策略的最新已批准快照；未批准则 fail closed。"""
+    if sol.strategy_id is None:
+        return None
+    version = strategy_service.latest_approved_version(
+        db, tenant_id, sol.strategy_id)
+    if version is None:
+        return None
+    try:
+        payload = json.loads(version.payload_json or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        "strategy_id": sol.strategy_id,
+        "approved_version_no": version.version_no,
+        "payload": payload,
+    }
+
+
+def _strategy_evidence(snapshot: dict) -> list[str]:
+    payload = snapshot.get("payload") or {}
+    evidence = []
+    competitive = str(payload.get("competitive_strategy") or "").strip()
+    if competitive:
+        evidence.append(competitive)
+    swot = payload.get("swot") or {}
+    if isinstance(swot, dict):
+        for group in ("strengths", "weaknesses", "opportunities", "risks"):
+            for item in swot.get(group) or []:
+                if isinstance(item, dict):
+                    content = str(item.get("content") or "").strip()
+                    if content:
+                        evidence.append(content)
+    return evidence
+
+
+def _check_strategy_alignment(snapshot: dict | None,
+                              full_text: str) -> list[dict]:
+    """判断方案是否落实已批准策略。
+
+    该检查是 Recommendation：只产生可定位 issue，不改写方案或策略。
+    """
+    if snapshot is None:
+        return []
+    evidence = _strategy_evidence(snapshot)
+    if not evidence:
+        return []
+    text = full_text or ""
+    matched = [item for item in evidence if item in text]
+    if matched:
+        return []
+    return [_issue(
+        "strategy_alignment", "high",
+        "方案正文未体现已批准策略，建议对照策略快照补充落实说明",
+        evidence=(f"已批准策略#{snapshot['strategy_id']} "
+                  f"v{snapshot['approved_version_no']}；待落实："
+                  + "；".join(evidence[:3])),
+        location="方案全文",
+    )]
 
 
 # ---- 各维度检查（结构化规则，deterministic） ----
@@ -328,11 +412,19 @@ def ai_review(db: Session, tenant_id: int, solution_id: int,
     from ai import get_service
     svc = get_service()
     sol = _assert_solution_tenant(db, tenant_id, solution_id)
+    approved = _approved_strategy_snapshot(db, tenant_id, sol)
+    strategy_context = ""
+    if approved is not None:
+        strategy_context = (
+            "\n仅依据以下已批准策略快照判断方案是否落实或偏离策略："
+            + json.dumps(approved, ensure_ascii=False))
     try:
         # 尝试真实 AI 评审
         result = svc.generate(
             "ai_review",
-            system_prompt="你是投标方案 AI 评审专家，输出结构化问题清单。",
+            system_prompt=("你是投标方案 AI 评审专家，输出结构化问题清单。"
+                           "评审结果是建议，不得替代人工最终确认。"
+                           + strategy_context),
             user_prompt=user_prompt or f"评审方案 {solution_id}",
         )
         return analyze_solution(db, tenant_id, solution_id,

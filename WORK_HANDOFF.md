@@ -2,24 +2,24 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
 Handoff Status: ACTIVE
 
-Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒完成本地全门禁复核并收口提交
+Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tree 续做并完成验收
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `12f356a`（V1.0-91 Phase 12.5b Strategy→Solution/Agent 消费；已提交本地；推送因内部代理 14902 离线受阻，待恢复后推送并验证 CI 四道门禁）
-- Working tree: clean（V1.0-91 已提交本地；checkpoint 文档随提交）
+- Baseline HEAD: `4672104`（V1.0-91 checkpoint；12.5b 两个本地提交尚待推送）
+- Working tree: dirty（V1.0-92 Phase 12.6 已完成实现与全部本地门禁，待提交）
 
 ## Current Work
 
-- Task: **V1.0-91 — Phase 12.5b Strategy→Solution/Agent 消费（COMPLETED，commit `12f356a`，本地全门禁绿；推送因代理离线受阻）**
+- Task: **V1.0-92 — Phase 12.6 Strategy→Review / Score Simulation（READY_TO_COMMIT）**
 - 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
   version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
 - 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
@@ -91,19 +91,17 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-90（Phase 12.5a Versioning / Human Approval）已提交 `b8e77fa` 并推送，
-CI 监控中（全绿后提交本 checkpoint）。**业务表数基线已由 57 升至 58**。
+**当前权威恢复点**：V1.0-92（Phase 12.6）实现与本地验收完成，待提交。
+Phase 12.1~12.6 已全部完成，业务表数仍为 58。
 
-**下一项：Phase 12.6 — Review / Score Simulation 策略维度**（12.5b 已让「已批准策略」可被 AI 任务包与方案消费）：
+**下一硬性项扫描结果**：Phase 10.4 尚有两个明确遗留：投标流程模板挂接工具节点、
+写操作编排确认通道。V1.0-92 提交后先做只读 discovery，确认二者顺序与 frozen scope；
+不修改既有身份桥、Agent allowlist 或 Human Accept 语义。
 
-1. **AI 评审对接策略**（`routers/workspace.py` `POST /solutions/{sid}/review`）：评审时把关联且
-   已批准的策略（`solution.strategy_id` → `latest_approved_version` 快照）作为评审上下文，让 AI 评审
-   判断「方案是否落实 / 偏离策略」，输出对齐结论（不覆盖人工最终确认，Recommendation ≠ Final）。
-2. **评分仿真对接策略**（simulation）：仿真给出「策略执行前 / 后」预估分差（基于已批准策略的
-   `competitive_strategy` + SWOT 目标分），供决策参考（Recommendation ≠ Final）。
-3. **纪律**：只读消费已批准策略快照，不新增写路径；不改 Agent allowlist / 确认机制；
-   如需新表或改表数，同步 pg_smoke + 迁移守卫（现基线 **58**）；前端改动须 `tsc --noEmit` exit 0。
-4. **测试**：评审 / 仿真消费已批准策略（无策略 / 未批准时不报错、仅跳过策略上下文）、跨租户失败闭环。
+V1.0-92 验收：focused 40 passed；后端 full 1082 passed；strict warning run 1082 passed
+（仅排除仓库既有第三方 deprecation/resource-warning 类）；
+前端 typecheck、78 tests、build 全绿；独立临时库真实 uvicorn HTTP 链路通过；
+迁移 126001 upgrade/downgrade/re-upgrade 与 58 表零漂移守卫通过。
 
 内联样式挂账 TD-13（不占主线）。
 

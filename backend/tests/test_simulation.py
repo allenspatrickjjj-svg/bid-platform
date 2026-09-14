@@ -21,6 +21,8 @@ import scoring as scoring_service
 import solution as solution_service
 import review as review_service
 import simulation as sim_service
+import strategy as strategy_service
+from models import BizScoreItem
 from enterprise import CrossTenantError
 
 
@@ -101,6 +103,47 @@ class TestSimulate:
         sim = sim_service.simulate_scores(db, t.id, sol.id)
         assert sim.score_range_min < sim.score_range_max
 
+    def test_approved_strategy_produces_non_final_before_after_estimate(self, db):
+        t = _make_tenant(db)
+        tdr, sol = _make_full(db, t)
+        items = db.query(BizScoreItem).filter(BizScoreItem.tenant_id == t.id).all()
+        for item in items:
+            scoring_service.update_score_item(
+                db, item.id, target_score=float(item.max_score or 0.0))
+        strategy = strategy_service.create_strategy(
+            db, t.id, tdr.id, "approved strategy",
+            competitive_strategy="differentiation")
+        strategy_service.add_strength(
+            db, t.id, strategy.id, "technical differentiation",
+            score_item_id=items[0].id)
+        strategy_service.submit_strategy(
+            db, t.id, strategy.id, created_by="author")
+        strategy_service.approve_strategy(
+            db, t.id, strategy.id, created_by="approver")
+        sol.strategy_id = strategy.id
+        db.commit()
+
+        sim = sim_service.simulate_scores(db, t.id, sol.id)
+        detail = sim_service.simulation_detail(db, sim.id)
+        impact = detail["strategy_impact"]
+        assert impact["approved_version_no"] == 2
+        assert impact["before_score"] == sim.expected_score
+        assert impact["after_score"] >= impact["before_score"]
+        assert impact["estimated_delta"] > 0
+        assert impact["basis"] == "approved_strategy_snapshot"
+        assert impact["is_final"] is False
+
+    def test_unapproved_strategy_is_excluded_from_simulation(self, db):
+        t = _make_tenant(db)
+        tdr, sol = _make_full(db, t)
+        strategy = strategy_service.create_strategy(
+            db, t.id, tdr.id, "draft strategy", competitive_strategy="aggressive")
+        sol.strategy_id = strategy.id
+        db.commit()
+
+        sim = sim_service.simulate_scores(db, t.id, sol.id)
+        assert sim.strategy_impact is None
+        assert sim_service.simulation_detail(db, sim.id)["strategy_impact"] is None
 
 # =====================================================================
 # Tenant Isolation & 边界

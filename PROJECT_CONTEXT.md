@@ -15,6 +15,16 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
+> 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；
+> Score Simulation 新增 `strategy_impact` 结构化前/后预估（迁移 126001，仅加列，
+> 业务表仍 58）。未批准策略 fail closed；评审/仿真均为 Recommendation，不写 Final。
+> 方案工作台展示批准版本与预估分差。验收见
+> [docs/V1.0-92-phase-12-6-strategy-review-simulation.md](docs/V1.0-92-phase-12-6-strategy-review-simulation.md)。
+>
+> 2026-09-14 V1.0-91：**Phase 12.5b Strategy → Solution / Agent 消费**。仅已批准
+> 策略可进入 AI Task Package；方案前端只允许关联已批准策略。
+
 > 2026-09-14 V1.0-90：**Phase 12.5a Strategy Versioning / Human Approval**。新增
 > `tender_strategy_versions`（迁移 125001，append-only 快照 + `UNIQUE(strategy_id, version_no)`；
 > 业务表数 **57 → 58**，pg_smoke 与迁移守卫基线已同步）。状态机

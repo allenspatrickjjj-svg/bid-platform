@@ -37,6 +37,7 @@ from solution import get_solution
 from tender import get_tender
 from review import get_review_result, list_reviews
 from enterprise import CrossTenantError
+import strategy as strategy_service
 
 
 # ----------------------------------------------------------------------
@@ -136,6 +137,56 @@ def _build_improvements(loss_items: list[dict]) -> list[dict]:
     return out
 
 
+def _strategy_impact(db: Session, tenant_id: int, sol,
+                     items: list[BizScoreItem], before_score: float) -> dict | None:
+    """基于已批准策略快照生成策略执行前/后预估（Recommendation）。"""
+    if sol.strategy_id is None:
+        return None
+    version = strategy_service.latest_approved_version(db, tenant_id, sol.strategy_id)
+    if version is None:
+        return None
+    try:
+        payload = json.loads(version.payload_json or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    swot = payload.get("swot") or {}
+    linked_ids: set[int] = set()
+    swot_count = 0
+    if isinstance(swot, dict):
+        for group in ("strengths", "weaknesses", "opportunities", "risks"):
+            rows = [row for row in (swot.get(group) or []) if isinstance(row, dict)]
+            swot_count += len(rows)
+            linked_ids.update(row["score_item_id"] for row in rows
+                              if isinstance(row.get("score_item_id"), int))
+
+    strategy_items = [item for item in items if not linked_ids or item.id in linked_ids]
+    target_score = round(sum(
+        float(item.target_score if item.target_score is not None else item.max_score or 0.0)
+        * float(item.weight or 0.0)
+        for item in strategy_items
+    ), 2)
+    has_strategy_signal = bool(str(payload.get("competitive_strategy") or "").strip() or swot_count)
+    after_score = before_score
+    if has_strategy_signal and target_score > before_score:
+        # 保守地预估落实策略可收窄当前至目标分之间 50% 的差距。
+        after_score = round(before_score + (target_score - before_score) * 0.5, 2)
+    return {
+        "strategy_id": sol.strategy_id,
+        "approved_version_no": version.version_no,
+        "before_score": before_score,
+        "after_score": after_score,
+        "estimated_delta": round(after_score - before_score, 2),
+        "target_score": target_score,
+        "competitive_strategy": payload.get("competitive_strategy"),
+        "swot_items_count": swot_count,
+        "basis": "approved_strategy_snapshot",
+        "assumption": "策略落实预估按当前分与目标分差距的 50% 保守收窄",
+        "is_final": False,
+    }
+
+
 def simulate_scores(
     db: Session,
     tenant_id: int,
@@ -168,6 +219,7 @@ def simulate_scores(
     loss_items = _build_loss_items(items, review_issues)
     risk_items = _build_risk_items(review_issues)
     improvements = _build_improvements(loss_items)
+    strategy_impact = _strategy_impact(db, tenant_id, sol, items, expected)
 
     sim = ScoreSimulation(
         tenant_id=tenant_id, tender_id=sol.tender_id,
@@ -179,6 +231,8 @@ def simulate_scores(
         loss_items=json.dumps(loss_items, ensure_ascii=False),
         risk_items=json.dumps(risk_items, ensure_ascii=False),
         improvements=json.dumps(improvements, ensure_ascii=False),
+        strategy_impact=(json.dumps(strategy_impact, ensure_ascii=False)
+                         if strategy_impact is not None else None),
         execution_mode=execution_mode or "simulated",
     )
     db.add(sim)
@@ -221,6 +275,7 @@ def simulation_detail(db: Session, sim_id: int) -> dict:
     d["loss_items"] = _load_json(s.loss_items)
     d["risk_items"] = _load_json(s.risk_items)
     d["improvements"] = _load_json(s.improvements)
+    d["strategy_impact"] = _load_json_value(s.strategy_impact, None)
     return d
 
 
@@ -231,3 +286,12 @@ def _load_json(text: Optional[str]) -> list:
         return json.loads(text)
     except Exception:
         return []
+
+
+def _load_json_value(text: Optional[str], default=None):
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except Exception:
+        return default

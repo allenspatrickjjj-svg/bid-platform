@@ -1,4 +1,4 @@
-"""TASK-019 — AI Review 测试：ReviewResult/ReviewIssue / 10 维度 / 版本绑定 / 隔离 / 边界。
+"""TASK-019/Phase 12.6 — AI Review 测试：结构化维度 / 策略对齐 / 隔离。
 
 覆盖：
 - ReviewResult 绑定 tenant/tender/solution/solution_version。
@@ -19,6 +19,7 @@ import tenant as tenant_service
 import tender as tender_service
 import solution as solution_service
 import review as review_service
+import strategy as strategy_service
 from enterprise import CrossTenantError
 
 
@@ -92,18 +93,20 @@ class TestReviewStructure:
 
 
 # =====================================================================
-# 10 维度分析
+# 11 维度分析
 # =====================================================================
 
 class TestReviewDimensions:
 
-    def test_all_ten_categories_are_defined(self):
-        assert len(review_service.REVIEW_CATEGORIES) == 10
+    def test_all_eleven_categories_are_defined(self):
+        assert len(review_service.REVIEW_CATEGORIES) == 11
+        assert "strategy_alignment" in review_service.REVIEW_CATEGORIES
 
     def test_analyze_generates_issues_across_categories(self, db):
         t = _make_tenant(db)
         tdr, req, sol, ch, sec = _make_solution_with_requirement(db, t)
         rv = review_service.analyze_solution(db, t.id, sol.id)
+        assert "策略对齐结论：无已批准策略" in rv.summary
         issues = review_service.review_detail(db, rv.id)["issues"]
         categories = {i["category"] for i in issues}
         # 至少覆盖 completeness / format / requirement_coverage
@@ -121,9 +124,47 @@ class TestReviewDimensions:
                                        "本方案采用云资源池架构，满足全部技术参数要求。",
                                        "ai_draft", source="ai")
         rv = review_service.analyze_solution(db, t.id, sol.id)
+        assert "策略对齐结论：无已批准策略" in rv.summary
         issues = review_service.review_detail(db, rv.id)["issues"]
         # 无 prohibited（禁限项）问题
         assert all(i["category"] != "prohibited" for i in issues)
+
+    def test_approved_strategy_deviation_is_reported_without_writing_solution(self, db):
+        t = _make_tenant(db)
+        tdr, _, sol, _, sec = _make_solution_with_requirement(db, t)
+        strategy = strategy_service.create_strategy(
+            db, t.id, tdr.id, "差异化策略", competitive_strategy="differentiation")
+        strategy_service.add_strength(db, t.id, strategy.id, "本地化运维")
+        strategy_service.submit_strategy(db, t.id, strategy.id, created_by="author")
+        strategy_service.approve_strategy(db, t.id, strategy.id, created_by="approver")
+        sol.strategy_id = strategy.id
+        db.commit()
+        solution_service.write_content(db, t.id, sol.id, sec.id,
+                                       "本方案仅描述通用交付流程。",
+                                       "ai_draft", source="ai")
+
+        rv = review_service.analyze_solution(db, t.id, sol.id)
+        assert "策略对齐结论：偏离" in rv.summary
+        issues = review_service.review_detail(db, rv.id)["issues"]
+        alignment = [i for i in issues if i["category"] == "strategy_alignment"]
+        assert len(alignment) == 1
+        assert f"策略#{strategy.id}" in alignment[0]["evidence"]
+        assert all(v.content_type != "final" for v in
+                   solution_service.list_section_versions(db, t.id, sol.id, sec.id))
+
+    def test_only_approved_snapshot_can_drive_alignment(self, db):
+        t = _make_tenant(db)
+        tdr, _, sol, _, sec = _make_solution_with_requirement(db, t)
+        strategy = strategy_service.create_strategy(
+            db, t.id, tdr.id, "未批准策略", competitive_strategy="low_price")
+        sol.strategy_id = strategy.id
+        db.commit()
+        solution_service.write_content(db, t.id, sol.id, sec.id, "无关正文", "ai_draft")
+
+        rv = review_service.analyze_solution(db, t.id, sol.id)
+        assert "策略对齐结论：无已批准策略" in rv.summary
+        issues = review_service.review_detail(db, rv.id)["issues"]
+        assert all(i["category"] != "strategy_alignment" for i in issues)
 
 
 # =====================================================================

@@ -22,6 +22,7 @@ from database import Base, get_db
 import tenant as tenant_service
 import tender as tender_service
 import solution as solution_service
+import strategy as strategy_service
 import job as job_service
 import main as app_main
 
@@ -203,6 +204,42 @@ class TestReviewSimulationApi:
                      json={"tenant_id": t1.id}, headers=auth).json()["id"]
         r = c.get(f"/api/reviews/{rid}?tenant_id={t2.id}", headers=auth)
         assert r.status_code == 404
+
+    def test_approved_strategy_review_and_simulation_contract(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db)
+        tdr = _make_tender(db, t.id)
+        strategy = strategy_service.create_strategy(
+            db, t.id, tdr.id, "approved", competitive_strategy="differentiation")
+        strategy_service.add_strength(db, t.id, strategy.id, "local delivery")
+        strategy_service.submit_strategy(db, t.id, strategy.id, created_by="author")
+        strategy_service.approve_strategy(db, t.id, strategy.id, created_by="approver")
+        sol = solution_service.create_solution(
+            db, t.id, tdr.id, "strategy solution", strategy_id=strategy.id)
+
+        response = c.post(
+            f"/api/solutions/{sol.id}/review",
+            json={"tenant_id": t.id, "execution_mode": "simulated"}, headers=auth)
+        assert response.status_code == 200, response.text
+        detail = c.get(
+            f"/api/reviews/{response.json()['id']}?tenant_id={t.id}", headers=auth)
+        assert detail.status_code == 200, detail.text
+        assert any(issue["category"] == "strategy_alignment"
+                   for issue in detail.json()["issues"])
+
+        response = c.post(
+            f"/api/solutions/{sol.id}/simulate",
+            json={"tenant_id": t.id}, headers=auth)
+        assert response.status_code == 200, response.text
+        detail = c.get(
+            f"/api/simulations/{response.json()['id']}?tenant_id={t.id}", headers=auth)
+        assert detail.status_code == 200, detail.text
+        impact = detail.json()["strategy_impact"]
+        assert impact["strategy_id"] == strategy.id
+        assert impact["approved_version_no"] == 2
+        assert impact["basis"] == "approved_strategy_snapshot"
+        assert impact["is_final"] is False
 
 
 # =====================================================================

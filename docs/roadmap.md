@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 13 前端平台化基本完成**（13.1 TypeScript 迁移 ✅ V1.0-64~80、13.2/13.3/13.4/13.5 ✅）；
+> 当前位置：**Phase 12 策略中心深化已收官**（12.1~12.6 ✅）；Phase 13 前端平台化已完成。
 > 下一阶段：**Phase 9 已全部完成**（9.1~9.4 ✅，V1.0-81~85，含确认闭环前端接入）；后续候选：内联样式收敛（约 380 处）、Phase 10.4 遗留小项
 
 ---
@@ -23,7 +23,7 @@
 | Phase 9 | AI Agent | ✅ 完成（9.1~9.4：工具注册、投标工具集、对话助手、人工确认机制含前端面板，V1.0-43~85） | 中 |
 | Phase 10 | Workflow | ✅ 完成（10.1 引擎 V1.0-45、10.2 可视化编排 V1.0-47、10.3 投标流程模板 V1.0-48、10.4 Agent 联动 V1.0-50~54） | — |
 | Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
-| Phase 12 | **策略中心深化（Strategy Center Deepening）** | ◑ 12.1 Read-Only Discovery 完成（见 docs/phase-12-strategy-discovery.md）；12.2+ 依 discovery 拆分推进。原「云端部署」按约定仅余 Actions+镜像，不再单列 | 中 |
+| Phase 12 | **策略中心深化（Strategy Center Deepening）** | ✅ 12.1~12.6 完成（V1.0-86.5~92） | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
@@ -213,8 +213,8 @@
 | 12.3 | Score-driven Strategy（SWOT score_item_id 接线 + 评分卡一键生成，确定性规则） | ✅ V1.0-88（后端 1042 passed，CI 全绿） |
 | 12.4 | Capability Matching（企业能力 → 策略：enterprise_capabilities + 事实/推断硬分界） | ✅ V1.0-89（业务表 56→57，后端 1058 passed，CI 全绿） |
 | 12.5 | Strategy Versioning / Human Approval（tender_strategy_versions + 状态机 + 批准须人工） | ✅ V1.0-90（业务表 57→58，后端 1071 passed，CI 全绿） |
-| 12.5b | Strategy → Solution / Agent 消费（仅已批准策略可进 AI 上下文；solutions.strategy_id 前端透传） | 待开工（范围已定稿于 WORK_HANDOFF） |
-| 12.6 | Strategy → Review / Score Simulation 策略维度 | 待开工 |
+| 12.5b | Strategy → Solution / Agent 消费（仅已批准策略可进 AI 上下文；solutions.strategy_id 前端透传） | ✅ V1.0-91 |
+| 12.6 | Strategy → Review / Score Simulation 策略维度 | ✅ V1.0-92（已批准快照只读消费；Recommendation ≠ Final） |
 
 ---
 

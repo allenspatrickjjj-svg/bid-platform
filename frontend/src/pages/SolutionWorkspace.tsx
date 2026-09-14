@@ -66,6 +66,14 @@ interface SimDetail {
   score_range_max?: number | string
   loss_items?: unknown[]
   risk_items?: RiskRow[]
+  strategy_impact?: {
+    approved_version_no?: number
+    before_score?: number
+    after_score?: number
+    estimated_delta?: number
+    basis?: string
+    is_final?: boolean
+  } | null
 }
 
 export default function SolutionWorkspace() {
@@ -243,6 +251,19 @@ export default function SolutionWorkspace() {
                   <StatCard label="失分项" value={(simDetail.loss_items || []).length} bg="var(--ic-red)" tone="up" />
                 </StatGrid>
                 {(simDetail.risk_items || []).length > 0 && <div style={{ marginTop: 8 }}><strong>风险项：</strong>{(simDetail.risk_items || []).map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
+                {simDetail.strategy_impact && (
+                  <div style={{ marginTop: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+                    <strong>已批准策略执行预估</strong>{' '}
+                    <Tag tone="purple">v{simDetail.strategy_impact.approved_version_no}</Tag>
+                    <div style={{ marginTop: 5 }}>
+                      执行前 {simDetail.strategy_impact.before_score} → 执行后 {simDetail.strategy_impact.after_score}
+                      {' '}（预估提升 {simDetail.strategy_impact.estimated_delta}）
+                    </div>
+                    <div style={{ color: 'var(--text-2)', fontSize: 12.5, marginTop: 3 }}>
+                      仅供决策参考，不是最终评分；最终结果仍需人工确认。
+                    </div>
+                  </div>
+                )}
                 <div style={{ marginTop: 8 }}><button className="btn ghost" onClick={() => setSimDetail(null)}>关闭详情</button></div>
               </div>
             )}
