@@ -14,12 +14,12 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `b8e77fa`（V1.0-90 Phase 12.5a Strategy Versioning / Human Approval，已推送，CI 监控中）
-- Working tree: clean（V1.0-90 已提交；仅本 checkpoint 文档待提交）
+- Baseline HEAD: `12f356a`（V1.0-91 Phase 12.5b Strategy→Solution/Agent 消费；已提交本地；推送因内部代理 14902 离线受阻，待恢复后推送并验证 CI 四道门禁）
+- Working tree: clean（V1.0-91 已提交本地；checkpoint 文档随提交）
 
 ## Current Work
 
-- Task: **V1.0-90 — Phase 12.5a Versioning / Human Approval（COMPLETED，commit `b8e77fa`，CI 监控中）**
+- Task: **V1.0-91 — Phase 12.5b Strategy→Solution/Agent 消费（COMPLETED，commit `12f356a`，本地全门禁绿；推送因代理离线受阻）**
 - 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
   version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
 - 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
@@ -94,22 +94,18 @@ Reason: V1.0-83 由 Codex 完成实现与首轮专项测试；WorkBuddy 接棒�
 **当前权威恢复点**：V1.0-90（Phase 12.5a Versioning / Human Approval）已提交 `b8e77fa` 并推送，
 CI 监控中（全绿后提交本 checkpoint）。**业务表数基线已由 57 升至 58**。
 
-**下一项：Phase 12.5b — Strategy → Solution / Agent 消费**（12.5a 已提供"哪一版被批准"的地基）：
+**下一项：Phase 12.6 — Review / Score Simulation 策略维度**（12.5b 已让「已批准策略」可被 AI 任务包与方案消费）：
 
-1. **`task_package.build_allowed_context(strategy_id=...)` 收紧为「仅已批准策略」**
-   （`backend/task_package.py:113`）：调 `latest_approved_version`，
-   - 无已批准版本 → 抛 `TaskPackageError`（**未批准策略不得进入 AI 任务上下文**）；
-   - 有 → 注入 `strategy.approved_version_no`、`competitive_strategy`、SWOT 摘要
-     （strengths/risks 计数与 top 条目）、目标分（现有 score_items 已含）。
-2. **`solutions.strategy_id` 前端透传**（`SolutionWorkspace.tsx`）：新建方案时可关联策略，
-   **下拉只列已批准策略**（`GET /api/tenants/{tid}/strategies` 过滤 `status=approved`）。
-3. **MCP `get_strategy` 真实调用方**：让 AI 任务读取策略时走既有只读 MCP 工具（只读边界不变）。
-4. **测试**：未批准不可打包 / 已批准可打包且带 version_no / 策略快照内容断言 / 跨租户。
-5. **纪律**：不改 Agent 工具 allowlist 与确认机制；AI 侧仅**读**策略（不获得写权限）；
-   如需新表或改表数，务必同步 pg_smoke + 迁移守卫（现基线 **58**）。
+1. **AI 评审对接策略**（`routers/workspace.py` `POST /solutions/{sid}/review`）：评审时把关联且
+   已批准的策略（`solution.strategy_id` → `latest_approved_version` 快照）作为评审上下文，让 AI 评审
+   判断「方案是否落实 / 偏离策略」，输出对齐结论（不覆盖人工最终确认，Recommendation ≠ Final）。
+2. **评分仿真对接策略**（simulation）：仿真给出「策略执行前 / 后」预估分差（基于已批准策略的
+   `competitive_strategy` + SWOT 目标分），供决策参考（Recommendation ≠ Final）。
+3. **纪律**：只读消费已批准策略快照，不新增写路径；不改 Agent allowlist / 确认机制；
+   如需新表或改表数，同步 pg_smoke + 迁移守卫（现基线 **58**）；前端改动须 `tsc --noEmit` exit 0。
+4. **测试**：评审 / 仿真消费已批准策略（无策略 / 未批准时不报错、仅跳过策略上下文）、跨租户失败闭环。
 
-更远队列：12.6 Review / Score Simulation 策略维度（AI 评审判断"方案是否落实策略"、
-仿真给出策略执行前/后预估）。内联样式挂账 TD-13（不占主线）。
+内联样式挂账 TD-13（不占主线）。
 
 下方保留 V1.0-80 交接时的侦察记录，仅作历史依据：
 
@@ -613,6 +609,14 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-14 +08:00 — **V1.0-91 Phase 12.5b Strategy→Solution/Agent 消费 完成（`12f356a`，已提交本地）**。
+`task_package.build_allowed_context(strategy_id)` 收紧为「仅已批准策略」（无批准版抛 `TaskPackageError`，
+有则注入 `approved_version_no`/`competitive_strategy`/`swot_summary`）；`score_items` 上下文补 `target_score`；
+`list_strategies` + 路由支持 `?status=approved`；前端 `SolutionWorkspace` 新建方案可关联策略（下拉只列已批准）；
+确认 MCP `get_strategy` 只读边界（不暴露写方法）。测试 +6（1071→1077）；tsc exit 0；表数基线 58 不变
+（无迁移/新表）。**推送因内部代理 14902 离线受阻**，待恢复后推送并验证 CI 四道门禁。下一 TASK = Phase 12.6
+（Review / Score Simulation 策略维度，范围已写入 Next Exact Step）。写入锁：workbuddy / ACTIVE。
 
 2026-09-14 +08:00 — **V1.0-90 Phase 12.5a Strategy Versioning / Human Approval 完成（`b8e77fa`）**。
 新表 `tender_strategy_versions`（57→58，pg_smoke 已同步）+ 状态机（draft→submitted→
