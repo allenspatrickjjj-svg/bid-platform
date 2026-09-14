@@ -185,7 +185,7 @@
 | 10.1 | ✅ 工作流引擎（节点 / 条件 / 并行，V1.0-45） |
 | 10.2 | ✅ 可视化流程编排（服务端权威校验 + 确定性试运行 + 编排画布，V1.0-47） |
 | 10.3 | ✅ 投标流程模板：立项 → 解析 → 选型 → 报价 → 出稿 → 复核 → 定稿交付（V1.0-48，含免复核快流程；阶段动作真实确定性，工具绑定仅声明待 10.4） |
-| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema（V1.0-50）→ 10.4-D 解析器 + 绑定签发审计（V1.0-51/52）→ 10.4-E 注入 Workflow（V1.0-53）→ 10.4-F 节点调用 Agent 工具（V1.0-54）+ 编排画布节点参数 UI（V1.0-59）全部完成**；遗留 discovery 已完成；**模板参数绑定与编排写确认的三项架构裁决已于 2026-09-14 批准（ADR `docs/adr-phase-10.4-workflow-confirmation.md`，阻塞解除）**：真实 `AITaskPackage` run scope / 扩展 `AgentConfirmation` 三列（表数 58 不变）/ 缺确认整跑失败；实现为 Phase 10.4-G（未开工）。discovery 事实见 `docs/phase-10.4-template-confirmation-discovery.md` |
+| 10.4 | 与 AI Agent 联动（节点可挂 AI 能力 / 工具动作）——**身份桥裁决已批准（兼容性优先）：User 保留登录身份、TenantUser 保留 RBAC 身份，桥建于 `LegacyUserMembership.tenant_user_id`**。**10.4-C schema（V1.0-50）→ 10.4-D 解析器 + 绑定签发审计（V1.0-51/52）→ 10.4-E 注入 Workflow（V1.0-53）→ 10.4-F 节点调用 Agent 工具（V1.0-54）+ 编排画布节点参数 UI（V1.0-59）全部完成**；遗留 discovery 已完成；**模板参数绑定与编排写确认的三项架构裁决已于 2026-09-14 批准（ADR `docs/adr-phase-10.4-workflow-confirmation.md`，阻塞解除）**：真实 `AITaskPackage` run scope / 扩展 `AgentConfirmation` 三列（表数 58 不变）/ 缺确认整跑失败；实现为 Phase 10.4-G：**G1 run scope `4dd0e19` / G2 三列扩展 `ff12015` / G3 绑定 DSL `cd8731f` / G4 写工具两步确认（本批）四小批全部完成（本地）**，待真实 CI 四道门禁复核（GitHub 网络 REAL INTEGRATION BLOCKED，仅阻塞 push/CI）。discovery 事实见 `docs/phase-10.4-template-confirmation-discovery.md` |
 
 ---
 

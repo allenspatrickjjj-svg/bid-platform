@@ -111,7 +111,29 @@ Phase 12.1~12.6 已全部完成，业务表数仍为 58。
 `docs/adr-phase-10.4-workflow-confirmation.md`（ACCEPTED，2026-09-14）；
 discovery 已标 RESOLVED。
 
-**Next Exact Step = Phase 10.4-G（实现，独立 TASK，尚未开工，需用户确认后进入）**，
+**✅ Phase 10.4-G 已全部完成（本地，2026-09-14）—— 四小批均已独立测试 + 提交：**
+
+| 批次 | 内容 | commit |
+|---|---|---|
+| G1 | run 级 scope `workflow:{wf}:{run}` + 真实 `AITaskPackage`（`/run` 创建，agent="" 最小权限） | `4dd0e19` |
+| G2 | `AgentConfirmation` 扩展 `workflow_definition_hash/run_id/node_id` 三 nullable 列 + 索引（迁移 `127001`，**表数 58 不变**） | `ff12015` |
+| G3 | server-owned 读工具参数绑定 DSL（`$bind`，仅 `input` / `dependencies.<node>.output` 根路径，深度/尺寸上限，失败即节点 FAILED） | `cd8731f` |
+| G4 | 写工具两步可信确认：`POST /confirmations/prepare`（服务端解析节点+参数+建 scope+按 `def_hash+run_id+node_id` 签发）→ `POST /confirmations/execute`（只收不透明 `confirmation_id`，重载快照 + 坐标校验 + 单次消费 + verifier 注入执行） | 本批提交 |
+
+**G4 关键实现约束（踩坑实录，后续执行器必读）**：
+- `consume_workflow_confirmation` **禁止用 `query.update()` 批量 Core 写**——工作流端点挂
+  `require_legacy_tenant`（租户 scoped 会话守卫）会抛 `LegacyTenantDenied` → 全局 handler 吞成
+  404「资源不存在或不属于当前租户」，极难定位。必须沿用 `execute_confirmed` 同款
+  **行锁 `with_for_update()` + validated ORM 对象赋值**（见 `agent_confirmation.py:242` 注释）。
+- prepare/execute 的请求体需在**顶层**带 `node_id`（目标写节点），与 `nodes[].node_id` 区分。
+- 写工具执行产物恒 `final=False`（Recommendation ≠ Final，冻结边界）。
+- 未引入 `awaiting_confirmation` / durable workflow；缺确认即拒绝且**零写副作用**（已测 Job 计数不变）。
+
+**待办（网络恢复后）**：补推本地提交 `f988293..G4`（origin 仍 `be1497f`，GitHub 连接
+REAL INTEGRATION BLOCKED），并以 CI 四道门禁（test / test-postgres / frontend-test /
+docker-build）为**最终 ACCEPTED 门禁**；在真实 CI 全绿前不得标「最终 ACCEPTED」。
+
+以下为 G 开工前的原始计划（已全部落地，保留作历史依据）：
 严格按 ADR 顺序落地，建议拆为可分别 CI 绿的小批：
 
 1. **决策1 Task Scope**：workflow 执行入口为每次 run 建/复用真实 `AITaskPackage`，
@@ -641,6 +663,19 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-14 +08:00 — **Phase 10.4-G 四小批全部完成（本地，G1 `4dd0e19` / G2 `ff12015` /
+G3 `cd8731f` / G4 本批提交）**。按 ADR 顺序落地：①run 级 scope `workflow:{wf}:{run}` + 真实
+`AITaskPackage`；②`AgentConfirmation` 三 nullable workflow 列 + 索引（迁移 `127001`，表数 58 不变）；
+③server-owned `$bind` 读工具绑定 DSL（仅 `input` / `dependencies.<node>.output`，失败即节点 FAILED）；
+④写工具两步可信确认 `POST /confirmations/prepare` → `/confirmations/execute`（只收不透明
+`confirmation_id`，坐标/DAG/节点篡改全拒绝，缺确认零写副作用，未引入 `awaiting_confirmation`）。
+测试：G1 +5、G2 +1（迁移守卫）、G3 +6、G4 +10（合计 +22）；
+**后端全量实测 1104 passed / 0 failed**（基线 1082 + 22，pytest API 钩子精确统计，非估算）。
+**G4 关键约束**：租户 scoped 会话下禁止 `query.update()` Core 写（会静默变成 404
+`LegacyTenantDenied`），已改为行锁 + ORM 赋值。
+**GitHub 仍为 REAL INTEGRATION BLOCKED**（仅阻塞 push/CI），本地提交待网络恢复后补推，
+最终 ACCEPTED 以 CI 四道门禁为准。写入锁：workbuddy / ACTIVE。
 
 2026-09-14 +08:00 — **Phase 10.4 架构阻塞解除（ADR ACCEPTED，仅文档裁决，零运行时改动）**。
 WorkBuddy 自 Codex 接棒（HEAD `f988293`，工作树干净，本地领先 origin 1 个文档提交因连接中断待推）。
