@@ -91,12 +91,13 @@ Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tr
 
 ## Next Exact Step
 
-**当前权威恢复点**：V1.0-92（Phase 12.6）实现与本地验收完成，待提交。
+**当前权威恢复点**：V1.0-92（Phase 12.6）已提交并推送 `b0beb7f`。
 Phase 12.1~12.6 已全部完成，业务表数仍为 58。
 
-**下一硬性项扫描结果**：Phase 10.4 尚有两个明确遗留：投标流程模板挂接工具节点、
-写操作编排确认通道。V1.0-92 提交后先做只读 discovery，确认二者顺序与 frozen scope；
-不修改既有身份桥、Agent allowlist 或 Human Accept 语义。
+**下一硬性项扫描结果**：Phase 10.4 两个遗留的只读 discovery 已完成，见
+`docs/phase-10.4-template-confirmation-discovery.md`。结论为 **ARCHITECTURE DECISION REQUIRED**：
+需先裁决 canonical Task Scope、确认凭据持久化结构、以及写节点失败/可恢复语义。
+在裁决前不得把静态 `tool_binding` 冒充真实执行，也不得信任客户端 `confirmation_ref`。
 
 V1.0-92 验收：focused 40 passed；后端 full 1082 passed；strict warning run 1082 passed
 （仅排除仓库既有第三方 deprecation/resource-warning 类）；
