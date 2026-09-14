@@ -97,6 +97,35 @@ class TestTools:
         r = tools.get_strategy(strat.id)
         assert r["name"] == "策略"
 
+    def test_get_strategy_read_only_and_approved_package_consistency(self, db):
+        """Phase 12.5b — MCP get_strategy 只读；AI 任务包只消费已批准策略快照。"""
+        t = _make_tenant(db)
+        _, tdr, _, strat, _, _ = _make_ctx(db, t)
+        # 批准该策略（加一条优势 + 一条风险）
+        strategy_service.add_strength(db, t.id, strat.id, "技术领先")
+        strategy_service.add_risk(db, t.id, strat.id, "交付紧", level="high")
+        strategy_service.submit_strategy(db, t.id, strat.id, created_by="user-1")
+        strategy_service.approve_strategy(db, t.id, strat.id, created_by="boss-1")
+        tools = mcp.MCPTools(db, _auth(t))
+        # 1) MCP get_strategy 是只读的：调用不改变策略状态
+        before = strategy_service.get_strategy(db, strat.id).status
+        r = tools.get_strategy(strat.id)
+        after = strategy_service.get_strategy(db, strat.id).status
+        assert before == after == "approved"
+        assert r["id"] == strat.id
+        # 2) MCPTools 不暴露任何策略写方法（只读边界不变）
+        assert not hasattr(tools, "approve_strategy")
+        assert not hasattr(tools, "submit_strategy")
+        assert not hasattr(tools, "reject_strategy")
+        # 3) AI 任务包只接受已批准策略，并注入 approved_version_no + SWOT 摘要
+        ctx = tp_service.build_allowed_context(db, t.id, strategy_id=strat.id)
+        st = ctx["strategy"]
+        assert st["status"] == "approved"
+        av = strategy_service.latest_approved_version(db, t.id, strat.id)
+        assert st["approved_version_no"] == av.version_no
+        assert st["swot_summary"]["strengths_count"] >= 1
+        assert st["swot_summary"]["strengths_top"][0] == "技术领先"
+
     def test_get_knowledge_context_min_privilege(self, db):
         """知识上下文只返回授权文档 id，不 dump 内容。"""
         t = _make_tenant(db)

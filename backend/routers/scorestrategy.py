@@ -223,9 +223,10 @@ def add_evidence_api(item_id: int, payload: dict = Body(...),
 # ---------------------------------------------------------------- Strategy
 
 @router.get("/tenants/{tenant_id}/strategies")
-def list_strategy_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_strategy_api(tenant_id: int, status: str | None = Query(None),
+                      db: Session = Depends(get_db)):
     try:
-        return [serialize(s) for s in list_strategies(db, tenant_id)]
+        return [serialize(s) for s in list_strategies(db, tenant_id, status=status)]
     except Exception as e:
         raise _err(e)
 

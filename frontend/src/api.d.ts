@@ -195,6 +195,7 @@ export interface ApiClient {
   getWeighted(cardId: Id, tenantId?: number): Promise<UnknownRecord>
 
   listStrategies(tenantId?: number): Promise<UnknownRecord[]>
+  listApprovedStrategies(tenantId?: number): Promise<UnknownRecord[]>
   createStrategy(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
   getStrategy(id: Id, tenantId?: number): Promise<UnknownRecord>
   getStrategySwot(id: Id, tenantId?: number): Promise<UnknownRecord>

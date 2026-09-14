@@ -30,7 +30,7 @@ from enterprise import get_biz_project
 from tender import get_tender
 from solution import get_solution
 from scoring import list_score_items
-from strategy import get_strategy
+from strategy import get_strategy, latest_approved_version
 
 
 # ----------------------------------------------------------------------
@@ -106,7 +106,8 @@ def build_allowed_context(
         items = list_score_items(db, tenant_id, score_card_id)
         ctx["score_items"] = [
             {"id": i.id, "name": i.name, "weight": i.weight,
-             "max_score": i.max_score, "current_score": i.current_score}
+             "max_score": i.max_score, "current_score": i.current_score,
+             "target_score": i.target_score}
             for i in items
         ]
 
@@ -114,8 +115,28 @@ def build_allowed_context(
         s = get_strategy(db, strategy_id)
         if s.tenant_id != tenant_id:
             raise TaskPackageError("策略不属于该租户")
-        ctx["strategy"] = {"id": s.id, "name": s.name,
-                           "competitive_strategy": s.competitive_strategy}
+        # 红线：未批准策略不得进入 AI 任务上下文（AI Recommendation ≠ Approved Strategy）。
+        # 仅当存在已批准版本时，才把「已批准策略快照」注入授权上下文。
+        av = latest_approved_version(db, tenant_id, strategy_id)
+        if av is None:
+            raise TaskPackageError("未批准策略不得进入 AI 任务上下文（须先人工批准）")
+        payload = json.loads(av.payload_json or "{}")
+        swot = payload.get("swot", {}) or {}
+        strengths = [x for x in (swot.get("strengths") or []) if isinstance(x, dict)]
+        risks = [x for x in (swot.get("risks") or []) if isinstance(x, dict)]
+        ctx["strategy"] = {
+            "id": s.id,
+            "name": payload.get("name", s.name),
+            "status": "approved",
+            "approved_version_no": av.version_no,
+            "competitive_strategy": payload.get("competitive_strategy", s.competitive_strategy),
+            "swot_summary": {
+                "strengths_count": len(strengths),
+                "strengths_top": [x.get("content") for x in strengths[:3]],
+                "risks_count": len(risks),
+                "risks_top": [x.get("content") for x in risks[:3]],
+            },
+        }
 
     if allowed_document_ids:
         # 授权知识文档引用（最小权限：只含被授权 id，不含文档内容 dump）

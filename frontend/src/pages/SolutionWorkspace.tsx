@@ -14,10 +14,17 @@ interface TenderOption {
   title?: string
 }
 
+interface StrategyOption {
+  id: number
+  name?: string
+  status?: string
+}
+
 interface SolutionRow {
   id: number
   name?: string
   tender_id?: number
+  strategy_id?: number
   current_version?: number
   description?: string
 }
@@ -64,6 +71,7 @@ interface SimDetail {
 export default function SolutionWorkspace() {
   const [solutions, setSolutions] = useState<SolutionRow[] | null>(null)
   const [tenders, setTenders] = useState<TenderOption[]>([])
+  const [strategies, setStrategies] = useState<StrategyOption[]>([])
   const [showAdd, setShowAdd] = useState(false)
   const [sol, setSol] = useState<SolutionRow | null>(null)          // 当前方案
   const [chapters, setChapters] = useState<ChapterRow[]>([])
@@ -79,10 +87,11 @@ export default function SolutionWorkspace() {
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
   useEffect(() => {
-    Promise.all([api.listSolutions(TENANT), api.listTenders(TENANT)])
-      .then(([ss, ts]) => {
+    Promise.all([api.listSolutions(TENANT), api.listTenders(TENANT), api.listApprovedStrategies(TENANT)])
+      .then(([ss, ts, sts]) => {
         setSolutions(ss as unknown as SolutionRow[])
         setTenders(ts as unknown as TenderOption[])
+        setStrategies(sts as unknown as StrategyOption[])
       })
       .catch((e) => { notify((e as Error).message, 'err'); setSolutions([]) })
   }, [reloadKey])
@@ -105,7 +114,14 @@ export default function SolutionWorkspace() {
 
   const createSolution = async (form: UnknownRecord) => {
     const tdr = tenders.find((t) => t.name === (form.tender as string))
-    await api.createSolution(TENANT, { tender_id: tdr?.id, name: form.name, description: form.description })
+    const selName = form.strategy as string
+    const strat = selName ? strategies.find((s) => s.name === selName) : undefined
+    await api.createSolution(TENANT, {
+      tender_id: tdr?.id,
+      name: form.name,
+      description: form.description,
+      strategy_id: strat?.id,
+    })
     setShowAdd(false); notify('方案已创建'); reload()
   }
   const createChapter = async (form: UnknownRecord) => {
@@ -154,13 +170,14 @@ export default function SolutionWorkspace() {
       <Panel title="投标方案列表">
         <div style={{ overflowX: 'auto' }}>
           <table>
-            <thead><tr><th>方案名称</th><th>招标</th><th>当前版本</th><th>说明</th><th>操作</th></tr></thead>
+            <thead><tr><th>方案名称</th><th>招标</th><th>关联策略</th><th>当前版本</th><th>说明</th><th>操作</th></tr></thead>
             <tbody>
-              {solutions.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无方案</td></tr>}
+              {solutions.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无方案</td></tr>}
               {solutions.map((s) => (
                 <tr key={s.id}>
                   <td style={{ fontWeight: 600 }}>{s.name}</td>
                   <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
+                  <td>{strategies.find((x) => x.id === s.strategy_id)?.name || '—'}</td>
                   <td>v{s.current_version || 0}</td>
                   <td style={{ color: 'var(--text-2)', maxWidth: 260 }}>{s.description || '—'}</td>
                   <td><button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => openSolution(s)}>{sol?.id === s.id ? '收起' : '进入'}</button></td>
@@ -238,6 +255,9 @@ export default function SolutionWorkspace() {
           fields={[
             { key: 'name', label: '方案名称', required: true },
             { key: 'tender', label: '所属招标', type: 'select', options: tenders.map((t) => t.name) },
+            { key: 'strategy', label: '关联策略（仅已批准）', type: 'select', default: '（不关联）',
+              options: ['（不关联）', ...strategies.map((s) => s.name || `策略#${s.id}`)],
+              hint: '只能关联已人工批准的投标策略；未批准策略不可关联' },
             { key: 'description', label: '说明', type: 'textarea', full: true },
           ]}
           onClose={() => setShowAdd(false)} onSubmit={createSolution} submitText="创建方案" />

@@ -99,9 +99,11 @@ def get_strategy(db: Session, strategy_id: int) -> TenderStrategy:
     return s
 
 
-def list_strategies(db: Session, tenant_id: int) -> list[TenderStrategy]:
-    return (db.query(TenderStrategy).filter(TenderStrategy.tenant_id == tenant_id)
-            .order_by(TenderStrategy.id).all())
+def list_strategies(db: Session, tenant_id: int, status: str | None = None) -> list[TenderStrategy]:
+    q = db.query(TenderStrategy).filter(TenderStrategy.tenant_id == tenant_id)
+    if status:
+        q = q.filter(TenderStrategy.status == status)
+    return q.order_by(TenderStrategy.id).all()
 
 
 def _assert_strategy_tenant(db, tenant_id: int, strategy_id: int) -> TenderStrategy:

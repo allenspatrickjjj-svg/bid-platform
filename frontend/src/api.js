@@ -171,6 +171,8 @@ export const api = {
 
   // ---- 策略域（V1.0-09）----
   listStrategies: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/strategies`),
+  // Phase 12.5b — 方案关联策略时，下拉只列已批准策略
+  listApprovedStrategies: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/strategies?status=approved`),
   createStrategy: (tenantId, data) => request(`/api/tenants/${tenantId}/strategies`, body(data)),
   getStrategy: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}?tenant_id=${tenantId}`),
   getStrategySwot: (id, tenantId = defaultTenant()) => request(`/api/strategies/${id}/swot?tenant_id=${tenantId}`),
