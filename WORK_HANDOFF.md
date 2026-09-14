@@ -14,12 +14,24 @@ Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tr
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `be1497f`（V1.0-92 + Phase 10.4 residual discovery，均已推送）
-- Working tree: clean
+- Baseline HEAD: `be1497f`（V1.0-92 + Phase 10.4 residual discovery，均已推送）；
+  本地 HEAD `f988293`（接力状态同步，连接中断暂未推送，本地领先 origin 1 个文档提交）
+- Working tree: clean（本批仅文档：新增 ADR + 更新 discovery / HANDOFF）
 
 ## Current Work
 
-- Task: **Phase 10.4 residual discovery（ARCHITECTURE BLOCKER）**
+- Task: **Phase 10.4 架构阻塞 —— 已裁决解除（ADR ACCEPTED，2026-09-14）**
+  - WorkBuddy 自 Codex 接棒，对三项 Required Decisions 逐一对照真实代码独立核验后采纳推荐，
+    落档 `docs/adr-phase-10.4-workflow-confirmation.md`；discovery 状态改为 RESOLVED。
+  - 三项裁决：①工作流运行从**真实 `AITaskPackage.task_id`** 启动（废弃裸
+    `workflow:{workflow_id}`，改用服务端生成的 run 级 scope `workflow:{wf}:{run}`）；
+    ②**扩展现有 `AgentConfirmation`**（加 workflow_definition_hash / run_id / node_id
+    三个 nullable 列 + 索引，表数 **58 不变**，不新建聚合）；③缺/失效写确认 → 节点 FAILED
+    **整跑失败**（沿用现状 fail-closed），**不**引入持久化可恢复 `awaiting_confirmation`。
+  - 读工具参数绑定采纳 server-owned 受限 DSL（仅 `input` / `dependencies.<node>.output`
+    根路径），additive + schema-free。
+  - **本批只裁决落档，不改任何运行时 / schema / 模板 / 确认行为，不跑迁移。**
+  - 上一棒（Codex）背景，仅供历史追溯：
 - 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
   version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
 - 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
@@ -94,10 +106,31 @@ Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tr
 **当前权威恢复点**：V1.0-92（Phase 12.6）已提交并推送 `b0beb7f`。
 Phase 12.1~12.6 已全部完成，业务表数仍为 58。
 
-**下一硬性项扫描结果**：Phase 10.4 两个遗留的只读 discovery 已完成，见
-`docs/phase-10.4-template-confirmation-discovery.md`。结论为 **ARCHITECTURE DECISION REQUIRED**：
-需先裁决 canonical Task Scope、确认凭据持久化结构、以及写节点失败/可恢复语义。
-在裁决前不得把静态 `tool_binding` 冒充真实执行，也不得信任客户端 `confirmation_ref`。
+**下一硬性项扫描结果**：Phase 10.4 的 **ARCHITECTURE BLOCKER 已解除**——
+三项架构裁决全部采纳推荐并落档
+`docs/adr-phase-10.4-workflow-confirmation.md`（ACCEPTED，2026-09-14）；
+discovery 已标 RESOLVED。
+
+**Next Exact Step = Phase 10.4-G（实现，独立 TASK，尚未开工，需用户确认后进入）**，
+严格按 ADR 顺序落地，建议拆为可分别 CI 绿的小批：
+
+1. **决策1 Task Scope**：workflow 执行入口为每次 run 建/复用真实 `AITaskPackage`，
+   scope id = `workflow:{workflow_id}:{run_id}`（替换 `routers/workflow.py:232` 的裸
+   `workflow:{workflow_id}`）；`allowed_context` 由服务端按 input 最小权限组装。
+2. **决策2 凭据扩展**：迁移给 `agent_confirmations` 加
+   `workflow_definition_hash / workflow_run_id / workflow_node_id`（nullable）+
+   `(tenant_id, workflow_run_id, workflow_node_id)` 索引；**表数 58 不变（仅加列）**，
+   同步迁移守卫（列零漂移，不改表计数）；普通确认三列 NULL 不回填。
+3. **读工具绑定 DSL**：仅允许 `input` / `dependencies.<node>.output` 根路径，执行前解析 +
+   尺寸/深度上限 + JSON Schema 校验；保留确定性 `bid.stage.*`，另设读工具节点。
+4. **写确认两步流 + 决策3**：prepare/confirm（服务端解析参数/主体、建 package、绑定
+   definition_hash+node_id+参数快照、签发）→ execute（只收不透明 confirmation_id，重载快照、
+   重验 RBAC/Task Scope、单次消费、注入 workflow context）；缺/失效确认 → 节点 FAILED
+   整跑失败且无任何写副作用；不实现可恢复 awaiting_confirmation。
+
+开工前置（ADR §7）：干净库 upgrade/downgrade、改 DAG/节点/参数/跨主体/跨租户/跨 Agent/
+过期/重复消费全拒绝、写节点无确认零副作用，五类用例先成矩阵再落迁移。
+在实现前仍不得把静态 `tool_binding` 冒充真实执行，也不得信任客户端 `confirmation_ref`。
 
 V1.0-92 验收：focused 40 passed；后端 full 1082 passed；strict warning run 1082 passed
 （仅排除仓库既有第三方 deprecation/resource-warning 类）；
@@ -608,6 +641,19 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-14 +08:00 — **Phase 10.4 架构阻塞解除（ADR ACCEPTED，仅文档裁决，零运行时改动）**。
+WorkBuddy 自 Codex 接棒（HEAD `f988293`，工作树干净，本地领先 origin 1 个文档提交因连接中断待推）。
+对三项 Required Decisions 逐一对照真实代码独立核验后全部采纳推荐：
+①工作流运行从真实 `AITaskPackage.task_id` 启动（run 级 scope `workflow:{wf}:{run}`，废弃裸
+`workflow:{wf}`，依据：`agent_confirmation.py:157/261` 强制 `get_scoped_task_package`）；
+②扩展现有 `AgentConfirmation`（加 workflow_definition_hash/run_id/node_id 三 nullable 列 + 索引，
+表数 58 不变，依据：`models.py:107` 状态机已完备、仅缺 workflow 三元组）；
+③缺/失效写确认即节点 FAILED 整跑失败、不做持久化可恢复 awaiting_confirmation（依据：
+`ai/agent/tools.py:219-221` 现状已 fail-closed，可恢复态需先持久化 run）。
+新增 `docs/adr-phase-10.4-workflow-confirmation.md`（含实现契约/冻结边界/回滚演练矩阵），
+discovery 标 RESOLVED。下一 TASK = Phase 10.4-G 实现（范围见 Next Exact Step，需用户确认后开工）。
+写入锁：workbuddy / ACTIVE。
 
 2026-09-14 +08:00 — **V1.0-91 Phase 12.5b Strategy→Solution/Agent 消费 完成（`12f356a`，已提交本地）**。
 `task_package.build_allowed_context(strategy_id)` 收紧为「仅已批准策略」（无批准版抛 `TaskPackageError`，

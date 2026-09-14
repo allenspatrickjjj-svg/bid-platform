@@ -1,5 +1,10 @@
 # Phase 10.4 Residual Read-Only Discovery
 
+Status: **RESOLVED — 三项架构裁决已批准，见 [`adr-phase-10.4-workflow-confirmation.md`](adr-phase-10.4-workflow-confirmation.md)（2026-09-14）**。
+本文件保留为只读核验事实来源；裁决结论、实现契约与回滚矩阵以 ADR 为准。
+
+<details><summary>历史状态：ARCHITECTURE DECISION REQUIRED（已解除）</summary>
+
 Status: **ARCHITECTURE DECISION REQUIRED**
 
 Scope: the two roadmap residuals only:
@@ -62,6 +67,12 @@ security contract.
 
 ## Required architecture decisions
 
+> **裁决（2026-09-14，已全部采纳推荐）**：1 → 真实 `AITaskPackage.task_id` 启动；
+> 2 → 扩展现有 `AgentConfirmation`（additive nullable 列 + 索引，表数 58 不变）；
+> 3 → 缺/失效确认即整跑失败，不引入持久化可恢复 `awaiting_confirmation`。
+> 完整契约、冻结边界与回滚演练矩阵见
+> [`adr-phase-10.4-workflow-confirmation.md`](adr-phase-10.4-workflow-confirmation.md)。
+
 1. **Canonical Task Scope**: should a workflow run be launched from an existing `AITaskPackage.task_id`
    (recommended), or should workflows get a new persisted scope mapping? Retaining only
    `workflow:<workflow_id>` is incompatible with the existing confirmation gate.
@@ -89,3 +100,5 @@ security contract.
   unchanged; workflows and external AI never receive direct SQL access.
 - Provider != Model and the existing AI chain remain unchanged.
 - Recommendation != Final; only Human Accept creates Final.
+
+</details>
