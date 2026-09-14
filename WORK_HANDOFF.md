@@ -14,12 +14,12 @@ Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tr
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `4672104`（V1.0-91 checkpoint；12.5b 两个本地提交尚待推送）
-- Working tree: dirty（V1.0-92 Phase 12.6 已完成实现与全部本地门禁，待提交）
+- Baseline HEAD: `be1497f`（V1.0-92 + Phase 10.4 residual discovery，均已推送）
+- Working tree: clean
 
 ## Current Work
 
-- Task: **V1.0-92 — Phase 12.6 Strategy→Review / Score Simulation（READY_TO_COMMIT）**
+- Task: **Phase 10.4 residual discovery（ARCHITECTURE BLOCKER）**
 - 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
   version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
 - 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
