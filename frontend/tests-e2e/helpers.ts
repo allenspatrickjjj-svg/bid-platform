@@ -28,3 +28,36 @@ export async function loginViaUI(page: Page, account: Account): Promise<void> {
 export function navItem(page: Page, label: string) {
   return page.locator('.sidebar').getByRole('button', { name: label })
 }
+
+/* ------------------------------------------------------------------ P1 辅助 */
+
+/**
+ * 通过 UI 创建招标（真实链路，非 inject），返回招标名称。
+ * P1 各域（评分卡/策略/方案）的新建表单均需先存在招标（tender 下拉）；
+ * 此处走 TenderCenter 真实 UI 建立前置依赖，不直接构造被测实体最终态。
+ */
+export async function createTenderViaUI(page: Page, title: string): Promise<void> {
+  await navItem(page, '招标作战中心').click()
+  await page.getByRole('button', { name: /新建招标/ }).click()
+  await expect(page.getByText('新建招标项目')).toBeVisible()
+  await page.getByPlaceholder('如：XX 信息化平台建设项目').fill(title)
+  await page.getByRole('button', { name: '创建招标' }).click()
+  await expect(page.getByText(title)).toBeVisible()
+}
+
+/** FormModal 字段定位：按 f-label 文本找所在 label.field，再取其中控件。 */
+export function formField(page: Page, label: string) {
+  return page.locator('label.field', { hasText: label })
+}
+
+/** 填 FormModal 文本/数字输入（label 包裹 input，无 htmlFor）。 */
+export async function fillFormInput(page: Page, label: string, value: string): Promise<void> {
+  await formField(page, label).locator('input, textarea').first().fill(value)
+}
+
+/** 选 FormModal 下拉（按 option 文本）。等待目标 option 真实渲染后再选（数据异步加载）。 */
+export async function selectFormOption(page: Page, label: string, option: string): Promise<void> {
+  const sel = formField(page, label).locator('select')
+  await sel.locator('option', { hasText: option }).first().waitFor({ state: 'attached' })
+  await sel.selectOption({ label: option })
+}

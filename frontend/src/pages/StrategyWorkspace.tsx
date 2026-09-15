@@ -17,9 +17,11 @@ type SwotKey = 'opportunities' | 'risks' | 'strengths' | 'weaknesses'
 
 interface TenderOption {
   id: number
-  name: string
+  name?: string
   title?: string
 }
+
+const tenderLabel = (t: TenderOption) => t.title ?? t.name ?? `招标#${t.id}`
 
 interface StrategyRow {
   id: number
@@ -146,7 +148,7 @@ export default function StrategyWorkspace() {
   if (!strategies) return <LoadingBlock />
 
   const createStrategy = async (form: UnknownRecord) => {
-    const tdr = tenders.find((t) => t.name === (form.tender as string))
+    const tdr = tenders.find((t) => tenderLabel(t) === (form.tender as string))
     await api.createStrategy(TENANT, { tender_id: tdr?.id, name: form.name, summary: form.summary, competitive_strategy: form.competitive_strategy, source_type: form.source_type, source_ref: form.source_ref })
     setShowAdd(false); notify('策略已创建'); reload()
   }
@@ -236,7 +238,7 @@ export default function StrategyWorkspace() {
               {strategies.map((s) => (
                 <tr key={s.id}>
                   <td className="swk-fw3">{s.name}</td>
-                  <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
+                  <td>{(() => { const t = tenders.find((x) => x.id === s.tender_id); return t ? tenderLabel(t) : s.tender_id })()}</td>
                   <td><Tag tone="blue">{CS_LABEL[s.competitive_strategy] || s.competitive_strategy}</Tag></td>
                   <td><Tag tone={STATUS_TONE[s.status || 'draft']}>{STATUS_LABEL[s.status || 'draft'] || s.status}</Tag></td>
                   <td className="swk-mw4">{s.summary || '—'}</td>
@@ -316,7 +318,7 @@ export default function StrategyWorkspace() {
         <FormModal title="新建投标策略" width={560}
           fields={[
             { key: 'name', label: '策略名称', required: true },
-            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map((t) => t.name) },
+            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map(tenderLabel) },
             { key: 'competitive_strategy', label: '竞争策略', type: 'select', options: Object.keys(CS_LABEL), default: 'balanced' },
             ...provenanceFields,
             { key: 'summary', label: '摘要', type: 'textarea', full: true },

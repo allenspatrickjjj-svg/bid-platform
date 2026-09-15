@@ -9,9 +9,11 @@ const TENANT = 1
 
 interface TenderOption {
   id: number
-  name: string
+  name?: string
   title?: string
 }
+
+const tenderLabel = (t: TenderOption) => t.title ?? t.name ?? `招标#${t.id}`
 
 interface ScoreCardRow {
   id: number
@@ -55,32 +57,37 @@ export default function ScoringWorkspace() {
       .catch((e) => { notify((e as Error).message, 'err'); setCards([]) })
   }, [reloadKey])
 
-  const loadCard = useCallback(async (cid: number) => {
-    if (cardId === cid) { setCardId(null); setItems([]); setWeighted(null); return }
-    setCardId(cid)
+  // 拉取并刷新指定卡的评分项与加权分（不做收起/展开 toggle）。
+  const refreshItems = useCallback(async (cid: number) => {
     const [its, w] = await Promise.all([api.listScoreItems(cid, TENANT), api.getWeighted(cid, TENANT)])
     setItems(its as unknown as ScoreItemRow[])
     setWeighted(w as unknown as WeightedData)
-  }, [cardId])
+  }, [])
+
+  const loadCard = useCallback(async (cid: number) => {
+    if (cardId === cid) { setCardId(null); setItems([]); setWeighted(null); return }
+    setCardId(cid)
+    await refreshItems(cid)
+  }, [cardId, refreshItems])
 
   if (!cards) return <LoadingBlock />
 
   const createCard = async (form: UnknownRecord) => {
-    const tdr = tenders.find((t) => t.name === (form.tender as string))
+    const tdr = tenders.find((t) => tenderLabel(t) === (form.tender as string))
     await api.createScoreCard(TENANT, { tender_id: tdr?.id, name: form.name, total_score: Number(form.total_score) || 100 })
     setShowAdd(false); notify('评分卡已创建'); reload()
   }
   const createItem = async (form: UnknownRecord) => {
     if (cardId == null) return
     await api.createScoreItem(cardId, { name: form.name, category: form.category, weight: Number(form.weight) || 0, max_score: Number(form.max_score) || 0 })
-    setItemForm(false); notify('评分项已新增'); loadCard(cardId)
+    setItemForm(false); notify('评分项已新增'); await refreshItems(cardId)
   }
   const setScore = async (item: ScoreItemRow) => {
     if (cardId == null) return
     const v = window.prompt(`设置「${item.name}」的 AI 推荐分（0-${item.max_score}）`, String(item.current_score ?? ''))
     if (v == null) return
     await api.updateScoreItem(item.id, { current_score: Number(v) })
-    notify('评分已更新'); loadCard(cardId)
+    notify('评分已更新'); await refreshItems(cardId)
   }
 
   return (
@@ -106,7 +113,7 @@ export default function ScoringWorkspace() {
               {cards.map((card) => (
                 <tr key={card.id}>
                   <td className="sw-strong">{card.name}</td>
-                  <td>{tenders.find((t) => t.id === card.tender_id)?.title || card.tender_id}</td>
+                  <td>{(() => { const t = tenders.find((x) => x.id === card.tender_id); return t ? tenderLabel(t) : card.tender_id })()}</td>
                   <td>{card.total_score}</td>
                   <td className="sw-muted-clip">{card.description || '—'}</td>
                   <td><button className="btn ghost sw-btn-sm"  onClick={() => loadCard(card.id)}>{cardId === card.id ? '收起' : '评分项'}</button></td>
@@ -146,7 +153,7 @@ export default function ScoringWorkspace() {
         <FormModal title="新建评分卡" width={560}
           fields={[
             { key: 'name', label: '评分卡名称', required: true },
-            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map((t) => t.name) },
+            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map(tenderLabel) },
             { key: 'total_score', label: '总分', type: 'number', default: 100 },
             { key: 'description', label: '说明', type: 'textarea', full: true },
           ]}

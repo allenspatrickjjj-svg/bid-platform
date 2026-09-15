@@ -79,30 +79,49 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     BID_AUTO_MIGRATE: '1', // 真实 Alembic 建表
   }
 
+  // 后端日志写入临时文件（而非 pipe）。pipe 有两个稳定性隐患：
+  //  ① backend 大量输出写满 OS pipe buffer，uvicorn block 在 write() 上无法响应 kill；
+  //  ② pipe listener 持有 Node 事件循环句柄，worker 进程 teardown 后无法退出
+  //     （Playwright 报 "worker process did not exit" 并强杀）。
+  const backendLogPath = path.join(tmpDir, 'backend.log')
+  const backendLogFd = fs.openSync(backendLogPath, 'w')
   const proc = spawn(py, ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', String(port)], {
     cwd: BACKEND_DIR,
     env,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', backendLogFd, backendLogFd],
   })
+  // 不因子进程句柄阻止 Node 退出（子进程仍由 teardown 显式 kill）
+  proc.unref()
 
-  let backendLog = ''
-  proc.stdout?.on('data', (d) => { backendLog += d.toString() })
-  proc.stderr?.on('data', (d) => { backendLog += d.toString() })
+  const readBackendLog = (): string => {
+    try { return fs.readFileSync(backendLogPath, 'utf8') } catch { return '' }
+  }
 
   // 供测试断言 baseURL
   process.env.E2E_BASE_URL = `http://127.0.0.1:${port}`
 
   await waitForHealth(port, proc).catch((err) => {
     try { proc.kill('SIGTERM') } catch { /* ignore */ }
-    throw new Error(`${err.message}\n--- backend log ---\n${backendLog.slice(-3000)}`)
+    throw new Error(`${err.message}\n--- backend log ---\n${readBackendLog().slice(-3000)}`)
   })
 
-  // teardown：杀后端子进程并清理临时目录
+  // teardown：kill 后端子进程，清理临时目录。
   return async () => {
-    try { proc.kill('SIGTERM') } catch { /* ignore */ }
-    // Windows 下 SIGTERM 不一定生效，等待后强杀
+    // Windows：proc.kill 只终止父 python 句柄，uvicorn（含 fork/reload 子进程）常不响应
+    // SIGTERM；且 proc.unref() 后 exit 事件不可靠，等 exitCode 会挂住 worker。
+    // 用 taskkill /T /F 杀整棵进程树，不依赖 exit 事件；非 Windows 走 SIGTERM→SIGKILL。
+    if (process.platform === 'win32' && proc.pid != null) {
+      try {
+        const { execSync } = await import('node:child_process')
+        execSync(`taskkill /PID ${proc.pid} /T /F`, { stdio: 'ignore' })
+      } catch { /* 进程可能已退出 */ }
+    } else {
+      try { proc.kill('SIGTERM') } catch { /* ignore */ }
+      try { proc.kill('SIGKILL') } catch { /* ignore */ }
+    }
+    // 给 OS 一点时间回收进程，再关日志 fd 与临时目录（不等 exitCode，避免挂住）。
     await new Promise((r) => setTimeout(r, 500))
-    try { if (proc.exitCode === null) proc.kill('SIGKILL') } catch { /* ignore */ }
+    try { fs.closeSync(backendLogFd) } catch { /* ignore */ }
     try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* ignore */ }
   }
 }

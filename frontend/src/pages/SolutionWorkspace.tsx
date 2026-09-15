@@ -10,9 +10,11 @@ const SEV_TONE: Record<string, string> = { critical: 'red', high: 'red', medium:
 
 interface TenderOption {
   id: number
-  name: string
+  name?: string
   title?: string
 }
+
+const tenderLabel = (t: TenderOption) => t.title ?? t.name ?? `招标#${t.id}`
 
 interface StrategyOption {
   id: number
@@ -121,7 +123,7 @@ export default function SolutionWorkspace() {
   if (!solutions) return <LoadingBlock />
 
   const createSolution = async (form: UnknownRecord) => {
-    const tdr = tenders.find((t) => t.name === (form.tender as string))
+    const tdr = tenders.find((t) => tenderLabel(t) === (form.tender as string))
     const selName = form.strategy as string
     const strat = selName ? strategies.find((s) => s.name === selName) : undefined
     await api.createSolution(TENANT, {
@@ -184,7 +186,7 @@ export default function SolutionWorkspace() {
               {solutions.map((s) => (
                 <tr key={s.id}>
                   <td className="sl-strong">{s.name}</td>
-                  <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
+                  <td>{(() => { const t = tenders.find((x) => x.id === s.tender_id); return t ? tenderLabel(t) : s.tender_id })()}</td>
                   <td>{strategies.find((x) => x.id === s.strategy_id)?.name || '—'}</td>
                   <td>v{s.current_version || 0}</td>
                   <td className="sl-muted-clip">{s.description || '—'}</td>
@@ -275,7 +277,7 @@ export default function SolutionWorkspace() {
         <FormModal title="新建投标方案" width={560}
           fields={[
             { key: 'name', label: '方案名称', required: true },
-            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map((t) => t.name) },
+            { key: 'tender', label: '所属招标', type: 'select', options: tenders.map(tenderLabel) },
             { key: 'strategy', label: '关联策略（仅已批准）', type: 'select', default: '（不关联）',
               options: ['（不关联）', ...strategies.map((s) => s.name || `策略#${s.id}`)],
               hint: '只能关联已人工批准的投标策略；未批准策略不可关联' },
