@@ -56,5 +56,6 @@ vite.config.js.timestamp-*
 
 # Playwright E2E artifacts (Phase 14.2)
 frontend/test-results/
+frontend/test-results-*/
 frontend/playwright-report/
 frontend/blob-report/
