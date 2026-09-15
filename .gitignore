@@ -53,3 +53,8 @@ vite.config.js.timestamp-*
 
 # Local single-writer lock (dual-agent protocol; must never be committed)
 .agent/ACTIVE_WRITER
+
+# Playwright E2E artifacts (Phase 14.2)
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/

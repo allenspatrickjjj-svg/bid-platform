@@ -105,5 +105,61 @@ jobs:
         working-directory: frontend
         run: npm test
 
+  # Phase 14.2 — Browser E2E（真实浏览器，Playwright + Chromium）。
+  # 第一阶段 non-blocking observation（continue-on-error），不影响现有四道门禁；
+  # 稳定后再评估是否转为阻塞 gate。失败保留 trace/screenshot/video 证据。
+  # 后端由 globalSetup 以真实 uvicorn 启动（临时 SQLite + BID_SKIP_DEMO=1，
+  # 真实 Alembic 建表 + admin/manager/member 种子，AI 走 simulated 降级，不绕过安全机制）。
+  browser-e2e:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend (dist)
+        working-directory: frontend
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser E2E
+        working-directory: frontend
+        env:
+          E2E_PYTHON: python3
+        run: npm run test:e2e
+
+      - name: Upload E2E evidence (trace / screenshot / video / report)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-e2e-evidence
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          retention-days: 14
+          if-no-files-found: ignore
+
   # 镜像构建 + 容器启动冒烟（/api/health=200）已拆到独立 workflow：
   # .github/workflows/docker-build.yml（单一入口，避免重复触发）。
