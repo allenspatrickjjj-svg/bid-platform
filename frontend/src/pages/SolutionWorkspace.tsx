@@ -176,19 +176,19 @@ export default function SolutionWorkspace() {
       />
 
       <Panel title="投标方案列表">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="sl-scroll">
           <table>
             <thead><tr><th>方案名称</th><th>招标</th><th>关联策略</th><th>当前版本</th><th>说明</th><th>操作</th></tr></thead>
             <tbody>
-              {solutions.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无方案</td></tr>}
+              {solutions.length === 0 && <tr><td colSpan={6} className="sl-empty">暂无方案</td></tr>}
               {solutions.map((s) => (
                 <tr key={s.id}>
-                  <td style={{ fontWeight: 600 }}>{s.name}</td>
+                  <td className="sl-strong">{s.name}</td>
                   <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
                   <td>{strategies.find((x) => x.id === s.strategy_id)?.name || '—'}</td>
                   <td>v{s.current_version || 0}</td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 260 }}>{s.description || '—'}</td>
-                  <td><button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => openSolution(s)}>{sol?.id === s.id ? '收起' : '进入'}</button></td>
+                  <td className="sl-muted-clip">{s.description || '—'}</td>
+                  <td><button className="btn ghost sl-btn-sm"  onClick={() => openSolution(s)}>{sol?.id === s.id ? '收起' : '进入'}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -201,15 +201,15 @@ export default function SolutionWorkspace() {
           <Panel title={`章节结构（${chapters.length}）`} extra={<AddButton onClick={() => setChForm(true)}>＋ 章节</AddButton>}>
             {chapters.length === 0 && <EmptyBlock>暂无章节，请先新增</EmptyBlock>}
             {chapters.map((ch) => (
-              <div key={ch.id} style={{ marginBottom: 8 }}>
-                <div style={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}>
+              <div key={ch.id} className="sl-mb8">
+                <div className="sl-head-between">
                   <span>📄 {ch.order_index ? `${ch.order_index}. ` : ''}{ch.title}</span>
                   <AddButton onClick={() => setSecForm(ch.id)}>＋ 小节</AddButton>
                 </div>
                 {(ch.sections || []).map((sec) => (
-                  <div key={sec.id} style={{ marginLeft: 18, padding: '4px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ color: 'var(--text-2)' }}>· {sec.title}</span>
-                    <button className="btn ghost" style={{ padding: '2px 10px' }} onClick={() => setWriteForm(sec)}>写内容</button>
+                  <div key={sec.id} className="sl-sub-row">
+                    <span className="sl-muted">· {sec.title}</span>
+                    <button className="btn ghost sl-btn-xs"  onClick={() => setWriteForm(sec)}>写内容</button>
                   </div>
                 ))}
               </div>
@@ -223,17 +223,17 @@ export default function SolutionWorkspace() {
             {reviews.length === 0 && !reviewDetail && <EmptyBlock>尚未评审，点击「运行评审」</EmptyBlock>}
             {reviewDetail && (
               <div>
-                <div style={{ marginBottom: 8 }}><Tag tone="blue">v{reviewDetail.solution_version}</Tag> <span style={{ color: 'var(--text-2)' }}>{reviewDetail.summary}</span> <Tag tone="gray">mode:{reviewDetail.execution_mode}</Tag></div>
+                <div className="sl-mb8"><Tag tone="blue">v{reviewDetail.solution_version}</Tag> <span className="sl-muted">{reviewDetail.summary}</span> <Tag tone="gray">mode:{reviewDetail.execution_mode}</Tag></div>
                 {reviewDetail.issues?.length === 0 && <EmptyBlock>无问题</EmptyBlock>}
                 {reviewDetail.issues?.map((iss) => (
-                  <div key={iss.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+                  <div key={iss.id} className="sl-row-sep">
                     <Tag tone={SEV_TONE[iss.severity] || 'gray'}>{iss.severity}</Tag>{' '}
                     <Tag tone="blue">{iss.category}</Tag>{' '}
                     <strong>{iss.location || '—'}</strong>
-                    {iss.suggestion && <div style={{ color: 'var(--text-2)', fontSize: 12.5, marginTop: 2 }}>建议：{iss.suggestion}</div>}
+                    {iss.suggestion && <div className="sl-sub">建议：{iss.suggestion}</div>}
                   </div>
                 ))}
-                <div style={{ marginTop: 8 }}><button className="btn ghost" onClick={() => { setReviewDetail(null) }}>关闭详情</button></div>
+                <div className="sl-mt8"><button className="btn ghost" onClick={() => { setReviewDetail(null) }}>关闭详情</button></div>
               </div>
             )}
           </Panel>
@@ -250,21 +250,21 @@ export default function SolutionWorkspace() {
                   <StatCard label="得分区间" value={`${simDetail.score_range_min} ~ ${simDetail.score_range_max}`} bg="var(--ic-blue)" tone="primary" />
                   <StatCard label="失分项" value={(simDetail.loss_items || []).length} bg="var(--ic-red)" tone="up" />
                 </StatGrid>
-                {(simDetail.risk_items || []).length > 0 && <div style={{ marginTop: 8 }}><strong>风险项：</strong>{(simDetail.risk_items || []).map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
+                {(simDetail.risk_items || []).length > 0 && <div className="sl-mt8"><strong>风险项：</strong>{(simDetail.risk_items || []).map((r) => r.severity ? `[${r.severity}] ` : '').join('')}</div>}
                 {simDetail.strategy_impact && (
-                  <div style={{ marginTop: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+                  <div className="sl-box">
                     <strong>已批准策略执行预估</strong>{' '}
                     <Tag tone="purple">v{simDetail.strategy_impact.approved_version_no}</Tag>
-                    <div style={{ marginTop: 5 }}>
+                    <div className="sl-mt5">
                       执行前 {simDetail.strategy_impact.before_score} → 执行后 {simDetail.strategy_impact.after_score}
                       {' '}（预估提升 {simDetail.strategy_impact.estimated_delta}）
                     </div>
-                    <div style={{ color: 'var(--text-2)', fontSize: 12.5, marginTop: 3 }}>
+                    <div className="sl-sub2">
                       仅供决策参考，不是最终评分；最终结果仍需人工确认。
                     </div>
                   </div>
                 )}
-                <div style={{ marginTop: 8 }}><button className="btn ghost" onClick={() => setSimDetail(null)}>关闭详情</button></div>
+                <div className="sl-mt8"><button className="btn ghost" onClick={() => setSimDetail(null)}>关闭详情</button></div>
               </div>
             )}
           </Panel>

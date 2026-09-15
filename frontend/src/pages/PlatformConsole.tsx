@@ -221,7 +221,7 @@ export default function PlatformConsole() {
         <PageTitle title="🧠 AI 平台配置台" sub="只读展示 AI 分层装配现状（Provider / Model / Routing）" />
         <Panel title="装配失败">
           <EmptyBlock compact>⚠️ {error}</EmptyBlock>
-          <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setReload((k) => k + 1)}>重试</button>
+          <button className="btn ghost pc-mt8"  onClick={() => setReload((k) => k + 1)}>重试</button>
         </Panel>
       </>
     )
@@ -254,7 +254,7 @@ export default function PlatformConsole() {
 
       {summary.unresolved_secret_providers.length > 0 && (
         <Panel title="⚠️ 已启用但密钥未就绪">
-          <div style={{ fontSize: 12.5 }}>
+          <div className="pc-sm">
             以下 Provider 已启用，但其 <code>api_key_ref</code> 指向的环境变量当前为空：
             {' '}{summary.unresolved_secret_providers.join('、')} —— 调用会失败或降级为模拟。
           </div>
@@ -263,7 +263,7 @@ export default function PlatformConsole() {
 
       <Panel title="AI 网关拓扑（Gateway Topology）">
         <GatewayTopology />
-        <div style={{ fontSize: 11.5, color: 'var(--text-3)', marginTop: 4 }}>
+        <div className="pc-meta">
           请求流：业务 → 智能体 → AI 网关 → 模型路由 → Provider/Model 注册表 → 模型 + 适配器运行时；
           配置加载器装配注册表，密钥解析器只从环境变量读取引用，明文密钥永不入库。
         </div>
@@ -285,7 +285,7 @@ export default function PlatformConsole() {
       )}
 
       <Panel title={`Provider 配置写入（${providers.length}）`}>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="pc-scroll">
           <table>
             <thead>
               <tr><th>ID</th><th>名称</th><th>Base URL</th><th>密钥引用 (env:/vault:/file:)</th><th>启用</th></tr>
@@ -298,14 +298,14 @@ export default function PlatformConsole() {
                     <td><code>{p.provider_id}</code></td>
                     <td>{p.display_name}</td>
                     <td>
-                      <input className="inp" style={{ width: 240 }}
+                      <input className="inp pc-w240"
                         value={e.base_url || ''}
                         placeholder="https://..."
                         disabled={saving === 'providers'}
                         onChange={(ev) => setProvider(p.provider_id, { base_url: ev.target.value })} />
                     </td>
                     <td>
-                      <input className="inp" style={{ width: 220 }}
+                      <input className="inp pc-w220"
                         value={e.api_key_ref || ''}
                         placeholder="env:VAR_NAME"
                         disabled={saving === 'providers'}
@@ -322,7 +322,7 @@ export default function PlatformConsole() {
             </tbody>
           </table>
         </div>
-        <button className="btn primary" style={{ marginTop: 8 }}
+        <button className="btn primary pc-mt8"
           disabled={saving === 'providers'}
           onClick={saveProviders}>
           {saving === 'providers' ? '保存中…' : '保存 Provider 配置'}
@@ -330,7 +330,7 @@ export default function PlatformConsole() {
       </Panel>
 
       <Panel title={`Model 配置写入（${models.length}）`}>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="pc-scroll">
           <table>
             <thead><tr><th>model_id</th><th>Provider</th><th>名称</th><th>启用</th></tr></thead>
             <tbody>
@@ -352,7 +352,7 @@ export default function PlatformConsole() {
             </tbody>
           </table>
         </div>
-        <button className="btn primary" style={{ marginTop: 8 }}
+        <button className="btn primary pc-mt8"
           disabled={saving === 'models'}
           onClick={saveModels}>
           {saving === 'models' ? '保存中…' : '保存 Model 配置'}
@@ -360,9 +360,9 @@ export default function PlatformConsole() {
       </Panel>
 
       <Panel title="Routing 配置写入">
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-          <label style={{ fontSize: 12.5 }}>默认策略
-            <select className="inp" style={{ marginLeft: 6 }}
+        <div className="pc-row">
+          <label className="pc-sm2">默认策略
+            <select className="inp pc-ml6"
               value={routingDraft.default_strategy}
               disabled={saving === 'routing'}
               onChange={(ev) => setRoutingDraft((s) => ({ ...s, default_strategy: ev.target.value }))}>
@@ -373,8 +373,8 @@ export default function PlatformConsole() {
               <option value="balanced">balanced</option>
             </select>
           </label>
-          <label style={{ fontSize: 12.5 }}>默认执行模式
-            <select className="inp" style={{ marginLeft: 6 }}
+          <label className="pc-sm3">默认执行模式
+            <select className="inp pc-ml6"
               value={routingDraft.default_execution_mode}
               disabled={saving === 'routing'}
               onChange={(ev) => setRoutingDraft((s) => ({ ...s, default_execution_mode: ev.target.value }))}>
@@ -405,12 +405,12 @@ export default function PlatformConsole() {
                   <td><code>{p.provider_id}</code></td>
                   <td>{p.display_name}</td>
                   <td><Tag tone={ADAPTER_TONE[p.adapter || ''] || 'gray'}>{p.adapter}</Tag></td>
-                  <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <td className="pc-clip">
                     {p.base_url || '—'}
                   </td>
-                  <td style={{ maxWidth: 200, fontSize: 12 }}>{(p.capabilities || []).join(', ') || '—'}</td>
+                  <td className="pc-clip-sm">{(p.capabilities || []).join(', ') || '—'}</td>
                   <td>{p.model_count}</td>
-                  <td><code style={{ fontSize: 11.5 }}>{p.secret_ref || '—'}</code></td>
+                  <td><code className="pc-sm4">{p.secret_ref || '—'}</code></td>
                   <td>
                     {p.enabled ? <Tag tone="green">已启用</Tag> : <Tag tone="gray">停用</Tag>}
                     {' '}
@@ -439,9 +439,9 @@ export default function PlatformConsole() {
                   <td>{m.provider_id}</td>
                   <td>{m.display_name}</td>
                   <td>{m.context_window ?? '—'}</td>
-                  <td style={{ maxWidth: 200, fontSize: 12 }}>{(m.capabilities || []).join(', ') || '—'}</td>
+                  <td className="pc-clip-sm">{(m.capabilities || []).join(', ') || '—'}</td>
                   <td>{m.input_cost ?? '—'} / {m.output_cost ?? '—'}</td>
-                  <td style={{ fontSize: 12 }}>{(m.tags || []).join(', ') || '—'}</td>
+                  <td className="pc-sm5">{(m.tags || []).join(', ') || '—'}</td>
                   <td>{m.enabled ? <Tag tone="green">启用</Tag> : <Tag tone="gray">停用</Tag>}</td>
                 </tr>
               ))}
@@ -453,14 +453,14 @@ export default function PlatformConsole() {
         <div className="mini-stat"><span>默认策略</span><span className="ms-v">{routing.default_strategy || '—'}</span></div>
         <div className="mini-stat"><span>默认执行模式</span><span className="ms-v">{routing.default_execution_mode || '—'}</span></div>
         {Object.entries(routing.capabilities || {}).map(([cap, cfg]) => (
-          <div key={cap} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <strong style={{ fontSize: 12.5 }}>{cap}</strong>
-              <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
+          <div key={cap} className="pc-row-sep">
+            <div className="pc-row-between">
+              <strong className="pc-sm6">{cap}</strong>
+              <span className="pc-sub">
                 主 {cfg.primary || '—'} · 降级 {cfg.degraded || '—'}
               </span>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 2 }}>
+            <div className="pc-sub2">
               备选：{(cfg.fallback || []).join(' → ') || '—'}
               {cfg.execution_mode ? ` · 模式 ${cfg.execution_mode}` : ''}
             </div>
@@ -474,7 +474,7 @@ export default function PlatformConsole() {
       {notes.length > 0 && (
         <Panel title="说明">
           {notes.map((n) => (
-            <div key={n} style={{ fontSize: 12, color: 'var(--text-2)', padding: '3px 0' }}>· {n}</div>
+            <div key={n} className="pc-row-pad">· {n}</div>
           ))}
         </Panel>
       )}

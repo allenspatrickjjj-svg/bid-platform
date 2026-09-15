@@ -112,12 +112,12 @@ export default function SchemeCenter() {
   return (
     <>
       <PageTitle title="📝 模块化方案编制中心" sub="按评审标准拆分为独立模块，支持套用历史模板针对当前项目重写" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel sch-mb" >
+        <div className="panel-b sch-toolbar" >
+          <span className="sch-label">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
-          <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-2)' }}>
-            {d.schemes.length} 个模块 · 平均进度 <b style={{ color: 'var(--primary)' }}>{avg}%</b>
+          <span className="sch-meta-right">
+            {d.schemes.length} 个模块 · 平均进度 <b className="sch-link">{avg}%</b>
           </span>
           <button className="btn ghost" disabled={batchBusy || !d.schemes.length} onClick={() => void rewriteAll()}>
             {batchBusy && <span className="spin" />}{batchBusy ? '批量重写中…' : '✦ 套用模板批量重写'}
@@ -132,15 +132,15 @@ export default function SchemeCenter() {
       <div className="grid-3">
         {d.schemes.map((s) => (
           <Panel key={s.id} title={s.name} extra={<Tag tone={s.category === '技术' ? 'blue' : 'purple'}>{s.category}</Tag>}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-              <Bar value={s.progress} tone={s.progress === 100 ? 'green' : s.progress < 50 ? 'red' : ''} style={{ flex: 1 }} />
+            <div className="sch-row">
+              <div className="sch-flex1"><Bar value={s.progress} tone={s.progress === 100 ? 'green' : s.progress < 50 ? 'red' : ''} /></div>
               <span className="pct">{s.progress}%</span>
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+            <div className="sch-hint">
               {s.progress === 100 ? '已完成' : s.progress > 0 ? '编制中' : '未开始'}
             </div>
-            <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
-              <button className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }} disabled={busy === s.id} onClick={() => void rewrite(s)}>
+            <div className="sch-chip-row">
+              <button className="btn ghost sch-btn-sm"  disabled={busy === s.id} onClick={() => void rewrite(s)}>
                 {busy === s.id && <span className="spin" />}{busy === s.id ? '生成中…' : '✦ 套用模板重写'}
               </button>
               <button className="op" onClick={() => void setProgress(s, Math.min(100, s.progress + 25))}>+25%</button>
@@ -159,7 +159,7 @@ export default function SchemeCenter() {
           width={760}
           footer={
             <>
-              <span style={{ marginRight: 'auto', fontSize: 12, color: 'var(--text-3)' }}>
+              <span className="sch-note-right">
                 引擎：{rw.data.engine === 'llm' ? '真实大模型' : '规则化示例'} · {rw.data.note} · {rw.data.generated_at}
               </span>
               <button className="btn ghost" onClick={() => setRw(null)}>关闭</button>
@@ -173,28 +173,28 @@ export default function SchemeCenter() {
         >
           {rw.data.outline && rw.data.outline.length > 0 && (
             <>
-              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>内容大纲</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+              <div className="sch-head">内容大纲</div>
+              <div className="sch-tag-row">
                 {rw.data.outline.map((o, i) => <Tag key={i} tone="blue"><CitationText text={o} citations={rw.data.citations} fieldPath={`$.outline[${i}]`} /></Tag>)}
               </div>
             </>
           )}
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>方案内容</div>
-          <div style={{ fontSize: 13, lineHeight: 1.85, whiteSpace: 'pre-wrap', color: 'var(--text-2)' }}>
+          <div className="sch-head2">方案内容</div>
+          <div className="sch-pre">
             <CitationText text={rw.data.content} citations={rw.data.citations} fieldPath="$.content" />
           </div>
           {rw.data.key_points && rw.data.key_points.length > 0 && (
             <>
-              <div style={{ fontWeight: 600, fontSize: 13, margin: '14px 0 6px' }}>关键量化承诺</div>
-              <ul style={{ paddingLeft: 18, fontSize: 13, color: 'var(--text-2)', lineHeight: 1.8 }}>
+              <div className="sch-head3">关键量化承诺</div>
+              <ul className="sch-list">
                 {rw.data.key_points.map((k, i) => <li key={i}><CitationText text={k} citations={rw.data.citations} fieldPath={`$.key_points[${i}]`} /></li>)}
               </ul>
             </>
           )}
           {rw.data.materials_needed && rw.data.materials_needed.length > 0 && (
             <>
-              <div style={{ fontWeight: 600, fontSize: 13, margin: '14px 0 6px' }}>需补充材料</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <div className="sch-head3">需补充材料</div>
+              <div className="sch-chip-row2">
                 {rw.data.materials_needed.map((m, i) => <Tag key={i} tone="amber"><CitationText text={m} citations={rw.data.citations} fieldPath={`$.materials_needed[${i}]`} /></Tag>)}
               </div>
             </>
