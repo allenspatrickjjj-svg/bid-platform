@@ -159,28 +159,28 @@ export default function TenderCenter() {
       </StatGrid>
 
       <Panel title="招标项目列表">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="tc-scroll">
           <table>
             <thead>
               <tr><th>招标名称</th><th>编号</th><th>招标人</th><th>代理机构</th><th>预算(万)</th><th>截止时间</th><th>状态</th><th>详情</th></tr>
             </thead>
             <tbody>
               {tenders.length === 0 && (
-                <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>
+                <tr><td colSpan={8} className="tc-empty">
                   暂无招标项目，点击右上角「新建招标」开始
                 </td></tr>
               )}
               {tenders.map((t) => (
                 <tr key={t.id}>
-                  <td style={{ fontWeight: 600 }}>{t.title}</td>
+                  <td className="tc-strong">{t.title}</td>
                   <td>{t.code || '—'}</td>
                   <td>{t.tenderer || '—'}</td>
                   <td>{t.agency || '—'}</td>
                   <td>{t.budget ?? '—'}</td>
-                  <td style={{ color: 'var(--text-2)' }}>{t.bid_deadline || '—'}</td>
+                  <td className="tc-muted">{t.bid_deadline || '—'}</td>
                   <td><Tag tone={STATUS_TONE[t.status] || 'gray'}>{STATUS_LABEL[t.status] || t.status}</Tag></td>
                   <td>
-                    <button className="btn ghost" style={{ padding: '3px 12px' }}
+                    <button className="btn ghost tc-btn-sm"
                       onClick={() => loadDetail(t)}>
                       {detailId === t.id ? '收起' : '查看'}
                     </button>
@@ -200,9 +200,9 @@ export default function TenderCenter() {
           >
             {detail.sections.length === 0 && <EmptyBlock>暂无章节</EmptyBlock>}
             {detail.sections.map((s) => (
-              <div key={s.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+              <div key={s.id} className="tc-row-sep">
                 <strong>{s.order_index ? `${s.order_index}. ` : ''}{s.title}</strong>
-                {s.content && <div style={{ color: 'var(--text-2)', fontSize: 13, marginTop: 4 }}>{s.content}</div>}
+                {s.content && <div className="tc-sub">{s.content}</div>}
               </div>
             ))}
             {sectionForm && (
@@ -221,16 +221,16 @@ export default function TenderCenter() {
             extra={<AddButton onClick={() => setReqForm(true)}>＋ 要求</AddButton>}
           >
             {detail.requirements.length === 0 && <EmptyBlock>暂无要求</EmptyBlock>}
-            <div style={{ overflowX: 'auto' }}>
+            <div className="tc-scroll">
               <table>
                 <thead><tr><th>要求名称</th><th>类别</th><th>类型</th><th>内容</th></tr></thead>
                 <tbody>
                   {detail.requirements.map((r) => (
                     <tr key={r.id}>
-                      <td style={{ fontWeight: 600 }}>{r.name}</td>
+                      <td className="tc-strong">{r.name}</td>
                       <td><Tag tone="blue">{r.category}</Tag></td>
                       <td><Tag tone={r.requirement_type === 'must' ? 'red' : 'amber'}>{r.requirement_type === 'must' ? '强制' : '加分'}</Tag></td>
-                      <td style={{ color: 'var(--text-2)', maxWidth: 360 }}>{r.content || '—'}</td>
+                      <td className="tc-muted-clip">{r.content || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -254,7 +254,7 @@ export default function TenderCenter() {
           >
             {detail.documents.length === 0 && <EmptyBlock>暂无文档</EmptyBlock>}
             {detail.documents.map((d) => (
-              <div key={d.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+              <div key={d.id} className="tc-row-sep-sm">
                 <strong>📎 {d.title}</strong> <Tag tone="gray">{d.file_type}</Tag>
               </div>
             ))}

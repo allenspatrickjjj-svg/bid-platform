@@ -101,19 +101,19 @@ export default function ProjectCenter() {
 
       <div className="panel">
         <div className="panel-h">
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="pj-row-gap8">
             {['全部', '进行中', '中标', '未中标'].map((s) => (
-              <button key={s} className={`nav-item ${status === s ? 'active' : ''}`} style={{ padding: '4px 12px', width: 'auto' }} onClick={() => setStatus(s)}>{s} ({counts[s]})</button>
+              <button key={s} className={`nav-item ${status === s ? 'active' : ''} pj-tab`}  onClick={() => setStatus(s)}>{s} ({counts[s]})</button>
             ))}
           </div>
-          <div className="more" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <div className="more pj-more-row" >
             <input placeholder="搜索项目 / 招标单位 / 负责人" value={q} onChange={(e) => setQ(e.target.value)}
-              style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 8, width: 220, fontSize: 13 }} />
+              className="pj-search-input" />
           </div>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="pj-scroll">
           <table>
-            <thead><tr><th>项目名称</th><th>招标单位</th><th>代理机构</th><th>截止</th><th>阶段</th><th>完成度</th><th>风险</th><th>状态</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
+            <thead><tr><th>项目名称</th><th>招标单位</th><th>代理机构</th><th>截止</th><th>阶段</th><th>完成度</th><th>风险</th><th>状态</th><th className="pj-right">操作</th></tr></thead>
             <tbody>
               {filtered.map((p) => (
                 <tr className="hover-row" key={p.id}>
@@ -122,7 +122,7 @@ export default function ProjectCenter() {
                   <td>{p.agency}</td>
                   <td>{(p.deadline || '').slice(0, 10)}</td>
                   <td><Tag tone={stageTag[p.stage] || 'gray'}>{p.stage}</Tag></td>
-                  <td style={{ minWidth: 100 }}><div className="progress-line"><Bar value={p.completion} /><span className="pct">{p.completion}%</span></div></td>
+                  <td className="pj-minw-100"><div className="progress-line"><Bar value={p.completion} /><span className="pct">{p.completion}%</span></div></td>
                   <td><Tag tone={riskTag[p.risk_level] || 'gray'}>{p.risk_level}</Tag></td>
                   <td><Tag tone={statusTag[p.status] || 'gray'}>{p.status}</Tag></td>
                   <td>

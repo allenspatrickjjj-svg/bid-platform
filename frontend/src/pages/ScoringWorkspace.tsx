@@ -98,18 +98,18 @@ export default function ScoringWorkspace() {
       </StatGrid>
 
       <Panel title="评分卡列表">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="sw-scroll">
           <table>
             <thead><tr><th>评分卡名称</th><th>招标</th><th>总分</th><th>说明</th><th>操作</th></tr></thead>
             <tbody>
-              {cards.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无评分卡</td></tr>}
+              {cards.length === 0 && <tr><td colSpan={5} className="sw-empty">暂无评分卡</td></tr>}
               {cards.map((card) => (
                 <tr key={card.id}>
-                  <td style={{ fontWeight: 600 }}>{card.name}</td>
+                  <td className="sw-strong">{card.name}</td>
                   <td>{tenders.find((t) => t.id === card.tender_id)?.title || card.tender_id}</td>
                   <td>{card.total_score}</td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 260 }}>{card.description || '—'}</td>
-                  <td><button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => loadCard(card.id)}>{cardId === card.id ? '收起' : '评分项'}</button></td>
+                  <td className="sw-muted-clip">{card.description || '—'}</td>
+                  <td><button className="btn ghost sw-btn-sm"  onClick={() => loadCard(card.id)}>{cardId === card.id ? '收起' : '评分项'}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -120,25 +120,25 @@ export default function ScoringWorkspace() {
       {cardId && (
         <Panel title={`评分项（${items.length}）`} extra={<AddButton onClick={() => setItemForm(true)}>＋ 评分项</AddButton>}>
           {items.length === 0 && <EmptyBlock>暂无评分项</EmptyBlock>}
-          <div style={{ overflowX: 'auto' }}>
+          <div className="sw-scroll">
             <table>
               <thead><tr><th>评分项</th><th>类别</th><th>权重</th><th>满分</th><th>AI推荐分</th><th>加权</th><th>操作</th></tr></thead>
               <tbody>
                 {items.map((it) => (
                   <tr key={it.id}>
-                    <td style={{ fontWeight: 600 }}>{it.name}</td>
+                    <td className="sw-strong">{it.name}</td>
                     <td><Tag tone="blue">{it.category}</Tag></td>
                     <td>{it.weight}</td>
                     <td>{it.max_score}</td>
                     <td>{it.current_score ?? '—'}</td>
                     <td>{it.current_score != null ? (it.current_score * it.weight).toFixed(2) : '—'}</td>
-                    <td><button className="btn ghost" style={{ padding: '3px 10px' }} onClick={() => setScore(it)}>评分</button></td>
+                    <td><button className="btn ghost sw-btn-xs"  onClick={() => setScore(it)}>评分</button></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {weighted && <div style={{ marginTop: 12, color: 'var(--text-2)' }}>加权总分：<strong style={{ color: 'var(--primary)' }}>{weighted.weighted_total}</strong></div>}
+          {weighted && <div className="sw-note">加权总分：<strong className="sw-link">{weighted.weighted_total}</strong></div>}
         </Panel>
       )}
 
