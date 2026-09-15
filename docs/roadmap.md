@@ -292,4 +292,4 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 | TD-10 | 无结构化日志与监控 | Phase 11 | ◑ 部分（Observability trace/audit + /api/ops 已建） |
 | TD-11 | 相对 `base: './'` 致子路径白屏（深链接 / 子路径刷新 / 过期回登录） | Phase 13 | ✅ V1.0-36 已清（vite `base: '/'` + `gotoLogin` 回根路径；CDP 实测 `/project/1` 正常渲染） |
 | TD-12 | 会话 token 永久有效，无过期与续期 | Phase 4 | ✅ V1.0-36 已清（见 4.5） |
-| TD-13 | 前端内联 style 约 410 处（V1.0-86 已确立收敛范式：页面语义类前缀 + design-system 守卫两件套） | Phase 13 | ◑ 独立技术债，按页小批专项推进，**不占用 Phase 12 主线**（用户裁决 2026-09-13）。**进度：Assistant 31→0（V1.0-86）→ RetrospectiveCenter 10→0 + EnterpriseCenter 9→0（`b43c6de`）**；守卫已参数化为 `CONVERGED` 页面清单，后续每收敛一页只需加一行。余 29 页 / 391 处按同范式推进 |
+| TD-13 | 前端内联 style 约 410 处（V1.0-86 已确立收敛范式：页面语义类前缀 + design-system 守卫两件套） | Phase 13 | ◑ 独立技术债，按页小批专项推进，**不占用 Phase 12 主线**（用户裁决 2026-09-13）。**进度：Assistant 31→0（V1.0-86）→ 首批 RetrospectiveCenter 10→0 + EnterpriseCenter 9→0（`b43c6de`）→ 第二批 8 页 34 处（`538fd98`：LoginPage/ForceChangePassword/AnalyticsCenter/DocumentsCenter/ResultsCenter/TemplatesCenter/AnalysisCenter/BidProjectCenter 全清零）**；守卫参数化为 `CONVERGED` 页面清单（已 11 页），后续每收敛一页只需加一行 + 追加语义类到 styles.css。余 21 页 / 357 处按同范式推进 |
