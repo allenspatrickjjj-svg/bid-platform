@@ -667,6 +667,17 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
 
 ## Handoff Timestamp
 
+2026-09-15 +08:00 — **TD-13 内联样式收敛第四批（5 页 70 处清零，`d3f36a3`）**。
+Users/SourcingCenter/AITaskCenter/StrategyCenter/CostCenter 内联 style 全部清零；
+语义类前缀 `us-`/`so-`/`ait-`/`sg-`/`co-`（69 条）入 styles.css；守卫 `CONVERGED` 增至 21 页。
+**本地三门禁全绿**：`tsc --noEmit` exit 0、`vitest` 118 passed（design-system 56）、`vite build` 成功。
+**修复（tsc TS2322）**：批量脚本把语义类错放到 `Panel`/`EmptyBlock` 组件上（二者 props 只接受
+`style` 不接受 `className`），改包原生 div 承载（StrategyCenter 包 `sg-mt14`、Users 包 `us-red`）。
+**纠正先前误记**：`vitest` 本地可直接 `node node_modules/vitest/vitest.mjs run`（非被 wsl 阻断），
+本批起 frontend-test 改为本地真实执行 + CI 复核双保险。
+进度：累计 21 页收敛；剩余 16 页 / 313 处（静态 304、动态 9）按同范式推进。
+写入锁：workbuddy / ACTIVE。
+
 2026-09-14 +08:00 — **Phase 10.4-G 四小批全部完成（本地，G1 `4dd0e19` / G2 `ff12015` /
 G3 `cd8731f` / G4 本批提交）**。按 ADR 顺序落地：①run 级 scope `workflow:{wf}:{run}` + 真实
 `AITaskPackage`；②`AgentConfirmation` 三 nullable workflow 列 + 索引（迁移 `127001`，表数 58 不变）；
