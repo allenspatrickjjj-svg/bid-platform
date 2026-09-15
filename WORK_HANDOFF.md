@@ -809,3 +809,14 @@ styles.css +74 语义类（按前缀隔离去重，无跨页共享）；design-s
 ④ 去重作用域改按前缀隔离，避免跨页类名破坏「页面语义类前缀」纯净性。
 进度：累计 27 页收敛；剩余 5 页 / 80 处（Home/InquiryCenter/ProjectDashboard/ScoreCenter/WorkflowDesigner，含约 20 处动态块，动态值须保留、只提取静态部分）按同范式推进。
 写入锁：workbuddy / ACTIVE。
+
+
+2026-09-14 +08:00 — **TD-13 第七批/收尾批完成（本地）——31 页全部收敛完毕**。Home(hm-)12 /
+InquiryCenter(inq-)13 / ProjectDashboard(pd-)28 / ScoreCenter(sc-)12 / WorkflowDesigner(wfd-)7 = 71 处
+纯静态内联转语义类；9 处含运行时计算值的动态块（宽度百分比 ${p.completion}% / 三元背景 / canvasW / p.x 等）
+整块保留。styles.css +62 语义类；design-system 守卫升级 CONVERGED 支持 allowInline 计数（含动态页断言内联数 <= 保留块数）。
+验证：tsc --noEmit 0 错、vitest 140 passed（design-system 78）、vite build 0 CSS 警告、git diff --cached --check exit 0。
+**关键踩坑**：多行组件开标签（Panel 编排画布 title 在第一行、style 在第一行末、extra 在第二行）find_tag_end 找到 extra 里 span 的 >，
+导致 flex/minWidth 语义类错放到 extra span 而非包 div → 手动修为 div.wfd-mnw4 包 Panel。批量脚本对「组件开标签跨多行」仍需人工 diff 复核。
+进度：TD-13 全部 31 页收敛完毕，技术债清零。
+写入锁：workbuddy / ACTIVE。
