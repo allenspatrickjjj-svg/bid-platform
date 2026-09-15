@@ -122,6 +122,13 @@ export default function StrategyWorkspace() {
     loadVersions(id)
   }, [sid, loadVersions])
 
+  // Phase 14.3 — 刷新 SWOT 面板数据而不 toggle（新增/生成条目后调用，避免收起面板）
+  const refreshSwot = useCallback(async (id: number) => {
+    const s = await api.getStrategySwot(id, TENANT)
+    setSwot(s as unknown as SwotData)
+    loadVersions(id)
+  }, [loadVersions])
+
   // Phase 12.5a — 提交 / 批准 / 驳回（批准必须带操作者：AI 推荐 ≠ 已批准策略）
   const transition = async (action: 'submit' | 'approve' | 'reject') => {
     if (sid == null) return
@@ -167,7 +174,7 @@ export default function StrategyWorkspace() {
     else if (swotForm === 'risks') await api.addRisk(sid, { content: form.content, level: form.level, mitigation: form.mitigation, ...provenance })
     else if (swotForm === 'strengths') await api.addStrength(sid, { content: form.content, ...provenance })
     else if (swotForm === 'weaknesses') await api.addWeakness(sid, { content: form.content, ...provenance })
-    setSwotForm(null); notify('已新增'); loadSwot(sid)
+    setSwotForm(null); notify('已新增'); refreshSwot(sid)
   }
 
   // Phase 12.4 — 企业能力 → 优势（仅已核实事实能力；AI 推断由服务端跳过，绝不作为企业事实）
@@ -182,7 +189,7 @@ export default function StrategyWorkspace() {
     if (sid == null || !selectedCard) { notify('请先选择评分卡', 'err'); return }
     const res = await api.generateSwotFromScoreCard(sid, { tenant_id: TENANT, card_id: selectedCard }) as unknown as { created_count: number; skipped_existing: number }
     notify(`已生成 ${res.created_count} 条${res.skipped_existing ? `（跳过已存在 ${res.skipped_existing} 条）` : ''}`)
-    loadSwot(sid)
+    refreshSwot(sid)
   }
 
   // Phase 12.3 — 评分项关联（面板级选卡 → 载入评分项），让 score_item_id 真实落库
