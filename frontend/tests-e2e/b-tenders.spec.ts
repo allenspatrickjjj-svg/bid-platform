@@ -3,6 +3,12 @@
  *
  * 干净库下验证真实空态 + 新建招标真实写库 + 列表回显 + 查看详情。
  * 真实 CRUD：POST /api/tenants/1/tenders（租户隔离，单租户自动推断）。
+ *
+ * 【执行顺序约定 — 勿破坏】workers=1 共享单库，「空库空态」用例要求执行时库中尚无招标。
+ * 同 worker 内 Playwright 按 spec 文件名字母序执行；本文件命名 `b-tenders` 使其排在
+ * 所有「前置建招标」的业务 spec（scoring/strategy/solution…，s 开头）之前。
+ * 新增任何会写招标数据的 spec 时，文件名首字母必须晚于 'b'（建议用 s- 业务前缀），
+ * 严禁用 a-/b- 开头，否则空态前提被破坏（CI 曾因此 tenders 空态 1 failed）。
  */
 import { test, expect } from '@playwright/test'
 import { loginViaUI, navItem, ADMIN } from './helpers'
