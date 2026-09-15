@@ -34,11 +34,11 @@ export default function TemplatesCenter() {
       <div className="grid-3">
         {TEMPLATES.map((t) => (
           <Panel key={t.name} title={t.name} extra={<Tag tone={catTag[t.category]}>{t.category}</Tag>}>
-            <div className="mini-stat"><span>来源</span><span className="ms-v" style={{ fontSize: 12 }}>{t.from}</span></div>
-            <div className="mini-stat"><span>更新</span><span className="ms-v" style={{ fontSize: 12 }}>{t.updated}</span></div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <span className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }}>预览</span>
-              <span className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }}>套用重写</span>
+            <div className="mini-stat"><span>来源</span><span className="ms-v tp-sm">{t.from}</span></div>
+            <div className="mini-stat"><span>更新</span><span className="ms-v tp-sm">{t.updated}</span></div>
+            <div className="tp-actions">
+              <span className="btn ghost tp-btn-sm">预览</span>
+              <span className="btn ghost tp-btn-sm">套用重写</span>
             </div>
           </Panel>
         ))}

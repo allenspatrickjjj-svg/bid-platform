@@ -42,7 +42,7 @@ export default function ForceChangePassword({ user, onChanged, onLogout }: Force
 
   return (
     <div className="login-page">
-      <div className="login-card" style={{ maxWidth: 420 }}>
+      <div className="login-card fcp-narrow">
         <div className="login-brand">
           <div className="login-logo">一张图</div>
           <div className="login-title">首次登录请修改密码</div>
@@ -92,11 +92,10 @@ export default function ForceChangePassword({ user, onChanged, onLogout }: Force
           </button>
         </form>
 
-        <div style={{ textAlign: 'center' }}>
+        <div className="fcp-center">
           <button
             type="button"
-            className="demo-btn"
-            style={{ padding: '6px 16px' }}
+            className="demo-btn fcp-btn-pad"
             onClick={onLogout}
             disabled={loading}>
             退出登录

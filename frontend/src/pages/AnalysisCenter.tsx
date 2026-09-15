@@ -49,18 +49,18 @@ export default function AnalysisCenter({ cat }: AnalysisCenterProps) {
   return (
     <>
       <PageTitle title={`${meta.icon} ${cat}分析中心`} sub={meta.desc} />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel an-mb">
+        <div className="panel-b an-row">
+          <span className="an-label">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
         </div>
       </div>
       <div className="grid-2">
         {items.map((s) => (
           <Panel key={s.id} title={`${s.name}（${s.max_score} 分）`} extra={<Tag tone="blue">{s.category}</Tag>}>
-            <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}><b>评审要求：</b>{s.requirement}</div>
-            <div style={{ fontSize: 13, marginBottom: 4 }}><b>响应策略：</b></div>
-            <div style={{ background: 'var(--panel-2)', border: '1px solid var(--border-2)', borderRadius: 8, padding: 10, fontSize: 13, color: 'var(--text-2)' }}>{s.strategy || '（待制定策略）'}</div>
+            <div className="an-req"><b>评审要求：</b>{s.requirement}</div>
+            <div className="an-subhead"><b>响应策略：</b></div>
+            <div className="an-box">{s.strategy || '（待制定策略）'}</div>
           </Panel>
         ))}
       </div>

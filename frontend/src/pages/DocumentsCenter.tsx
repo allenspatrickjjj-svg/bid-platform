@@ -45,9 +45,9 @@ export default function DocumentsCenter() {
   return (
     <>
       <PageTitle title="🗂️ 投标文件中心" sub="按章节管理投标文件，每个文件反向关联对应评分点" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel dc-mb">
+        <div className="panel-b dc-row">
+          <span className="dc-label">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
         </div>
       </div>
@@ -56,7 +56,7 @@ export default function DocumentsCenter() {
         {DOC_TYPES.map((t) => (
           <Panel key={t.name} title={t.name} extra={<Tag tone={statusTag[t.status]}>{t.status}</Tag>}>
             {t.files.map((f) => (
-              <div className="mini-stat" key={f}><span>📄 {f}</span><span className="ms-v" style={{ color: 'var(--text-3)', fontWeight: 400, fontSize: 12 }}>草稿 v1</span></div>
+              <div className="mini-stat" key={f}><span>📄 {f}</span><span className="ms-v dc-draft">草稿 v1</span></div>
             ))}
           </Panel>
         ))}

@@ -83,31 +83,31 @@ export default function BidProjectCenter() {
         title="作战项目列表"
         extra={
           <select value={filterEnt} onChange={(e) => setFilterEnt(e.target.value)}
-            style={{ padding: '6px 10px' }}>
+            className="bp-select">
             <option value="all">全部企业</option>
             {enterprises.map((e) => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
           </select>
         }
       >
-        <div style={{ overflowX: 'auto' }}>
+        <div className="bp-scroll">
           <table>
             <thead>
               <tr><th>项目名称</th><th>编码</th><th>归属企业</th><th>状态</th><th>说明</th><th>创建时间</th></tr>
             </thead>
             <tbody>
               {projects.length === 0 && (
-                <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>
+                <tr><td colSpan={6} className="bp-empty">
                   暂无作战项目，点击右上角「新建作战项目」开始
                 </td></tr>
               )}
               {projects.map((p) => (
                 <tr key={p.id}>
-                  <td style={{ fontWeight: 600 }}>{p.name}</td>
+                  <td className="bp-strong">{p.name}</td>
                   <td>{p.code || '—'}</td>
                   <td>{entName(p.enterprise_id)}</td>
                   <td><Tag tone={p.status === 'active' ? 'green' : 'gray'}>{p.status === 'active' ? '进行中' : p.status}</Tag></td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 280 }}>{p.description || '—'}</td>
-                  <td style={{ color: 'var(--text-2)' }}>{p.created_at}</td>
+                  <td className="bp-muted-clip">{p.description || '—'}</td>
+                  <td className="bp-muted">{p.created_at}</td>
                 </tr>
               ))}
             </tbody>

@@ -141,6 +141,14 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'Assistant.tsx', prefix: 'as-' },
     { file: 'RetrospectiveCenter.tsx', prefix: 'rc-' },
     { file: 'EnterpriseCenter.tsx', prefix: 'ec-' },
+    { file: 'LoginPage.tsx', prefix: 'lp-' },
+    { file: 'ForceChangePassword.tsx', prefix: 'fcp-' },
+    { file: 'AnalyticsCenter.tsx', prefix: 'ac-' },
+    { file: 'DocumentsCenter.tsx', prefix: 'dc-' },
+    { file: 'ResultsCenter.tsx', prefix: 're-' },
+    { file: 'TemplatesCenter.tsx', prefix: 'tp-' },
+    { file: 'AnalysisCenter.tsx', prefix: 'an-' },
+    { file: 'BidProjectCenter.tsx', prefix: 'bp-' },
   ]
 
   CONVERGED.forEach(({ file, prefix }) => {

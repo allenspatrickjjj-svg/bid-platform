@@ -65,14 +65,14 @@ export default function ResultsCenter() {
 
       <div className="panel">
         <div className="panel-h">
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="re-row">
             {['全部', '进行中', '已结束', '中标', '未中标'].map((f) => (
-              <button key={f} className={`nav-item ${filter === f ? 'active' : ''}`} style={{ padding: '4px 12px', width: 'auto' }} onClick={() => setFilter(f)}>{f}</button>
+              <button key={f} className={`nav-item re-chip ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>{f}</button>
             ))}
           </div>
           <span className="more">中标率 {summary.win_rate}%</span>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="re-scroll">
           <table>
             <thead><tr><th>项目名称</th><th>采购单位</th><th>代理机构</th><th>预算(万)</th><th>结果</th><th>排名</th><th>中标金额(万)</th><th>得分</th><th>原因</th></tr></thead>
             <tbody>
@@ -80,7 +80,7 @@ export default function ResultsCenter() {
                 const r = it.result
                 return (
                   <tr key={it.id}>
-                    <td style={{ fontWeight: 600 }}>{it.name}</td>
+                    <td className="re-strong">{it.name}</td>
                     <td>{r ? r.purchase_unit : it.tenderer}</td>
                     <td>{r ? r.agency : it.agency}</td>
                     <td>{it.budget}</td>
@@ -88,7 +88,7 @@ export default function ResultsCenter() {
                     <td>{r?.rank ? `第 ${r.rank} 名` : '—'}</td>
                     <td>{r?.bid_amount ? `${r.bid_amount}` : '—'}</td>
                     <td>{r?.score ?? '—'}</td>
-                    <td style={{ color: 'var(--text-2)', maxWidth: 220 }}>{r?.reason || '—'}</td>
+                    <td className="re-muted-clip">{r?.reason || '—'}</td>
                   </tr>
                 )
               })}

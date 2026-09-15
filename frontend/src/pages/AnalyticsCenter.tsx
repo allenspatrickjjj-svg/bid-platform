@@ -64,9 +64,9 @@ export default function AnalyticsCenter() {
         <StatCard label="未中标项目" value={data.lost_count} icon="📉" bg="var(--ic-neutral)" />
       </StatGrid>
 
-      <div className="grid-2" style={{ marginBottom: 14 }}>
+      <div className="grid-2 ac-mb">
         <Panel title="投标 / 中标趋势">
-          <div className="legend"><span><i style={{ background: 'var(--primary)' }} />投标数量</span><span><i style={{ background: 'var(--green)' }} />中标数量</span></div>
+          <div className="legend"><span><i className="ac-dot-primary" />投标数量</span><span><i className="ac-dot-green" />中标数量</span></div>
           <TrendChart trend={data.trend} />
         </Panel>
         <Panel title="采购单位中标金额 Top">
@@ -93,7 +93,7 @@ export default function AnalyticsCenter() {
           {data.lost_reasons.length === 0 && <EmptyBlock>暂无未中标记录</EmptyBlock>}
           {data.lost_reasons.map((r, i) => (
             <div className="risk-item" key={i}>
-              <div className="r-ic" style={{ background: 'var(--ic-green)' }}>💡</div>
+              <div className="r-ic ac-ic-green">💡</div>
               <div className="r-txt"><div className="r-t">{r.name}</div><div className="r-s">{r.reason}</div></div>
             </div>
           ))}

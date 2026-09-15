@@ -557,3 +557,51 @@ tr:last-child td { border-bottom: none; }
 .ec-row-click { cursor: pointer; }
 .ec-strong { font-weight: 600; }
 .ec-muted { color: var(--text-2); }
+
+/* ---- LoginPage 语义类（V1.0-86 内联收敛，内联 style 已清零） ---- */
+.lp-demo-lead { text-align: center; margin-bottom: 10px; }
+
+/* ---- ForceChangePassword 语义类 ---- */
+.fcp-narrow { max-width: 420px; }
+.fcp-center { text-align: center; }
+.fcp-btn-pad { padding: 6px 16px; }
+
+/* ---- AnalyticsCenter 语义类 ---- */
+.ac-mb { margin-bottom: 14px; }
+.ac-dot-primary { background: var(--primary); }
+.ac-dot-green { background: var(--green); }
+.ac-ic-green { background: var(--ic-green); }
+
+/* ---- DocumentsCenter 语义类 ---- */
+.dc-mb { margin-bottom: 14px; }
+.dc-row { display: flex; align-items: center; gap: 14px; }
+.dc-label { font-size: 13px; color: var(--text-2); }
+.dc-draft { color: var(--text-3); font-weight: 400; font-size: 12px; }
+
+/* ---- ResultsCenter 语义类 ---- */
+.re-row { display: flex; gap: 8px; }
+.re-chip { padding: 4px 12px; width: auto; }
+.re-scroll { overflow-x: auto; }
+.re-strong { font-weight: 600; }
+.re-muted-clip { color: var(--text-2); max-width: 220px; }
+
+/* ---- TemplatesCenter 语义类 ---- */
+.tp-sm { font-size: 12px; }
+.tp-actions { display: flex; gap: 8px; margin-top: 12px; }
+.tp-btn-sm { padding: 5px 10px; font-size: 12px; }
+
+/* ---- AnalysisCenter 语义类 ---- */
+.an-mb { margin-bottom: 14px; }
+.an-row { display: flex; align-items: center; gap: 14px; }
+.an-label { font-size: 13px; color: var(--text-2); }
+.an-req { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+.an-subhead { font-size: 13px; margin-bottom: 4px; }
+.an-box { background: var(--panel-2); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px; font-size: 13px; color: var(--text-2); }
+
+/* ---- BidProjectCenter 语义类 ---- */
+.bp-select { padding: 6px 10px; }
+.bp-scroll { overflow-x: auto; }
+.bp-empty { text-align: center; color: var(--text-2); padding: 28px; }
+.bp-strong { font-weight: 600; }
+.bp-muted-clip { color: var(--text-2); max-width: 280px; }
+.bp-muted { color: var(--text-2); }

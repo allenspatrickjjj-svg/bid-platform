@@ -97,7 +97,7 @@ export default function LoginPage({ onLoggedIn }: LoginPageProps) {
         </form>
 
         <div className="login-demo">
-          <div className="f-label" style={{ textAlign: 'center', marginBottom: 10 }}>演示账号（密码统一 123456）</div>
+          <div className="f-label lp-demo-lead">演示账号（密码统一 123456）</div>
           <div className="demo-grid">
             {DEMO_ACCOUNTS.map((u) => (
               <button key={u.username} className="demo-btn" onClick={() => fillDemo(u)} type="button">
