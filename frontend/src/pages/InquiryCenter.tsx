@@ -105,11 +105,11 @@ ${d.project.owner || '投标负责人'}
   return (
     <>
       <PageTitle title="✉️ 问题 / 问询函中心" sub="梳理招标文件疑问，自动生成规范问询函并跟踪答复状态" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel inq-mb1">
+        <div className="panel-b inq-flex2">
+          <span className="inq-txt3">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
-          <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-2)' }}>待处理 <b style={{ color: 'var(--red)' }}>{pending}</b> / 共 {d.inquiries.length} 条</span>
+          <span className="inq-ml4">待处理 <b className="inq-txt5">{pending}</b> / 共 {d.inquiries.length} 条</span>
           <button className="btn" onClick={() => setEditing('new')}>＋ 新增疑问</button>
         </div>
       </div>
@@ -118,14 +118,14 @@ ${d.project.owner || '投标负责人'}
         <Panel title="疑问清单">
           {d.inquiries.length === 0 && <EmptyRow>暂无疑问记录，点击右上角「＋ 新增疑问」添加</EmptyRow>}
           {d.inquiries.map((iq) => (
-            <div className="risk-item" key={iq.id} style={{ alignItems: 'flex-start' }}>
+            <div className="risk-item inq-x6" key={iq.id}>
               <div className="r-ic" style={{ background: iq.status === '已解决' ? 'var(--ic-green)' : iq.status === '待确认' ? 'var(--ic-amber)' : 'var(--ic-red)' }}>{iq.status === '已解决' ? '✅' : '❓'}</div>
               <div className="r-txt">
                 <div className="r-t">{iq.question}</div>
                 <div className="r-s">原文依据：{iq.source || '—'}</div>
                 {iq.suggested && iq.suggested !== '—' && <div className="r-s">建议询问：{iq.suggested}</div>}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
+              <div className="inq-flex7">
                 <Tag tone={statusTag[iq.status]}>{iq.status}</Tag>
                 <div className="row-ops">
                   <span className="op" onClick={() => genLetter(iq)}>生成问询函</span>
@@ -140,12 +140,12 @@ ${d.project.owner || '投标负责人'}
 
         <Panel title="问询函预览">
           {letter ? (
-            <div style={{ background: 'var(--panel-2)', border: '1px solid var(--border-2)', borderRadius: 10, padding: 16, fontSize: 13 }}>
-              <div style={{ fontWeight: 700, textAlign: 'center', marginBottom: 12 }}>{letter.title}</div>
-              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', lineHeight: 1.8, color: 'var(--text-2)' }}>{letter.body}</pre>
-              <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-                <button className="btn" style={{ padding: '6px 12px', fontSize: 12 }} onClick={copyLetter}>复制正文</button>
-                <button className="btn ghost" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setLetter(null)}>关闭</button>
+            <div className="inq-pad8">
+              <div className="inq-tc9">{letter.title}</div>
+              <pre className="inq-mono10">{letter.body}</pre>
+              <div className="inq-flex11">
+                <button className="btn inq-pad12"  onClick={copyLetter}>复制正文</button>
+                <button className="btn ghost inq-pad12"  onClick={() => setLetter(null)}>关闭</button>
               </div>
             </div>
           ) : (

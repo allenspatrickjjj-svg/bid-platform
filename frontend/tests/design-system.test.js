@@ -165,14 +165,25 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'StrategyWorkspace.tsx', prefix: 'swk-' },
     { file: 'BidDocAnalysis.tsx', prefix: 'bda-' },
     { file: 'Observability.tsx', prefix: 'obv-' },
+    // 收尾批：含「合法的动态内联块」（运行时计算值，须保留）的页面，
+    // allowInline = 保留的动态块数量；断言「内联数 ≤ allowInline」而非「清零」。
+    { file: 'Home.tsx', prefix: 'hm-', allowInline: 2 },
+    { file: 'InquiryCenter.tsx', prefix: 'inq-', allowInline: 1 },
+    { file: 'ProjectDashboard.tsx', prefix: 'pd-', allowInline: 3 },
+    { file: 'ScoreCenter.tsx', prefix: 'sc-', allowInline: 1 },
+    { file: 'WorkflowDesigner.tsx', prefix: 'wfd-', allowInline: 2 },
   ]
 
-  CONVERGED.forEach(({ file, prefix }) => {
+  CONVERGED.forEach(({ file, prefix, allowInline = 0 }) => {
     const source = readFileSync(join(SRC, 'pages', file), 'utf8')
 
-    it(`${file} 内联 style 已清零（统一走 styles.css 的 ${prefix}* 语义类）`, () => {
+    const inlineDesc = allowInline > 0 ? `静态部分已收敛（保留 ${allowInline} 处动态内联）` : '内联 style 已清零'
+    it(`${file} ${inlineDesc}（统一走 styles.css 的 ${prefix}* 语义类）`, () => {
       const hits = source.match(/style=\{\{/g) || []
-      expect(hits, `${file} 仍残留内联 style`).toEqual([])
+      expect(
+        hits.length,
+        `${file} 内联 style 数 ${hits.length} 超出允许的动态块数 ${allowInline}`,
+      ).toBeLessThanOrEqual(allowInline)
     })
 
     it(`${file} 引用的每个 ${prefix}* 类都在 styles.css 中有定义`, () => {

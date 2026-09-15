@@ -75,38 +75,38 @@ export default function ScoreCenter() {
   return (
     <>
       <PageTitle title="📊 评审与评分中心" sub="逐项拆解评审标准，制定目标分与响应策略（修改后自动重算项目预计总分）" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel sc-mb1">
+        <div className="panel-b sc-flex2">
+          <span className="sc-txt3">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
-          <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-2)' }}>预计总分 <b style={{ fontSize: 16, color: 'var(--primary)' }}>{totalCur.toFixed(1)}</b> / {totalMax.toFixed(0)}</span>
+          <span className="sc-ml4">预计总分 <b className="sc-txt5">{totalCur.toFixed(1)}</b> / {totalMax.toFixed(0)}</span>
         </div>
       </div>
 
       <div className="panel">
         <div className="panel-h">
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="sc-flex6">
             {['全部', '技术', '商务', '价格'].map((c) => (
-              <button key={c} className={`nav-item ${cat === c ? 'active' : ''}`} style={{ padding: '4px 12px', width: 'auto' }} onClick={() => setCat(c)}>{c}</button>
+              <button key={c} className={`nav-item ${cat === c ? 'active' : ''} sc-pad7`}  onClick={() => setCat(c)}>{c}</button>
             ))}
           </div>
           <div className="more">
             <button className="btn" onClick={() => setEditing('new')}>＋ 新增评分点</button>
           </div>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="sc-ox8">
           <table>
-            <thead><tr><th>类别</th><th>评分点</th><th>满分</th><th>目标分</th><th>当前分</th><th>响应进度</th><th>响应策略</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
+            <thead><tr><th>类别</th><th>评分点</th><th>满分</th><th>目标分</th><th>当前分</th><th>响应进度</th><th>响应策略</th><th className="sc-tc9">操作</th></tr></thead>
             <tbody>
               {scores.map((s) => (
                 <tr key={s.id}>
                   <td><Tag tone={catColor[s.category]}>{s.category}</Tag></td>
-                  <td style={{ fontWeight: 600 }}>{s.name}</td>
+                  <td className="sc-fw10">{s.name}</td>
                   <td>{s.max_score}</td>
                   <td>{s.target_score}</td>
                   <td><b style={{ color: s.current_score >= s.target_score ? 'var(--green)' : 'var(--amber)' }}>{s.current_score}</b></td>
-                  <td style={{ minWidth: 110 }}><div className="progress-line"><Bar value={(s.current_score / s.max_score) * 100} tone={s.current_score >= s.target_score ? 'green' : 'amber'} /><span className="pct">{Math.round((s.current_score / s.max_score) * 100)}%</span></div></td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 240 }}>{s.strategy}</td>
+                  <td className="sc-mnw11"><div className="progress-line"><Bar value={(s.current_score / s.max_score) * 100} tone={s.current_score >= s.target_score ? 'green' : 'amber'} /><span className="pct">{Math.round((s.current_score / s.max_score) * 100)}%</span></div></td>
+                  <td className="sc-mw12">{s.strategy}</td>
                   <td>
                     <div className="row-ops">
                       {s.status !== '已完成' && <span className="op" onClick={() => void achieved(s)}>标记达标</span>}

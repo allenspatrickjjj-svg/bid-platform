@@ -89,18 +89,18 @@ export default function Home() {
   return (
     <>
       <StatGrid cols={6}>
-        <div className="kpi primary"><span className="k-label">进行中项目</span><div className="k-value">{kpis.active_count}</div><div className="k-sub">实时统计</div><div className="k-ic" style={{ background: 'var(--ic-blue)' }}>📁</div></div>
-        <div className="kpi warn"><span className="k-label">7天内截止</span><div className="k-value">{kpis.due_7d}</div><div className="k-sub">需优先处理</div><div className="k-ic" style={{ background: 'var(--ic-amber)' }}>⏰</div></div>
-        <div className="kpi"><span className="k-label">待处理任务</span><div className="k-value">{kpis.tasks_open}</div><div className="k-sub">涉及 {kpis.active_count} 个项目</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>✅</div></div>
-        <div className="kpi warn"><span className="k-label">风险项目</span><div className="k-value">{kpis.risk_count}</div><div className="k-sub">需关注</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>⚠️</div></div>
-        <div className="kpi"><span className="k-label">本月投标</span><div className="k-value">{kpis.month_bids}</div><div className="k-sub">开标 6 个</div><div className="k-ic" style={{ background: 'var(--ic-neutral)' }}>🎯</div></div>
-        <div className="kpi up"><span className="k-label">中标金额</span><div className="k-value">¥ {kpis.won_amount}万</div><div className="k-sub">中标率 {kpis.win_rate}%</div><div className="k-ic" style={{ background: 'var(--ic-red)' }}>🏆</div></div>
+        <div className="kpi primary"><span className="k-label">进行中项目</span><div className="k-value">{kpis.active_count}</div><div className="k-sub">实时统计</div><div className="k-ic hm-bg1">📁</div></div>
+        <div className="kpi warn"><span className="k-label">7天内截止</span><div className="k-value">{kpis.due_7d}</div><div className="k-sub">需优先处理</div><div className="k-ic hm-bg2">⏰</div></div>
+        <div className="kpi"><span className="k-label">待处理任务</span><div className="k-value">{kpis.tasks_open}</div><div className="k-sub">涉及 {kpis.active_count} 个项目</div><div className="k-ic hm-bg3">✅</div></div>
+        <div className="kpi warn"><span className="k-label">风险项目</span><div className="k-value">{kpis.risk_count}</div><div className="k-sub">需关注</div><div className="k-ic hm-bg4">⚠️</div></div>
+        <div className="kpi"><span className="k-label">本月投标</span><div className="k-value">{kpis.month_bids}</div><div className="k-sub">开标 6 个</div><div className="k-ic hm-bg3">🎯</div></div>
+        <div className="kpi up"><span className="k-label">中标金额</span><div className="k-value">¥ {kpis.won_amount}万</div><div className="k-sub">中标率 {kpis.win_rate}%</div><div className="k-ic hm-bg4">🏆</div></div>
       </StatGrid>
 
-      <div className="grid-2-1" style={{ marginBottom: 14 }}>
+      <div className="grid-2-1 hm-mb5">
         <div className="panel">
           <div className="panel-h"><span className="t">项目作战列表</span><span className="more">查看全部 →</span></div>
-          <div style={{ overflowX: 'auto' }}>
+          <div className="hm-ox6">
             <table>
               <thead><tr><th>项目名称</th><th>招标单位</th><th>投标截止</th><th>当前阶段</th><th>完成度</th><th>预计得分</th><th>风险</th><th>负责人</th></tr></thead>
               <tbody>
@@ -110,7 +110,7 @@ export default function Home() {
                     <td>{p.tenderer}</td>
                     <td>{p.deadline}</td>
                     <td><span className={`tag ${stageTag[p.stage] || 'gray'}`}>{p.stage}</span></td>
-                    <td style={{ minWidth: 110 }}><div className="progress-line"><div className="bar" style={{ flex: 1 }}><i style={{ width: `${p.completion}%` }} /></div><span className="pct">{p.completion}%</span></div></td>
+                    <td className="hm-mnw7"><div className="progress-line"><div className="bar hm-w8"><i style={{ width: `${p.completion}%` }} /></div><span className="pct">{p.completion}%</span></div></td>
                     <td>{p.score || '—'}</td>
                     <td><span className={`tag ${riskTag[p.risk] || 'gray'}`}>{p.risk}</span></td>
                     <td>{p.owner}</td>
@@ -150,7 +150,7 @@ export default function Home() {
         <div className="panel">
           <div className="panel-h"><span className="t">数据分析</span><span className="more">本月 →</span></div>
           <div className="panel-b">
-            <div className="legend"><span><i style={{ background: 'var(--primary)' }} />投标数量</span><span><i style={{ background: 'var(--green)' }} />中标数量</span></div>
+            <div className="legend"><span><i className="hm-bg9"/>投标数量</span><span><i className="hm-bg10"/>中标数量</span></div>
             <MiniChart stats={stats} />
           </div>
         </div>

@@ -177,7 +177,7 @@ function NodeConfigEditor({ action, config, onChange }: NodeConfigEditorProps) {
                 setJsonErr('JSON 语法错误（未写入）')
               }
             }} />
-          {jsonErr && <div className="wf-hint" style={{ color: 'var(--red)' }}>{jsonErr}</div>}
+          {jsonErr && <div className="wf-hint wfd-txt1">{jsonErr}</div>}
         </div>
         <div className="wf-hint">
           以身份桥解析出的 TenantUser 主体调用工具；主体未绑定或工具门禁不通过，
@@ -204,7 +204,7 @@ function NodeConfigEditor({ action, config, onChange }: NodeConfigEditorProps) {
             setJsonErr('JSON 语法错误（未写入）')
           }
         }} />
-      {jsonErr && <div className="wf-hint" style={{ color: 'var(--red)' }}>{jsonErr}</div>}
+      {jsonErr && <div className="wf-hint wfd-txt1">{jsonErr}</div>}
       <div className="wf-hint">服务端限额 2000 字符；非法 config 会被校验/试运行拒绝（400）。</div>
     </div>
   )
@@ -416,8 +416,8 @@ export default function WorkflowDesigner() {
             <button className="btn" onClick={doRun} disabled={!!busy}>
               {busy === 'run' && <span className="spin" />}试运行
             </button>
-            <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }}
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = '' }} />
+            <input ref={fileRef} type="file" accept=".json,application/json"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = '' }} className="wfd-x2"/>
           </>
         }
       />
@@ -432,7 +432,7 @@ export default function WorkflowDesigner() {
 
       <div className="wf-layout">
         {/* 调色板 */}
-        <Panel title="动作调色板" style={{ width: 236, flexShrink: 0 }}>
+        <div className="wfd-w3"><Panel title="动作调色板">
           <select
             className="wf-template-select"
             value={templateId}
@@ -457,10 +457,10 @@ export default function WorkflowDesigner() {
             </button>
           ))}
           <div className="wf-hint">点击动作即新增节点；连线由「上游依赖」决定。</div>
-        </Panel>
+        </Panel></div>
 
         {/* 画布 */}
-        <Panel title="编排画布" style={{ flex: 1, minWidth: 0 }}
+        <div className="wfd-mnw4"><Panel title="编排画布"
           extra={<span className="wf-hint">{wf.nodes.length} 节点 / {layers.length} 层</span>}>
           <div className="wf-canvas-wrap">
             <div className="wf-canvas" style={{ width: canvasW, height: canvasH }}>
@@ -513,10 +513,10 @@ export default function WorkflowDesigner() {
               {!wf.nodes.length && <EmptyBlock>点击左侧动作新增节点</EmptyBlock>}
             </div>
           </div>
-        </Panel>
+        </Panel></div>
 
         {/* 属性 / 结果 */}
-        <div style={{ width: 320, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="wfd-flex5">
           <Panel title={node ? `节点属性 · ${node.node_id}` : '节点属性'}>
             {!node && <EmptyBlock>在画布中选择一个节点</EmptyBlock>}
             {node && (

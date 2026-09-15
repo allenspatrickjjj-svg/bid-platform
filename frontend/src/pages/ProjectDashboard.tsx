@@ -132,7 +132,7 @@ function Stepper({ stage, onPick }: StepperProps) {
       {STAGES.map((s, i) => {
         const cls = i < curIdx ? 'done' : i === curIdx ? 'cur' : ''
         return (
-          <div className={`step ${cls}`} key={s} style={{ cursor: 'pointer' }} onClick={() => onPick?.(s)} title="点击切换到该阶段">
+          <div className={`step ${cls} pd-cur1`} key={s}  onClick={() => onPick?.(s)} title="点击切换到该阶段">
             {i > 0 && <div className="line" />}
             <div className="dot">{i < curIdx ? '✓' : i + 1}</div>
             <div className="s-lb">{s}</div>
@@ -232,7 +232,7 @@ export default function ProjectDashboard() {
 
   return (
     <>
-      <div className="proj-hero" style={{ marginBottom: 16 }}>
+      <div className="proj-hero pd-mb2">
         <div className="p-title">{p.name}</div>
         <div className="p-meta">
           <span>🏢 招标单位：{p.tenderer}</span>
@@ -241,20 +241,20 @@ export default function ProjectDashboard() {
           <span>📋 项目编号：{p.project_code}</span>
         </div>
         <div className="p-tags">
-          <span className="tag" style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }}>{p.status}</span>
-          <span className="tag" style={{ background: 'rgba(255,255,255,.22)', color: '#fff' }}>负责人：{p.owner}</span>
+          <span className="tag pd-bg3">{p.status}</span>
+          <span className="tag pd-bg3">负责人：{p.owner}</span>
         </div>
         <div className="deadline">
-          <div className="d-num">{p.days_left}<span style={{ fontSize: 15 }}>天</span></div>
+          <div className="d-num">{p.days_left}<span className="pd-txt4">天</span></div>
           <div className="d-lb">距投标截止 · {p.deadline}</div>
         </div>
-        <div style={{ marginTop: 14, display: 'flex', gap: 8, position: 'relative', zIndex: 1 }}>
-          <button className="btn ghost" style={{ background: 'rgba(255,255,255,.18)', color: '#fff', borderColor: 'transparent' }} onClick={() => setEditing(p)}>✎ 编辑项目</button>
-          <button className="btn ghost" style={{ background: 'rgba(255,255,255,.18)', color: '#fff', borderColor: 'transparent' }} onClick={() => setResultOpen(true)}>🏁 录入开标结果</button>
+        <div className="pd-flex5">
+          <button className="btn ghost pd-bg6"  onClick={() => setEditing(p)}>✎ 编辑项目</button>
+          <button className="btn ghost pd-bg6"  onClick={() => setResultOpen(true)}>🏁 录入开标结果</button>
         </div>
       </div>
 
-      <div className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel pd-mb2">
         <div className="panel-h"><span className="t">项目状态流程</span><span className="more">当前：{p.stage}阶段 · 点击任意节点可直接跳转阶段</span></div>
         <div className="panel-b"><Stepper stage={p.stage} onPick={gotoStage} /></div>
       </div>
@@ -270,7 +270,7 @@ export default function ProjectDashboard() {
         <div className="kpi up"><span className="k-label">毛利率</span><div className="k-value">{d.cost ? d.cost.gross_margin : '—'}%</div></div>
       </StatGrid>
 
-      <div className="grid-2" style={{ margin: '16px 0' }}>
+      <div className="grid-2 pd-x7">
         <div className="panel">
           <div className="panel-h"><span className="t">评审得分作战地图</span><span className="more" onClick={() => navigate('/scores')}>评分详情 →</span></div>
           <div className="panel-b">
@@ -281,9 +281,9 @@ export default function ProjectDashboard() {
                 <div className="s-num"><b>{catCur[c].toFixed(1)}</b> / 目标 {catTarget[c].toFixed(0)} / 满分 {catMax[c].toFixed(0)}</div>
               </div>
             ))}
-            <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-2)', display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-              <span style={{ color: 'var(--text-2)' }}>当前预计总分</span>
-              <span style={{ fontWeight: 800, fontSize: 16, color: 'var(--primary)' }}>{totalScore.toFixed(1)} <span style={{ fontSize: 12, color: 'var(--text-3)' }}>/ 100</span></span>
+            <div className="pd-flex8">
+              <span className="pd-txt9">当前预计总分</span>
+              <span className="pd-fw10">{totalScore.toFixed(1)} <span className="pd-txt11">/ 100</span></span>
             </div>
           </div>
         </div>
@@ -301,19 +301,19 @@ export default function ProjectDashboard() {
         </div>
       </div>
 
-      <div className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel pd-mb2">
         <div className="panel-h">
           <span className="t">投标任务清单</span>
           <span className="more">完成 {doneTasks}/{d.tasks.length} · 完成度由任务自动汇总</span>
-          <button className="btn" style={{ marginLeft: 10, padding: '6px 12px', fontSize: 12 }} onClick={() => setTaskEditing('new')}>＋ 新增任务</button>
+          <button className="btn pd-ml12"  onClick={() => setTaskEditing('new')}>＋ 新增任务</button>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="pd-ox13">
           <table>
-            <thead><tr><th>任务名称</th><th>负责人</th><th>截止时间</th><th>状态</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
+            <thead><tr><th>任务名称</th><th>负责人</th><th>截止时间</th><th>状态</th><th className="pd-tc14">操作</th></tr></thead>
             <tbody>
               {d.tasks.map((t) => (
                 <tr key={t.id}>
-                  <td style={{ fontWeight: 600 }}>{t.name}</td>
+                  <td className="pd-fw15">{t.name}</td>
                   <td>{t.assignee}</td>
                   <td>{t.deadline}</td>
                   <td>
@@ -340,9 +340,9 @@ export default function ProjectDashboard() {
           <div className="panel-h"><span className="t">方案编制状态</span><span className="more" onClick={() => navigate('/schemes')}>编制中心 →</span></div>
           <div className="panel-b">
             {d.schemes.map((s) => (
-              <div className="progress-line" style={{ padding: '6px 0' }} key={s.id}>
-                <span style={{ width: 70, fontSize: 13 }}>{s.name}</span>
-                <div className="bar" style={{ flex: 1 }}><i style={{ width: `${s.progress}%` }} /></div>
+              <div className="progress-line pd-pad16"  key={s.id}>
+                <span className="pd-w17">{s.name}</span>
+                <div className="bar pd-w18"><i style={{ width: `${s.progress}%` }} /></div>
                 <span className="pct">{s.progress}%</span>
               </div>
             ))}
@@ -372,28 +372,28 @@ export default function ProjectDashboard() {
       </div>
 
       {d.result && (
-        <div className="panel" style={{ marginTop: 16 }}>
+        <div className="panel pd-mt19">
           <div className="panel-h"><span className="t">🏁 开标结果</span><span className="more" onClick={() => setResultOpen(true)}>编辑结果</span></div>
-          <div className="panel-b" style={{ display: 'flex', gap: 28, flexWrap: 'wrap', fontSize: 13 }}>
+          <div className="panel-b pd-flex20">
             <span>结果：<Tag tone={d.result.result === '中标' ? 'green' : 'red'}>{d.result.result}</Tag></span>
             <span>名次：第 {d.result.rank} 名</span>
             <span>中标金额：¥ {d.result.bid_amount} 万元</span>
             <span>最终得分：{d.result.score}</span>
             <span>采购单位：{d.result.purchase_unit}</span>
-            {d.result.reason && <span style={{ color: 'var(--text-2)', width: '100%' }}>原因：{d.result.reason}</span>}
+            {d.result.reason && <span className="pd-w21">原因：{d.result.reason}</span>}
           </div>
         </div>
       )}
 
-      <div className="panel" style={{ marginTop: 16 }}>
+      <div className="panel pd-mt19">
         <div className="panel-h"><span className="t">项目建设内容概况</span></div>
         <div className="panel-b">
-          <div style={{ marginBottom: 8 }}><b>建设内容：</b>{p.description}</div>
+          <div className="pd-mb22"><b>建设内容：</b>{p.description}</div>
           <div><b>建设规模：</b>{p.scale}</div>
         </div>
       </div>
 
-      <div style={{ marginTop: 14 }}>
+      <div className="pd-mt23">
         <button className="btn ghost" onClick={() => navigate('/')}>← 返回首页</button>
       </div>
 
