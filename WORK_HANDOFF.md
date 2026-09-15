@@ -2,21 +2,71 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
 Handoff Status: ACTIVE
 
-Reason: WorkBuddy 在 Phase 12.6 初始实现中断；Codex 从真实 working tree 续做并完成验收
+Reason: WorkBuddy 完成 Phase 14.2 Browser E2E Foundation / P0，CI 五道门禁全绿
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `be1497f`（V1.0-92 + Phase 10.4 residual discovery，均已推送）；
-  本地 HEAD `f988293`（接力状态同步，连接中断暂未推送，本地领先 origin 1 个文档提交）
-- Working tree: clean（本批仅文档：新增 ADR + 更新 discovery / HANDOFF）
+- Baseline HEAD: `c5469c0`（Phase 14.2 P0，已推送 origin/master，远程==本地已核 MATCH=True）
+- Working tree: clean（本批：E2E 配置 + 4 用例文件 + CI job + discovery 文档）
+
+## Current Work（最新，2026-09-15）
+
+- Task: **Phase 14.2 Browser E2E Foundation / P0 —— 完成，CI 五道门禁全绿**
+  - 前置：TD-13 已 CLOSED（31 页内联样式收敛完毕）；roadmap 4.3（pydantic-settings）✅。
+    用户裁决下一主线 = Browser E2E Test System；先 Read-Only Discovery（`docs/browser-e2e-discovery.md`，
+    结论无架构 blocker）ACCEPTED 后进入 P0。
+  - **P0 落地**：`frontend/playwright.config.ts`（testDir=tests-e2e、workers=1、globalSetup、
+    trace/screenshot/video retain-on-failure）+ `frontend/tests-e2e/`（global-setup/helpers/auth/rbac/
+    projects/tenders）。globalSetup 子进程起 uvicorn（临时 SQLite + BID_SKIP_DEMO=1 + 端口 18180，
+    真实 Alembic 建表 + admin/manager/member 种子），轮询 /api/health 就绪。
+  - **P0 用例 12 个全绿**：登录（有效/无效/空表单）+ 未登录保护（渲染级守卫）+ RBAC 菜单可见性
+    （admin/member）+ 项目基链（渲染/新建写库/空态）+ 招标基链（空态/新建写库/详情展开）。
+    真实登录 / 真实 Identity·Tenant·RBAC，不绕过安全机制；AI 不设密钥走 simulated 降级。
+    选择器 role/placeholder/text 语义为主，零新增 data-testid。
+  - **CI 新增 browser-e2e job**：continue-on-error 非阻塞观察，失败上传 trace/screenshot/video artifact。
+    run 34963010927 五道门禁（test / test-postgres / frontend-test / browser-e2e / docker-build 独立）全绿，
+    browser-e2e 首次 CI 即 success。
+  - **本地门禁全绿**：E2E 12/12、tsc 0 错、vitest 140、vite build、pytest 1104/0/0、diff --check。
+  - **真实产品行为发现**：登录失败 401 时 api.js request() 无条件 gotoLogin() 整页 reload 回登录页
+    （错误态被重置，.login-err 永不出现）——E2E 已按真实行为断言。
+
+## Next Exact Step
+
+- **P0 已稳定（单次 CI 绿）。按用户指令「若稳定，再进入 P1」**：P1 = 作战域扩展
+  （Scoring `/score-cards`→`/scores`、Strategy `/tender-strategies`→`/strategy`、
+  Solution `/solution-workspace`→`/schemes`）。继续小批次、真实路径、不绕过 Human Confirmation。
+- 观察建议：P0 转阻塞 gate 前建议再积累若干次 browser-e2e run 确认无 flake。
+
+---
+
+## 历史（Phase 10.4 裁决，供追溯）
+
+- Task: **Phase 10.4 架构阻塞 —— 已裁决解除（ADR ACCEPTED，2026-09-14）**
+  - WorkBuddy 自 Codex 接棒，对三项 Required Decisions 逐一对照真实代码独立核验后采纳推荐，
+    落档 `docs/adr-phase-10.4-workflow-confirmation.md`；discovery 状态改为 RESOLVED。
+  - 三项裁决：①工作流运行从**真实 `AITaskPackage.task_id`** 启动（废弃裸
+    `workflow:{workflow_id}`，改用服务端生成的 run 级 scope `workflow:{wf}:{run}`）；
+    ②**扩展现有 `AgentConfirmation`**（加 workflow_definition_hash / run_id / node_id
+    三个 nullable 列 + 索引，表数 **58 不变**，不新建聚合）；③缺/失效写确认 → 节点 FAILED
+    **整跑失败**（沿用现状 fail-closed），**不**引入持久化可恢复 `awaiting_confirmation`。
+  - 读工具参数绑定采纳 server-owned 受限 DSL（仅 `input` / `dependencies.<node>.output`
+    根路径），additive + schema-free。
+  - **本批只裁决落档，不改任何运行时 / schema / 模板 / 确认行为，不跑迁移。**
+  - 上一棒（Codex）背景，仅供历史追溯：
+- 新表 `tender_strategy_versions`（迁移 `125001`，append-only 快照 + `UNIQUE(strategy_id,
+  version_no)` + 两索引）；**业务表数 57 → 58**（pg_smoke + 迁移守卫基线已同步）。
+- 服务层状态机：`draft → submitted → approved / rejected`（rejected 可修订重提；
+  approved 为终态），非法流转给出允许集合并拒绝。
+- **红线：AI Recommendation ≠ Approved Strategy**——`approve` 必须携带人工操作者
+  `created_by`，缺失即 400；approved 快照只能由显式人工批准产生。
 
 ## Current Work
 
