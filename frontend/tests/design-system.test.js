@@ -154,6 +154,11 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'SelectionCenter.tsx', prefix: 'sel-' },
     { file: 'ScoringWorkspace.tsx', prefix: 'sw-' },
     { file: 'TenderCenter.tsx', prefix: 'tc-' },
+    { file: 'Users.tsx', prefix: 'us-' },
+    { file: 'SourcingCenter.tsx', prefix: 'so-' },
+    { file: 'AITaskCenter.tsx', prefix: 'ait-' },
+    { file: 'StrategyCenter.tsx', prefix: 'sg-' },
+    { file: 'CostCenter.tsx', prefix: 'co-' },
   ]
 
   CONVERGED.forEach(({ file, prefix }) => {

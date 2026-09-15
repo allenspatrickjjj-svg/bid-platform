@@ -97,11 +97,11 @@ export default function CostCenter() {
   return (
     <>
       <PageTitle title="🧾 成本与报价中心" sub="记录投标产品的品牌型号、厂家、成本单价，支持标准表格导入与编辑" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel co-mb" >
+        <div className="panel-b co-toolbar" >
+          <span className="co-label">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
-          <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <span className="co-actions">
             <button className="btn ghost" onClick={() => void doExport()}>⬇ 导出清单</button>
             <button className="btn ghost" onClick={() => { setCsv(CSV_TEMPLATE); setImporting(true) }}>⬆ 导入标准表格</button>
             <button className="btn" onClick={() => setEditing('new')}>＋ 新增产品</button>
@@ -116,14 +116,14 @@ export default function CostCenter() {
         <div className="kpi up"><span className="k-label">毛利 / 毛利率</span><div className="k-value">¥{(totalBid - totalCost).toFixed(1)}万 · {margin.toFixed(1)}%</div></div>
       </StatGrid>
 
-      <Panel title="最终投标产品清单" extra={<span style={{ color: 'var(--text-3)', fontSize: 12 }}>系统按此表自动汇总成本与毛利</span>}>
-        <div style={{ overflowX: 'auto' }}>
+      <Panel title="最终投标产品清单" extra={<span className="co-hint">系统按此表自动汇总成本与毛利</span>}>
+        <div className="co-scroll">
           <table>
-            <thead><tr><th>产品名称</th><th>品牌</th><th>型号</th><th>厂家</th><th>数量</th><th>成本单价(万)</th><th>成本金额(万)</th><th>投标单价(万)</th><th>投标金额(万)</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
+            <thead><tr><th>产品名称</th><th>品牌</th><th>型号</th><th>厂家</th><th>数量</th><th>成本单价(万)</th><th>成本金额(万)</th><th>投标单价(万)</th><th>投标金额(万)</th><th className="co-right">操作</th></tr></thead>
             <tbody>
               {d.products.map((p) => (
                 <tr key={p.id}>
-                  <td style={{ fontWeight: 600 }}>{p.name}</td>
+                  <td className="co-strong">{p.name}</td>
                   <td>{p.brand || '—'}</td>
                   <td>{p.model || '—'}</td>
                   <td>{p.manufacturer || '—'}</td>
@@ -147,9 +147,9 @@ export default function CostCenter() {
             {d.products.length > 0 && (
               <tfoot>
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'right', fontWeight: 600 }}>合计</td>
-                  <td style={{ fontWeight: 700 }}>¥{totalCost.toFixed(1)}万</td>
-                  <td colSpan={2} style={{ fontWeight: 700, color: 'var(--primary)' }}>¥{totalBid.toFixed(1)}万</td>
+                  <td colSpan={6} className="co-right-strong">合计</td>
+                  <td className="co-bolder">¥{totalCost.toFixed(1)}万</td>
+                  <td colSpan={2} className="co-bolder-primary">¥{totalBid.toFixed(1)}万</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -175,26 +175,26 @@ export default function CostCenter() {
           width={720}
           footer={
             <>
-              <span style={{ marginRight: 'auto', fontSize: 12, color: 'var(--text-3)' }}>支持 CSV 文本粘贴，表头需包含：产品名称 / 品牌 / 型号 / 厂家 / 数量 / 成本单价 / 投标单价</span>
+              <span className="co-note-right">支持 CSV 文本粘贴，表头需包含：产品名称 / 品牌 / 型号 / 厂家 / 数量 / 成本单价 / 投标单价</span>
               <button className="btn ghost" onClick={() => setImporting(false)}>取消</button>
               <button className="btn" onClick={() => void doImport()}>开始导入</button>
             </>
           }
         >
-          <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 12 }}>
-            <span style={{ fontSize: 13, color: 'var(--text-2)' }}>导入方式：</span>
+          <div className="co-row">
+            <span className="co-row-label">导入方式：</span>
             {([['append', '追加到现有清单'], ['replace', '清空后覆盖']] as [string, string][]).map(([v, label]) => (
-              <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-                <input type="radio" checked={mode === v} onChange={() => setMode(v)} style={{ width: 'auto' }} />{label}
+              <label key={v} className="co-check">
+                <input type="radio" checked={mode === v} onChange={() => setMode(v)} className="co-wauto" />{label}
               </label>
             ))}
-            <button className="op" style={{ marginLeft: 'auto' }} onClick={() => setCsv(CSV_TEMPLATE)}>重置为模板</button>
+            <button className="op co-ml-auto"  onClick={() => setCsv(CSV_TEMPLATE)}>重置为模板</button>
           </div>
           <textarea
             value={csv}
             onChange={(e) => setCsv(e.target.value)}
             rows={12}
-            style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: 12, fontSize: 12.5, fontFamily: 'Consolas, Menlo, monospace', lineHeight: 1.7, resize: 'vertical' }}
+            className="co-editor"
           />
         </Modal>
       )}

@@ -59,13 +59,13 @@ function UserModal({ user, onClose, onSaved }: UserModalProps) {
 
   return (
     <div className="mask" onClick={onClose}>
-      <div className="modal" style={{ width: 420 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal us-modal-w420"  onClick={(e) => e.stopPropagation()}>
         <div className="modal-h">
           <div className="t">{isNew ? '新建用户' : '编辑用户'}</div>
           <button className="x" onClick={onClose}>✕</button>
         </div>
         <div className="modal-b">
-          {error && <div className="login-err" style={{ marginBottom: 12 }}>{error}</div>}
+          {error && <div className="login-err us-err-mb" >{error}</div>}
           <div className="form-grid">
             {isNew && (
               <div className="field full">
@@ -121,12 +121,12 @@ interface ConfirmDialogProps {
 function ConfirmDialog({ message, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <div className="mask" onClick={onCancel}>
-      <div className="modal" style={{ width: 360 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-b" style={{ padding: 24, textAlign: 'center' }}>
-          <div style={{ fontSize: 15, marginBottom: 18, lineHeight: 1.7 }}>{message}</div>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+      <div className="modal us-modal-w360"  onClick={(e) => e.stopPropagation()}>
+        <div className="modal-b us-confirm-b" >
+          <div className="us-confirm-txt">{message}</div>
+          <div className="us-btn-row">
             <button className="btn ghost" onClick={onCancel}>取消</button>
-            <button className="btn" style={{ background: 'var(--red)' }} onClick={onConfirm}>确认删除</button>
+            <button className="btn us-btn-danger"  onClick={onConfirm}>确认删除</button>
           </div>
         </div>
       </div>
@@ -169,7 +169,7 @@ export default function Users() {
   }
 
   return (
-    <div className="panel" style={{ marginTop: 0 }}>
+    <div className="panel us-panel-flush" >
       <div className="panel-h">
         <div className="t">用户管理</div>
         <div className="more" onClick={() => setShowNew(true)}>+ 新建用户</div>
@@ -177,7 +177,7 @@ export default function Users() {
       {loading ? (
         <EmptyBlock><div className="spin dark" /></EmptyBlock>
       ) : error ? (
-        <EmptyBlock style={{ color: 'var(--red)' }}>{error}</EmptyBlock>
+        <div className="us-red"><EmptyBlock>{error}</EmptyBlock></div>
       ) : users.length === 0 ? (
         <EmptyBlock>暂无用户数据</EmptyBlock>
       ) : (
@@ -189,7 +189,7 @@ export default function Users() {
               <th>角色</th>
               <th>岗位</th>
               <th>创建时间</th>
-              <th style={{ width: 120 }}>操作</th>
+              <th className="us-w120">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -199,7 +199,7 @@ export default function Users() {
                 <td>{u.name}</td>
                 <td><span className={`tag ${u.role === 'admin' ? 'purple' : u.role === 'manager' ? 'blue' : 'gray'}`}>{u.role}</span></td>
                 <td>{u.title || '—'}</td>
-                <td style={{ color: 'var(--text-3)', fontSize: 12 }}>{u.created_at || '—'}</td>
+                <td className="us-meta">{u.created_at || '—'}</td>
                 <td>
                   <div className="row-ops">
                     <span className="op" onClick={() => setEditing(u)}>编辑</span>

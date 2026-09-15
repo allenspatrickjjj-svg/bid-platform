@@ -81,11 +81,11 @@ export default function SourcingCenter() {
   return (
     <>
       <PageTitle title="🔍 产品寻源中心" sub="每个产品对比多家品牌，逐项核对技术/功能/性能指标，记录问题" />
-      <div className="panel" style={{ marginBottom: 14 }}>
-        <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-2)' }}>当前项目：</span>
+      <div className="panel so-mb" >
+        <div className="panel-b so-toolbar" >
+          <span className="so-label">当前项目：</span>
           <ProjectSelect projects={projects} value={id} onChange={setPid} />
-          <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-2)' }}>
+          <span className="so-meta-right">
             已寻源 {d.products.filter((p) => p.sourcing_status !== '待寻源').length} / {d.products.length}
           </span>
         </div>
@@ -110,29 +110,29 @@ export default function SourcingCenter() {
                 >{p.sourcing_status} ⇄</span>
               }
             >
-              <div style={{ fontSize: 12.5, color: 'var(--text-3)', marginBottom: 8 }}>
+              <div className="so-hint-mb">
                 {p.brand || '—'} {p.model || ''} · {p.manufacturer || '—'} · 已对比 {p.compared_count} 家品牌
               </div>
-              <div className="progress-line" style={{ marginBottom: 10 }}>
+              <div className="progress-line so-progress-mb" >
                 <Bar value={specs.length ? (done / specs.length) * 100 : 0} tone={bad ? 'amber' : done === specs.length && specs.length ? 'green' : ''} />
                 <span className="pct">{specs.length ? Math.round((done / specs.length) * 100) : 0}%</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ fontSize: 12, color: 'var(--text-3)' }}>
+              <div className="so-row-between">
+                <span className="so-sub">
                   {specs.length ? `${specs.length} 项指标 · 满足/优于 ${done} · 偏差 ${bad}` : '暂无指标核对记录'}
                 </span>
                 <button className="op" onClick={() => setEditing({ product: p })}>＋ 新增指标</button>
               </div>
               {specs.length > 0 && (
-                <table style={{ fontSize: 12 }}>
+                <table className="so-sm">
                   <thead><tr><th>类型</th><th>指标</th><th>招标要求</th><th>我方参数</th><th>核对</th><th></th></tr></thead>
                   <tbody>
                     {specs.map((s) => (
                       <tr key={s.id}>
                         <td>{s.spec_type}</td>
-                        <td style={{ fontWeight: 600 }}>{s.spec_name}</td>
-                        <td style={{ color: 'var(--text-2)' }}>{s.requirement_value}</td>
-                        <td style={{ color: 'var(--text-2)' }}>{s.our_value}</td>
+                        <td className="so-strong">{s.spec_name}</td>
+                        <td className="so-muted">{s.requirement_value}</td>
+                        <td className="so-muted">{s.our_value}</td>
                         <td><Tag tone={toneOf.match(s.match_status)}>{s.match_status}</Tag></td>
                         <td>
                           <div className="row-ops">

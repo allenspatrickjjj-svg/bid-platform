@@ -655,3 +655,80 @@ tr:last-child td { border-bottom: none; }
 .tc-sub { color: var(--text-2); font-size: 13px; margin-top: 4px; }
 .tc-muted-clip { color: var(--text-2); max-width: 360px; }
 .tc-row-sep-sm { padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+/* ---- Users 语义类（V1.0-86 内联收敛，内联 style 已清零） ---- */
+.us-modal-w420 { width: 420px; }
+.us-err-mb { margin-bottom: 12px; }
+.us-modal-w360 { width: 360px; }
+.us-confirm-b { padding: 24px; text-align: center; }
+.us-confirm-txt { font-size: 15px; margin-bottom: 18px; line-height: 1.7; }
+.us-btn-row { display: flex; gap: 10px; justify-content: center; }
+.us-btn-danger { background: var(--red); }
+.us-panel-flush { margin-top: 0; }
+.us-red { color: var(--red); }
+.us-w120 { width: 120px; }
+.us-meta { color: var(--text-3); font-size: 12px; }
+
+/* ---- SourcingCenter 语义类 ---- */
+.so-mb { margin-bottom: 14px; }
+.so-toolbar { display: flex; align-items: center; gap: 14px; }
+.so-label { font-size: 13px; color: var(--text-2); }
+.so-meta-right { margin-left: auto; font-size: 13px; color: var(--text-2); }
+.so-hint-mb { font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; }
+.so-progress-mb { margin-bottom: 10px; }
+.so-row-between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.so-sub { font-size: 12px; color: var(--text-3); }
+.so-sm { font-size: 12px; }
+.so-strong { font-weight: 600; }
+.so-muted { color: var(--text-2); }
+
+/* ---- AITaskCenter 语义类 ---- */
+.ait-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.ait-tab { padding: 4px 12px; width: auto; }
+.ait-scroll { overflow-x: auto; }
+.ait-empty { text-align: center; color: var(--text-2); padding: 28px; }
+.ait-muted-clip { color: var(--text-2); max-width: 320px; }
+.ait-muted { color: var(--text-2); }
+.ait-btn-row { display: flex; gap: 6px; }
+.ait-btn-sm { padding: 3px 12px; }
+.ait-row-sep { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.ait-ml8 { margin-left: 8px; }
+.ait-sub { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+
+/* ---- StrategyCenter 语义类 ---- */
+.sg-mb { margin-bottom: 14px; }
+.sg-toolbar { display: flex; align-items: center; gap: 14px; }
+.sg-label { font-size: 13px; color: var(--text-2); }
+.sg-meta-right { margin-left: auto; font-size: 13px; color: var(--text-2); }
+.sg-hint { font-size: 12.5px; color: var(--text-3); margin-bottom: 6px; }
+.sg-pre { font-size: 13px; color: var(--text-2); line-height: 1.6; white-space: pre-wrap; }
+.sg-mt10 { margin-top: 10px; }
+.sg-btn-sm { padding: 5px 10px; font-size: 12px; }
+.sg-mt14 { margin-top: 14px; }
+.sg-note-right { margin-right: auto; font-size: 12px; color: var(--text-3); }
+.sg-lead { font-size: 13.5px; line-height: 1.75; margin-bottom: 14px; }
+.sg-head { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.sg-list { padding-left: 18px; font-size: 13px; color: var(--text-2); line-height: 1.8; }
+.sg-head2 { font-weight: 600; font-size: 13px; margin: 12px 0 6px; }
+.sg-chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sg-card-mt { margin-top: 14px; }
+
+/* ---- CostCenter 语义类 ---- */
+.co-mb { margin-bottom: 14px; }
+.co-toolbar { display: flex; align-items: center; gap: 14px; }
+.co-label { font-size: 13px; color: var(--text-2); }
+.co-actions { margin-left: auto; display: flex; gap: 8px; }
+.co-hint { color: var(--text-3); font-size: 12px; }
+.co-scroll { overflow-x: auto; }
+.co-right { text-align: right; }
+.co-strong { font-weight: 600; }
+.co-right-strong { text-align: right; font-weight: 600; }
+.co-bolder { font-weight: 700; }
+.co-bolder-primary { font-weight: 700; color: var(--primary); }
+.co-note-right { margin-right: auto; font-size: 12px; color: var(--text-3); }
+.co-row { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.co-row-label { font-size: 13px; color: var(--text-2); }
+.co-check { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.co-wauto { width: auto; }
+.co-ml-auto { margin-left: auto; }
+.co-editor { width: 100%; border: 1px solid var(--border); border-radius: 9px; padding: 12px; font-size: 12.5px; font-family: Consolas, Menlo, monospace; line-height: 1.7; resize: vertical; }

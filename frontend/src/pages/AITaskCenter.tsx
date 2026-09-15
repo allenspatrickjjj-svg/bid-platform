@@ -99,37 +99,37 @@ export default function AITaskCenter() {
       </StatGrid>
 
       <Panel title="AI 任务列表">
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <div className="ait-tabs">
           {['all', 'awaiting_review', 'running', 'completed', 'failed'].map((s) => (
-            <button key={s} className={`nav-item ${filter === s ? 'active' : ''}`}
-              style={{ padding: '4px 12px', width: 'auto' }}
+            <button key={s} className={`nav-item ${filter === s ? 'active' : ''} ait-tab`}
+
               onClick={() => setFilter(s)}>
               {s === 'all' ? '全部' : (STATUS_LABEL[s] || s)}
             </button>
           ))}
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="ait-scroll">
           <table>
             <thead><tr><th>#</th><th>类型</th><th>状态</th><th>Recommendation 摘要</th><th>创建</th><th>操作</th></tr></thead>
             <tbody>
-              {filtered.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无任务</td></tr>}
+              {filtered.length === 0 && <tr><td colSpan={6} className="ait-empty">暂无任务</td></tr>}
               {filtered.map((j) => (
                 <tr key={j.id}>
                   <td>{j.id}</td>
                   <td><Tag tone="blue">{j.job_type}</Tag></td>
                   <td><Tag tone={STATUS_TONE[j.status] || 'gray'}>{STATUS_LABEL[j.status] || j.status}</Tag></td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 320 }}>
+                  <td className="ait-muted-clip">
                     {j.result ? (j.result.content || j.result.final || JSON.stringify(j.result).slice(0, 60)) : '—'}
                   </td>
-                  <td style={{ color: 'var(--text-2)' }}>{j.created_at || '—'}</td>
+                  <td className="ait-muted">{j.created_at || '—'}</td>
                   <td>
                     {j.status === 'awaiting_review' ? (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn" style={{ padding: '3px 12px' }} onClick={() => void confirm(j, 'accept')}>接受</button>
-                        <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => void confirm(j, 'reject')}>拒绝</button>
+                      <div className="ait-btn-row">
+                        <button className="btn ait-btn-sm"  onClick={() => void confirm(j, 'accept')}>接受</button>
+                        <button className="btn ghost ait-btn-sm"  onClick={() => void confirm(j, 'reject')}>拒绝</button>
                       </div>
                     ) : (
-                      <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => void openDetail(j)}>
+                      <button className="btn ghost ait-btn-sm"  onClick={() => void openDetail(j)}>
                         {detailId === j.id ? '收起' : '记录'}
                       </button>
                     )}
@@ -145,13 +145,13 @@ export default function AITaskCenter() {
         <Panel title={`确认记录（Job #${detailId}）`}>
           {reviews.length === 0 && <EmptyBlock>暂无确认记录</EmptyBlock>}
           {reviews.map((r) => (
-            <div key={r.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+            <div key={r.id} className="ait-row-sep">
               <Tag tone={r.decision === 'accept' ? 'green' : r.decision === 'reject' ? 'red' : 'amber'}>
                 {r.decision}
               </Tag>{' '}
               评审人：{r.reviewed_by || '—'}
-              {r.final_version != null && <span style={{ marginLeft: 8 }}>→ Final v{r.final_version}</span>}
-              {r.note && <div style={{ color: 'var(--text-2)', fontSize: 12.5, marginTop: 2 }}>{r.note}</div>}
+              {r.final_version != null && <span className="ait-ml8">→ Final v{r.final_version}</span>}
+              {r.note && <div className="ait-sub">{r.note}</div>}
             </div>
           ))}
         </Panel>
