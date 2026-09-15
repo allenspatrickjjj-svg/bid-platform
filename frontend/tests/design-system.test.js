@@ -162,6 +162,9 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'SchemeCenter.tsx', prefix: 'sch-' },
     { file: 'SolutionWorkspace.tsx', prefix: 'sl-' },
     { file: 'PlatformConsole.tsx', prefix: 'pc-' },
+    { file: 'StrategyWorkspace.tsx', prefix: 'swk-' },
+    { file: 'BidDocAnalysis.tsx', prefix: 'bda-' },
+    { file: 'Observability.tsx', prefix: 'obv-' },
   ]
 
   CONVERGED.forEach(({ file, prefix }) => {

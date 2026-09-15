@@ -223,41 +223,41 @@ export default function Observability() {
       </StatGrid>
 
       <Panel title="过滤器">
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input className="input" placeholder="Agent（如 bid_doc_parse）" style={{ width: 190 }}
+        <div className="obv-flex1">
+          <input className="input obv-w2" placeholder="Agent（如 bid_doc_parse）"
             value={filter.agent} onChange={(e) => setF('agent', e.target.value)} />
-          <input className="input" placeholder="Provider（如 starsea）" style={{ width: 170 }}
+          <input className="input obv-w3" placeholder="Provider（如 starsea）"
             value={filter.provider} onChange={(e) => setF('provider', e.target.value)} />
-          <input className="input" placeholder="Model（如 deepseek-v4-flash）" style={{ width: 200 }}
+          <input className="input obv-w4" placeholder="Model（如 deepseek-v4-flash）"
             value={filter.model} onChange={(e) => setF('model', e.target.value)} />
-          <select className="input" style={{ width: 150 }} value={filter.execution_mode}
+          <select className="input obv-w5"  value={filter.execution_mode}
             onChange={(e) => setF('execution_mode', e.target.value)}>
             <option value="">全部模式</option>
             <option value="real">真实 AI</option>
             <option value="simulated">模拟</option>
           </select>
-          <select className="input" style={{ width: 130 }} value={filter.success}
+          <select className="input obv-w6"  value={filter.success}
             onChange={(e) => setF('success', e.target.value)}>
             <option value="">成功+失败</option>
             <option value="true">仅成功</option>
             <option value="false">仅失败</option>
           </select>
-          <button className="btn ghost" style={{ padding: '6px 14px' }}
+          <button className="btn ghost obv-pad7"
             onClick={() => { resetFilter(); reload() }}>重置</button>
         </div>
       </Panel>
 
       {summary && (s.by_provider || s.by_model) && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 14 }}>
+        <div className="obv-grid8">
           {([['by_provider', '按 Provider'], ['by_model', '按 Model'], ['by_execution_mode', '按执行模式']] as ['by_provider' | 'by_model' | 'by_execution_mode', string][]).map(([key, label]) => {
             const g: Record<string, GroupStat> = s[key] || {}
             return (
               <Panel key={key} title={label}>
                 {Object.keys(g).length === 0 && <EmptyBlock compact />}
                 {Object.entries(g).map(([k, v]) => (
-                  <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
-                    <span style={{ fontSize: 12.5 }}>{k}</span>
-                    <span style={{ color: 'var(--text-2)', fontSize: 12 }}>
+                  <div key={k} className="obv-flex9">
+                    <span className="obv-txt10">{k}</span>
+                    <span className="obv-txt11">
                       {v.count} 次 · {v.tokens} tok · ¥{v.cost}
                     </span>
                   </div>
@@ -271,12 +271,12 @@ export default function Observability() {
       <Panel
         title={`指标时间序列（${WINDOWS[windowIdx]?.label}）`}
         extra={
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div className="obv-flex12">
             {WINDOWS.map((cfg, i) => (
-              <button key={cfg.window_minutes} className={`nav-item ${windowIdx === i ? 'active' : ''}`}
-                style={{ padding: '4px 10px' }} onClick={() => setWindowIdx(i)}>{cfg.label}</button>
+              <button key={cfg.window_minutes} className={`nav-item ${windowIdx === i ? 'active' : ''} obv-pad13`}
+                 onClick={() => setWindowIdx(i)}>{cfg.label}</button>
             ))}
-            <select className="input" style={{ width: 130 }} value={metric}
+            <select className="input obv-w6"  value={metric}
               onChange={(e) => setMetric(e.target.value)}>
               {SERIES_METRICS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
@@ -284,21 +284,21 @@ export default function Observability() {
         }
       >
         {mt.calls != null && (
-          <StatGrid cols={4} style={{ marginBottom: 10 }}>
+          <div className="obv-mb14"><StatGrid cols={4}>
             <StatCard label="窗口调用量" value={mt.calls ?? '—'} icon="📡" bg={ICON_BG.blue} tone="primary" />
             <StatCard label="错误率" value={`${((mt.error_rate ?? 0) * 100).toFixed(1)}%`} icon="⚠️" bg={ICON_BG.red} tone="up" />
             <StatCard label="P95 延迟" value={`${mt.p95_latency_ms ?? '—'}ms`} icon="⏱" bg={ICON_BG.amber} tone="warn" />
             <StatCard label="窗口成本（元）" value={mt.cost ?? '—'} icon="💰" bg={ICON_BG.green} tone="down" />
-          </StatGrid>
+          </StatGrid></div>
         )}
         {metrics ? <MetricsChart series={m.series || []} metric={metric} /> : <LoadingBlock compact />}
         {m.data_quality?.truncated && (
-          <div style={{ fontSize: 12, color: 'var(--warn, #d97706)', marginTop: 6 }}>
+          <div className="obv-mt15">
             ⚠️ 样本超过上限 {m.data_quality.max_samples}，统计已截断（按最新样本）
           </div>
         )}
         {!!m.data_quality?.excluded_without_timestamp && (
-          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 4 }}>
+          <div className="obv-mt16">
             另有 {m.data_quality.excluded_without_timestamp} 条无时间戳记录未计入窗口统计
           </div>
         )}
@@ -312,7 +312,7 @@ export default function Observability() {
         {alerts && (
           <>
             {al.suppressed_small_sample && (
-              <div style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 6 }}>
+              <div className="obv-mb17">
                 样本不足（{al.sample?.calls ?? 0} / {al.sample?.min_calls ?? 0} 次），
                 已抑制告警以避免噪声
               </div>
@@ -321,15 +321,12 @@ export default function Observability() {
               <EmptyBlock compact>窗口内指标正常，无告警</EmptyBlock>
             )}
             {(al.alerts || []).map((a) => (
-              <div key={a.rule} style={{
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '7px 0', borderBottom: '1px solid var(--border)',
-              }}>
-                <span style={{ fontSize: 12.5 }}>
+              <div key={a.rule} className="obv-flex18">
+                <span className="obv-txt10">
                   <Tag tone={a.severity === 'critical' ? 'red' : 'amber'}>{a.severity}</Tag>
                   {' '}{a.message}
                 </span>
-                <span style={{ color: 'var(--text-2)', fontSize: 12 }}>
+                <span className="obv-txt11">
                   阈值 {a.rule === 'error_rate' ? `${(a.threshold * 100).toFixed(1)}%` : a.threshold}
                 </span>
               </div>
@@ -341,16 +338,16 @@ export default function Observability() {
       <Panel
         title="AI 调用追踪"
         extra={
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="obv-flex19">
             {([['traces', 'Trace'], ['audits', '审计日志']] as [string, string][]).map(([k, l]) => (
-              <button key={k} className={`nav-item ${tab === k ? 'active' : ''}`}
-                style={{ padding: '4px 12px', width: 'auto' }} onClick={() => setTab(k)}>{l}</button>
+              <button key={k} className={`nav-item ${tab === k ? 'active' : ''} obv-pad20`}
+                 onClick={() => setTab(k)}>{l}</button>
             ))}
           </div>
         }
       >
         {tab === 'traces' ? (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="obv-ox21">
             <table>
               <thead>
                 <tr>
@@ -360,35 +357,35 @@ export default function Observability() {
               </thead>
               <tbody>
                 {traces.length === 0 && (
-                  <tr><td colSpan={10} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无调用记录</td></tr>
+                  <tr><td colSpan={10} className="obv-tc22">暂无调用记录</td></tr>
                 )}
                 {traces.map((t) => (
-                  <tr key={t.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(selected?.id === t.id ? null : t)}>
+                  <tr key={t.id} className="obv-cur23" onClick={() => setSelected(selected?.id === t.id ? null : t)}>
                     <td>{t.id}</td>
-                    <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{t.trace_id || '—'}</td>
+                    <td className="obv-mono24">{t.trace_id || '—'}</td>
                     <td>{t.agent || '—'}</td>
-                    <td style={{ fontSize: 12.5 }}>
-                      {t.provider || '—'} <span style={{ color: 'var(--text-2)' }}>/</span> {t.model || '—'}
+                    <td className="obv-txt10">
+                      {t.provider || '—'} <span className="obv-txt25">/</span> {t.model || '—'}
                     </td>
                     <td><Tag tone={MODE_TONE[t.execution_mode || ''] || 'gray'}>{MODE_LABEL[t.execution_mode || ''] || t.execution_mode || '—'}</Tag></td>
                     <td>{t.latency_ms != null ? `${t.latency_ms}ms` : '—'}</td>
                     <td>{t.token_usage ?? 0}</td>
                     <td>¥{t.cost ?? 0}</td>
                     <td><Tag tone={t.failure ? 'red' : 'green'}>{t.failure ? '失败' : '成功'}</Tag></td>
-                    <td style={{ color: 'var(--text-2)', fontSize: 12 }}>{t.created_at || '—'}</td>
+                    <td className="obv-txt11">{t.created_at || '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="obv-ox21">
             <table>
               <thead><tr><th>#</th><th>实体类型</th><th>实体 ID</th><th>动作</th><th>详情</th><th>时间</th></tr></thead>
               <tbody>
-                {!audits && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28 }}>加载中…</td></tr>}
+                {!audits && <tr><td colSpan={6} className="obv-tc26">加载中…</td></tr>}
                 {audits && audits.length === 0 && (
-                  <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无审计记录</td></tr>
+                  <tr><td colSpan={6} className="obv-tc22">暂无审计记录</td></tr>
                 )}
                 {(audits || []).map((a) => (
                   <tr key={a.id}>
@@ -396,8 +393,8 @@ export default function Observability() {
                     <td><Tag tone="blue">{a.entity_type}</Tag></td>
                     <td>{a.entity_id ?? '—'}</td>
                     <td><Tag tone={a.action === 'accept' ? 'green' : a.action === 'reject' ? 'red' : 'gray'}>{a.action}</Tag></td>
-                    <td style={{ color: 'var(--text-2)', maxWidth: 320 }}>{a.detail || '—'}</td>
-                    <td style={{ color: 'var(--text-2)', fontSize: 12 }}>{a.created_at || '—'}</td>
+                    <td className="obv-mw27">{a.detail || '—'}</td>
+                    <td className="obv-txt11">{a.created_at || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -408,7 +405,7 @@ export default function Observability() {
 
       {selected && (
         <Panel title={`Trace 详情（#${selected.id}）`}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,1fr)', gap: 10, fontSize: 13 }}>
+          <div className="obv-grid28">
             {([
               ['request_id', selected.request_id],
               ['trace_id', selected.trace_id],
@@ -422,23 +419,23 @@ export default function Observability() {
               ['cost', selected.cost],
               ['created_at', selected.created_at],
             ] as [string, unknown][]).map(([k, v]) => (
-              <div key={k} style={{ display: 'flex', gap: 8 }}>
-                <span style={{ color: 'var(--text-2)', minWidth: 130 }}>{k}</span>
-                <span style={{ fontFamily: 'monospace' }}>{String(v ?? '—')}</span>
+              <div key={k} className="obv-flex29">
+                <span className="obv-txt30">{k}</span>
+                <span className="obv-mono31">{String(v ?? '—')}</span>
               </div>
             ))}
           </div>
           {selected.failure && (
-            <div style={{ marginTop: 10, color: 'var(--red, #f87171)', fontSize: 12.5 }}>
+            <div className="obv-mt32">
               失败信息：{selected.failure}
             </div>
           )}
           {selected.result_summary && (
-            <div style={{ marginTop: 10, color: 'var(--text-2)', fontSize: 12.5 }}>
+            <div className="obv-mt33">
               结果摘要：{selected.result_summary}
             </div>
           )}
-          <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-2)' }}>
+          <div className="obv-mt34">
             说明：此处仅展示调用元数据与非敏感结果摘要，系统不存储也不展示 API Key / Authorization / 原始 Prompt。
           </div>
         </Panel>

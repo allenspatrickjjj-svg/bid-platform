@@ -228,19 +228,19 @@ export default function StrategyWorkspace() {
       </StatGrid>
 
       <Panel title="策略列表">
-        <div style={{ overflowX: 'auto' }}>
+        <div className="swk-ox1">
           <table>
             <thead><tr><th>策略名称</th><th>招标</th><th>竞争策略</th><th>状态</th><th>摘要</th><th>操作</th></tr></thead>
             <tbody>
-              {strategies.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 28 }}>暂无策略</td></tr>}
+              {strategies.length === 0 && <tr><td colSpan={6} className="swk-tc2">暂无策略</td></tr>}
               {strategies.map((s) => (
                 <tr key={s.id}>
-                  <td style={{ fontWeight: 600 }}>{s.name}</td>
+                  <td className="swk-fw3">{s.name}</td>
                   <td>{tenders.find((t) => t.id === s.tender_id)?.title || s.tender_id}</td>
                   <td><Tag tone="blue">{CS_LABEL[s.competitive_strategy] || s.competitive_strategy}</Tag></td>
                   <td><Tag tone={STATUS_TONE[s.status || 'draft']}>{STATUS_LABEL[s.status || 'draft'] || s.status}</Tag></td>
-                  <td style={{ color: 'var(--text-2)', maxWidth: 280 }}>{s.summary || '—'}</td>
-                  <td><button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => loadSwot(s.id)}>{sid === s.id ? '收起' : 'SWOT'}</button></td>
+                  <td className="swk-mw4">{s.summary || '—'}</td>
+                  <td><button className="btn ghost swk-pad5"  onClick={() => loadSwot(s.id)}>{sid === s.id ? '收起' : 'SWOT'}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -250,41 +250,41 @@ export default function StrategyWorkspace() {
 
       {swot && (
         <Panel title="SWOT 分析">
-          <StatGrid cols={4} style={{ marginBottom: 12 }}>
+          <div className="swk-mb6"><StatGrid cols={4}>
             {swotMeta.map(([label, arr, key, , bg]) => (
               <StatCard key={key} label={label} value={arr?.length || 0} bg={`var(--ic-${bg})`} />
             ))}
-          </StatGrid>
+          </StatGrid></div>
           {/* Phase 12.3 — 评分驱动策略：选评分卡 → 一键生成 / SWOT 表单可关联评分项 */}
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--text-2)', fontSize: 12.5 }}>评分来源</span>
-            <select value={selectedCard ?? ''} onChange={(e) => { const v = Number(e.target.value) || null; setSelectedCard(v); if (v) loadScoreItems(v) }} style={{ maxWidth: 220 }}>
+          <div className="swk-flex7">
+            <span className="swk-txt8">评分来源</span>
+            <select value={selectedCard ?? ''} onChange={(e) => { const v = Number(e.target.value) || null; setSelectedCard(v); if (v) loadScoreItems(v) }} className="swk-mw9">
               <option value="">— 选择评分卡 —</option>
               {scoreCards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>已载入 {scoreItems.length} 个评分项</span>
-            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={generateFromScoreCard}>⚡ 从评分项生成 SWOT</button>
+            <span className="swk-txt10">已载入 {scoreItems.length} 个评分项</span>
+            <button className="btn ghost swk-pad5"  onClick={generateFromScoreCard}>⚡ 从评分项生成 SWOT</button>
             {/* Phase 12.4 — 企业能力：事实能力可消费，AI 推断仅展示不采纳 */}
-            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={generateFromCapabilities}>🧩 从企业能力生成优势</button>
-            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>
+            <button className="btn ghost swk-pad5"  onClick={generateFromCapabilities}>🧩 从企业能力生成优势</button>
+            <span className="swk-txt10">
               企业能力：事实 {capabilities.filter((c) => c.evidence_type === 'human_fact' && c.verified_by).length} / AI 推断{' '}
               {capabilities.filter((c) => c.evidence_type !== 'human_fact' || !c.verified_by).length}（推断不作为企业事实）
             </span>
           </div>
           {/* Phase 12.5a — 状态流转 + 版本快照（append-only） */}
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('submit')}>📤 提交评审</button>
-            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('approve')}>✅ 人工批准</button>
-            <button className="btn ghost" style={{ padding: '3px 12px' }} onClick={() => transition('reject')}>⛔ 驳回</button>
-            <span style={{ color: 'var(--text-3)', fontSize: 12 }}>
+          <div className="swk-flex11">
+            <button className="btn ghost swk-pad5"  onClick={() => transition('submit')}>📤 提交评审</button>
+            <button className="btn ghost swk-pad5"  onClick={() => transition('approve')}>✅ 人工批准</button>
+            <button className="btn ghost swk-pad5"  onClick={() => transition('reject')}>⛔ 驳回</button>
+            <span className="swk-txt10">
               版本 {versions.length} 个{versions.length ? `（最新 v${versions[versions.length - 1]?.version_no} ${STATUS_LABEL[versions[versions.length - 1]?.status || ''] || ''}）` : ''}
               ；AI 推荐 ≠ 已批准策略
             </span>
           </div>
           {versions.length > 0 && (
-            <div style={{ marginBottom: 12, color: 'var(--text-2)', fontSize: 12.5 }}>
+            <div className="swk-mb12">
               {versions.map((v) => (
-                <span key={v.id} style={{ marginRight: 10 }}>
+                <span key={v.id} className="swk-mr13">
                   <Tag tone={STATUS_TONE[v.status] || 'gray'}>v{v.version_no} {STATUS_LABEL[v.status] || v.status}</Tag>
                   {v.created_by ? ` · ${v.created_by}` : ''}
                 </span>
@@ -293,18 +293,18 @@ export default function StrategyWorkspace() {
           )}
           {swotKeys.map((k) => (
             <div key={k}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 4px' }}>
-                <strong style={{ color: 'var(--text-1)' }}>{swotLabel[k]}</strong>
+              <div className="swk-flex14">
+                <strong className="swk-txt15">{swotLabel[k]}</strong>
                 <AddButton onClick={() => setSwotForm(k)}>＋ 新增</AddButton>
               </div>
               {(swot[k] || []).length === 0 && <EmptyBlock compact>暂无</EmptyBlock>}
               {(swot[k] || []).map((it) => (
-                <div key={it.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+                <div key={it.id} className="swk-pad16">
                   {it.content}
-                  {k === 'risks' && it.level && <span style={{ marginLeft: 8 }}><Tag tone={it.level === 'high' ? 'red' : it.level === 'medium' ? 'amber' : 'gray'}>{it.level}</Tag></span>}
-                  {it.source_type && it.source_type !== 'human' && <span style={{ marginLeft: 8 }}><Tag tone="purple">{SOURCE_LABEL[it.source_type] || it.source_type}</Tag></span>}
-                  {it.source_ref && <span style={{ marginLeft: 6, color: 'var(--text-2)', fontSize: 12 }}>（{it.source_ref}）</span>}
-                  {k === 'risks' && it.mitigation && <div style={{ color: 'var(--text-2)', fontSize: 12.5, marginTop: 2 }}>应对：{it.mitigation}</div>}
+                  {k === 'risks' && it.level && <span className="swk-ml17"><Tag tone={it.level === 'high' ? 'red' : it.level === 'medium' ? 'amber' : 'gray'}>{it.level}</Tag></span>}
+                  {it.source_type && it.source_type !== 'human' && <span className="swk-ml17"><Tag tone="purple">{SOURCE_LABEL[it.source_type] || it.source_type}</Tag></span>}
+                  {it.source_ref && <span className="swk-ml18">（{it.source_ref}）</span>}
+                  {k === 'risks' && it.mitigation && <div className="swk-mt19">应对：{it.mitigation}</div>}
                 </div>
               ))}
             </div>

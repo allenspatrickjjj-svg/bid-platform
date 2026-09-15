@@ -154,14 +154,14 @@ export default function BidDocAnalysis() {
   }
 
   return (
-    <div style={{ maxWidth: 1080 }}>
-      <div className="panel" style={{ marginBottom: 16 }}>
+    <div className="bda-mw1">
+      <div className="panel bda-mb2">
         <div className="panel-h">
           <span className="t">📄 招标文件智能解读</span>
-          <span className="more" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ color: 'var(--text-3)' }}>当前引擎：</span>
+          <span className="more bda-flex3">
+            <span className="bda-txt4">当前引擎：</span>
             <Tag tone={realEngine ? 'green' : 'gray'}>{realEngine ? `✦ ${String(aiCfg?.model || '大模型')}` : '⚙ 规则化模拟'}</Tag>
-            <button className="btn ghost" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setSettingsOpen(true)}>⚙ AI 引擎设置</button>
+            <button className="btn ghost bda-pad5"  onClick={() => setSettingsOpen(true)}>⚙ AI 引擎设置</button>
           </span>
         </div>
         <div className="panel-b">
@@ -176,7 +176,7 @@ export default function BidDocAnalysis() {
             <div className="u-t">点击上传招标文件，或拖拽到此处</div>
             <div className="u-s">支持 PDF / Word / 纯文本，自动提取原文后由{realEngine ? '大模型' : '规则引擎'}解析评审标准、废标条款并生成任务清单</div>
             <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.txt,.md" onChange={(e) => { const f = e.target.files?.[0]; if (f) runAnalyze(f) }} />
-            <div style={{ marginTop: 14, display: 'flex', gap: 10, justifyContent: 'center' }}>
+            <div className="bda-flex6">
               <button className="btn ghost" onClick={(e) => { e.stopPropagation(); loadSample() }}>查看示例招标文件</button>
               <button className="btn ghost" onClick={(e) => { e.stopPropagation(); setPasting((v) => !v) }}>✎ 粘贴原文</button>
               <button className="btn" onClick={(e) => { e.stopPropagation(); runAnalyze(null, null) }}>{loading ? <span className="spin" /> : '✦ 使用示例一键解析'}</button>
@@ -184,16 +184,16 @@ export default function BidDocAnalysis() {
           </div>
 
           {pasting && (
-            <div style={{ marginTop: 14, border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
-              <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 8 }}>直接粘贴招标文件原文（适合无法上传文件的场景）</div>
+            <div className="bda-mt7">
+              <div className="bda-mb8">直接粘贴招标文件原文（适合无法上传文件的场景）</div>
               <textarea
                 value={rawText}
                 onChange={(e) => setRawText(e.target.value)}
                 rows={8}
                 placeholder="将招标文件内容粘贴到这里…"
-                style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 9, padding: 11, fontSize: 13, lineHeight: 1.7, resize: 'vertical' }}
-              />
-              <div style={{ marginTop: 10, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+
+ className="bda-pad9"/>
+              <div className="bda-flex10">
                 <button className="btn ghost" onClick={() => setPasting(false)}>取消</button>
                 <button className="btn" disabled={!rawText.trim() || loading} onClick={() => runAnalyze(null, rawText)}>
                   {loading && <span className="spin" />}解析粘贴内容
@@ -206,24 +206,24 @@ export default function BidDocAnalysis() {
       </div>
 
       {showSample && (
-        <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel bda-mb2">
           <div className="panel-h"><span className="t">示例招标文件（节选）</span><span className="more" onClick={() => setShowSample(false)}>收起 ↑</span></div>
-          <div className="panel-b"><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.7 }}>{sample}</pre></div>
+          <div className="panel-b"><pre className="bda-txt11">{sample}</pre></div>
         </div>
       )}
 
       {result && (
         <>
-          <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel bda-mb2">
             <div className="panel-h">
               <span className="t">项目基本信息</span>
-              <span className="more" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="more bda-flex3">
                 <EngineBadge engine={result.engine} />
-                <span style={{ color: 'var(--text-3)' }}>{result.filename}</span>
+                <span className="bda-txt4">{result.filename}</span>
               </span>
             </div>
             <div className="panel-b">
-              <div style={{ fontSize: 12.5, color: 'var(--text-2)', marginBottom: 12 }}>
+              <div className="bda-mb12">
                 {result.note}{result.source_chars ? `（原文 ${result.source_chars} 字）` : ''}
               </div>
               {result.reference_summary && (
@@ -242,38 +242,38 @@ export default function BidDocAnalysis() {
             </div>
           </div>
 
-          <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel bda-mb2">
             <div className="panel-h"><span className="t">➡️ 落库到项目</span><span className="more">评分项将写入评审中心，任务写入项目任务清单</span></div>
-            <div className="panel-b" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 13, color: 'var(--text-2)' }}>写入到已有项目：</span>
+            <div className="panel-b bda-flex13">
+              <span className="bda-txt14">写入到已有项目：</span>
               <ProjectSelect projects={projects} value={tid} onChange={setTargetId} />
               <button className="btn" onClick={applyToProject} disabled={applying}>
                 {applying && <span className="spin" />}{applying ? '写入中…' : '一键写入该项目'}
               </button>
-              <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>或</span>
+              <span className="bda-flex15">
+                <span className="bda-txt16">或</span>
                 <button className="btn ghost" onClick={createProjectFromDoc}>✦ 用解析结果新建项目</button>
               </span>
             </div>
           </div>
 
-          <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel bda-mb2">
             <div className="panel-h"><span className="t">评审评分项解读</span><span className="more">共 {result.score_items.length} 项 · 合计 {result.score_items.reduce((a, s) => a + (s.max || 0), 0)} 分</span></div>
             <div className="tabs">
               {['全部', '技术', '商务', '价格'].map((c) => (
                 <button key={c} className={tab === c ? 'active' : ''} onClick={() => setTab(c)}>{c}</button>
               ))}
             </div>
-            <div style={{ overflowX: 'auto' }}>
+            <div className="bda-ox17">
               <table>
                 <thead><tr><th>类别</th><th>评分项</th><th>分值</th><th>评审要求</th><th>响应策略</th></tr></thead>
                 <tbody>
                   {items.map((s, i) => (
                     <tr key={i}>
                       <td><span className={`tag ${catColor[s.category]}`}>{s.category}</span></td>
-                      <td style={{ fontWeight: 600 }}>{cited(s.name, `$.score_items[${result.score_items.indexOf(s)}].name`)}</td>
+                      <td className="bda-fw18">{cited(s.name, `$.score_items[${result.score_items.indexOf(s)}].name`)}</td>
                       <td>{s.max} 分</td>
-                      <td style={{ color: 'var(--text-2)' }}>{cited(s.requirement, `$.score_items[${result.score_items.indexOf(s)}].requirement`)}</td>
+                      <td className="bda-txt19">{cited(s.requirement, `$.score_items[${result.score_items.indexOf(s)}].requirement`)}</td>
                       <td><span className="tag gray">待生成</span></td>
                     </tr>
                   ))}
@@ -285,14 +285,14 @@ export default function BidDocAnalysis() {
             </div>
           </div>
 
-          <div className="grid-2" style={{ marginBottom: 16 }}>
+          <div className="grid-2 bda-mb2">
             <div className="panel">
               <div className="panel-h"><span className="t">⚠️ 废标条款预警</span><span className="more">{result.abolishments.length} 条</span></div>
               <div className="panel-b">
                 {result.abolishments.length === 0 && <EmptyRow compact>未识别到废标条款</EmptyRow>}
                 {result.abolishments.map((a, i) => (
                   <div className="risk-item" key={i}>
-                    <div className="r-ic" style={{ background: 'var(--ic-red)' }}>🚫</div>
+                    <div className="r-ic bda-bg20">🚫</div>
                     <div className="r-txt"><div className="r-t">{cited(a, `$.abolishments[${i}]`)}</div></div>
                     <span className="tag red">需规避</span>
                   </div>
@@ -305,7 +305,7 @@ export default function BidDocAnalysis() {
                 {result.risks.length === 0 && <EmptyRow compact>未发现明显疑问</EmptyRow>}
                 {result.risks.map((r, i) => (
                   <div className="risk-item" key={i}>
-                    <div className="r-ic" style={{ background: 'var(--ic-amber)' }}>❓</div>
+                    <div className="r-ic bda-bg21">❓</div>
                     <div className="r-txt"><div className="r-t">[{cited(r.type, `$.risks[${i}].type`)}] {cited(r.desc, `$.risks[${i}].desc`)}</div></div>
                     <span className="tag amber">待确认</span>
                   </div>
@@ -316,13 +316,13 @@ export default function BidDocAnalysis() {
 
           <div className="panel">
             <div className="panel-h"><span className="t">📋 自动生成的投标任务清单</span><span className="more">{result.tasks.length} 条 · 可写入项目后编辑</span></div>
-            <div style={{ overflowX: 'auto' }}>
+            <div className="bda-ox17">
               <table>
                 <thead><tr><th>任务</th><th>负责人</th><th>截止时间</th><th>状态</th></tr></thead>
                 <tbody>
                   {result.tasks.map((t, i) => (
                     <tr key={i}>
-                      <td style={{ fontWeight: 600 }}>{cited(t.name, `$.tasks[${i}].name`)}</td>
+                      <td className="bda-fw18">{cited(t.name, `$.tasks[${i}].name`)}</td>
                       <td>{cited(t.assignee, `$.tasks[${i}].assignee`)}</td>
                       <td>{cited(t.deadline, `$.tasks[${i}].deadline`)}</td>
                       <td><span className={`tag ${taskTag[t.status] || 'gray'}`}>{t.status}</span></td>

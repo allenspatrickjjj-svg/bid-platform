@@ -798,3 +798,14 @@ node unlink 清锁」收敛，最终 index 状态经逐项核实（git 识别 5 
 `TenderCenter.jsx`/`Users.jsx`/`WorkflowDesigner.jsx`（非本批范围）已恢复原状且 CI 全绿佐证无残留损伤。
 下一步：V1.0-71 中等页迁移（SourcingCenter/CostCenter/InquiryCenter 等）→ 复杂页单独成批。
 写入锁：workbuddy / ACTIVE。
+
+2026-09-14 +08:00 — **TD-13 第六批内联收敛完成（本地）**。StrategyWorkspace(swk-) 27 处 /
+BidDocAnalysis(bda-) 30 处 / Observability(obv-) 42 处，三页共 99 处内联全部清零（全静态）。
+styles.css +74 语义类（按前缀隔离去重，无跨页共享）；design-system.test.js CONVERGED 加 3 页（累计 27 页）。
+验证：tsc --noEmit 0 错、vitest 130 passed（design-system 68）、vite build 成功 0 CSS 警告、git diff --cached --check exit 0。
+**关键踩坑**：① 批量脚本对「模板字面量 className」合并分支有结构性 bug（产出坏 JSX）→ 改为「先删 style 再在干净 tag 上重新定位 className 合并」；
+② tagend 用 find('>') 会把 onClick 箭头函数 => 的 > 误当标签结束（仅 1 处，手动修）；
+③ norm_body 按逗号 split 会把 repeat(3,1fr) / var(--warn,#d97706) 等含逗号值切坏 → 改为括号深度 0 才 split（split_top）；
+④ 去重作用域改按前缀隔离，避免跨页类名破坏「页面语义类前缀」纯净性。
+进度：累计 27 页收敛；剩余 5 页 / 80 处（Home/InquiryCenter/ProjectDashboard/ScoreCenter/WorkflowDesigner，含约 20 处动态块，动态值须保留、只提取静态部分）按同范式推进。
+写入锁：workbuddy / ACTIVE。
