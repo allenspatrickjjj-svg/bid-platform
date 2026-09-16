@@ -29,6 +29,15 @@ export function navItem(page: Page, label: string) {
   return page.locator('.sidebar').getByRole('button', { name: label })
 }
 
+/**
+ * 侧边栏菜单按钮（**精确**匹配）。
+ * 侧边栏存在「🧭 投标策略」与「🧭 投标策略中心」这类前缀重叠的项，
+ * 用 navItem() 会 strict mode violation，必须用 exact 精确匹配。
+ */
+export function navItemExact(page: Page, label: string) {
+  return page.locator('.sidebar').getByRole('button', { name: label, exact: true })
+}
+
 /* ------------------------------------------------------------------ P1 辅助 */
 
 /**
