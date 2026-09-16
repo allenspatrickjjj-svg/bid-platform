@@ -2,8 +2,8 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 14.4 E2E Isolation Hardening 已完成**（每 spec 独立 backend/端口/临时 SQLite；27/27 全绿，CI 五道门禁含 browser-e2e 全 success）。
-> 下一阶段：**P2 业务闭环 E2E**（跨作战域端到端链路）；browser-e2e 维持 non-blocking，待累计 ≥10 次真实 CI 连续成功后评估转 blocking。
+> 当前位置：**P2-A 跨作战域业务闭环 E2E 已完成**（招标→评分→策略→方案→AI评审+评分模拟，6/6；全量 33/33 全绿，CI 五道门禁全 success）。
+> 下一阶段：**P2-B 其余业务闭环 E2E**；browser-e2e 维持 non-blocking，当前**连续 7 次 CI success**（门槛 ≥10 次后评估转 blocking）。
 
 ---
 
@@ -25,7 +25,7 @@
 | Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
 | Phase 12 | **策略中心深化（Strategy Center Deepening）** | ✅ 12.1~12.6 完成（V1.0-86.5~92） | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
-| Phase 14 | **Browser E2E Test System** | 🔄 14.1 Discovery ✅ / 14.2 P0 Foundation ✅ / 14.3 P1 作战域 ✅（Scoring 4/4、Strategy 5/5、Solution 6/6）/ **14.4 隔离硬化 ✅（per-spec 独立 backend，消除顺序/命名依赖；27/27）** / P2 业务闭环 ⬜ | 中 |
+| Phase 14 | **Browser E2E Test System** | 🔄 14.1 Discovery ✅ / 14.2 P0 Foundation ✅ / 14.3 P1 作战域 ✅（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化 ✅（per-spec 独立 backend；27/27）/ **P2-A 业务闭环 ✅（跨域 6/6，全量 33/33）** / P2-B 其余闭环 ⬜ | 中 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
