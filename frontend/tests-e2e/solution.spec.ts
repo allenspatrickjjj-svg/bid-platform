@@ -8,7 +8,7 @@
  * 本批只验证模拟/评审真实返回，不把模拟分当最终分、不跳过人工确认环节。
  * AI 不设密钥走业务内置 simulated 降级路径（非 mock）。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import {
   loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
 } from './helpers'
@@ -20,6 +20,8 @@ const CHAPTER = `技术方案章节 ${STAMP}`
 const SECTION = `架构设计小节 ${STAMP}`
 const CONTENT = `本方案采用微服务架构，含数据中台与统一运维。${STAMP}`
 
+// 仅约束本文件内用例顺序（建方案 → 章节/小节/内容 → 评审 → 模拟），与跨 spec 隔离无关：
+// 跨 spec 隔离由 per-spec 独立 backend + 独立临时 SQLite 保证（Phase 14.4）。
 test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-C Solution', () => {

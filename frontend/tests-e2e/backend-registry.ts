@@ -1,0 +1,160 @@
+/**
+ * Phase 14.4 E2E Isolation Hardening — per-spec backend 生命周期
+ *
+ * 每个 spec 文件独享：
+ *   - 一个由 OS 分配的空闲端口（跨 worker 不可能撞端口）
+ *   - 一个独立的临时 SQLite（真实 Alembic 建表 + dev 种子用户）
+ *   - 一个独立的 uvicorn 子进程（托管 API + 预构建 frontend/dist SPA）
+ *
+ * 【必须跑在 globalSetup（runner 进程），绝不能在 worker 里 spawn】
+ * Windows 实测：Playwright worker 进程只要 spawn 过子进程、或用过 Node 的 http 客户端，
+ * 收尾后就再也无法退出，Playwright 会等满 PWTEST_CHILD_PROCESS_TIMEOUT（默认 300s）
+ * 后强杀并报 "worker process did not exit within 300000ms after stop"，
+ * 即使全部用例通过，整轮 run 仍以 exit 1 结束。
+ * 对照实验（_probe1~6）：
+ *   noop ✅ / browser ✅ / net server listen-close ✅ / http.get ❌ / spawn ❌
+ * 因此 backend 的 spawn 与健康判定全部上移到 globalSetup，worker 侧只读映射文件。
+ */
+import { spawn, execSync, type ChildProcess } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as net from 'node:net'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const FRONTEND_DIR = path.resolve(__dirname, '..')
+const REPO_ROOT = path.resolve(FRONTEND_DIR, '..')
+const BACKEND_DIR = path.join(REPO_ROOT, 'backend')
+
+// 后端权威 venv 解释器（含 fastapi/uvicorn/sqlalchemy/alembic，CI 用 python3 回退）
+const MANAGED_PY = 'C:/Users/louka/.workbuddy/binaries/python/envs/default/Scripts/python.exe'
+
+export function resolvePython(): string {
+  if (process.env.E2E_PYTHON && fs.existsSync(process.env.E2E_PYTHON)) {
+    return process.env.E2E_PYTHON
+  }
+  if (fs.existsSync(MANAGED_PY)) return MANAGED_PY
+  return 'python3' // CI (ubuntu)
+}
+
+/** 向 OS 申请空闲端口（net server 在 worker 内也是安全的，spawn/http 才是致命项）。 */
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address() as net.AddressInfo | null
+      if (!addr) { reject(new Error('freePort: no address')); return }
+      srv.close(() => resolve(addr.port))
+    })
+  })
+}
+
+export interface Backend {
+  /** 该 backend 归属的 spec 文件绝对路径（隔离键） */
+  key: string
+  url: string
+  port: number
+  proc: ChildProcess
+  tmpDir: string
+  logPath: string
+  logFd: number
+}
+
+/** 预检：E2E 跑的是构建产物，dist 缺失会导致一堆莫名其妙的失败。 */
+export function assertDistBuilt(): void {
+  const idx = path.join(FRONTEND_DIR, 'dist', 'index.html')
+  if (!fs.existsSync(idx)) {
+    throw new Error(
+      `frontend/dist/index.html 不存在 —— E2E 跑的是构建产物，请先执行 vite build。\n` +
+      `期望路径：${idx}`
+    )
+  }
+}
+
+function tailLog(logPath: string, bytes = 8000): string {
+  try { return fs.readFileSync(logPath, 'utf8').slice(-bytes) } catch { return '' }
+}
+
+/** 就绪判定读 uvicorn 自己的日志，避免在进程内发起 HTTP/TCP 请求。 */
+const READY_RE = /Uvicorn running on|Application startup complete/
+
+/** 启动一个 per-spec 独立 backend 并等待就绪。 */
+export async function startBackend(key: string, timeoutMs = 120000): Promise<Backend> {
+  const port = await freePort()
+  const safe = path.basename(key).replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.spec\.ts$/, '')
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `bid-e2e-${safe}-`))
+  const dbPath = path.join(tmpDir, 'e2e.db')
+  const dbUrl = 'sqlite:///' + dbPath.replace(/\\/g, '/')
+
+  const logPath = path.join(tmpDir, 'backend.log')
+  const logFd = fs.openSync(logPath, 'w')
+
+  const proc = spawn(
+    resolvePython(),
+    ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', String(port)],
+    {
+      cwd: BACKEND_DIR,
+      env: {
+        ...process.env,
+        DATABASE_URL: dbUrl,
+        PORT: String(port),
+        HOST: '127.0.0.1',
+        APP_ENV: 'dev',          // dev：种子 admin/manager/member（密码 123456）
+        BID_SKIP_DEMO: '1',      // 跳过 flywheel demo 数据污染
+        BID_AUTO_MIGRATE: '1',   // 真实 Alembic 建表
+      },
+      // 写文件而非 pipe：pipe 写满会让 uvicorn block 在 write() 上无法响应 kill。
+      stdio: ['ignore', logFd, logFd],
+    }
+  )
+  proc.unref()
+
+  const b: Backend = { key, url: `http://127.0.0.1:${port}`, port, proc, tmpDir, logPath, logFd }
+
+  const started = Date.now()
+  for (;;) {
+    if (proc.exitCode !== null) {
+      await stopBackend(b)
+      throw new Error(
+        `backend 提前退出 (spec=${key}, port=${port}, code=${proc.exitCode})\n` +
+        `--- backend log ---\n${tailLog(logPath)}`
+      )
+    }
+    if (READY_RE.test(tailLog(logPath))) break
+    if (Date.now() - started > timeoutMs) {
+      await stopBackend(b)
+      throw new Error(
+        `backend 未就绪超时 ${timeoutMs}ms (spec=${key}, port=${port})\n` +
+        `--- backend log ---\n${tailLog(logPath)}`
+      )
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+
+  if (process.env.E2E_VERBOSE === '1') {
+    // eslint-disable-next-line no-console
+    console.log(`[e2e-isolation] ${path.basename(key)} -> ${b.url} (db=${dbPath})`)
+  }
+  return b
+}
+
+/** 杀进程树 + 关日志 fd + 删临时目录。 */
+export async function stopBackend(b: Backend): Promise<void> {
+  // Windows：proc.kill 只终止父 python 句柄，uvicorn 子进程树常不响应 SIGTERM。
+  // 用 taskkill /T /F 杀整棵树，且不依赖 exit 事件（会挂住进程）。
+  if (process.platform === 'win32' && b.proc.pid != null) {
+    try {
+      execSync(`taskkill /PID ${b.proc.pid} /T /F`, { stdio: 'ignore' })
+    } catch { /* 进程可能已退出 */ }
+  } else {
+    try { b.proc.kill('SIGTERM') } catch { /* ignore */ }
+    try { b.proc.kill('SIGKILL') } catch { /* ignore */ }
+  }
+
+  await new Promise((r) => setTimeout(r, 300))
+  try { fs.closeSync(b.logFd) } catch { /* ignore */ }
+  try { fs.rmSync(b.tmpDir, { recursive: true, force: true }) } catch { /* ignore */ }
+}

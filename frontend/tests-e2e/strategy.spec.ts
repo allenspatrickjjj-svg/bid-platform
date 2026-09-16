@@ -7,7 +7,7 @@
  * 不得把 Recommendation 当 Approved、不得直接构造 approved 最终态。
  * window.prompt 用 Playwright dialog 事件真实应答（非绕过）。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import {
   loginViaUI, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
 } from './helpers'
@@ -18,6 +18,8 @@ const STRATEGY = `P1B 投标策略 ${STAMP}`
 const SWOT_CONTENT = `P1B 优势：本地化服务团队 ${STAMP}`
 const OPERATOR = 'e2e-boss-1'
 
+// 仅约束本文件内用例顺序（建策略 → SWOT → 状态机），与跨 spec 隔离无关：
+// 跨 spec 隔离由 per-spec 独立 backend + 独立临时 SQLite 保证（Phase 14.4）。
 test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-B Strategy', () => {

@@ -4,19 +4,22 @@
  * 干净库下验证真实空态 + 新建招标真实写库 + 列表回显 + 查看详情。
  * 真实 CRUD：POST /api/tenants/1/tenders（租户隔离，单租户自动推断）。
  *
- * 【执行顺序约定 — 勿破坏】workers=1 共享单库，「空库空态」用例要求执行时库中尚无招标。
- * 同 worker 内 Playwright 按 spec 文件名字母序执行；本文件命名 `b-tenders` 使其排在
- * 所有「前置建招标」的业务 spec（scoring/strategy/solution…，s 开头）之前。
- * 新增任何会写招标数据的 spec 时，文件名首字母必须晚于 'b'（建议用 s- 业务前缀），
- * 严禁用 a-/b- 开头，否则空态前提被破坏（CI 曾因此 tenders 空态 1 failed）。
+ * 【空态前提如何保证 — Phase 14.4】本 spec 独享一个 backend + 独立临时 SQLite
+ * （见 isolated.ts / backend-registry.ts），因此「空库空态」不依赖任何执行顺序或
+ * 文件命名：无论 scoring/strategy/solution 是否已跑、无论字母序如何，本文件看到的
+ * 永远是一个全新的库。
+ *
+ * 历史：本文件曾被迫改名为 `b-tenders.spec.ts`，靠「首字母早于所有写招标的 spec」
+ * 来抢先执行（Phase 14.3 的 CI 失败即由此脆弱约定引起）。该命名 hack 已随
+ * Phase 14.4 的 per-spec 隔离移除 —— 请勿再引入任何文件名/顺序约定。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import { loginViaUI, navItem, ADMIN } from './helpers'
 
 const TENDER_TITLE = `E2E 测试招标 ${Date.now()}`
 
-// workers=1 下整个 run 共享单后端实例 + 单库，故招标空态必须在「新建」之前验证，
-// 否则新建用例写入的数据会使空态失效（顺序依赖）。用 serial 显式保证执行顺序。
+// 仅约束本文件内两个用例的顺序（先空态、后新建），与跨 spec 隔离无关：
+// 跨 spec 隔离由 per-spec 独立 backend 保证。
 test.describe.configure({ mode: 'serial' })
 
 test.describe('招标基本链路', () => {

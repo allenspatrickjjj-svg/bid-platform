@@ -1,0 +1,112 @@
+/**
+ * Phase 14.4 E2E Isolation Hardening — 结构性守卫
+ *
+ * 目的：把「每 spec 独立隔离」从约定升级为**可被测试断言的不变量**，
+ * 防止后续新增 spec 时不经意回退到 Phase 14.3 的脆弱做法
+ * （共享单库 + 靠文件名排序/serial 规避污染）。
+ *
+ * 这些是静态源码扫描，不需要浏览器，因此跑在 vitest（前端单测门禁）里，
+ * 与 E2E 本身解耦 —— 即使 E2E 是 non-blocking，守卫也是 blocking 的。
+ */
+import { describe, it, expect } from 'vitest'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const E2E_DIR = path.resolve(__dirname, '..', 'tests-e2e')
+
+const specFiles = fs
+  .readdirSync(E2E_DIR)
+  .filter((f) => f.endsWith('.spec.ts'))
+  .sort()
+
+const read = (f) => fs.readFileSync(path.join(E2E_DIR, f), 'utf8')
+
+describe('E2E 隔离守卫', () => {
+  it('至少存在一个 spec 文件', () => {
+    expect(specFiles.length).toBeGreaterThan(0)
+  })
+
+  it('每个 spec 必须从 ./isolated 导入 test（禁止直接用 @playwright/test）', () => {
+    const violations = []
+    for (const f of specFiles) {
+      const src = read(f)
+      // 顶层具名导入里带 test 的，来源必须是 './isolated'
+      const m = src.match(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)'/gm) || []
+      let importsTest = false
+      let fromIsolated = false
+      let fromPlaywright = false
+      for (const line of m) {
+        const names = (line.match(/\{([^}]*)\}/) || ['', ''])[1]
+          .split(',')
+          .map((s) => s.trim())
+        if (!names.includes('test')) continue
+        importsTest = true
+        if (line.includes("'./isolated'")) fromIsolated = true
+        if (line.includes("'@playwright/test'")) fromPlaywright = true
+      }
+      if (!importsTest || fromPlaywright || !fromIsolated) {
+        violations.push(f)
+      }
+    }
+    expect(
+      violations,
+      `以下 spec 未从 ./isolated 导入 test（会退回到共享 backend）：${violations.join(', ')}`
+    ).toEqual([])
+  })
+
+  it('spec 文件名不得带顺序 hack 前缀（如 b-tenders）', () => {
+    // Phase 14.3 曾用 b-tenders.spec.ts 靠字母序抢跑以保证空态；该 hack 已废弃。
+    const bad = specFiles.filter((f) => /^[a-z]-.+\.spec\.ts$/.test(f))
+    expect(
+      bad,
+      `发现文件名顺序 hack（单字母前缀）：${bad.join(', ')}。隔离须靠 per-spec 独立 backend，不得靠命名/顺序。`
+    ).toEqual([])
+  })
+
+  it('backend-registry 必须提供 per-spec 生命周期 API 且使用独立临时目录', () => {
+    const src = read('backend-registry.ts')
+    for (const api of ['startBackend', 'stopBackend', 'freePort']) {
+      expect(src, `backend-registry.ts 缺少 export ${api}`).toContain(`export ${api.startsWith('free') ? 'function' : 'async function'} ${api}`)
+    }
+    // 每个 spec 一个独立临时目录（独立 SQLite 落在这里）
+    expect(src).toContain('mkdtempSync')
+    // 端口由 OS 分配，杜绝跨 worker 撞端口
+    expect(src).toContain('freePort')
+    // 独立库必须经 DATABASE_URL 注入
+    expect(src).toContain('DATABASE_URL')
+  })
+
+  it('globalSetup 必须为每个 spec 各起一个 backend 并写出映射文件', () => {
+    const src = read('global-setup.ts')
+    expect(src).toContain('readdirSync')
+    expect(src).toContain('startBackend')
+    expect(src).toContain('stopBackend')
+    expect(src).toContain('writeFileSync')
+    expect(src).toContain('E2E_BACKEND_MAP')
+  })
+
+  it('isolated.ts 的 baseURL 必须按 spec 文件隔离，且不得在 worker 内 spawn 或发 HTTP', () => {
+    const src = read('isolated.ts')
+    expect(src).toContain('testInfo.file')
+    expect(src).toContain('backendMap')
+    // 【防回归硬约束】worker 内 spawn 子进程 / 使用 http 客户端会让 Playwright worker
+    // 在 Windows 上无法退出（等满 300s 被强杀，整轮 run exit 1）。
+    expect(src, 'isolated.ts 不得 import node:child_process').not.toMatch(/from 'node:child_process'/)
+    expect(src, 'isolated.ts 不得使用 http/https 客户端').not.toMatch(/from 'node:https?'/)
+    expect(src, 'isolated.ts 不得使用 fetch').not.toMatch(/\bfetch\(/)
+  })
+
+  it('backend 就绪判定不得使用 HTTP 客户端（改用日志就绪标记）', () => {
+    const src = read('backend-registry.ts')
+    expect(src, 'backend-registry.ts 不得使用 http/https 客户端').not.toMatch(/from 'node:https?'/)
+    expect(src, 'backend-registry.ts 不得使用 fetch').not.toMatch(/\bfetch\(/)
+    expect(src).toContain('Uvicorn running on')
+  })
+
+  it('playwright.config 不得把 retries 当作掩盖 flake 的手段（默认 0）', () => {
+    const cfg = fs.readFileSync(path.resolve(E2E_DIR, '..', 'playwright.config.ts'), 'utf8')
+    expect(cfg).toMatch(/E2E_RETRIES\s*\|\|\s*0/)
+  })
+})

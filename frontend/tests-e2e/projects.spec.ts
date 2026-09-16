@@ -5,7 +5,7 @@
  * 故验证真实空态 + 新建项目真实写库 + 列表回显。
  * 真实 CRUD：POST /api/crud/project，不绕过任何后端校验。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import { loginViaUI, navItem, ADMIN } from './helpers'
 
 const PROJECT_NAME = `E2E 测试项目 ${Date.now()}`

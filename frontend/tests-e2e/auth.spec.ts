@@ -5,7 +5,7 @@
  * → token 存 localStorage → authStore.validate() → 进入 .content。
  * 不绕过 Identity；无效凭证走真实后端校验。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 
 const VALID = { username: 'admin', password: '123456' }
 

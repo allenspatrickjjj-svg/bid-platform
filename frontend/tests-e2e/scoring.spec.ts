@@ -6,7 +6,7 @@
  * 真实 HTTP + Identity/Tenant/RBAC，临时 SQLite，AI 不设密钥（simulated）。
  * 评分卡新建走真实 UI（非 inject），不构造最终态。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import {
   loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
 } from './helpers'
@@ -16,7 +16,8 @@ const TENDER = `P1A 评分招标 ${STAMP}`
 const CARD = `P1A 评分卡 ${STAMP}`
 const ITEM = `P1A 技术方案 ${STAMP}`
 
-// workers=1 共享单库：用例间有先后依赖（建卡依赖已有招标），serial 保证顺序。
+// 仅约束本文件内用例顺序（建卡依赖前文建的招标），与跨 spec 隔离无关：
+// 跨 spec 隔离由 per-spec 独立 backend + 独立临时 SQLite 保证（Phase 14.4）。
 test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-A Scoring', () => {

@@ -4,7 +4,7 @@
  * 事实：侧边栏 MODULES「平台管理」组按 user.role === 'admin' 过滤
  * （App.jsx adminOnly）。断言真实 UI 差异，不绕过 RBAC。
  */
-import { test, expect } from '@playwright/test'
+import { test, expect } from './isolated'
 import { loginViaUI, navItem, ADMIN, MEMBER } from './helpers'
 
 test.describe('权限（菜单可见性）', () => {

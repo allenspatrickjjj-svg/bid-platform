@@ -1,31 +1,59 @@
 /**
- * Phase 14.2 Browser E2E Foundation — Playwright 配置
+ * Phase 14.4 E2E Isolation Hardening — Playwright 配置
  *
- * 生命周期：globalSetup 为每 worker 启动独立 uvicorn（独立端口 + 独立临时 SQLite），
- * 后端单端口托管 API + 预构建 frontend/dist SPA（与 prod 同形态）。
+ * 隔离模型（关键变更）：
+ *   - 后端不再由 globalSetup 统一启动。每个 spec 文件通过 isolated.ts 的 baseURL
+ *     fixture 获得**独享**的 uvicorn 子进程：独立端口（OS 分配）、独立临时 SQLite
+ *     （真实 Alembic 建表 + dev 种子用户）、独立工作目录。
+ *   - 因此跨 spec 零共享可变状态，与文件名、字母序、执行顺序、serial 均无关。
+ *   - `fullyParallel: false` 使「spec 文件之间并行、文件内用例顺序执行」，
+ *     既拿到并行收益，又天然满足文件内业务流的先后依赖（无需 serial 兜底）。
  *
  * 纪律：真实登录 / 真实 Identity·Tenant·RBAC·HumanConfirmation，不绕过安全机制；
  * AI 不设密钥走业务内置 simulated 降级。失败保留 trace/screenshot/video 证据。
  */
 import { defineConfig, devices } from '@playwright/test'
 
-const BASE_URL = process.env.E2E_BASE_URL || `http://127.0.0.1:${process.env.E2E_PORT || 18180}`
+/**
+ * Windows 本地已知环境问题（与本项目代码无关，已在 P0/P1 阶段就存在）：
+ * 只要浏览器发生了真实 HTTP 交互，Playwright worker 收尾后就不再自行退出，
+ * Playwright 会等满 PWTEST_CHILD_PROCESS_TIMEOUT（默认 300s）后强杀并报
+ * "worker process did not exit within 300000ms after stop"，用例全绿也仍然 exit 1。
+ * 对照实验（原生 @playwright/test 亦复现）：about:blank ✅ / 真实访问 backend ❌。
+ * Linux CI 不存在该现象（browser-e2e job 约 2 分钟正常结束）。
+ *
+ * 处置：仅 Windows 且非 CI 时缩短该等待，避免本地每次空等 5 分钟；
+ * CI 保持默认 300s，不掩盖任何真实问题。
+ */
+if (process.platform === 'win32' && !process.env.CI && !process.env.PWTEST_CHILD_PROCESS_TIMEOUT) {
+  process.env.PWTEST_CHILD_PROCESS_TIMEOUT = '15000'
+}
+
+// workers 可用 E2E_WORKERS 覆盖（验证 workers=2 时用）。默认 2：
+// Phase 14.4 之后各 spec 完全隔离，可安全并行。
+const WORKERS = Number(process.env.E2E_WORKERS || 2)
+
+// retries 默认 0：隔离硬化后不允许用重试掩盖 flake（flake 必须真实暴露并修根因）。
+const RETRIES = Number(process.env.E2E_RETRIES || 0)
 
 export default defineConfig({
   testDir: './tests-e2e',
-  // P0 串行：最小 foundation 阶段规避共享状态/端口竞争，先求稳定证据。
+  // 文件之间并行、文件内串行。spec 级资源隔离已由 isolated.ts 保证，
+  // 故文件是否并行、以何顺序并行都不影响结果。
   fullyParallel: false,
-  workers: 1,
+  workers: WORKERS,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  retries: RETRIES,
   reporter: process.env.CI
     ? [['github'], ['html', { open: 'never' }]]
     : [['list'], ['html', { open: 'never' }]],
   globalSetup: './tests-e2e/global-setup.ts',
-  timeout: 60000,
+  // 单用例超时含 per-spec backend 首次启动（uvicorn + Alembic 建表），留足余量。
+  timeout: 120000,
   expect: { timeout: 10000 },
   use: {
-    baseURL: BASE_URL,
+    // 真实 baseURL 由 isolated.ts 的 baseURL fixture 按 spec 覆盖；此处仅为缺省占位。
+    baseURL: 'http://127.0.0.1:0',
     // 失败证据：trace 全量保留，screenshot/video 仅失败保留
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
