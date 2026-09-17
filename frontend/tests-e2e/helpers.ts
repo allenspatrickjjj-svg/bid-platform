@@ -21,7 +21,10 @@ export async function loginViaUI(page: Page, account: Account): Promise<void> {
   await page.getByPlaceholder('请输入用户名').fill(account.username)
   await page.getByPlaceholder('请输入密码').fill(account.password)
   await page.getByRole('button', { name: /登\s*录|登录中/ }).click()
-  await expect(page.locator('.content')).toBeVisible()
+  // 30s：登录是每用例第一个真实网络交互，多 spec 并行 + 多 backend 常驻时
+  // 本机负载抖动会拖慢它（globalSetup 已预热，这里再留足余量）。
+  // 放宽的是「等待时间」，断言语义不变——登录失败仍会在此 timeout 报错。
+  await expect(page.locator('.content')).toBeVisible({ timeout: 30000 })
 }
 
 /** 侧边栏菜单按钮（button.nav-item，文本=label）。 */

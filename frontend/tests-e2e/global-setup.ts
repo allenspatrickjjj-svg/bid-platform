@@ -35,6 +35,14 @@ const BACKEND_DIR = path.join(REPO_ROOT, 'backend')
 // 当前工作流不存在该场景；若将来需要，改为 globalSetup 注入 env 即可，env 优先）。
 export const BACKEND_MAP_PATH = path.join(os.tmpdir(), 'bid-e2e-backend-map.json')
 
+/**
+ * 【不要在这里发 HTTP 做预热】
+ * 曾尝试在 globalSetup 里对每个 backend 预热（GET / + POST /api/auth/login），
+ * 把首次请求的迁移/种子开销挪出用例首登。实测本机（Windows）runner 进程同样会
+ * 卡在该 HTTP 请求上：日志停在 backend 已启动、后续 10 分钟无任何输出，
+ * 整轮 run 不产出结论。所以保持「启动只读日志、不主动发请求」的既有策略，
+ * 登录慢的问题改由 loginViaUI 侧放宽等待解决（见 helpers.ts）。
+ */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   // ---- 预检 ----
   const missing: string[] = []

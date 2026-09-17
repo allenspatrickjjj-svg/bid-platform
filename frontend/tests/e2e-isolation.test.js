@@ -98,6 +98,22 @@ describe('E2E 隔离守卫', () => {
     expect(src, 'isolated.ts 不得使用 fetch').not.toMatch(/\bfetch\(/)
   })
 
+  it('任何 E2E 运行期文件都不得使用 HTTP 客户端', () => {
+    // 实测（Windows 本机）：worker 内 http 客户端/spawn 会让 worker 退不出；
+    // 连 globalSetup（runner）里对 backend 发 HTTP 预热也会卡住整轮 run
+    // （backend 已启动后 10 分钟无输出）。就绪判定只读 uvicorn 日志，
+    // 运行时一律不主动发请求。
+    const files = ['isolated.ts', 'backend-registry.ts', 'global-setup.ts', ...specFiles]
+    for (const f of files) {
+      const src = read(f)
+      expect(src, `${f} 不得 import node:http(s)`).not.toMatch(/from 'node:https?'/)
+      expect(src, `${f} 不得使用 fetch`).not.toMatch(/\bfetch\(/)
+    }
+    for (const f of ['isolated.ts', ...specFiles]) {
+      expect(read(f), `${f} 不得 spawn 子进程`).not.toMatch(/from 'node:child_process'/)
+    }
+  })
+
   it('backend 就绪判定不得使用 HTTP 客户端（改用日志就绪标记）', () => {
     const src = read('backend-registry.ts')
     expect(src, 'backend-registry.ts 不得使用 http/https 客户端').not.toMatch(/from 'node:https?'/)

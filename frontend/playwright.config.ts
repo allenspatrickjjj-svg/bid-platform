@@ -36,6 +36,19 @@ const WORKERS = Number(process.env.E2E_WORKERS || 2)
 // retries 默认 0：隔离硬化后不允许用重试掩盖 flake（flake 必须真实暴露并修根因）。
 const RETRIES = Number(process.env.E2E_RETRIES || 0)
 
+/**
+ * Windows 本地 trace EPERM（已知环境问题，与代码无关）：
+ * 并发写 trace 时偶发 `browserContext.close: EPERM: operation not permitted, open
+ * ...\.playwright-artifacts-N\traces\*-recordingN.trace`，**用例断言其实已通过**，
+ * 却在收尾阶段被判失败（实测全量 workers=2 每次随机 2 例）。
+ * 处置：Windows 非 CI 默认关闭 trace；需要排障时 E2E_TRACE=on 打开。
+ * CI（Linux）不受影响，始终保持 retain-on-failure 以保留证据。
+ */
+const IS_WIN_LOCAL = process.platform === 'win32' && !process.env.CI
+const TRACE = process.env.E2E_TRACE === 'on'
+  ? 'retain-on-failure'
+  : (IS_WIN_LOCAL ? 'off' : 'retain-on-failure')
+
 export default defineConfig({
   testDir: './tests-e2e',
   // 文件之间并行、文件内串行。spec 级资源隔离已由 isolated.ts 保证，
@@ -54,8 +67,9 @@ export default defineConfig({
   use: {
     // 真实 baseURL 由 isolated.ts 的 baseURL fixture 按 spec 覆盖；此处仅为缺省占位。
     baseURL: 'http://127.0.0.1:0',
-    // 失败证据：trace 全量保留，screenshot/video 仅失败保留
-    trace: 'retain-on-failure',
+    // 失败证据：trace 保留（Windows 本地默认关闭，见上方 EPERM 说明）、
+    // screenshot/video 仅失败保留
+    trace: TRACE as 'off' | 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     actionTimeout: 15000,

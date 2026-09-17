@@ -141,14 +141,23 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
   return b
 }
 
+/** 单步清理的最长等待，避免收尾阶段永久阻塞（见 stopBackend 注释）。 */
+const KILL_TIMEOUT_MS = 10000
+const RMDIR_TIMEOUT_MS = 15000
+
 /** 杀进程树 + 关日志 fd + 删临时目录。 */
 export async function stopBackend(b: Backend): Promise<void> {
   // Windows：proc.kill 只终止父 python 句柄，uvicorn 子进程树常不响应 SIGTERM。
   // 用 taskkill /T /F 杀整棵树，且不依赖 exit 事件（会挂住进程）。
+  //
+  // 【必须带 timeout】taskkill /T /F 在个别进程状态下会一直不返回，
+  // 没有 timeout 的 execSync 会让 globalSetup teardown 永久卡死
+  // （实测：用例 37/37 全部跑完后，run 挂住 19 分钟不退出）。
+  // 超时即放弃，残留子进程由 OS 回收，绝不阻塞整轮测试的结论输出。
   if (process.platform === 'win32' && b.proc.pid != null) {
     try {
-      execSync(`taskkill /PID ${b.proc.pid} /T /F`, { stdio: 'ignore' })
-    } catch { /* 进程可能已退出 */ }
+      execSync(`taskkill /PID ${b.proc.pid} /T /F`, { stdio: 'ignore', timeout: KILL_TIMEOUT_MS })
+    } catch { /* 进程已退出 或 超时放弃 */ }
   } else {
     try { b.proc.kill('SIGTERM') } catch { /* ignore */ }
     try { b.proc.kill('SIGKILL') } catch { /* ignore */ }
@@ -156,5 +165,14 @@ export async function stopBackend(b: Backend): Promise<void> {
 
   await new Promise((r) => setTimeout(r, 300))
   try { fs.closeSync(b.logFd) } catch { /* ignore */ }
-  try { fs.rmSync(b.tmpDir, { recursive: true, force: true }) } catch { /* ignore */ }
+
+  // 删除临时目录：Windows 上**不用** fs.rmSync —— 它会被本机安全删除 shim
+  // （回收站机制）接管，导致收尾极慢甚至卡住。改用系统 rmdir：直接删除且带超时。
+  try {
+    if (process.platform === 'win32') {
+      execSync(`cmd /c rmdir /s /q "${b.tmpDir}"`, { stdio: 'ignore', timeout: RMDIR_TIMEOUT_MS })
+    } else {
+      fs.rmSync(b.tmpDir, { recursive: true, force: true })
+    }
+  } catch { /* 忽略：残留临时目录由 OS 清理 */ }
 }
