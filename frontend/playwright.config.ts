@@ -49,6 +49,17 @@ const TRACE = process.env.E2E_TRACE === 'on'
   ? 'retain-on-failure'
   : (IS_WIN_LOCAL ? 'off' : 'retain-on-failure')
 
+/**
+ * Windows 本地 video 写盘被本机安全软件/沙箱 EPERM 拦截（已知环境问题，与代码无关）：
+ * `EPERM: operation not permitted, mkdir ...\test-results\<用例>`，且 video 缓冲加大
+ * Chromium 内存占用、workers=2 全量时叠加诱发 `Target crashed`（浏览器崩溃），把已
+ * 通过用例在收尾/取页阶段误判失败。处置同 trace：Windows 非 CI 默认关 video；
+ * 需要排障时 E2E_VIDEO=on 打开。CI（Linux）保持 retain-on-failure 保留证据。
+ */
+const VIDEO = process.env.E2E_VIDEO === 'on'
+  ? 'retain-on-failure'
+  : (IS_WIN_LOCAL ? 'off' : 'retain-on-failure')
+
 export default defineConfig({
   testDir: './tests-e2e',
   // 文件之间并行、文件内串行。spec 级资源隔离已由 isolated.ts 保证，
@@ -67,11 +78,11 @@ export default defineConfig({
   use: {
     // 真实 baseURL 由 isolated.ts 的 baseURL fixture 按 spec 覆盖；此处仅为缺省占位。
     baseURL: 'http://127.0.0.1:0',
-    // 失败证据：trace 保留（Windows 本地默认关闭，见上方 EPERM 说明）、
-    // screenshot/video 仅失败保留
+    // 失败证据：trace/video 保留（Windows 本地默认关闭，见上方 EPERM/资源说明）、
+    // screenshot 仅失败保留
     trace: TRACE as 'off' | 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: VIDEO as 'off' | 'retain-on-failure',
     actionTimeout: 15000,
     navigationTimeout: 30000,
   },
