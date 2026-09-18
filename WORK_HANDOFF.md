@@ -19,7 +19,7 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 15.2 / Actions 供应链固定 —— COMPLETED（待 CI 自证）**
+- Task: **Phase 15.2 / Actions 供应链固定 —— COMPLETED**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
@@ -36,10 +36,12 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
   - 15.1 提交 `4ff3088` 已推送；CI run `35299896757` 四 job 与 docker-build run
     `35299896731` 全 success。
   - 15.2 将六种第三方 Action 固定到官方 tag 当前 commit SHA，并扩展安全结构守卫。
+  - 15.2 提交 `209d28c` 已推送；CI run `35303609460` 四 job 与 docker-build run
+    `35303609549` 全 success。
 
 ## Next Exact Step
 
-- 提交、推送 15.2，并由真实 GitHub Actions 验证固定 SHA 可用。
+- Phase 15.2 已收口；下一任务须从 Production Hardening 的真实缺口扫描中确定，不改变架构边界。
 
 ---
 

@@ -29,6 +29,8 @@
 > `setup-node` / `upload-artifact` / Docker buildx 与 build-push 六种第三方 Action 均由可移动
 > 大版本标签改为官方 tag 当前解析的 40 位不可变 commit SHA，并保留版本注释；CI 安全守卫
 > 扩展为拒绝任何非 SHA 的第三方 `uses:`。无构建步骤或业务行为变化。
+> 真实验证：CI run `35303609460` 的 test / test-postgres / frontend-test / browser-e2e
+> 全 success，docker-build run `35303609549` success；提交 `209d28c`。
 
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；
