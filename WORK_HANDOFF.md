@@ -35,8 +35,22 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
     task_id 仅由 Workflow 产生、chat 需真实 LLM——不 mock、不绕过。
   - 本地验证：E2E 2/2 passed、`tsc --noEmit` exit 0、vitest 154/154（含 e2e-isolation 守卫）。
   - 提交 `1d909ad`（父 `e68528f`，文件级 staging，`git diff --cached --check` 干净）。
-  - **待用户裁决**：是否立项「身份桥绑定签发管理面」（admin HTTP 端点复用既有服务层/审计 + Users 页面板
-    + 正向 E2E），否则 Agent 链路在生产持续不可达。
+- Task: **身份桥绑定 HTTP 面（收口 V1.0-51/52）—— 已提交 518b480，本地全绿，push 待网络**
+  - 新增 `backend/routers/identity_binding.py`：`POST /tenants/{tid}/identity-bindings`（签发）、
+    `POST /tenants/{tid}/identity-bindings/revoke`（撤销）、`GET /tenants/{tid}/identity-bindings/events`（审计）。
+    **复用既有服务层，不新增任何授权规则**：管理员+目标租户成员+口令重新认证+禁自我签发+冲突检测+append-only 审计；
+    操作者身份只取会话（忽略请求体 actor 字段），路径租户与会话租户比对 → 跨租户 404（fail closed）。
+  - `main.py`：import + 加入 PROTECTED（全局 `require_password_current`）。
+  - 新增 `backend/tests/test_identity_binding_http.py` **10/10**：401 / 非管理员 403 / 口令错 403 /
+    自我签发 403 / 非对象体 400 / 跨租户 404 / **签发后 resolve_principal 可解析且
+    `/api/agents/{id}/tools` 由 403 变 200**（正向路径解锁）/ 重复签发 409 /
+    撤销后立即 fail closed 且审计保留 bind+revoke / events 跨租户 404。
+  - 后端全量回归 **1117 passed / 0 failed**。
+  - 提交 `518b480`（父 `e6696cb`），文件级 staging。**push 因网络间歇阻断未成功**（已多轮重试）。
+  - 待办（下一批）：`/assistant` 正向路径 E2E——经真实端点链建 TenantUser → 建角色 → 授 `project.read`
+    → 建成员关系（`Membership.role_code`）→ 签发绑定 → member 登录 `/assistant` 见工具目录；
+    可选：Users 页加管理员「身份桥绑定」面板（当前仅 HTTP 可操作）。
+  - 上一棒（本批）（/assistant E2E，供追溯）：
   - **REAL INTEGRATION BLOCKED（仅阻塞 push/CI）**：本会话无代理 env、直连 github:443 被墙、
     本机全部代理候选端口拒绝 CONNECT github 域 → 无法 ls-remote/push。待网络恢复后推送
     `git push origin HEAD:refs/heads/master`（非 force，先 ls-remote 核远程==e68528f）并核 CI 五道门禁。
