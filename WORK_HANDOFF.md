@@ -44,6 +44,9 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
     `35322177488` 全 success。
   - 15.4 不直接使用 Dockerfile `USER`（会破坏既有 root-owned appdata 卷）；兼容入口仅迁移固定
     `/data` 权属，随后清空附加组并永久降权到 UID/GID 10001，CI 验证真实 PID 1 与 DB 文件归属。
+  - 首轮 docker-build 暴露真实失败：裸 `docker run` 未注入 DATABASE_URL，回退到 root-owned
+    `/app/bid_platform.db`；修复为镜像默认 `sqlite:////data/bid_platform.db`，与 compose 保持一致，
+    不放宽 `/app` 权限、不恢复 root 运行。
 
 ## Next Exact Step
 

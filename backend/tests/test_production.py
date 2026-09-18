@@ -216,6 +216,7 @@ class TestContainerRuntimeSecurity:
     def test_dockerfile_uses_privilege_dropping_entrypoint(self):
         dockerfile = self._repo_file("Dockerfile")
         assert "useradd --system --uid 10001 --gid 10001" in dockerfile
+        assert "ENV DATABASE_URL=sqlite:////data/bid_platform.db" in dockerfile
         assert 'ENTRYPOINT ["python", "/app/container_entrypoint.py"]' in dockerfile
 
     def test_entrypoint_only_migrates_fixed_data_dir_and_drops_groups_first(self):

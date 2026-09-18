@@ -22,6 +22,10 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
+# 镜像内默认 SQLite 必须落在持久化且可写的 /data；外部注入 PostgreSQL URL 时会覆盖。
+# 这也使裸 `docker run` 与 docker-compose 的默认存储语义一致。
+ENV DATABASE_URL=sqlite:////data/bid_platform.db
+
 # 固定运行身份。入口脚本会以 root 兼容迁移既有 /data 命名卷的所有权，
 # 随后在启动 uvicorn 前永久降权到该 UID/GID；应用进程本身不以 root 运行。
 RUN groupadd --system --gid 10001 bid-platform \
