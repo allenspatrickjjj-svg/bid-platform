@@ -19,7 +19,7 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 15.3 / CI 有界执行 —— COMPLETED**
+- Task: **Phase 15.4 / 容器非 root 运行 —— COMPLETED（待 CI 自证）**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
@@ -42,10 +42,12 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
     并扩展 CI 安全结构守卫；不改步骤、权限、业务或部署行为。
   - 15.3 提交 `9de1d2d` 已推送；CI run `35322177487` 四 job 与 docker-build run
     `35322177488` 全 success。
+  - 15.4 不直接使用 Dockerfile `USER`（会破坏既有 root-owned appdata 卷）；兼容入口仅迁移固定
+    `/data` 权属，随后清空附加组并永久降权到 UID/GID 10001，CI 验证真实 PID 1 与 DB 文件归属。
 
 ## Next Exact Step
 
-- Phase 15.3 已收口；下一任务从 Production Hardening 的真实缺口继续扫描。
+- 提交、推送 15.4，并由 docker-build runner 验证 PID 1 与 SQLite 文件真实 UID。
 
 ---
 

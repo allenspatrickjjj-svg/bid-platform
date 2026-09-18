@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 15.1 least privilege, 15.2 immutable Action pinning, and 15.3 bounded CI execution verified.
+Phase 15.1-15.3 verified; Phase 15.4 non-root container runtime completed locally, awaiting Docker CI.
 
 ## 规则要点
 

@@ -37,6 +37,11 @@
 > 防止异常挂起长期占用 runner；Vitest 结构守卫要求所有 job 超时处于 5~30 分钟范围。
 > 真实验证：CI run `35322177487` 四 job 与 docker-build run `35322177488` 全 success；
 > 提交 `9de1d2d`。
+>
+> 2026-09-18 Phase 15.4：**容器非 root 运行**。固定运行 UID/GID 10001；兼容入口仅在
+> root 初始化阶段迁移固定 `/data` 目录的旧卷权属（拒绝符号链接），随后清空附加组并在
+> Alembic/应用启动前永久 `setgid/setuid`、`exec` uvicorn。Docker CI 新增 PID 1 与 SQLite
+> 文件真实 UID 检查，兼容旧 root-owned `appdata` 卷而不让业务进程以 root 运行。
 
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；

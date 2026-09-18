@@ -22,6 +22,14 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
+# 固定运行身份。入口脚本会以 root 兼容迁移既有 /data 命名卷的所有权，
+# 随后在启动 uvicorn 前永久降权到该 UID/GID；应用进程本身不以 root 运行。
+RUN groupadd --system --gid 10001 bid-platform \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent \
+       --shell /usr/sbin/nologin bid-platform \
+    && mkdir -p /data \
+    && chown 10001:10001 /data
+
 # AI Provider / Model / Routing 配置（packages/config）
 # 必须随镜像分发：config_loader 需要 packages/config，缺失会导致 Provider/Model 装配失败。
 # 容器内可用 BID_CONFIG_DIR 覆盖；packages/config 仅含 api_key_ref:env:... 引用，无明文密钥。
@@ -46,4 +54,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
 
+ENTRYPOINT ["python", "/app/container_entrypoint.py"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

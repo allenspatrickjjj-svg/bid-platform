@@ -203,3 +203,31 @@ class TestDockerignoreSafety:
             assert not fnmatch.fnmatch("packages/config/providers.example.json", pat), (
                 f".dockerignore 模式 {pat!r} 会排除 packages/config（容器内 AI 装配依赖）"
             )
+
+
+class TestContainerRuntimeSecurity:
+    """容器允许 root 做旧卷权属迁移，但应用进程必须在启动前永久降权。"""
+
+    @staticmethod
+    def _repo_file(name):
+        from pathlib import Path
+        return (Path(__file__).resolve().parents[2] / name).read_text(encoding="utf-8")
+
+    def test_dockerfile_uses_privilege_dropping_entrypoint(self):
+        dockerfile = self._repo_file("Dockerfile")
+        assert "useradd --system --uid 10001 --gid 10001" in dockerfile
+        assert 'ENTRYPOINT ["python", "/app/container_entrypoint.py"]' in dockerfile
+
+    def test_entrypoint_only_migrates_fixed_data_dir_and_drops_groups_first(self):
+        entrypoint = self._repo_file("backend/container_entrypoint.py")
+        assert 'DATA_DIR = Path("/data")' in entrypoint
+        assert "followlinks=False" in entrypoint
+        assert "os.setgroups([])" in entrypoint
+        assert entrypoint.index("os.setgroups([])") < entrypoint.index("os.setgid(RUNTIME_GID)")
+        assert entrypoint.index("os.setgid(RUNTIME_GID)") < entrypoint.index("os.setuid(RUNTIME_UID)")
+
+    def test_docker_ci_checks_real_pid_and_database_owner(self):
+        workflow = self._repo_file(".github/workflows/docker-build.yml")
+        assert "/proc/1/status" in workflow
+        assert "pid_uid" in workflow and '!= "10001"' in workflow
+        assert "db_uid" in workflow and "/data/bid_platform.db" in workflow

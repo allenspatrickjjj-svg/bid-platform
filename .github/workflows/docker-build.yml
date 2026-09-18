@@ -70,4 +70,17 @@ jobs:
             echo "::error::/api/health 未在超时内返回 200，镜像构建成功但运行时不可用"
             exit 1
           fi
+
+          # PID 1 必须已由兼容入口降权；SQLite 文件也必须归固定运行用户。
+          pid_uid=$(docker exec bid-ci awk '/^Uid:/{print $2}' /proc/1/status)
+          db_uid=$(docker exec bid-ci stat -c '%u' /data/bid_platform.db)
+          echo "runtime uid=${pid_uid}; database uid=${db_uid}"
+          if [ "$pid_uid" = "0" ] || [ "$pid_uid" != "10001" ]; then
+            echo "::error::应用 PID 1 未以固定非 root UID 10001 运行"
+            exit 1
+          fi
+          if [ "$db_uid" != "10001" ]; then
+            echo "::error::SQLite 数据文件不属于运行用户，既有卷升级兼容失败"
+            exit 1
+          fi
           echo "Smoke test PASSED: image builds and /api/health = 200"
