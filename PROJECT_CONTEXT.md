@@ -42,6 +42,9 @@
 > root 初始化阶段迁移固定 `/data` 目录的旧卷权属（拒绝符号链接），随后清空附加组并在
 > Alembic/应用启动前永久 `setgid/setuid`、`exec` uvicorn。Docker CI 新增 PID 1 与 SQLite
 > 文件真实 UID 检查，兼容旧 root-owned `appdata` 卷而不让业务进程以 root 运行。
+> 首轮真实 runner 发现裸 `docker run` 回退 `/app/bid_platform.db` 不可写，修复镜像默认
+> `DATABASE_URL=sqlite:////data/bid_platform.db`。修复提交 `5eb5d22`；CI run `35348637706`
+> 四 job 全绿，docker-build run `35348637739` 成功，Phase 15 收官。
 
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；

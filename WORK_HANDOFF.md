@@ -14,12 +14,12 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `96f2f6d`（P2-B7）
-- Working tree: clean（15.1 提交后）
+- HEAD: `5eb5d22`（Phase 15.4 容器非 root 运行修复）
+- Working tree: clean（Phase 15.4 代码已推送并由真实 CI 验证）
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 15.4 / 容器非 root 运行 —— COMPLETED（待 CI 自证）**
+- Task: **Phase 15.4 / 容器非 root 运行 —— COMPLETED / CI VERIFIED**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
@@ -47,10 +47,14 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
   - 首轮 docker-build 暴露真实失败：裸 `docker run` 未注入 DATABASE_URL，回退到 root-owned
     `/app/bid_platform.db`；修复为镜像默认 `sqlite:////data/bid_platform.db`，与 compose 保持一致，
     不放宽 `/app` 权限、不恢复 root 运行。
+  - 修复提交 `5eb5d22` 已推送。docker-build run `35348637739` 全绿，真实容器启动、
+    `/api/health`、PID 1 UID 与 SQLite 文件 UID 均通过。
+  - CI run `35348637706` 全绿：full regression / strict / compile、PostgreSQL smoke、
+    frontend typecheck + Vitest、Browser E2E **63 passed**。
 
 ## Next Exact Step
 
-- 提交、推送 15.4，并由 docker-build runner 验证 PID 1 与 SQLite 文件真实 UID。
+- Phase 15 已收官；从 roadmap 后续新增的明确任务指针续接，不自行虚构 15.5 范围。
 
 ---
 
