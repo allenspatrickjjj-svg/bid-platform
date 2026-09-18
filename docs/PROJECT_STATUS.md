@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 14 Browser E2E Test System completed; no hard unfinished roadmap item.
+Phase 15.1 CI least-privilege hardening completed locally; awaiting real Actions verification.
 
 ## 规则要点
 

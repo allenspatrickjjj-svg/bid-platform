@@ -15,11 +15,11 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
 - Baseline HEAD: `96f2f6d`（P2-B7）
-- Working tree: clean（Phase 14 收官 checkpoint 提交后）
+- Working tree: clean（15.1 提交后）
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 14 / Browser E2E Test System —— COMPLETED**
+- Task: **Phase 15.1 / CI 最小权限硬化 —— COMPLETED（待 CI 自证）**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
@@ -31,10 +31,12 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
     移除 browser-e2e job 的 `continue-on-error`，新增 Vitest 结构守卫防止回退。
   - blocking gate 提交 `b9150e8` 已推送；CI run `35296746599` 的 test / test-postgres /
     frontend-test / browser-e2e 四 job 全 success，docker-build run `35296746558` success。
+  - Phase 15 候选缺口扫描后选择无架构争议的 15.1：工作流显式只读权限，checkout 不保留凭据，
+    增加 Vitest 结构守卫；不改业务、数据库、Tenant/RBAC、AI/MCP 边界或发布行为。
 
 ## Next Exact Step
 
-- 当前 roadmap 没有新的硬性未完成项。保持架构与安全红线；等待新增明确 roadmap 任务或真实外部集成条件。
+- 推送 15.1 并由真实 GitHub Actions 验证；失败必须修复权限契约，不得放宽为 write。
 
 ---
 

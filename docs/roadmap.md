@@ -2,8 +2,8 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 14 Browser E2E Test System 已完成**。P2-B 覆盖本地可执行真实写闭环（B1/B2/B3/B4/B5/B7/B9，共 63 用例）；B6 当前为静态页、B8 依赖外部 AI 回传，均未构造最终态冒充闭环。
-> 下一阶段：当前 roadmap 无新的硬性未完成项。Browser E2E 已升级为 blocking gate（`retries=0`、无 `continue-on-error`），CI run `35296746599` 四 job 全 success，独立 docker-build run `35296746558` success。
+> 当前位置：**Phase 15 Production Hardening / 15.1 CI 最小权限已完成（待真实 CI 验证）**。Phase 14 Browser E2E Test System 已完成；P2-B 覆盖本地可执行真实写闭环（B1/B2/B3/B4/B5/B7/B9，共 63 用例）。
+> 15.1：GitHub Actions 显式 `contents: read`，checkout 禁止凭据持久化，并用阻塞单测守住该安全契约；不改变发布、部署或业务行为。
 
 ---
 
@@ -26,6 +26,7 @@
 | Phase 12 | **策略中心深化（Strategy Center Deepening）** | ✅ 12.1~12.6 完成（V1.0-86.5~92） | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
+| Phase 15 | **Production Hardening** | 🔄 15.1 CI 最小权限 ✅（GITHUB_TOKEN 只读 + checkout 不持久化凭据；待真实 runner 复核） | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 

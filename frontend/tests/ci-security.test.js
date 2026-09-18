@@ -1,0 +1,40 @@
+/**
+ * Phase 15.1 — GitHub Actions 最小权限结构守卫。
+ *
+ * 工作流只做测试与本地镜像构建，不发布、不部署、不回写仓库，因此：
+ * - GITHUB_TOKEN 只能读取 contents；
+ * - checkout 不得把凭据持久化进 runner 的本地 Git 配置。
+ *
+ * 采用文本结构断言，避免 YAML 1.1 解析器把 GitHub Actions 的 `on` 当成布尔值。
+ */
+import { describe, expect, it } from 'vitest'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const WORKFLOW_DIR = path.resolve(__dirname, '..', '..', '.github', 'workflows')
+const workflowFiles = fs.readdirSync(WORKFLOW_DIR).filter((name) => name.endsWith('.yml')).sort()
+
+describe('CI 最小权限守卫', () => {
+  it('每个工作流都把 GITHUB_TOKEN 收敛为 contents: read', () => {
+    expect(workflowFiles.length).toBeGreaterThan(0)
+    for (const name of workflowFiles) {
+      const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
+      expect(source, `${name} 缺少顶层最小权限声明`).toMatch(
+        /^permissions:\r?\n  contents: read\s*$/m
+      )
+      expect(source, `${name} 不得声明 write 权限`).not.toMatch(/^\s+[a-z-]+:\s*write\s*$/m)
+    }
+  })
+
+  it('所有 checkout 步骤都禁用凭据持久化', () => {
+    for (const name of workflowFiles) {
+      const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
+      const checkoutCount = (source.match(/uses:\s*actions\/checkout@/g) || []).length
+      const hardenedCount = (source.match(/persist-credentials:\s*false/g) || []).length
+      expect(checkoutCount, `${name} 应至少包含一个 checkout`).toBeGreaterThan(0)
+      expect(hardenedCount, `${name} 有 checkout 未禁用凭据持久化`).toBe(checkoutCount)
+    }
+  })
+})
