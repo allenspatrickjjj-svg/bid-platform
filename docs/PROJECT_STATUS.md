@@ -15,6 +15,9 @@ WORK_HANDOFF.md
 Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
+Current Roadmap State:
+Phase 14 Browser E2E Test System completed; no hard unfinished roadmap item.
+
 ## 规则要点
 
 - 任意时刻只有一个 ACTIVE WRITER 修改 working tree，另一个为 HOT STANDBY（只读）。

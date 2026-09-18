@@ -15,6 +15,12 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-18 Phase 14：**Browser E2E Test System 完成**。P2-B9 新增模块化方案编制真实闭环
+> 5/5（建项目→建模块→模板重写→人工标记完成→进度重算），本地可执行 P2-B 闭环累计 63 项；
+> B6 静态页与 B8 外部 AI 回传依赖未伪造最终态。Browser E2E 在 per-spec 独立后端/数据库、
+> `retries=0` 基础上移除 `continue-on-error`，正式成为 blocking gate；CI run `35296746599`
+> 四 job 全绿，docker-build run `35296746558` 全绿。提交：`9be3250`、`b9150e8`。
+
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；
 > Score Simulation 新增 `strategy_impact` 结构化前/后预估（迁移 126001，仅加列，
