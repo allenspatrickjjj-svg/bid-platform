@@ -31,6 +31,10 @@
 > 扩展为拒绝任何非 SHA 的第三方 `uses:`。无构建步骤或业务行为变化。
 > 真实验证：CI run `35303609460` 的 test / test-postgres / frontend-test / browser-e2e
 > 全 success，docker-build run `35303609549` success；提交 `209d28c`。
+>
+> 2026-09-18 Phase 15.3：**CI 有界执行**。依据近期真实 runner 耗时（24 秒~3 分 11 秒），
+> 为后端、PostgreSQL、前端、Browser E2E 与 Docker 五个 job 设置 10~15 分钟显式超时，
+> 防止异常挂起长期占用 runner；Vitest 结构守卫要求所有 job 超时处于 5~30 分钟范围。
 
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；

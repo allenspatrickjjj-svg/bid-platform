@@ -52,4 +52,19 @@ describe('CI 最小权限守卫', () => {
       }
     }
   })
+
+  it('每个 CI job 都有合理的执行超时', () => {
+    for (const name of workflowFiles) {
+      const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
+      const jobCount = (source.match(/^  [a-zA-Z0-9_-]+:\r?\n    runs-on:/gm) || []).length
+      const timeouts = [...source.matchAll(/^    timeout-minutes:\s*(\d+)\s*$/gm)]
+        .map((match) => Number(match[1]))
+      expect(jobCount, `${name} 应至少定义一个 job`).toBeGreaterThan(0)
+      expect(timeouts.length, `${name} 每个 job 都必须显式设置 timeout-minutes`).toBe(jobCount)
+      for (const timeout of timeouts) {
+        expect(timeout, `${name} timeout-minutes 不得低于 5`).toBeGreaterThanOrEqual(5)
+        expect(timeout, `${name} timeout-minutes 不得超过 30`).toBeLessThanOrEqual(30)
+      }
+    }
+  })
 })

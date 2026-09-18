@@ -14,6 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,6 +51,7 @@ jobs:
   # alembic upgrade/downgrade + init_db 状态机 + 种子/演示数据重建（含 PG 强制外键）。
   test-postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16
@@ -91,6 +93,7 @@ jobs:
   # 源码静态扫描（明文密钥、硬编码令牌、绝对本机地址）。
   frontend-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -122,6 +125,7 @@ jobs:
   # 真实 Alembic 建表 + admin/manager/member 种子，AI 走 simulated 降级，不绕过安全机制）。
   browser-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
