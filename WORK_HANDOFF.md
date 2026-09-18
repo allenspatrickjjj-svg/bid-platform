@@ -2,48 +2,36 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
 Handoff Status: ACTIVE
 
-Reason: WorkBuddy 完成 Phase 14.2 Browser E2E Foundation / P0，CI 五道门禁全绿
+Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接棒
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `c5469c0`（Phase 14.2 P0，已推送 origin/master，远程==本地已核 MATCH=True）
-- Working tree: clean（本批：E2E 配置 + 4 用例文件 + CI job + discovery 文档）
+- Baseline HEAD: `96f2f6d`（P2-B7）
+- Working tree: clean（P2-B9 本提交完成后）
 
-## Current Work（最新，2026-09-15）
+## Current Work（最新，2026-09-18）
 
-- Task: **Phase 14.2 Browser E2E Foundation / P0 —— 完成，CI 五道门禁全绿**
-  - 前置：TD-13 已 CLOSED（31 页内联样式收敛完毕）；roadmap 4.3（pydantic-settings）✅。
-    用户裁决下一主线 = Browser E2E Test System；先 Read-Only Discovery（`docs/browser-e2e-discovery.md`，
-    结论无架构 blocker）ACCEPTED 后进入 P0。
-  - **P0 落地**：`frontend/playwright.config.ts`（testDir=tests-e2e、workers=1、globalSetup、
-    trace/screenshot/video retain-on-failure）+ `frontend/tests-e2e/`（global-setup/helpers/auth/rbac/
-    projects/tenders）。globalSetup 子进程起 uvicorn（临时 SQLite + BID_SKIP_DEMO=1 + 端口 18180，
-    真实 Alembic 建表 + admin/manager/member 种子），轮询 /api/health 就绪。
-  - **P0 用例 12 个全绿**：登录（有效/无效/空表单）+ 未登录保护（渲染级守卫）+ RBAC 菜单可见性
-    （admin/member）+ 项目基链（渲染/新建写库/空态）+ 招标基链（空态/新建写库/详情展开）。
-    真实登录 / 真实 Identity·Tenant·RBAC，不绕过安全机制；AI 不设密钥走 simulated 降级。
-    选择器 role/placeholder/text 语义为主，零新增 data-testid。
-  - **CI 新增 browser-e2e job**：continue-on-error 非阻塞观察，失败上传 trace/screenshot/video artifact。
-    run 34963010927 五道门禁（test / test-postgres / frontend-test / browser-e2e / docker-build 独立）全绿，
-    browser-e2e 首次 CI 即 success。
-  - **本地门禁全绿**：E2E 12/12、tsc 0 错、vitest 140、vite build、pytest 1104/0/0、diff --check。
-  - **真实产品行为发现**：登录失败 401 时 api.js request() 无条件 gotoLogin() 整页 reload 回登录页
-    （错误态被重置，.login-err 永不出现）——E2E 已按真实行为断言。
+- Task: **Phase 14 / P2-B9 模块化方案编制闭环 —— COMPLETED**
+  - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
+    套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
+  - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
+    **149/149**。
+  - P2-B 候选复核：B6 商务→文件编制当前为静态页，无真实写闭环；B8 AI 评审→评分仿真→人工复核
+    必须等待外部 AI 任务回传 `awaiting_review`，本地空库不可真实触发。禁止构造最终态冒充闭环。
 
 ## Next Exact Step
 
-- **P0 已稳定（单次 CI 绿）。按用户指令「若稳定，再进入 P1」**：P1 = 作战域扩展
-  （Scoring `/score-cards`→`/scores`、Strategy `/tender-strategies`→`/strategy`、
-  Solution `/solution-workspace`→`/schemes`）。继续小批次、真实路径、不绕过 Human Confirmation。
-- 观察建议：P0 转阻塞 gate 前建议再积累若干次 browser-e2e run 确认无 flake。
+- 推送 P2-B9 并由 CI 验证五道门禁。
+- P2-B 本地可真实执行的写闭环至此完成。下一指针：处理 Browser E2E blocking gate 的 flake 不掩盖前置，
+  再将已连续稳定的 browser-e2e 从 non-blocking 升级为 blocking。
 
 ---
 
