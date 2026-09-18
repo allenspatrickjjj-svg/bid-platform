@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 15.1/15.2 verified; Phase 15.3 bounded CI execution in progress.
+Phase 15.1 least privilege, 15.2 immutable Action pinning, and 15.3 bounded CI execution verified.
 
 ## 规则要点
 

@@ -2,8 +2,8 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 15 Production Hardening / 15.3 CI 有界执行已完成（待真实 CI 验证）**。15.1 最小权限与 15.2 Actions SHA 固定均已由真实 runner 验证。
-> 15.3：所有 CI job 设置 10~15 分钟显式超时（近期真实耗时 24 秒~3 分 11 秒），防止异常挂起长期占用 runner；新增阻塞结构守卫。
+> 当前位置：**Phase 15 Production Hardening / 15.3 CI 有界执行已完成**。15.1 最小权限与 15.2 Actions SHA 固定均已由真实 runner 验证。
+> 15.3：所有 CI job 设置 10~15 分钟显式超时，防止异常挂起长期占用 runner；CI run `35322177487` 四 job 与 docker-build run `35322177488` 全 success。
 
 ---
 
@@ -26,7 +26,7 @@
 | Phase 12 | **策略中心深化（Strategy Center Deepening）** | ✅ 12.1~12.6 完成（V1.0-86.5~92） | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
-| Phase 15 | **Production Hardening** | 🔄 15.1 CI 最小权限 ✅ / 15.2 Actions commit SHA 固定 ✅ / 15.3 CI 有界执行 ✅（待真实 runner 复核） | 低 |
+| Phase 15 | **Production Hardening** | 🔄 15.1 CI 最小权限 ✅ / 15.2 Actions commit SHA 固定 ✅ / 15.3 CI 有界执行 ✅（均经真实 runner 验证） | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 

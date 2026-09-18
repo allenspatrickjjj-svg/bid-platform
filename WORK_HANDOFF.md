@@ -19,7 +19,7 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 15.3 / CI 有界执行 —— COMPLETED（待 CI 自证）**
+- Task: **Phase 15.3 / CI 有界执行 —— COMPLETED**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
@@ -40,10 +40,12 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
     `35303609549` 全 success。
   - 15.3 依据最近真实 job 耗时（24 秒~3 分 11 秒），为五个 job 设置 10~15 分钟超时，
     并扩展 CI 安全结构守卫；不改步骤、权限、业务或部署行为。
+  - 15.3 提交 `9de1d2d` 已推送；CI run `35322177487` 四 job 与 docker-build run
+    `35322177488` 全 success。
 
 ## Next Exact Step
 
-- 提交、推送 15.3，并由真实 GitHub Actions 验证超时配置。
+- Phase 15.3 已收口；下一任务从 Production Hardening 的真实缺口继续扫描。
 
 ---
 
