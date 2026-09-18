@@ -37,4 +37,19 @@ describe('CI 最小权限守卫', () => {
       expect(hardenedCount, `${name} 有 checkout 未禁用凭据持久化`).toBe(checkoutCount)
     }
   })
+
+  it('所有第三方 Action 都固定到不可变 commit SHA', () => {
+    for (const name of workflowFiles) {
+      const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
+      const uses = [...source.matchAll(/^\s*-?\s*uses:\s*([^\s#]+)(?:\s+#\s*(\S+))?\s*$/gm)]
+      expect(uses.length, `${name} 应至少使用一个第三方 Action`).toBeGreaterThan(0)
+      for (const match of uses) {
+        const reference = match[1]
+        const versionComment = match[2]
+        expect(reference, `${name} 的 ${reference} 必须固定为 40 位 commit SHA`)
+          .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
+        expect(versionComment, `${name} 的 ${reference} 必须保留可读版本注释`).toMatch(/^v\d+/)
+      }
+    }
+  })
 })

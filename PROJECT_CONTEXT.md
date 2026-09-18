@@ -24,6 +24,11 @@
 > 2026-09-18 Phase 15.1：**CI 最小权限硬化**。两份 GitHub Actions workflow 显式将
 > `GITHUB_TOKEN` 限为 `contents: read`，所有 checkout 均 `persist-credentials: false`；新增
 > Vitest 结构守卫防止 write 权限或凭据持久化回归。无业务、发布、数据库或架构行为变化。
+>
+> 2026-09-18 Phase 15.2：**Actions 供应链固定**。`checkout` / `setup-python` /
+> `setup-node` / `upload-artifact` / Docker buildx 与 build-push 六种第三方 Action 均由可移动
+> 大版本标签改为官方 tag 当前解析的 40 位不可变 commit SHA，并保留版本注释；CI 安全守卫
+> 扩展为拒绝任何非 SHA 的第三方 `uses:`。无构建步骤或业务行为变化。
 
 > 2026-09-14 V1.0-92：**Phase 12.6 Strategy → Review / Score Simulation**。AI Review
 > 只读消费方案关联的最新已批准策略快照，新增 `strategy_alignment` 维度；
