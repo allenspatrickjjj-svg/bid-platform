@@ -34,8 +34,12 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
     正向路径（工具目录/任务范围/确认）如实记 REAL INTEGRATION BLOCKED：需真实桥绑定（无 HTTP 面）、
     task_id 仅由 Workflow 产生、chat 需真实 LLM——不 mock、不绕过。
   - 本地验证：E2E 2/2 passed、`tsc --noEmit` exit 0、vitest 154/154（含 e2e-isolation 守卫）。
+  - 提交 `1d909ad`（父 `e68528f`，文件级 staging，`git diff --cached --check` 干净）。
   - **待用户裁决**：是否立项「身份桥绑定签发管理面」（admin HTTP 端点复用既有服务层/审计 + Users 页面板
     + 正向 E2E），否则 Agent 链路在生产持续不可达。
+  - **REAL INTEGRATION BLOCKED（仅阻塞 push/CI）**：本会话无代理 env、直连 github:443 被墙、
+    本机全部代理候选端口拒绝 CONNECT github 域 → 无法 ls-remote/push。待网络恢复后推送
+    `git push origin HEAD:refs/heads/master`（非 force，先 ls-remote 核远程==e68528f）并核 CI 五道门禁。
   - 上一棒 Codex 完成（Phase 15 全部，供追溯）：
 - Task: **Phase 15.4 / 容器非 root 运行 —— COMPLETED / CI VERIFIED**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
