@@ -5,8 +5,8 @@
  * 防止后续新增 spec 时不经意回退到 Phase 14.3 的脆弱做法
  * （共享单库 + 靠文件名排序/serial 规避污染）。
  *
- * 这些是静态源码扫描，不需要浏览器，因此跑在 vitest（前端单测门禁）里，
- * 与 E2E 本身解耦 —— 即使 E2E 是 non-blocking，守卫也是 blocking 的。
+ * 这些是静态源码扫描，不需要浏览器，因此跑在 vitest（前端单测门禁）里；
+ * E2E 本身也必须保持 blocking，禁止通过 job 级容错或重试掩盖失败。
  */
 import { describe, it, expect } from 'vitest'
 import * as fs from 'node:fs'
@@ -124,5 +124,16 @@ describe('E2E 隔离守卫', () => {
   it('playwright.config 不得把 retries 当作掩盖 flake 的手段（默认 0）', () => {
     const cfg = fs.readFileSync(path.resolve(E2E_DIR, '..', 'playwright.config.ts'), 'utf8')
     expect(cfg).toMatch(/E2E_RETRIES\s*\|\|\s*0/)
+  })
+
+  it('CI browser-e2e 必须是 blocking gate', () => {
+    const workflow = fs.readFileSync(
+      path.resolve(E2E_DIR, '..', '..', '.github', 'workflows', 'ci.yml'),
+      'utf8'
+    )
+    const browserJob = workflow.match(/\n  browser-e2e:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/)?.[1] || ''
+    expect(browserJob, 'CI 缺少 browser-e2e job').not.toBe('')
+    expect(browserJob, 'browser-e2e 不得使用 continue-on-error 掩盖失败')
+      .not.toMatch(/continue-on-error:\s*true/)
   })
 })

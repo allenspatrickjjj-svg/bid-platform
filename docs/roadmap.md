@@ -3,7 +3,7 @@
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
 > 当前位置：**P2-B 本地可执行真实写闭环已完成**（B1 复盘回流 4/4、B2 定价 4/4、B3 结果→结果中心 4/4、B4 解析→评分 4/4、B5 寻源→选型 5/5、B7 知识沉淀→解析引用 4/4、B9 模块化方案编制 5/5；累计 63 用例）。B6 当前为静态页、B8 依赖外部 AI 回传，均禁止构造最终态冒充闭环。
-> 下一阶段：**Browser E2E blocking gate 前置硬化**；已达连续 10 次 CI success（门槛达成），先确保 flake 不被掩盖，再将 `browser-e2e` 从 non-blocking 升级为 blocking。
+> 下一阶段：**Browser E2E blocking gate 已落地，等待 CI 验证**；已达连续 10 次 CI success（门槛达成），`retries=0` 且移除 `continue-on-error`，失败不再被掩盖。
 
 ---
 
@@ -25,7 +25,7 @@
 | Phase 11 | Observability | ✅ 完成（11.1 JSON 日志 + TraceID；11.2 指标；11.3 告警；11.4 测试体系） | 低 |
 | Phase 12 | **策略中心深化（Strategy Center Deepening）** | ✅ 12.1~12.6 完成（V1.0-86.5~92） | 中 |
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
-| Phase 14 | **Browser E2E Test System** | 🔄 14.1 Discovery ✅ / 14.2 P0 Foundation ✅ / 14.3 P1 作战域 ✅（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化 ✅（per-spec 独立 backend；27/27）/ P2-A 业务闭环 ✅（跨域 6/6）/ **P2-B 本地真实写闭环 ✅（B1/B2/B3/B4/B5/B7/B9，累计 63 用例；B6 静态、B8 外部回传依赖）** / blocking gate 前置硬化 ⬜ | 中 |
+| Phase 14 | **Browser E2E Test System** | 🔄 14.1 Discovery ✅ / 14.2 P0 Foundation ✅ / 14.3 P1 作战域 ✅（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化 ✅（per-spec 独立 backend；27/27）/ P2-A 业务闭环 ✅（跨域 6/6）/ **P2-B 本地真实写闭环 ✅（B1/B2/B3/B4/B5/B7/B9，累计 63 用例；B6 静态、B8 外部回传依赖）** / blocking gate 已落地（CI 验证中） | 中 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 

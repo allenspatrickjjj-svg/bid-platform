@@ -19,19 +19,20 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Current Work（最新，2026-09-18）
 
-- Task: **Phase 14 / P2-B9 模块化方案编制闭环 —— COMPLETED**
+- Task: **Phase 14 / Browser E2E blocking gate —— COMPLETED（待 CI 自证）**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
   - 上一执行器已完成专项 E2E **5/5** 与 TypeScript 编译；接棒后不重复，补跑 Vitest 全量
     **149/149**。
   - P2-B 候选复核：B6 商务→文件编制当前为静态页，无真实写闭环；B8 AI 评审→评分仿真→人工复核
     必须等待外部 AI 任务回传 `awaiting_review`，本地空库不可真实触发。禁止构造最终态冒充闭环。
+  - P2-B9 已提交并推送 `9be3250`。
+  - blocking gate 前置审计通过：per-spec 隔离、CI `forbidOnly`、retries 默认 0、失败证据保留；
+    移除 browser-e2e job 的 `continue-on-error`，新增 Vitest 结构守卫防止回退。
 
 ## Next Exact Step
 
-- 推送 P2-B9 并由 CI 验证五道门禁。
-- P2-B 本地可真实执行的写闭环至此完成。下一指针：处理 Browser E2E blocking gate 的 flake 不掩盖前置，
-  再将已连续稳定的 browser-e2e 从 non-blocking 升级为 blocking。
+- 推送 blocking gate 提交，由 CI 作最终验证；失败必须真实修复，不得恢复容错或增加重试掩盖。
 
 ---
 

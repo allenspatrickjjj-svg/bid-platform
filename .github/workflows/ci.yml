@@ -105,14 +105,13 @@ jobs:
         working-directory: frontend
         run: npm test
 
-  # Phase 14.2 — Browser E2E（真实浏览器，Playwright + Chromium）。
-  # 第一阶段 non-blocking observation（continue-on-error），不影响现有四道门禁；
-  # 稳定后再评估是否转为阻塞 gate。失败保留 trace/screenshot/video 证据。
+  # Phase 14 — Browser E2E 阻塞门禁（真实浏览器，Playwright + Chromium）。
+  # 已完成 per-spec 隔离并连续 10 次 CI success；retries=0，不以重试掩盖 flake。
+  # 任一失败直接阻塞合并，同时保留 trace/screenshot/video 证据。
   # 后端由 globalSetup 以真实 uvicorn 启动（临时 SQLite + BID_SKIP_DEMO=1，
   # 真实 Alembic 建表 + admin/manager/member 种子，AI 走 simulated 降级，不绕过安全机制）。
   browser-e2e:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
