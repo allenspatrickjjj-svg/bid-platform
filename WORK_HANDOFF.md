@@ -2,13 +2,13 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
 Handoff Status: ACTIVE
 
-Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接棒
+Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI 五道门禁全绿）；WorkBuddy 自 Codex 接棒。roadmap 无已定义 Phase 16 / 15.5，按纪律不虚构范围，接棒后暂停于 USER ACTION REQUIRED 等用户指定下一方向。
 
 ## Repository
 
@@ -19,6 +19,24 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Current Work（最新，2026-09-18）
 
+- Task: **/assistant E2E 补完 + 身份桥暴露面审计 —— E2E 2/2 本地绿（待推送/CI）**
+  - WorkBuddy 自 Codex 接棒（HEAD `e68528f`），用户裁定方向：`/assistant` 对话页补完。
+  - 审计结论：页面与后端早已 feature-complete（V1.0-83~86），唯一缺口是真实浏览器 E2E。
+  - **重大架构发现（确证）**：身份桥唯一写通道 `identity_binding.py`
+    （`bind_principal`/`revoke_binding`/`binding_events`，V1.0-51/52）**零生产调用方**——
+    无 router/HTTP 端点、Users 页无绑定 UI，唯一引用者 `tests/test_identity_binding.py`。
+    真实部署中 `tenant_user_id` 恒 NULL → `resolve_principal` 恒 None →
+    `/api/agents/*` 恒 403（fail closed）；**Agent 对话/确认/工作流工具链在生产不可启用**。
+    后端 pytest 全绿仅因测试直接向 DB 造桥行。
+  - 新增 `frontend/tests-e2e/assistant-smoke.spec.ts`（2 用例，真实浏览器+真实 HTTP+独立临时 SQLite）：
+    ① 页面渲染 + 「AI Recommendation ≠ Final」红线横幅 + 无客户端身份/确认字段；
+    ② 未绑定主体 fail-closed：403 文案可见 + **零能力泄露**（工具目录/对话区/确认面板全不渲染）。
+    正向路径（工具目录/任务范围/确认）如实记 REAL INTEGRATION BLOCKED：需真实桥绑定（无 HTTP 面）、
+    task_id 仅由 Workflow 产生、chat 需真实 LLM——不 mock、不绕过。
+  - 本地验证：E2E 2/2 passed、`tsc --noEmit` exit 0、vitest 154/154（含 e2e-isolation 守卫）。
+  - **待用户裁决**：是否立项「身份桥绑定签发管理面」（admin HTTP 端点复用既有服务层/审计 + Users 页面板
+    + 正向 E2E），否则 Agent 链路在生产持续不可达。
+  - 上一棒 Codex 完成（Phase 15 全部，供追溯）：
 - Task: **Phase 15.4 / 容器非 root 运行 —— COMPLETED / CI VERIFIED**
   - 新增 `frontend/tests-e2e/scheme-closed-loop.spec.ts`：真实 UI + HTTP 覆盖建项目、建方案模块、
     套用模板重写、人工标记完成、进度与平均进度重算；不直接构造最终态。
@@ -54,7 +72,14 @@ Reason: WorkBuddy 执行 P2-B9 时被取消；Codex 从 Vitest / 提交断点接
 
 ## Next Exact Step
 
-- Phase 15 已收官；从 roadmap 后续新增的明确任务指针续接，不自行虚构 15.5 范围。
+- Phase 15 已收官（HEAD `e68528f`，CI 五道门禁全绿，工作树 clean）。
+- **USER ACTION REQUIRED（接棒暂停点）**：roadmap 在 Phase 15 之后**没有任何已定义的 Phase 16 / 15.5 / 明确任务指针**。已逐行核验 roadmap：仅余历史「首选下一步」（Phase 1，早已完成）及若干「后续若需要」可选项——前端 `/assistant` 对话页、多租户自定义持久化演进、`alert_rules` 表演进、云部署/CD/域名/HTTPS（roadmap 明确「按约定不在本期」）——均非已规划阶段。
+- 按冻结纪律「不自行虚构 15.5 范围」，WorkBuddy 接棒后**不擅自扩大范围**，等待用户从候选方向中指定，或新增 roadmap 条目后再续接。候选方向（供用户裁定）：
+  1. 前端 `/assistant` 对话式投标助手页面补完（历史标注「可选，随后续增量」）
+  2. Observability 收口（TD-10 仍标 ◑ 部分；告警/指标面板已建，可深化）
+  3. 多租户自定义持久化演进（当前不支持，需时再演进）
+  4. 新增明确 Phase（如 Phase 16 云部署/CD/域名/HTTPS/生产 secrets——roadmap 明确不在本期）
+- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy；本文件所有权头部已更新（Previous=Codex / Current=WorkBuddy）。
 
 ---
 
