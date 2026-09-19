@@ -30,6 +30,7 @@
 | Phase 15 | **Production Hardening** | ✅ 15.1 CI 最小权限 / 15.2 Actions commit SHA 固定 / 15.3 CI 有界执行 / 15.4 容器非 root 运行（真实 runner 全绿） | 低 |
 | Phase 16 | **V1.0 Release Readiness & Final Acceptance** | ✅ 16.1 Read-Only Discovery（docs/v1-release-readiness.md，无架构 blocker）+ 16.2 Final Acceptance 收口全部完成（部署 RUNBOOK+根 README / PG 真实备份 pg_dump / 迁移文档一致性 52→58 / 登录防爆破限流 / 商机·风险·能力匹配浏览器 E2E） | 低 |
 | Phase 17 | **Release Automation** | ✅ SEALED（17.1/17.2；V1.0.0 已发布） | 低 |
+| Phase 18 | **Production Readiness & Operations Hardening** | 🔄 18.1 只读生产就绪审计完成；18.2~18.6 按 discovery hard pointers 连续推进 | 高 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
