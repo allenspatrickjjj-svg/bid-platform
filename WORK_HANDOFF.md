@@ -17,7 +17,19 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 - HEAD: `5eb5d22`（Phase 15.4 容器非 root 运行修复）
 - Working tree: clean（Phase 15.4 代码已推送并由真实 CI 验证）
 
-## Current Work（最新，2026-09-18）
+## Current Work（最新，2026-09-19）
+
+- Task: **推送核验 + /assistant 正向解锁闭环 E2E —— CI 五道门禁全绿（真实 runner）**
+  - `518b480` + `aa5c535` 已推送（远端复核 == `aa5c535`），CI 全绿：
+    test / test-postgres / frontend-test / browser-e2e / docker-build 均 success
+    （GitHub API `head_sha` 需完整 40 位 SHA；后台任务中 `git credential fill` 间歇挂起，
+    改前台提取令牌写 D 盘文件、后台 Python 读文件规避）。
+  - 新增 `frontend/tests-e2e/assistant-forward.spec.ts`（1 用例）：完整正向解锁链路——
+    建组织 → 建 TenantUser → 建角色 → 授 `project.read` → 建成员关系（Membership.user_id=TenantUser id）
+    → 管理员签发身份桥绑定（member id=3 非自我签发 + 口令重认证）→ member 登录
+    → `/assistant` 从「暂不可用 403」变为工具目录可见（`.as-tool-name`）+ 空态任务范围 option。
+    前端 token 在 localStorage，`page.request` 需手动附 `Authorization: Bearer`。
+  - 本地验证：assistant-smoke(2) + assistant-forward(1) = 3/3 passed、`tsc --noEmit` 0、vitest 154/154。
 
 - Task: **/assistant E2E 补完 + 身份桥暴露面审计 —— E2E 2/2 本地绿（待推送/CI）**
   - WorkBuddy 自 Codex 接棒（HEAD `e68528f`），用户裁定方向：`/assistant` 对话页补完。
