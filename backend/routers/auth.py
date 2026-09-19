@@ -10,7 +10,7 @@
 - PATCH /api/auth/users/{id}   更新用户（admin，可重置密码）
 - DELETE /api/auth/users/{id}  删除用户（admin，不能删自己）
 """
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from auth import (
@@ -20,22 +20,37 @@ from auth import (
     TOKEN_HEADER,
 )
 from database import get_db
+from login_rate_limit import (
+    check_login_allowed, clear_login_failures, record_login_failure,
+)
 from models import SessionToken, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/login")
-def login(payload: dict = Body(...), db: Session = Depends(get_db)):
+def login(payload: dict = Body(...), request: Request = None,
+          db: Session = Depends(get_db)):
     username = (payload.get("username") or "").strip()
     password = payload.get("password") or ""
     if not username or not password:
         raise HTTPException(status_code=400, detail="请输入用户名和密码")
 
+    # 防爆破限流（V1.0 / Phase 16.2）：同（IP+用户名）窗口内失败超限 → 429。
+    client_ip = request.client.host if (request and request.client) else "unknown"
+    allowed, retry_after = check_login_allowed(client_ip, username)
+    if not allowed:
+        raise HTTPException(
+            status_code=429, detail="尝试次数过多，请稍后再试",
+            headers={"Retry-After": str(int(retry_after) + 1)},
+        )
+
     user = db.query(User).filter(User.username == username).first()
     if not user or not verify_password(password, user.password_hash):
+        record_login_failure(client_ip, username)
         raise HTTPException(status_code=401, detail="用户名或密码错误")
 
+    clear_login_failures(client_ip, username)
     purge_expired_sessions(db, user_id=user.id)      # 顺带清理该用户的历史过期会话
     token = create_session(db, user.id)
     return {"token": token, "user": user_public(user), "expires_at": session_expiry_of(db, token)}

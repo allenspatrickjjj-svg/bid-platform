@@ -50,6 +50,7 @@ ADMIN_PASSWORD='强口令' SECRET_KEY='长随机串' \
 | `ADMIN_PASSWORD` | ⚪(建议) | 生产 admin 初始口令；不注入则生成一次性随机 |
 | `SESSION_TTL_HOURS` | ⚪ | 会话 TTL，默认 12；`0` 关闭（仅演示） |
 | `CORS_ORIGINS` | ⚪ | 逗号分隔白名单；prod 留空则不放行任何跨域 |
+| `LOGIN_FAIL_MAX` / `LOGIN_WINDOW_SECONDS` | ⚪ | 登录防爆破限流：同（IP+用户名）窗口内失败超限→429（默认 5 次/300 秒）。进程内存实现，**多进程/多副本部署时各进程独立计数**——如需集群级统一限流，应在反向代理层或 Redis 实现 |
 | `BID_AUTO_MIGRATE` | ⚪ | `1` 启动自动 Alembic 迁移；`0` 关闭（手动 `alembic upgrade`） |
 | `BID_SKIP_DEMO` | ⚪ | `1` 跳过飞轮示范数据 |
 | `AI_PROVIDERS_FILE` / `AI_MODELS_FILE` / `AI_ROUTING_FILE` | ⚪ | 默认 `*.example.json`（仅 `env:` 引用，无明文） |
@@ -122,6 +123,7 @@ r = backup.restore_snapshot("/var/backups/bid_platform_xxx.sql")  # 调用 psql 
 - [ ] 容器以非 root（UID 10001）运行，`/data` 卷持久化且归属 10001。
 - [ ] `/api/health` 返回 200，compose/Docker HEALTHCHECK 正常。
 - [ ] 已配置定期备份（SQLite 拷贝 / PG `pg_dump`）并验证可恢复。
+- [ ] 登录防爆破限流生效（`LOGIN_FAIL_MAX`/`LOGIN_WINDOW_SECONDS`）；多副本部署时在反向代理层补充集群级限流。
 - [ ] 如前后端分离部署，已在反向代理层启用 HTTPS/TLS。
 
 ---

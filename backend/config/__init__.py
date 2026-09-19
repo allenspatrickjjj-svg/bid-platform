@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     mcp_launcher_user_id: str = Field(default="", alias="MCP_LAUNCHER_USER_ID")
     mcp_launcher_task_id: str = Field(default="", alias="MCP_LAUNCHER_TASK_ID")
 
+    # === 认证防爆破（V1.0-Phase16.2）===
+    # 登录失败限流：同一主体（IP+用户名）在窗口内连续失败上限；进程内存实现（见 docs 多进程说明）。
+    login_fail_max: int = Field(default=5, alias="LOGIN_FAIL_MAX")
+    login_window_seconds: int = Field(default=300, alias="LOGIN_WINDOW_SECONDS")
+
     # === 预留生产基础设施接入方向（不强制）===
     redis_url: str = Field(default="", alias="REDIS_URL")
     worker_enabled: str = Field(default="false", alias="WORKER_ENABLED")
