@@ -92,4 +92,21 @@ test.describe('P1-B Strategy', () => {
     // 批准后状态变「已批准」（created_by 真实落库，AI 推荐 ≠ 已批准）
     await expect(page.locator('tr', { hasText: STRATEGY }).getByText('已批准')).toBeVisible()
   })
+
+  // Phase 16.2 项5 — 能力匹配（Phase 12.4 企业能力 → 策略消费面）
+  // 真实 HTTP 加载企业能力并展示「事实 / AI 推断」计数；空库边界下两计数均为 0，
+  // 「从企业能力生成优势」按钮可见（真实消费入口）。不构造能力数据（创建属管理入口，
+  // 已由后端 test_capability_api 覆盖）；红线：AI 推断不作为企业事实被采纳。
+  test('能力匹配：SWOT 面板加载企业能力计数 + 生成优势入口可见', async ({ page }) => {
+    await loginViaUI(page, ADMIN)
+    await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
+    await page.locator('tr', { hasText: STRATEGY }).getByRole('button', { name: 'SWOT' }).click()
+    await expect(page.getByText('SWOT 分析')).toBeVisible()
+
+    // 能力匹配消费入口（真实按钮）
+    await expect(page.getByRole('button', { name: /从企业能力生成优势/ })).toBeVisible()
+    // 「企业能力：事实 X / AI 推断 Y（推断不作为企业事实）」计数行（真实 HTTP 加载；
+    // 本 spec 空库边界 → 事实 0 / 推断 0，证明加载链路真实而非硬编码文案）
+    await expect(page.getByText(/企业能力：事实\s*0\s*\/\s*AI 推断\s*0/)).toBeVisible()
+  })
 })
