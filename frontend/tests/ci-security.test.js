@@ -40,6 +40,7 @@ describe('CI 最小权限守卫', () => {
     expect(source).toMatch(
       /^\s{4}permissions:\r?\n\s{6}contents:\s*write\s*$/m
     )
+    expect(source).toMatch(/permissions:[\s\S]*checks:\s*read/)
     expect((source.match(/^\s+[a-z-]+:\s*write\s*$/gm) || []).length).toBe(1)
     expect(source).not.toMatch(/packages:\s*write|id-token:\s*write|actions:\s*write/)
   })

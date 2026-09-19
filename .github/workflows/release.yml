@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      checks: read
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -39,6 +40,22 @@ jobs:
             echo "::error::Release tag must point to current master HEAD (${master_sha})"
             exit 1
           fi
+
+      - name: Require green blocking checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          required_checks=(test test-postgres frontend-test browser-e2e docker-build)
+          for check_name in "${required_checks[@]}"; do
+            result=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+              --jq "[.check_runs[] | select(.name == \"${check_name}\" and .head_sha == \"${GITHUB_SHA}\")][0] | [.status, .conclusion] | @tsv")
+            if [ -z "${result}" ] || [ "${result}" != "completed	success" ]; then
+              echo "::error::Required check ${check_name} is not completed successfully: ${result:-missing}"
+              exit 1
+            fi
+          done
+          echo "All required blocking checks are green for ${GITHUB_SHA}"
 
       - name: Create immutable GitHub Release
         env:

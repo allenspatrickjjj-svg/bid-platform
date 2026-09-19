@@ -10,6 +10,8 @@
 - A release tag must equal the current remote `master` HEAD, which must already be reviewed and fully green.
 - GitHub Releases are immutable by policy: the workflow refuses to overwrite an existing release.
 - The tag workflow alone receives job-scoped `contents: write`; all ordinary CI workflows remain read-only.
+- Before creating a Release, the tag workflow requires the current `master` SHA to have successful `test`,
+  `test-postgres`, `frontend-test`, `browser-e2e`, and `docker-build` check runs.
 
 ## Prepare
 

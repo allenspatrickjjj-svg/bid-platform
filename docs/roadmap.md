@@ -29,7 +29,7 @@
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
 | Phase 15 | **Production Hardening** | ✅ 15.1 CI 最小权限 / 15.2 Actions commit SHA 固定 / 15.3 CI 有界执行 / 15.4 容器非 root 运行（真实 runner 全绿） | 低 |
 | Phase 16 | **V1.0 Release Readiness & Final Acceptance** | ✅ 16.1 Read-Only Discovery（docs/v1-release-readiness.md，无架构 blocker）+ 16.2 Final Acceptance 收口全部完成（部署 RUNBOOK+根 README / PG 真实备份 pg_dump / 迁移文档一致性 52→58 / 登录防爆破限流 / 商机·风险·能力匹配浏览器 E2E） | 低 |
-| Phase 17 | **Release Automation** | ✅ 17.1 源码发布自动化基础（严格 SemVer / 版本一致性 / tag-only GitHub Release / 最小写权限 / CHANGELOG + RUNBOOK）；真实 CI 五道门禁全绿 | 低 |
+| Phase 17 | **Release Automation** | 🔄 17.1 源码发布自动化基础✅ / 17.2 Release 前强制五道 blocking checks 通过（已实现，待 CI） | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
