@@ -6,9 +6,9 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: ACTIVE
+Handoff Status: V1.0 RELEASE READY — awaiting explicit release authorization
 
-Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续下一步开发。
+Reason: Phase 17.3 final release gate passed on candidate `13e5e484d5efdcd4534a466a462282bcf7885151`; no tag, Release, deployment, or image publication was performed.
 
 **更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
 - `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。
