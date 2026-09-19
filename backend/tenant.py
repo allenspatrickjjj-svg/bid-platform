@@ -228,6 +228,17 @@ def get_tenant_user(db: Session, user_id: int) -> TenantUser:
     return u
 
 
+def list_tenant_users(db: Session, tenant_id: int) -> list[TenantUser]:
+    """列出某租户下的全部多租户用户（TenantUser），按 id 升序。"""
+    get_tenant(db, tenant_id)
+    return (
+        db.query(TenantUser)
+        .filter(TenantUser.tenant_id == tenant_id)
+        .order_by(TenantUser.id)
+        .all()
+    )
+
+
 def authenticate_tenant_user(db: Session, username: str, password: str) -> TenantUser:
     u = db.query(TenantUser).filter(TenantUser.username == username).first()
     if not u or not verify_password(password, u.password_hash):

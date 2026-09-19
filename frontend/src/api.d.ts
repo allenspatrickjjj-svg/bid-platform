@@ -135,6 +135,11 @@ export interface ApiClient {
   createUser(data: UnknownRecord): Promise<AuthUser>
   updateUser(id: Id, data: UnknownRecord): Promise<AuthUser>
   deleteUser(id: Id): Promise<unknown>
+  listTenantUsers(tenantId?: Id): Promise<UnknownRecord[]>
+  listIdentityBindings(tenantId?: Id): Promise<{ tenant_id: number; count: number; bindings: UnknownRecord[] }>
+  bindIdentity(data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  revokeIdentity(data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  getIdentityBindingEvents(userId?: Id, tenantId?: Id): Promise<UnknownRecord>
   isLoggedIn(): boolean
 
   getHome(): Promise<UnknownRecord>

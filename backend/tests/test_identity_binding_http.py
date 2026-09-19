@@ -226,3 +226,54 @@ def test_events_endpoint_rejects_cross_tenant(client):
     tid = _tenant_id(db)
     r = c.get(f"/api/tenants/{tid + 9999}/identity-bindings/events", headers=_auth(c))
     assert r.status_code == 404
+
+
+def test_list_bindings_reports_current_state(client):
+    c, db = client
+    tid = _tenant_id(db)
+    member_id = _user_id(db, "member")
+    tu = _mk_tenant_user(db, tid, "tu-list")
+
+    # 绑定前：member 在状态列表中 tenant_user_id 为 None
+    r0 = c.get(f"/api/tenants/{tid}/identity-bindings", headers=_auth(c))
+    assert r0.status_code == 200, r0.text
+    b0 = next(b for b in r0.json()["bindings"] if b["user_id"] == member_id)
+    assert b0["tenant_user_id"] is None
+    assert b0["tenant_user_username"] is None
+
+    # 管理员签发绑定
+    assert _bind(c, tid, member_id, tu.id).status_code == 200
+
+    # 绑定后：状态列表实时反映绑定（含 TenantUser 用户名）
+    r1 = c.get(f"/api/tenants/{tid}/identity-bindings", headers=_auth(c))
+    assert r1.status_code == 200, r1.text
+    b1 = next(b for b in r1.json()["bindings"] if b["user_id"] == member_id)
+    assert b1["tenant_user_id"] == tu.id
+    assert b1["tenant_user_username"] == tu.username
+    assert b1["bound_at"] is not None
+    assert b1["bound_by"] == _user_id(db, "admin")
+
+
+def test_list_bindings_rejects_cross_tenant(client):
+    c, db = client
+    tid = _tenant_id(db)
+    r = c.get(f"/api/tenants/{tid + 9999}/identity-bindings", headers=_auth(c))
+    assert r.status_code == 404
+
+
+def test_list_tenant_users_endpoint(client):
+    c, db = client
+    tid = _tenant_id(db)
+    tu = _mk_tenant_user(db, tid, "tu-listing")
+
+    # 需要认证
+    anon = c.get(f"/api/tenants/{tid}/users")
+    assert anon.status_code == 401
+
+    r = c.get(f"/api/tenants/{tid}/users", headers=_auth(c))
+    assert r.status_code == 200, r.text
+    ids = [u["id"] for u in r.json()]
+    assert tu.id in ids
+    entry = next(u for u in r.json() if u["id"] == tu.id)
+    assert entry["username"] == "tu-listing"
+    assert entry["tenant_id"] == tid

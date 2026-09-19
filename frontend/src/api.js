@@ -73,6 +73,17 @@ export const api = {
   updateUser: (id, data) => request(`/api/auth/users/${id}`, patch(data)),
   deleteUser: (id) => request(`/api/auth/users/${id}`, { method: 'DELETE' }),
 
+  // ---- 身份桥绑定管理（管理员）----
+  listTenantUsers: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/users`),
+  listIdentityBindings: (tenantId = defaultTenant()) =>
+    request(`/api/tenants/${tenantId}/identity-bindings`),
+  bindIdentity: (data, tenantId = defaultTenant()) =>
+    request(`/api/tenants/${tenantId}/identity-bindings`, body(data)),
+  revokeIdentity: (data, tenantId = defaultTenant()) =>
+    request(`/api/tenants/${tenantId}/identity-bindings/revoke`, body(data)),
+  getIdentityBindingEvents: (userId, tenantId = defaultTenant()) =>
+    request(`/api/tenants/${tenantId}/identity-bindings/events${userId ? `?user_id=${userId}` : ''}`),
+
   isLoggedIn: () => !!getToken(),
 
   // ---- 读 ----

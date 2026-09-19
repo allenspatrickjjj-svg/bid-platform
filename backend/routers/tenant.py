@@ -40,6 +40,7 @@ from tenant import (
     delete_tenant,
     get_tenant,
     list_memberships,
+    list_tenant_users,
     list_organizations,
     list_resources,
     list_tenants,
@@ -168,6 +169,15 @@ def create_tu_api(tenant_id: int, payload: dict = Body(...), db: Session = Depen
     except TenantError as e:
         raise _err(e)
     return _tu_public(u)
+
+
+@router.get("/tenants/{tenant_id}/users")
+def list_tu_api(tenant_id: int, db: Session = Depends(get_db)):
+    try:
+        users = list_tenant_users(db, tenant_id)
+    except TenantError as e:
+        raise _err(e)
+    return [_tu_public(u) for u in users]
 
 
 @router.post("/tenants/{tenant_id}/memberships")

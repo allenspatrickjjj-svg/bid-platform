@@ -19,6 +19,16 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 
 ## Current Work（最新，2026-09-19）
 
+- Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
+  - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
+  - 后端新增（最小、复用既有服务层，不新增授权规则）：
+    - `tenant.py` `list_tenant_users(db, tid)` + `GET /tenants/{tid}/users`（绑定下拉的 TenantUser 数据源）；
+    - `routers/identity_binding.py` `GET /tenants/{tid}/identity-bindings`（每成员关系当前绑定状态，只读）；补 `LegacyUserMembership/TenantUser/User` 导入。
+  - 前端：`api.js`/`api.d.ts` 增 5 方法；`Users.tsx` 新增「身份桥绑定管理」面板（状态徽标 + 绑定/解绑/审计弹窗，口令重认证、禁自我签发红线）；`styles.css` 补 `us-binding-hint`/`us-audit-*` 语义类（TD-13 收敛）。
+  - 新增 `frontend/tests-e2e/users-identity-binding.spec.ts`（1 用例）：真实浏览器+真实 HTTP——管理员为 member 建 TenantUser → 面板签发绑定 → 状态翻转「未绑定→已绑定 TU#」→ 审计见 bind 事件。不 mock、不构造最终态。
+  - 本地验证：后端全量 **1120 passed**（含 3 新增）；`tsc --noEmit` 0；vitest 154/154（含 e2e-isolation 守卫）；E2E assistant-smoke(2)+forward(1)+users-binding(1)=**4/4**；构建 `dist` 后 E2E 绿。
+  - `vite build` 后在 `frontend/dist` 跑 E2E（纪律：E2E 跑构建产物）。
+
 - Task: **推送核验 + /assistant 正向解锁闭环 E2E —— CI 五道门禁全绿（真实 runner）**
   - `518b480` + `aa5c535` 已推送（远端复核 == `aa5c535`），CI 全绿：
     test / test-postgres / frontend-test / browser-e2e / docker-build 均 success

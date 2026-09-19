@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from auth import require_password_current
 from database import get_db
+from models import LegacyUserMembership, TenantUser, User
 from identity_binding import (
     IdentityBindingConflictError,
     IdentityBindingError,
@@ -134,3 +135,46 @@ def binding_events_api(
         "count": 0,
         "events": binding_events(db, user_id=user_id, tenant_id=tenant_id, limit=size),
     }
+
+
+@router.get("/tenants/{tenant_id}/identity-bindings")
+def list_bindings_api(
+    tenant_id: int,
+    session_tenant: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """读取本租户每个 LegacyUser 成员关系的当前绑定状态（只读）。
+
+    返回每个成员关系：user_id / username / name / role / 当前 tenant_user_id
+    （None 表示未绑定）/ 绑定溯源（bound_at / bound_by）。不暴露任何可写路径。
+    """
+    if session_tenant != tenant_id:
+        raise HTTPException(status_code=404, detail="租户或资源不存在")
+    rows = (
+        db.query(LegacyUserMembership, User)
+        .join(User, User.id == LegacyUserMembership.user_id)
+        .filter(LegacyUserMembership.tenant_id == tenant_id)
+        .order_by(User.id)
+        .all()
+    )
+    bindings = []
+    for m, u in rows:
+        principal = None
+        if m.tenant_user_id is not None:
+            principal = (
+                db.query(TenantUser).filter(TenantUser.id == m.tenant_user_id).first()
+            )
+        bindings.append(
+            {
+                "user_id": u.id,
+                "username": u.username,
+                "name": u.name,
+                "role": u.role,
+                "tenant_user_id": m.tenant_user_id,
+                "tenant_user_username": principal.username if principal else None,
+                "bound_at": m.bridge_bound_at,
+                "bound_by": m.bridge_bound_by,
+            }
+        )
+    return {"tenant_id": tenant_id, "count": len(bindings), "bindings": bindings}

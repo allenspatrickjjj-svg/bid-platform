@@ -668,6 +668,11 @@ tr:last-child td { border-bottom: none; }
 .us-red { color: var(--red); }
 .us-w120 { width: 120px; }
 .us-meta { color: var(--text-3); font-size: 12px; }
+.us-binding-hint { color: var(--text-3); font-size: 12px; line-height: 1.7; padding: 10px 14px; background: var(--bg-2); border-radius: 8px; margin: 12px; }
+.us-audit-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; max-height: 320px; overflow-y: auto; }
+.us-audit-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--bg-2); border-radius: 8px; }
+.us-audit-reason { color: var(--text-2); font-size: 13px; flex: 1 1 100%; }
+.us-audit-time { margin-left: auto; }
 
 /* ---- SourcingCenter 语义类 ---- */
 .so-mb { margin-bottom: 14px; }
