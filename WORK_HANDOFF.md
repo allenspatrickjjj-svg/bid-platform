@@ -10,12 +10,18 @@ Handoff Status: ACTIVE
 
 Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI 五道门禁全绿）；WorkBuddy 自 Codex 接棒。roadmap 无已定义 Phase 16 / 15.5，按纪律不虚构范围，接棒后暂停于 USER ACTION REQUIRED 等用户指定下一方向。
 
+**更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
+- `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。
+- `3d801f5`：Phase 16.2 收口项 4（登录端点独立防爆破限流，`backend/login_rate_limit.py` 进程内存滑动窗口，窗口内失败超 LOGIN_FAIL_MAX → 429 + Retry-After，成功清零；7 项新测试；全量回归 1134 passed）。
+- 两提交均已推送（远端==3d801f5）并经真实 CI 五道门禁逐 job 验证全绿（test/test-postgres/frontend-test/browser-e2e/docker-build 均 success）。
+- **唯一剩余可选项**：16.2 项5（商机/风险/商务/投标/能力匹配补独立浏览器 E2E，roadmap 标注「可选，测试资产，非业务功能」）。无强制项，无 blocker。
+
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `5eb5d22`（Phase 15.4 容器非 root 运行修复）
-- Working tree: clean（Phase 15.4 代码已推送并由真实 CI 验证）
+- HEAD: `3d801f5`（Phase 16.2 收口项4：登录端点独立防爆破限流）
+- Working tree: clean（已推送并由真实 CI 五道门禁验证全绿）
 
 ## Current Work（最新，2026-09-19）
 
@@ -112,14 +118,12 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 
 ## Next Exact Step
 
-- Phase 15 已收官（HEAD `e68528f`，CI 五道门禁全绿，工作树 clean）。
-- **USER ACTION REQUIRED（接棒暂停点）**：roadmap 在 Phase 15 之后**没有任何已定义的 Phase 16 / 15.5 / 明确任务指针**。已逐行核验 roadmap：仅余历史「首选下一步」（Phase 1，早已完成）及若干「后续若需要」可选项——前端 `/assistant` 对话页、多租户自定义持久化演进、`alert_rules` 表演进、云部署/CD/域名/HTTPS（roadmap 明确「按约定不在本期」）——均非已规划阶段。
-- 按冻结纪律「不自行虚构 15.5 范围」，WorkBuddy 接棒后**不擅自扩大范围**，等待用户从候选方向中指定，或新增 roadmap 条目后再续接。候选方向（供用户裁定）：
-  1. 前端 `/assistant` 对话式投标助手页面补完（历史标注「可选，随后续增量」）
-  2. Observability 收口（TD-10 仍标 ◑ 部分；告警/指标面板已建，可深化）
-  3. 多租户自定义持久化演进（当前不支持，需时再演进）
-  4. 新增明确 Phase（如 Phase 16 云部署/CD/域名/HTTPS/生产 secrets——roadmap 明确不在本期）
-- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy；本文件所有权头部已更新（Previous=Codex / Current=WorkBuddy）。
+- **当前权威恢复点**：Phase 16 进行中（HEAD `3d801f5`，CI 五道门禁全绿，工作树 clean，远端同步）。
+- 16.1 Read-Only Discovery ✅ 完成（无架构 blocker）；16.2 Final Acceptance 收口项 1/2/3（`5217ccf`）与项 4（登录防爆破限流 `3d801f5`）均已交付并经真实 CI 验证。
+- **唯一剩余可选项**：16.2 项5——商机/风险/商务/投标/能力匹配补独立浏览器 E2E（roadmap 标注「可选，测试资产，非业务功能」）。
+  - 约束：不新增业务功能；per-spec 独立 backend/port/临时 SQLite（沿用 `isolated.ts` 隔离模型）；E2E 跑 `frontend/dist` 构建产物（改前端须先 `vite build`）；不 mock、不构造最终态、不绕过人工确认。
+- 除上述可选项外，roadmap 无其它已定义 Phase 16 之后的强制任务指针。历史候选（前端 `/assistant` 补完、Observability 收口、多租户自定义持久化演进、云部署/CD）均标注「可选」或「不在本期」，非已规划强制阶段。
+- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=3d801f5。
 
 ---
 
@@ -792,6 +796,17 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-19 +08:00 — **Phase 16.2 收口项4 完成（登录端点独立防爆破限流，`3d801f5`）**。
+新增 `backend/login_rate_limit.py`（进程内存滑动窗口，按 (IP+用户名) 计连续失败，窗口内超
+LOGIN_FAIL_MAX(默认5)/LOGIN_WINDOW_SECONDS(默认300) → 429 + Retry-After；成功清零；线程安全 +
+惰性清理；无迁移/Redis，与 AI 网关进程内存限流一致）。`routers/auth.py` /login 接入（check-time 语义，
+HTTPException(headers=) 透 Retry-After）。config 增两字段；`.env.example` 与 DEPLOYMENT-RUNBOOK 补
+多进程局限与安全自检。`tests/test_login_rate_limit.py` 7 项（单元 + HTTP 真实路由）。
+**全量回归 1134 passed / 0 failed（1127 基线 + 7）**。已推送（远端==3d801f5），
+**CI 五道门禁全绿**（run 35430059576：test/test-postgres/frontend-test/browser-e2e + run 35430059574：docker-build，
+逐 job success）。同步刷新 HANDOFF 与 ACTIVE_WRITER 与真实 Git 对齐。
+剩余：16.2 项5（商机/风险/商务/投标/能力匹配可选浏览器 E2E）。写入锁：workbuddy / ACTIVE。
 
 2026-09-15 +08:00 — **TD-13 内联样式收敛第四批 + 第五批**。
 第四批 `d3f36a3`（5 页 70 处：Users/SourcingCenter/AITaskCenter/StrategyCenter/CostCenter，
