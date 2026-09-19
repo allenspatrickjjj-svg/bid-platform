@@ -15,6 +15,8 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-19 Phase 17.2：**Release Automation Gate**。Release workflow 要求当前 master SHA 的五道 blocking checks 全部 completed/success 后才允许创建 Release；未创建 tag 或 Release。提交 `140e40b`，CI run `35448253505`、docker-build run `35448253611` 全绿。
+
 > 2026-09-19 Phase 17.1：**Release Automation Foundation**。新增根 `VERSION`、
 > `scripts/verify_release.py`、`CHANGELOG.md`、`docs/RELEASE-RUNBOOK.md` 与 tag-only
 > `.github/workflows/release.yml`。发布契约要求 VERSION / frontend package / FastAPI

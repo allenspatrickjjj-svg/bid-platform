@@ -21,12 +21,15 @@ Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `b932324`（Phase 17.1 Release Automation Foundation）
+- HEAD: `dd6cc66`（Phase 17.2 治理 checkpoint；代码实现 `140e40b`）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
 
-- Task: **Phase 17.1 / Release Automation Foundation —— COMPLETED / CI VERIFIED**
+- Task: **Phase 17.2 / Release 前五道 blocking checks 强制门禁 —— COMPLETED / CI VERIFIED**
+  - Release job 新增 `checks: read`，仅在当前 master SHA 的 `test`、`test-postgres`、`frontend-test`、`browser-e2e`、`docker-build` 五道检查均 completed/success 时允许进入发布步骤。
+  - 真实 CI run `35448253505`、docker-build run `35448253611` 全绿。
+  - 未创建 tag、GitHub Release、生产部署或镜像发布。
   - 严格 SemVer 版本源：`VERSION`，并校验 frontend package、FastAPI 与 CHANGELOG 一致。
   - tag-only GitHub Release workflow；tag 必须与版本匹配且指向当前远端 `master` HEAD。
   - 只有 release job 拥有 `contents: write`；其他 workflow 仍是顶层 `contents: read`，checkout 不持久凭据。
