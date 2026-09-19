@@ -29,6 +29,7 @@
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
 | Phase 15 | **Production Hardening** | ✅ 15.1 CI 最小权限 / 15.2 Actions commit SHA 固定 / 15.3 CI 有界执行 / 15.4 容器非 root 运行（真实 runner 全绿） | 低 |
+| Phase 16 | **V1.0 Release Readiness & Final Acceptance** | 🟡 16.1 Read-Only Discovery 完成（docs/v1-release-readiness.md，无架构 blocker）；16.2 Final Acceptance 收口（部署 RUNBOOK / 根 README / PostgreSQL 真实备份 / 迁移文档一致性）进行中 | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
@@ -297,3 +298,24 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 | TD-11 | 相对 `base: './'` 致子路径白屏（深链接 / 子路径刷新 / 过期回登录） | Phase 13 | ✅ V1.0-36 已清（vite `base: '/'` + `gotoLogin` 回根路径；CDP 实测 `/project/1` 正常渲染） |
 | TD-12 | 会话 token 永久有效，无过期与续期 | Phase 4 | ✅ V1.0-36 已清（见 4.5） |
 | TD-13 | 前端内联 style 约 410 处（V1.0-86 已确立收敛范式：页面语义类前缀 + design-system 守卫两件套） | Phase 13 | ◑ 独立技术债，按页小批专项推进，**不占用 Phase 12 主线**（用户裁决 2026-09-13）。**进度：Assistant 31→0（V1.0-86）→ 首批 RC 10 + EC 9（`b43c6de`）→ 第二批 8 页 34 处（`538fd98`）→ 第三批 5 页 44 处（`1fb9719`）→ 第四批 5 页 70 处（`d3f36a3`）→ 第五批 3 页 64 处（`5644666`）→ 第六批 3 页 99 处（本批：StrategyWorkspace/BidDocAnalysis/Observability）**；守卫参数化为 `CONVERGED` 页面清单（已 27 页），后续每收敛一页只需加一行 + 追加语义类到 styles.css。余 0 页 —— **31 页全部收敛完毕（2026-09-14 收尾批 `29ef3b5`）**：末批 5 页 71 处纯静态内联转语义类、9 处含运行时计算值的动态块（宽度百分比/三元背景/canvasW/p.x）整块保留；design-system 守卫升级 `allowInline` 计数，含动态页断言「内联数 ≤ 保留动态块数」 |
+
+---
+
+## Phase 16 — V1.0 Release Readiness & Final Acceptance
+
+> 目标：在不新增任何业务功能的前提下，完成 V1.0 发布就绪盘点与收口，输出最终验收结论。
+
+### 16.1 Read-Only Discovery（✅ 完成）
+- 范围：生产配置、默认账号、环境变量、Docker、数据库迁移、备份恢复、CI/CD、健康检查、安全门禁、部署文档、完整业务验收链。
+- 交付：[docs/v1-release-readiness.md](v1-release-readiness.md)，按 READY / PARTIAL / MISSING / BLOCKER 分类。
+- **结论：无架构级 Blocker**。所有缺口为运维文档与 PostgreSQL 备份实现，及 E2E 覆盖面扩展，均可在 16.2 收口。
+
+### 16.2 Final Acceptance（进行中，不新增业务功能）
+收口项（源自 16.1 发现）：
+1. **部署/运维文档**：新增 [docs/DEPLOYMENT-RUNBOOK.md](DEPLOYMENT-RUNBOOK.md)（env 清单、Docker/compose 一键、PG 切换、健康、备份恢复、升级回滚、安全自检）+ 根 [README.md](README.md)。
+2. **PostgreSQL 真实备份**：`backend/config/backup.py` 的 `backup_snapshot()` / `restore_snapshot()` 对 PG 走真实 `pg_dump` / `psql`（密码经 `PGPASSWORD` 环境变量，列表参数无 shell）；补充 `tests/test_backup.py`（mock subprocess，不触真实库）。
+3. **迁移文档一致性**：`docs/DB-MIGRATION-RUNBOOK.md` 表数 52→58（与测试守卫/PG 链路一致）。
+4. （建议）登录端点独立防爆破限流评估。
+5. （可选）商机/风险/商务/投标/能力匹配补独立浏览器 E2E（测试资产，非业务功能）。
+
+> 约束：以上均不改变业务行为，符合「不再新增业务功能」。

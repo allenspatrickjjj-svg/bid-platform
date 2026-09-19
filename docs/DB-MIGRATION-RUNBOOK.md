@@ -10,8 +10,8 @@
 - **迁移入口**：`database.init_db()`，应用启动（`main.py`）、`seed.py`、
   `demo_flywheel.py` 三处统一调用，替代原来的裸 `create_all`。
 - **Alembic 资产**：`backend/alembic.ini`（URL 留空，不写死凭据）、
-  `backend/alembic/env.py`（从 `database` 模块取 URL，`import models` 注册 52 表）、
-  `backend/alembic/versions/0001_baseline_schema.py`（baseline，52 张表）。
+  `backend/alembic/env.py`（从 `database` 模块取 URL，`import models` 注册 58 表）、
+  `backend/alembic/versions/c7b88dfaf62e_baseline_schema.py`（baseline，58 张表）。
 - **迁移正确性测试**：`backend/tests/test_alembic_migration.py`（在临时 SQLite 上
   验证 upgrade/downgrade/零漂移/状态机/无硬编码密钥）。
 - **PostgreSQL 链路冒烟**：`backend/pg_smoke.py`（在真实 PG 上验证全链路）。
@@ -65,7 +65,7 @@ DATABASE_URL=postgresql://bid:bid@postgres:5432/bid \
 export DATABASE_URL=postgresql://bid:bid@localhost:5432/bid
 cd backend
 python -m uvicorn main:app --port 18080
-# 全新 PG -> 日志打印「数据库初始化：created」，自动建 52 张表
+# 全新 PG -> 日志打印「数据库初始化：created」，自动建 58 张表
 ```
 
 ### 4.3 一键链路冒烟（本地 / CI 复用）
