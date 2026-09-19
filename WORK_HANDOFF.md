@@ -2,13 +2,13 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
 Handoff Status: ACTIVE
 
-Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI 五道门禁全绿）；WorkBuddy 自 Codex 接棒。roadmap 无已定义 Phase 16 / 15.5，按纪律不虚构范围，接棒后暂停于 USER ACTION REQUIRED 等用户指定下一方向。
+Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续下一步开发。
 
 **更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
 - `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。
@@ -21,10 +21,18 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `9d89842`（Phase 16.2 项5：商机/风险/能力匹配浏览器 E2E 扩展）
-- Working tree: clean（已推送并由真实 CI 五道门禁验证全绿）
+- Baseline HEAD: `595958c`（Phase 16 全收官 checkpoint）
+- Working tree: dirty（Phase 17.1 Release Automation Foundation 已实现，待提交/CI）
 
 ## Current Work（最新，2026-09-19）
+
+- Task: **Phase 17.1 / Release Automation Foundation —— VERIFYING**
+  - 严格 SemVer 版本源：`VERSION`，并校验 frontend package、FastAPI 与 CHANGELOG 一致。
+  - tag-only GitHub Release workflow；tag 必须与版本匹配且指向当前远端 `master` HEAD。
+  - 只有 release job 拥有 `contents: write`；其他 workflow 仍是顶层 `contents: read`，checkout 不持久凭据。
+  - 新增 CHANGELOG 与 Release Runbook；不创建 tag/Release，不涉及部署、镜像发布或业务逻辑。
+  - 本地：发布契约 10/10；后端 full/strict **1144 passed**；compile 通过；
+    前端 Vitest **155 passed**，typecheck/build 通过。
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
@@ -118,6 +126,8 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
     frontend typecheck + Vitest、Browser E2E **63 passed**。
 
 ## Next Exact Step
+
+- 完成 staged/scope/secrets/diff 审计，提交 Phase 17.1，推送后等待真实 CI 五道门禁。
 
 - **当前权威恢复点**：Phase 16 已收官（HEAD `9d89842`，CI 五道门禁全绿，工作树 clean，远端同步）。
 - 16.1 Read-Only Discovery ✅（无架构 blocker）；16.2 Final Acceptance 全部五项收口完成：1/2/3（`5217ccf`）、4 登录防爆破限流（`3d801f5`）、5 商机/风险/能力匹配浏览器 E2E（`9d89842`）。各项均经真实 CI 验证。

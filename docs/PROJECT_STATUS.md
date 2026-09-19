@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 15 completed; 15.1-15.4 verified by real CI, including non-root container runtime smoke.
+Phase 16 completed and verified; Phase 17.1 release automation foundation implemented locally, awaiting real CI.
 
 ## 规则要点
 

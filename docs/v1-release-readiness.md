@@ -5,6 +5,10 @@
 > 方法：仅读取源码 / 配置 / CI / Docker / 文档与历史 CI runner 结论；未运行任何写库或部署操作。
 > 分类口径：`READY`（生产可用）／`PARTIAL`（可用但有缺口）／`MISSING`（缺失，需补）／`BLOCKER`（阻塞发布）
 > 结论：**无架构级 Blocker**，可进入 16.2 收口。
+>
+> 后续状态（2026-09-19）：16.2 建议的五项已全部完成；本文以下
+> PARTIAL/MISSING 为 16.1 时点的发现快照。发布自动化已转入 Phase 17.1，
+> 范围仅为 tag-driven 源码 GitHub Release，不包含云部署。
 
 ---
 

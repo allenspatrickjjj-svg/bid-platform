@@ -32,6 +32,8 @@ ADMIN_PASSWORD='强口令' SECRET_KEY='长随机串' docker compose up -d --buil
 | 部署与运维（推荐首读） | [docs/DEPLOYMENT-RUNBOOK.md](docs/DEPLOYMENT-RUNBOOK.md) |
 | 数据库迁移运维 | [docs/DB-MIGRATION-RUNBOOK.md](docs/DB-MIGRATION-RUNBOOK.md) |
 | V1.0 发布就绪盘点（16.1） | [docs/v1-release-readiness.md](docs/v1-release-readiness.md) |
+| 版本发布 | [docs/RELEASE-RUNBOOK.md](docs/RELEASE-RUNBOOK.md) |
+| 变更记录 | [CHANGELOG.md](CHANGELOG.md) |
 | 演进路线图 | [docs/roadmap.md](docs/roadmap.md) |
 | 架构总览 | [docs/architecture.md](docs/architecture.md) |
 | AI 架构 | [docs/ai-architecture.md](docs/ai-architecture.md) |

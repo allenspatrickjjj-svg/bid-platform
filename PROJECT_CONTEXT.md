@@ -15,6 +15,13 @@
 执行器切换通过 `WORK_HANDOFF.md` 恢复现场，现场以**真实 Git / working tree 为最高优先级**。
 **以后不得依赖聊天历史作为唯一项目状态源。**
 
+> 2026-09-19 Phase 17.1：**Release Automation Foundation**。新增根 `VERSION`、
+> `scripts/verify_release.py`、`CHANGELOG.md`、`docs/RELEASE-RUNBOOK.md` 与 tag-only
+> `.github/workflows/release.yml`。发布契约要求 VERSION / frontend package / FastAPI
+> 版本 / CHANGELOG 一致，tag 必须严格等于 `v<version>` 且指向当前远端
+> `master` HEAD。普通 CI 保持 `contents: read`，仅 release job 在 tag 触发时获得
+> `contents: write`。本批不创建 tag/Release，不部署、不推镜像、不改业务/数据库。
+
 > 2026-09-18 Phase 14：**Browser E2E Test System 完成**。P2-B9 新增模块化方案编制真实闭环
 > 5/5（建项目→建模块→模板重写→人工标记完成→进度重算），本地可执行 P2-B 闭环累计 63 项；
 > B6 静态页与 B8 外部 AI 回传依赖未伪造最终态。Browser E2E 在 per-spec 独立后端/数据库、

@@ -1,9 +1,12 @@
 /**
  * Phase 15.1 — GitHub Actions 最小权限结构守卫。
  *
- * 工作流只做测试与本地镜像构建，不发布、不部署、不回写仓库，因此：
- * - GITHUB_TOKEN 只能读取 contents；
+ * 普通工作流只做测试与本地镜像构建，不发布、不部署、不回写仓库，因此：
+ * - 顶层 GITHUB_TOKEN 只能读取 contents；
  * - checkout 不得把凭据持久化进 runner 的本地 Git 配置。
+ *
+ * release.yml 是唯一例外：它仅由版本 tag 触发，只在 release job 内
+ * 授予 contents: write，用于创建 GitHub Release，顶层仍为只读。
  *
  * 采用文本结构断言，避免 YAML 1.1 解析器把 GitHub Actions 的 `on` 当成布尔值。
  */
@@ -17,15 +20,28 @@ const WORKFLOW_DIR = path.resolve(__dirname, '..', '..', '.github', 'workflows')
 const workflowFiles = fs.readdirSync(WORKFLOW_DIR).filter((name) => name.endsWith('.yml')).sort()
 
 describe('CI 最小权限守卫', () => {
-  it('每个工作流都把 GITHUB_TOKEN 收敛为 contents: read', () => {
+  it('每个工作流顶层都把 GITHUB_TOKEN 收敛为 contents: read', () => {
     expect(workflowFiles.length).toBeGreaterThan(0)
     for (const name of workflowFiles) {
       const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
       expect(source, `${name} 缺少顶层最小权限声明`).toMatch(
         /^permissions:\r?\n  contents: read\s*$/m
       )
-      expect(source, `${name} 不得声明 write 权限`).not.toMatch(/^\s+[a-z-]+:\s*write\s*$/m)
+      if (name !== 'release.yml') {
+        expect(source, `${name} 不得声明 write 权限`).not.toMatch(/^\s+[a-z-]+:\s*write\s*$/m)
+      }
     }
+  })
+
+  it('发布写权限仅限 tag 触发的 release job', () => {
+    const source = fs.readFileSync(path.join(WORKFLOW_DIR, 'release.yml'), 'utf8')
+    expect(source).toMatch(/^\s{4}tags:\r?\n\s{6}-\s*["']v\*\.\*\.\*["']\s*$/m)
+    expect(source).not.toMatch(/^\s{2}(branches|pull_request|workflow_dispatch):/m)
+    expect(source).toMatch(
+      /^\s{4}permissions:\r?\n\s{6}contents:\s*write\s*$/m
+    )
+    expect((source.match(/^\s+[a-z-]+:\s*write\s*$/gm) || []).length).toBe(1)
+    expect(source).not.toMatch(/packages:\s*write|id-token:\s*write|actions:\s*write/)
   })
 
   it('所有 checkout 步骤都禁用凭据持久化', () => {
