@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 17.2 release automation gate completed and verified by real CI; all five blocking checks are required before release; no release tag has been created.
+Phase 17 SEALED; V1.0.0 released from `5203cc97c54e65db02feeb5322b31e1417394e88`; GitHub Release workflow succeeded and all five blocking checks passed.
 
 ## 规则要点
 

@@ -6,9 +6,9 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: V1.0 RELEASE READY — awaiting explicit release authorization
+Handoff Status: V1.0 RELEASED — Phase 17 SEALED
 
-Reason: Phase 17.3 final release gate passed on candidate `13e5e484d5efdcd4534a466a462282bcf7885151`; no tag, Release, deployment, or image publication was performed.
+Reason: Authorized V1.0.0 release completed; immutable tag and GitHub Release verified. Production deployment, production database migration, and production image publication remain unauthorized.
 
 **更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
 - `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。
@@ -21,12 +21,15 @@ Reason: Phase 17.3 final release gate passed on candidate `13e5e484d5efdcd4534a4
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `31154e7`（Phase 17.2 治理 checkpoint；代码实现 `140e40b`，已推送）
+- HEAD: `5203cc9`（V1.0.0 release baseline；Phase 17 SEALED）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
 
-- Task: **Phase 17.2 / Release 前五道 blocking checks 强制门禁 —— COMPLETED / CI VERIFIED**
+- Task: **V1.0.0 Formal Release —— COMPLETED / RELEASE VERIFIED**
+  - Annotated tag `v1.0.0` 解引用后精确指向 `5203cc97c54e65db02feeb5322b31e1417394e88`。
+  - Release workflow `35475070160` 成功；GitHub Release 已创建。
+  - 五道 blocking checks 均通过；未执行生产部署、生产数据库迁移或镜像发布。
   - Release job 新增 `checks: read`，仅在当前 master SHA 的 `test`、`test-postgres`、`frontend-test`、`browser-e2e`、`docker-build` 五道检查均 completed/success 时允许进入发布步骤。
   - 真实 CI run `35448253505`、docker-build run `35448253611` 全绿。
   - 未创建 tag、GitHub Release、生产部署或镜像发布。

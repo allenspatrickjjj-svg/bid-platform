@@ -17,6 +17,8 @@
 
 > 2026-09-19 Phase 17.2：**Release Automation Gate**。Release workflow 要求当前 master SHA 的五道 blocking checks 全部 completed/success 后才允许创建 Release；未创建 tag 或 Release。提交 `140e40b`，CI run `35448253505`、docker-build run `35448253611` 全绿。
 
+> 2026-09-20 Phase 17 / V1.0：正式发布完成。annotated tag `v1.0.0` 精确指向 `5203cc97c54e65db02feeb5322b31e1417394e88`；Release workflow `35475070160` 成功，GitHub Release 已创建。Phase 17 SEALED；本次未部署生产环境、未迁移生产数据库、未发布生产镜像。
+
 > 2026-09-19 Phase 17.1：**Release Automation Foundation**。新增根 `VERSION`、
 > `scripts/verify_release.py`、`CHANGELOG.md`、`docs/RELEASE-RUNBOOK.md` 与 tag-only
 > `.github/workflows/release.yml`。发布契约要求 VERSION / frontend package / FastAPI
