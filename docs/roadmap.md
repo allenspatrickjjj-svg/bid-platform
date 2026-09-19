@@ -29,7 +29,7 @@
 | Phase 13 | 前端平台化 | ✅ 完成（13.1 TS 迁移 31 页全 `.tsx`；13.2 状态管理、13.3 配置台含写入、13.4 组件库、13.5 单测） | 中 |
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
 | Phase 15 | **Production Hardening** | ✅ 15.1 CI 最小权限 / 15.2 Actions commit SHA 固定 / 15.3 CI 有界执行 / 15.4 容器非 root 运行（真实 runner 全绿） | 低 |
-| Phase 16 | **V1.0 Release Readiness & Final Acceptance** | 🟡 16.1 Read-Only Discovery 完成（docs/v1-release-readiness.md，无架构 blocker）；16.2 Final Acceptance 收口（部署 RUNBOOK / 根 README / PostgreSQL 真实备份 / 迁移文档一致性）进行中 | 低 |
+| Phase 16 | **V1.0 Release Readiness & Final Acceptance** | ✅ 16.1 Read-Only Discovery（docs/v1-release-readiness.md，无架构 blocker）+ 16.2 Final Acceptance 收口全部完成（部署 RUNBOOK+根 README / PG 真实备份 pg_dump / 迁移文档一致性 52→58 / 登录防爆破限流 / 商机·风险·能力匹配浏览器 E2E） | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 
@@ -310,12 +310,12 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 - 交付：[docs/v1-release-readiness.md](v1-release-readiness.md)，按 READY / PARTIAL / MISSING / BLOCKER 分类。
 - **结论：无架构级 Blocker**。所有缺口为运维文档与 PostgreSQL 备份实现，及 E2E 覆盖面扩展，均可在 16.2 收口。
 
-### 16.2 Final Acceptance（进行中，不新增业务功能）
+### 16.2 Final Acceptance（✅ 完成，未新增业务功能）
 收口项（源自 16.1 发现）：
-1. **部署/运维文档**：新增 [docs/DEPLOYMENT-RUNBOOK.md](DEPLOYMENT-RUNBOOK.md)（env 清单、Docker/compose 一键、PG 切换、健康、备份恢复、升级回滚、安全自检）+ 根 [README.md](README.md)。
-2. **PostgreSQL 真实备份**：`backend/config/backup.py` 的 `backup_snapshot()` / `restore_snapshot()` 对 PG 走真实 `pg_dump` / `psql`（密码经 `PGPASSWORD` 环境变量，列表参数无 shell）；补充 `tests/test_backup.py`（mock subprocess，不触真实库）。
-3. **迁移文档一致性**：`docs/DB-MIGRATION-RUNBOOK.md` 表数 52→58（与测试守卫/PG 链路一致）。
-4. （建议）登录端点独立防爆破限流评估。
-5. （可选）商机/风险/商务/投标/能力匹配补独立浏览器 E2E（测试资产，非业务功能）。
+1. **部署/运维文档** ✅（`5217ccf`）：新增 [docs/DEPLOYMENT-RUNBOOK.md](DEPLOYMENT-RUNBOOK.md)（env 清单、Docker/compose 一键、PG 切换、健康、备份恢复、升级回滚、安全自检）+ 根 [README.md](README.md)。
+2. **PostgreSQL 真实备份** ✅（`5217ccf`）：`backend/config/backup.py` 的 `backup_snapshot()` / `restore_snapshot()` 对 PG 走真实 `pg_dump` / `psql`（密码经 `PGPASSWORD` 环境变量，列表参数无 shell）；补充 `tests/test_backup.py`（mock subprocess，不触真实库）。
+3. **迁移文档一致性** ✅（`5217ccf`）：`docs/DB-MIGRATION-RUNBOOK.md` 表数 52→58（与测试守卫/PG 链路一致）。
+4. **登录端点独立防爆破限流** ✅（`3d801f5`）：`backend/login_rate_limit.py` 进程内存滑动窗口，按 (IP+用户名) 窗口内失败超 `LOGIN_FAIL_MAX`(默认5)/`LOGIN_WINDOW_SECONDS`(默认300) → 429 + Retry-After，成功清零；7 项新测试，全量回归 1134 passed。
+5. **商机/风险/能力匹配浏览器 E2E** ✅（`9d89842`，测试资产）：新增 `opportunity-closed-loop.spec.ts`（商机：企业→作战项目→跨页回流，4 例）+ `risk-closed-loop.spec.ts`（风险：高风险项目→首页风险雷达回流，3 例）+ `strategy.spec.ts` 能力匹配用例（企业能力计数真实加载，1 例）。商务（pricing.spec）与投标（商机 spec 覆盖作战项目 CRUD）已覆盖不重复。E2E 用例 63→71。
 
-> 约束：以上均不改变业务行为，符合「不再新增业务功能」。
+> 约束：以上均未改变业务行为，符合「不再新增业务功能」。各项均经真实 CI 五道门禁逐 job 验证全绿。

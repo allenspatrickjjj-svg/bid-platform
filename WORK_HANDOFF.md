@@ -13,14 +13,15 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 **更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
 - `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。
 - `3d801f5`：Phase 16.2 收口项 4（登录端点独立防爆破限流，`backend/login_rate_limit.py` 进程内存滑动窗口，窗口内失败超 LOGIN_FAIL_MAX → 429 + Retry-After，成功清零；7 项新测试；全量回归 1134 passed）。
-- 两提交均已推送（远端==3d801f5）并经真实 CI 五道门禁逐 job 验证全绿（test/test-postgres/frontend-test/browser-e2e/docker-build 均 success）。
-- **唯一剩余可选项**：16.2 项5（商机/风险/商务/投标/能力匹配补独立浏览器 E2E，roadmap 标注「可选，测试资产，非业务功能」）。无强制项，无 blocker。
+- `9d89842`：Phase 16.2 收口项 5（唯一剩余可选项）——商机/风险/能力匹配浏览器 E2E 扩展（测试资产）。新增 `opportunity-closed-loop.spec.ts`（4 例：企业→作战项目→跨页回流）+ `risk-closed-loop.spec.ts`（3 例：高风险项目→首页风险雷达回流）+ `strategy.spec.ts` 能力匹配用例（1 例）；商务（pricing.spec）与投标（商机 spec 覆盖作战项目 CRUD）已覆盖不重复。E2E 用例 63→71。
+- 三提交均已推送（远端==9d89842）并经真实 CI 五道门禁逐 job 验证全绿（test/test-postgres/frontend-test/browser-e2e/docker-build 均 success）。
+- **Phase 16.2 全部五项收口完成（1/2/3=5217ccf、4=3d801f5、5=9d89842），Phase 16（V1.0 Release Readiness & Final Acceptance）目标达成**。roadmap 无 Phase 16 之后的已定义强制任务指针。
 
 ## Repository
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `3d801f5`（Phase 16.2 收口项4：登录端点独立防爆破限流）
+- HEAD: `9d89842`（Phase 16.2 项5：商机/风险/能力匹配浏览器 E2E 扩展）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证全绿）
 
 ## Current Work（最新，2026-09-19）
@@ -118,12 +119,11 @@ Reason: Codex 完成 Phase 15 收官（15.1–15.4 + 收官提交 e68528f，CI �
 
 ## Next Exact Step
 
-- **当前权威恢复点**：Phase 16 进行中（HEAD `3d801f5`，CI 五道门禁全绿，工作树 clean，远端同步）。
-- 16.1 Read-Only Discovery ✅ 完成（无架构 blocker）；16.2 Final Acceptance 收口项 1/2/3（`5217ccf`）与项 4（登录防爆破限流 `3d801f5`）均已交付并经真实 CI 验证。
-- **唯一剩余可选项**：16.2 项5——商机/风险/商务/投标/能力匹配补独立浏览器 E2E（roadmap 标注「可选，测试资产，非业务功能」）。
-  - 约束：不新增业务功能；per-spec 独立 backend/port/临时 SQLite（沿用 `isolated.ts` 隔离模型）；E2E 跑 `frontend/dist` 构建产物（改前端须先 `vite build`）；不 mock、不构造最终态、不绕过人工确认。
-- 除上述可选项外，roadmap 无其它已定义 Phase 16 之后的强制任务指针。历史候选（前端 `/assistant` 补完、Observability 收口、多租户自定义持久化演进、云部署/CD）均标注「可选」或「不在本期」，非已规划强制阶段。
-- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=3d801f5。
+- **当前权威恢复点**：Phase 16 已收官（HEAD `9d89842`，CI 五道门禁全绿，工作树 clean，远端同步）。
+- 16.1 Read-Only Discovery ✅（无架构 blocker）；16.2 Final Acceptance 全部五项收口完成：1/2/3（`5217ccf`）、4 登录防爆破限流（`3d801f5`）、5 商机/风险/能力匹配浏览器 E2E（`9d89842`）。各项均经真实 CI 验证。
+- **Phase 16（V1.0 Release Readiness & Final Acceptance）目标达成**：平台可构建、可启动、经 `/api/health` 健康检查；容器非 root；密钥零硬编码；认证/RBAC/身份桥 fail-closed；生产无弱口令演示账号；登录端点防爆破限流；迁移状态机健全且 PG 链路 CI 验证；五道 CI 门禁全绿且 browser-e2e 已 blocking（71 用例）；部署/运维/迁移文档齐备；业务全链路 17 模块均有真实浏览器 E2E 守护。
+- **无已定义的下一阶段强制任务指针**。历史候选（前端 `/assistant` 补完、Observability 收口、多租户自定义持久化演进、云部署/CD/TLS、发布自动化 tag/release）均标注「可选」或「不在本期」，按 Master Directive §5 属「多个同等级方向且涉及产品战略选择」，应由用户裁定是否进入新 Phase，不虚构新功能。
+- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=9d89842。
 
 ---
 
@@ -796,6 +796,19 @@ NONE。身份桥裁决已批准，10.4-C / 10.4-D 第一步已落地。
   不自动建 Organization / Membership / 角色 / TenantUser。
 
 ## Handoff Timestamp
+
+2026-09-19 +08:00 — **Phase 16.2 项5 完成 + Phase 16 全收官（商机/风险/能力匹配浏览器 E2E，`9d89842`）**。
+新增 `opportunity-closed-loop.spec.ts`（商机：投标企业中心建企业[含必填企业编码]→作战项目页建作战项目
+[归属企业下拉关联]→跨页回流：企业行作战项目计数 0→1 + 子面板列出项目，4 例）；
+`risk-closed-loop.spec.ts`（风险：项目中心建项目设风险等级=高→列表风险列回显→首页总指挥台「投标风险
+雷达」真实回显，3 例）；`strategy.spec.ts` +1 能力匹配用例（SWOT 面板「企业能力：事实 X/AI 推断 Y」
+计数行真实 HTTP 加载[空库边界 0/0]+「从企业能力生成优势」入口可见，不构造能力数据）。
+商务（pricing.spec）与投标（商机 spec 覆盖作战项目 CRUD）已覆盖不重复。
+**E2E 用例 63→71**；本地 13/13 通过；`tsc --noEmit` 0；vitest 154/154（e2e-isolation 守卫含新 spec 无回归）；
+`vite build` 后跑 dist 产物。已推送（远端==9d89842），**CI 五道门禁全绿**（run 35431287843：test/
+test-postgres/frontend-test/browser-e2e + run 35431287856：docker-build，逐 job success）。
+**Phase 16.2 全部五项收口完成，Phase 16（V1.0 Release Readiness & Final Acceptance）目标达成**。
+roadmap 无下一阶段强制任务指针。写入锁：workbuddy / ACTIVE。
 
 2026-09-19 +08:00 — **Phase 16.2 收口项4 完成（登录端点独立防爆破限流，`3d801f5`）**。
 新增 `backend/login_rate_limit.py`（进程内存滑动窗口，按 (IP+用户名) 计连续失败，窗口内超
