@@ -21,7 +21,7 @@ Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `dd6cc66`（Phase 17.2 治理 checkpoint；代码实现 `140e40b`）
+- HEAD: `31154e7`（Phase 17.2 治理 checkpoint；代码实现 `140e40b`，已推送）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
