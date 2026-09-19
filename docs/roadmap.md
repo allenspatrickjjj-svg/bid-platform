@@ -2,7 +2,7 @@
 
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
-> 当前位置：**Phase 17.1 Release Automation Foundation**。Phase 0~16 已完成。
+> 当前位置：**Phase 17.1 Release Automation Foundation 已完成**。Phase 0~17.1 已完成。
 > 17.1 仅建立源码发布契约、tag 门禁、GitHub Release 自动化与发布文档；
 > 不部署云资源、不发布容器镜像、不涉及 TLS/域名/生产密钥。
 
@@ -29,7 +29,7 @@
 | Phase 14 | **Browser E2E Test System** | ✅ 14.1 Discovery / 14.2 P0 Foundation / 14.3 P1 作战域（Scoring 4/4、Strategy 5/5、Solution 6/6）/ 14.4 隔离硬化（per-spec 独立 backend；27/27）/ P2-A 跨域闭环（6/6）/ **P2-B 本地真实写闭环（B1/B2/B3/B4/B5/B7/B9，累计 63 用例）** / blocking gate | 中 |
 | Phase 15 | **Production Hardening** | ✅ 15.1 CI 最小权限 / 15.2 Actions commit SHA 固定 / 15.3 CI 有界执行 / 15.4 容器非 root 运行（真实 runner 全绿） | 低 |
 | Phase 16 | **V1.0 Release Readiness & Final Acceptance** | ✅ 16.1 Read-Only Discovery（docs/v1-release-readiness.md，无架构 blocker）+ 16.2 Final Acceptance 收口全部完成（部署 RUNBOOK+根 README / PG 真实备份 pg_dump / 迁移文档一致性 52→58 / 登录防爆破限流 / 商机·风险·能力匹配浏览器 E2E） | 低 |
-| Phase 17 | **Release Automation** | 🔄 17.1 源码发布自动化基础（严格 SemVer / 版本一致性 / tag-only GitHub Release / 最小写权限 / CHANGELOG + RUNBOOK）已实现，待真实 CI 验证 | 低 |
+| Phase 17 | **Release Automation** | ✅ 17.1 源码发布自动化基础（严格 SemVer / 版本一致性 / tag-only GitHub Release / 最小写权限 / CHANGELOG + RUNBOOK）；真实 CI 五道门禁全绿 | 低 |
 
 > 本表于 2026-09-09（V1.0-36）按代码实况校准：此前 13 个 Phase 全部误标为「⬜ 未开始」。
 

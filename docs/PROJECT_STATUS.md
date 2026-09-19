@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 16 completed and verified; Phase 17.1 release automation foundation implemented locally, awaiting real CI.
+Phase 17.1 release automation foundation completed and verified by real CI; no release tag has been created.
 
 ## 规则要点
 

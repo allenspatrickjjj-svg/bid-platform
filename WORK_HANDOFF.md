@@ -21,18 +21,21 @@ Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- Baseline HEAD: `595958c`（Phase 16 全收官 checkpoint）
-- Working tree: dirty（Phase 17.1 Release Automation Foundation 已实现，待提交/CI）
+- HEAD: `b932324`（Phase 17.1 Release Automation Foundation）
+- Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
 
-- Task: **Phase 17.1 / Release Automation Foundation —— VERIFYING**
+- Task: **Phase 17.1 / Release Automation Foundation —— COMPLETED / CI VERIFIED**
   - 严格 SemVer 版本源：`VERSION`，并校验 frontend package、FastAPI 与 CHANGELOG 一致。
   - tag-only GitHub Release workflow；tag 必须与版本匹配且指向当前远端 `master` HEAD。
   - 只有 release job 拥有 `contents: write`；其他 workflow 仍是顶层 `contents: read`，checkout 不持久凭据。
   - 新增 CHANGELOG 与 Release Runbook；不创建 tag/Release，不涉及部署、镜像发布或业务逻辑。
   - 本地：发布契约 10/10；后端 full/strict **1144 passed**；compile 通过；
     前端 Vitest **155 passed**，typecheck/build 通过。
+  - 真实 runner：CI run `35447362786` 四 job 全绿（Browser E2E 71 项）；
+    docker-build run `35447362835` 成功。release workflow 已被 GitHub 识别为 active，
+    branch push 未触发发布。
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
@@ -127,7 +130,7 @@ Reason: WorkBuddy 完成 Phase 16 收官；用户明确要求 Codex 接棒继续
 
 ## Next Exact Step
 
-- 完成 staged/scope/secrets/diff 审计，提交 Phase 17.1，推送后等待真实 CI 五道门禁。
+- Phase 17.1 已完成。未经用户明确发布授权，不创建/推送 `v1.0.0` tag，不触发 GitHub Release。
 
 - **当前权威恢复点**：Phase 16 已收官（HEAD `9d89842`，CI 五道门禁全绿，工作树 clean，远端同步）。
 - 16.1 Read-Only Discovery ✅（无架构 blocker）；16.2 Final Acceptance 全部五项收口完成：1/2/3（`5217ccf`）、4 登录防爆破限流（`3d801f5`）、5 商机/风险/能力匹配浏览器 E2E（`9d89842`）。各项均经真实 CI 验证。

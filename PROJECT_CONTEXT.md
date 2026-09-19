@@ -21,6 +21,9 @@
 > 版本 / CHANGELOG 一致，tag 必须严格等于 `v<version>` 且指向当前远端
 > `master` HEAD。普通 CI 保持 `contents: read`，仅 release job 在 tag 触发时获得
 > `contents: write`。本批不创建 tag/Release，不部署、不推镜像、不改业务/数据库。
+> 实现提交 `b932324`；CI run `35447362786` 的 test / test-postgres /
+> frontend-test / browser-e2e 全绿，docker-build run `35447362835` 成功；
+> GitHub 已解析 release workflow，branch push 未误触发发布。
 
 > 2026-09-18 Phase 14：**Browser E2E Test System 完成**。P2-B9 新增模块化方案编制真实闭环
 > 5/5（建项目→建模块→模板重写→人工标记完成→进度重算），本地可执行 P2-B 闭环累计 63 项；
