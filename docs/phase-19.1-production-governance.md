@@ -1,6 +1,6 @@
 # Phase 19.1 — Production Governance Planning
 
-Status: `PRODUCTION GOVERNANCE DECISION REQUIRED`  
+Status: `PRODUCTION GOVERNANCE DECISION REQUIRED`
 Scope: planning and non-production validation only. No production resource,
 secret, DNS record, database, image registry, or customer data is touched.
 
