@@ -1389,6 +1389,31 @@ class ProductQuoteSnapshot(Base):
     specs_json = Column(Text)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
+class ExternalDispatch(Base):
+    __tablename__ = "external_dispatches"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    task_id = Column(String, ForeignKey("ai_task_packages.task_id"), nullable=False)
+    status = Column(String, nullable=False, default="READY")
+    requested_by = Column(String, nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+class ExternalExecutionAttempt(Base):
+    __tablename__ = "external_execution_attempts"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    dispatch_id = Column(Integer, ForeignKey("external_dispatches.id"), nullable=False)
+    attempt_no = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="READY")
+    executor = Column(String)
+    lease_expires_at = Column(String)
+    heartbeat_at = Column(String)
+    idempotency_key = Column(String, nullable=False)
+    submission_digest = Column(String)
+    failure = Column(Text)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    updated_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
 # Install legacy-only session guards after model registration (no AI/MCP changes).
 from legacy_tenant_access import install_guards
 install_guards()
