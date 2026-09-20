@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 17 SEALED; V1.0.0 released. Phase 18.1 discovery, 18.2 backup/restore drill, and 18.3 readiness/observability operations contracts are complete; Phase 18.4 supply-chain and image hardening is next.
+Phase 17 SEALED; V1.0.0 released. Phase 18 repository engineering is complete through 18.6; approved RPO/RTO, DR topology, external backup destination and production drills remain authorization-boundary items.
 
 ## 规则要点
 

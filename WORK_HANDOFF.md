@@ -6,7 +6,7 @@ Previous Writer: Codex
 
 Current Writer: WorkBuddy
 
-Handoff Status: ACTIVE_WRITER — Phase 18.5 COMPLETED (real CI all green); next hard pointer = Phase 18.6
+Handoff Status: READY FOR PRODUCTION AUTHORIZATION
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -75,6 +75,11 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - 6 端点全部 200；本地 30 迭代抽样基线：login 最重（p95≈110-165ms，单连接吞吐≈8-9 rps 写会话），ready p95≈6-17ms，ops.metrics p95≈13-28ms，静态探针 <10ms（160-200 rps）。
   - 仅新增测试资产，零业务/运行时改动；不引入性能 SLO 门禁，留待 18.6 以本基线为锚收紧 RPO/RTO/容量阈值。
   - 提交 de0b073；真实 CI 五道门禁（push 后逐 job 核验）全绿。
+
+- Task: **Phase 18.6 / Rollback, DR, RPO-RTO —— COMPLETED / AUTHORIZATION BOUNDARY**
+  - Repository evidence and safe procedure recorded in `docs/phase-18.6-rollback-dr-rpo-rto.md`.
+  - Approved RPO/RTO, DR topology, off-host encrypted storage, incident ownership and production drills require external authorization.
+  - Phase 18 stops at **READY FOR PRODUCTION AUTHORIZATION**; no production system or customer data was accessed.
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
