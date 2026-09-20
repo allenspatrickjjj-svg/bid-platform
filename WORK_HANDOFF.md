@@ -6,17 +6,24 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: V1.1 INTERNAL BID EXECUTION FOUNDATION READY / EXTERNAL AI PRODUCT CONTRACT REVIEW REQUIRED
+Handoff Status: Phase 25 ACTIVE / V1.1 External Execution Contract
 
 Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the internal bid execution, decision, evidence and immutable snapshot foundation without cloud or external AI changes.
 
 ## Phase 22–24 Handoff
+
+- CI for `b851e12` is green: test, test-postgres, frontend-test, browser-e2e and docker-build. Phases 22–24 are ACCEPTED / SEALED.
 
 - `128001` creates `bid_document_artifacts`, `bid_decisions`, `submission_snapshots`, `submission_evidence` and `product_quote_snapshots`.
 - `/api/v11/projects/{project_id}` exposes material registration, Bid/No-Bid history, quote snapshots, submission snapshots and result evidence.
 - DocumentsCenter is API-backed and references existing Solution IDs; it does not create a competing solution editor.
 - Submission payloads contain copied artifact and product/quote facts plus a SHA-256 digest, so later catalog changes cannot rewrite history.
 - No production, cloud migration, external AI dispatch, or `v1.0.0` tag changes were made.
+
+## Phase 25 Handoff
+
+- Commit `85ad66c` adds `external_dispatches` and `external_execution_attempts` with READY/DISPATCHED/CLAIMED/RUNNING/SUBMITTED and failure/retry states, lease claim, retry lineage and idempotent result digest checks.
+- Real WorkBuddy/external executor integration has not been connected; this contract is tested/simulated only.
 
 ## Phase 21 Handoff (2026-09-20)
 

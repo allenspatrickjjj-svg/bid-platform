@@ -316,6 +316,9 @@ knowledge deposit, and real external integration operations.
 Shared migration `128001` creates the five execution/snapshot tables. External AI
 dispatch and callback product contracts remain the next review boundary.
 
+Phase 22–24 acceptance: `ACCEPTED / SEALED` after CI run for `b851e12` (all five
+blocking jobs green). Phase 25 is now active: External Task Dispatch Contract.
+
 ## 已知技术债
 
 | 编号 | 债务 | 关联 Phase | 状态 |
