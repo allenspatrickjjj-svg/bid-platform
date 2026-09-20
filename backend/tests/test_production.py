@@ -66,6 +66,41 @@ class TestHealth:
         assert ok is True
         assert detail == "ok"
 
+    def test_liveness_does_not_depend_on_database(self, monkeypatch):
+        import healthcheck
+        import main
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setattr(
+            healthcheck, "database_check",
+            lambda: (_ for _ in ()).throw(RuntimeError("must not be called")),
+        )
+        response = TestClient(main.app).get("/api/live")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+
+    def test_readiness_returns_503_when_database_is_down(self, monkeypatch):
+        import healthcheck
+        import main
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setattr(healthcheck, "database_check",
+                            lambda: (False, "error: unavailable"))
+        response = TestClient(main.app).get("/api/ready")
+        assert response.status_code == 503
+        assert response.json()["status"] == "degraded"
+        assert response.json()["database"] == "error: unavailable"
+
+    def test_readiness_returns_200_when_dependencies_are_ready(self, monkeypatch):
+        import healthcheck
+        import main
+        from fastapi.testclient import TestClient
+
+        monkeypatch.setattr(healthcheck, "database_check", lambda: (True, "ok"))
+        response = TestClient(main.app).get("/api/ready")
+        assert response.status_code == 200
+        assert response.json()["status"] == "ok"
+
 
 # =====================================================================
 # 备份 / 监控

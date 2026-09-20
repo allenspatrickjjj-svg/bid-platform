@@ -172,6 +172,25 @@ def health():
             "env": h.env, "checks": h.checks}
 
 
+@app.get("/api/live")
+def liveness():
+    """Process liveness probe; intentionally does not call dependencies."""
+    return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def readiness():
+    """Traffic readiness probe; returns 503 while a required dependency fails."""
+    from healthcheck import health_status
+    h = health_status()
+    payload = {"status": h.status, "database": h.database,
+               "env": h.env, "checks": h.checks}
+    return SafeJSONResponse(
+        status_code=200 if h.status == "ok" else 503,
+        content=payload,
+    )
+
+
 # 挂载前端构建产物（若存在），供单端口访问；支持 SPA 前端路由回退
 FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend", "dist")
 if os.path.isdir(FRONTEND_DIST):

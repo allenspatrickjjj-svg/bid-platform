@@ -9,7 +9,7 @@
 #
 # 为什么除了 build 还要冒烟起容器：V1.0-20 曾出现 .dockerignore 误排
 # __init__.py 导致「镜像构建成功、运行时 ImportError」的静默故障。
-# 纯 `docker build` 拦不住这类回归，必须真正把容器跑起来、打通 /api/health。
+# 纯 `docker build` 拦不住这类回归，必须真正把容器跑起来、打通 /api/ready。
 name: docker-build
 
 on:
@@ -46,18 +46,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test — container starts and /api/health returns 200
+      - name: Smoke test — container starts and /api/ready returns 200
         run: |
           set -euo pipefail
           # BID_SKIP_DEMO=1：跳过飞轮示范数据播种，加快启动、避免无关写库。
           # 容器内默认 SQLite 零依赖；不注入任何真实密钥。
           docker run -d --name bid-ci -p 8000:8000 -e BID_SKIP_DEMO=1 bid-platform-api:ci
 
-          # 轮询健康检查（最多约 60s）。/api/health 为免鉴权端点，
+          # 轮询就绪检查（最多约 60s）。/api/ready 为免鉴权端点，
           # 校验 DB 连通性 + 配置装配（含 packages/config Provider/Model 加载）。
           ok=0
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/health || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/ready || true)
             echo "health attempt ${i}: HTTP ${code}"
             if [ "$code" = "200" ]; then ok=1; break; fi
             sleep 2
@@ -67,7 +67,7 @@ jobs:
           docker logs bid-ci 2>&1 | tail -30 || true
 
           if [ "$ok" != "1" ]; then
-            echo "::error::/api/health 未在超时内返回 200，镜像构建成功但运行时不可用"
+            echo "::error::/api/ready 未在超时内返回 200，镜像构建成功但运行时不可用"
             exit 1
           fi
 
@@ -83,4 +83,4 @@ jobs:
             echo "::error::SQLite 数据文件不属于运行用户，既有卷升级兼容失败"
             exit 1
           fi
-          echo "Smoke test PASSED: image builds and /api/health = 200"
+          echo "Smoke test PASSED: image builds and /api/ready = 200"

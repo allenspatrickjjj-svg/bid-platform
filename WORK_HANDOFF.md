@@ -6,7 +6,7 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: ACTIVE_WRITER — Phase 18.2 VERIFYING
+Handoff Status: ACTIVE_WRITER — Phase 18.3 LOCAL GREEN
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -41,6 +41,13 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - Added an operations policy/checklist; production scheduling, off-host storage, credentials, and production restore remain external authorization boundaries.
   - Focused: 8 passed. Full/strict: 1145 passed each. Compile: PASS. Real drill: PASS.
   - Next: commit/push/CI acceptance, then Phase 18.3 Observability Operations.
+
+- Task: **Phase 18.3 / Observability Operations —— IMPLEMENTED / LOCAL GREEN**
+  - Added `/api/live` without dependency access and `/api/ready` with database-aware HTTP 503 semantics.
+  - Dockerfile, Compose and docker-build smoke now use `/api/ready`; legacy `/api/health` remains compatible.
+  - Added external sink/probe contract without binding cloud credentials or bypassing tenant/RBAC boundaries.
+  - Focused: 58 backend + 5 CI security tests. Full/strict: 1148 passed each. Compile: PASS.
+  - Phase 18.2 CI `35480539184` and docker-build `35480539187`: success.
   - Release job 新增 `checks: read`，仅在当前 master SHA 的 `test`、`test-postgres`、`frontend-test`、`browser-e2e`、`docker-build` 五道检查均 completed/success 时允许进入发布步骤。
   - 真实 CI run `35448253505`、docker-build run `35448253611` 全绿。
   - 未创建 tag、GitHub Release、生产部署或镜像发布。
