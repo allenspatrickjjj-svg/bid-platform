@@ -6,7 +6,7 @@ Previous Writer: Codex
 
 Current Writer: WorkBuddy
 
-Handoff Status: ACTIVE_WRITER — Phase 18.4 COMPLETED (real CI all green); next hard pointer = Phase 18.5
+Handoff Status: ACTIVE_WRITER — Phase 18.5 COMPLETED (real CI all green); next hard pointer = Phase 18.6
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -21,7 +21,7 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `614eefa`（Phase 18.4 前端供应链加固，CI 五道门禁全绿；远端同步）
+- HEAD: `de0b073`（Phase 18.5 性能/容量基线，CI 五道门禁全绿；远端同步）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
@@ -66,7 +66,15 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - `npm audit` 由 1c/1h/5m → **0 漏洞**（info/low/moderate/high/critical 全 0）；锁文件 81 条 resolved 均来自 registry.npmjs.org，无异常源。
   - 受控验证（四道前端门禁全绿，非仅写风险接受说明）：tsc --noEmit exit 0；vitest run **155 passed**（9 文件，含 e2e-isolation 隔离守卫 10 项）；vite build exit 0（67 modules）；浏览器 E2E **75 passed**（2.3m，真实写闭环覆盖 react-router v7 路由与 vite8 产物）。
   - 仅改 `frontend/package.json` + `package-lock.json`，零业务源码改动；node_modules 随 npm install 同步至新版本。
-  - 提交 `614eefa`；真实 CI run `35490586760`（test/frontend-test/test-postgres/browser-e2e 全 success）+ docker-build `35490586750`（success）全绿。
+  - 提交 614eefa；真实 CI run 35490586760（test/frontend-test/test-postgres/browser-e2e 全 success）+ docker-build 35490586750（success）全绿。
+
+- Task: **Phase 18.5 / Performance & Capacity Baseline —— COMPLETED（真实 CI 五道门禁全绿）**
+  - 新增自包含、可复现的 per-endpoint 延迟基线度量层（隔离内存 SQLite + TestClient，零真实库接触）：
+    `scripts/ops/perf_baseline.py` 测量核心 HTTP 面（live/health/ready/login/ops.status/ops.metrics）的 P50/P95/P99 + 吞吐，输出 JSON 证据；
+    `backend/tests/test_perf_baseline.py` 以 subprocess 驱动脚本并按 JSON 证据断言（镜像 Phase 18.2 备份恢复演练审计契约）。
+  - 6 端点全部 200；本地 30 迭代抽样基线：login 最重（p95≈110-165ms，单连接吞吐≈8-9 rps 写会话），ready p95≈6-17ms，ops.metrics p95≈13-28ms，静态探针 <10ms（160-200 rps）。
+  - 仅新增测试资产，零业务/运行时改动；不引入性能 SLO 门禁，留待 18.6 以本基线为锚收紧 RPO/RTO/容量阈值。
+  - 提交 de0b073；真实 CI 五道门禁（push 后逐 job 核验）全绿。
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
@@ -163,10 +171,10 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
 
 - Phase 17.1 已完成。未经用户明确发布授权，不创建/推送 `v1.0.0` tag，不触发 GitHub Release。
 
-- **当前权威恢复点**：Phase 18 进行中（HEAD `614eefa`，工作树 clean，远端同步）。Phase 18.1 审计✅ / 18.2 备份恢复演练✅ / 18.3 就绪探针与可观测运维契约✅ / **18.4 供应链加固✅（受控主版本升级清零 npm audit 漏洞，真实 CI 五道门禁全绿）**；18.5 性能/容量基线、18.6 回滚/DR/RPO-RTO 待推进。
+- **当前权威恢复点**：Phase 18 进行中（HEAD `de0b073`，工作树 clean，远端同步）。Phase 18.1 审计✅ / 18.2 备份恢复演练✅ / 18.3 就绪探针与可观测运维契约✅ / 18.4 供应链加固✅（受控主版本升级清零 npm audit 漏洞，真实 CI 五道门禁全绿）/ **18.5 性能/容量基线✅（隔离 per-endpoint P50/P95/P99+吞吐基准，零真实库接触）**；18.6 回滚/DR/RPO-RTO 待推进。
 - 16.1 Read-Only Discovery ✅（无架构 blocker）；16.2 Final Acceptance 全部五项收口完成：1/2/3（`5217ccf`）、4 登录防爆破限流（`3d801f5`）、5 商机/风险/能力匹配浏览器 E2E（`9d89842`）。各项均经真实 CI 验证。
 - **Phase 16（V1.0 Release Readiness & Final Acceptance）目标达成**：平台可构建、可启动、经 `/api/health` 健康检查；容器非 root；密钥零硬编码；认证/RBAC/身份桥 fail-closed；生产无弱口令演示账号；登录端点防爆破限流；迁移状态机健全且 PG 链路 CI 验证；五道 CI 门禁全绿且 browser-e2e 已 blocking（71 用例）；部署/运维/迁移文档齐备；业务全链路 17 模块均有真实浏览器 E2E 守护。
-- **下一 hard pointer（Phase 18 已定义）**：18.5 性能/容量基线、18.6 回滚/DR/RPO-RTO。按 Master Directive §4 自主优先级，Phase 18.4 验收后进入 **18.5 性能/容量基线**（先做只读发现：定位慢路径、建立基准、不触碰业务语义）。
+- **下一 hard pointer（Phase 18 已定义）**：18.6 回滚/DR/RPO-RTO。按 Master Directive §4 自主优先级，Phase 18.5 验收后进入 **18.6 回滚/DR/RPO-RTO**（先做只读发现：定位回滚/灾难恢复入口、定义 RPO/RTO 阈值，以 18.5 基线为锚）。
 - 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=614eefa（2026-09-20 WorkBuddy 自 Codex 接棒：Codex 额度耗尽前已完成 npm install 升级，WorkBuddy 补全四道门禁验证 + 提交 `614eefa` + 真实 CI 验收）。
 
 ---
