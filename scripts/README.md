@@ -13,6 +13,7 @@
 ```
 scripts/
 ├── e2e/      # 浏览器点击级 E2E（CDP 驱动本机 Chrome）
+├── ops/      # 隔离的非生产运维演练（备份/恢复证据）
 └── verify/   # MCP 全链路自检 / 配置路径验证 / 数据审计 / 连接器重信任
 ```
 
@@ -55,6 +56,15 @@ python scripts/verify/verify_config_path.py  # V1.0-18：容器布局 packages/c
 python scripts/verify/audit_demo.py          # 只读：打印示范租户的招标/要求/评分卡/方案/映射
 python scripts/verify/audit_demo3.py         # 只读：审计招标 1/3 的评审与仿真产物
 ```
+
+## ops/（只操作隔离临时数据）
+
+```bash
+python scripts/ops/backup_restore_drill.py --evidence /approved/path/restore-evidence.json
+```
+
+该演练使用临时 SQLite 与合成哨兵数据，真实调用应用备份/恢复函数并校验 integrity 与 SHA-256；
+不接受生产数据库地址，不访问客户数据，证据文件路径必须由操作者显式指定。
 
 > ⚠️ **`mcp_retrust.py` 是一次性运维工具**：它会**改写全局** `~/.workbuddy/mcp.json`
 > 与 `mcp-approvals.json`（在 MCP server 的 env 键变更后重算信任哈希）。信任键算法：

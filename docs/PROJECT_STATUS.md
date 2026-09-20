@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 17 SEALED; V1.0.0 released from `5203cc97c54e65db02feeb5322b31e1417394e88`; GitHub Release workflow succeeded and all five blocking checks passed. Phase 18.1 production readiness discovery is complete; see `docs/phase-18.1-production-readiness-discovery.md`.
+Phase 17 SEALED; V1.0.0 released from `5203cc97c54e65db02feeb5322b31e1417394e88`. Phase 18.1 discovery and 18.2 isolated backup/restore drill are complete; Phase 18.3 observability operations is next.
 
 ## 规则要点
 

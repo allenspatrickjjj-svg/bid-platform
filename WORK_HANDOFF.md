@@ -6,7 +6,7 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: ACTIVE_WRITER — Phase 18.1 DISCOVERY COMPLETE
+Handoff Status: ACTIVE_WRITER — Phase 18.2 VERIFYING
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -35,6 +35,12 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - Discovery matrix: `docs/phase-18.1-production-readiness-discovery.md`.
   - Hard pointers established: 18.2 backup/restore drill, 18.3 observability operations, 18.4 supply-chain/image hardening, 18.5 performance/capacity baseline, 18.6 rollback/DR/RPO-RTO.
   - No production systems or customer data accessed.
+
+- Task: **Phase 18.2 / Backup Operations & Restore Drill —— IMPLEMENTED / LOCAL GREEN**
+  - Added an isolated synthetic SQLite drill that exercises application backup and restore, simulates loss, and verifies integrity, marker data, and SHA-256 equality.
+  - Added an operations policy/checklist; production scheduling, off-host storage, credentials, and production restore remain external authorization boundaries.
+  - Focused: 8 passed. Full/strict: 1145 passed each. Compile: PASS. Real drill: PASS.
+  - Next: commit/push/CI acceptance, then Phase 18.3 Observability Operations.
   - Release job 新增 `checks: read`，仅在当前 master SHA 的 `test`、`test-postgres`、`frontend-test`、`browser-e2e`、`docker-build` 五道检查均 completed/success 时允许进入发布步骤。
   - 真实 CI run `35448253505`、docker-build run `35448253611` 全绿。
   - 未创建 tag、GitHub Release、生产部署或镜像发布。
