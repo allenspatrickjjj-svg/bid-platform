@@ -256,6 +256,16 @@ export interface ApiClient {
   runWorkflow(definition: UnknownRecord): Promise<UnknownRecord>
   getWorkflowTemplates(): Promise<UnknownRecord[]>
   instantiateWorkflowTemplate(templateId: string, overrides?: UnknownRecord): Promise<UnknownRecord>
+  listBidArtifacts(projectId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createBidArtifact(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  getBidDecision(projectId: Id, tenantId?: number): Promise<UnknownRecord | null>
+  decideBid(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  submitBidSnapshot(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listBidSnapshots(projectId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createBidResult(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  listBidResults(projectId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  listQuoteSnapshots(projectId: Id, tenantId?: number): Promise<UnknownRecord[]>
+  createQuoteSnapshot(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
 }
 
 export const api: ApiClient

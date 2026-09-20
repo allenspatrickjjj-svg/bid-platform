@@ -1311,6 +1311,84 @@ class AuditLog(Base):
     detail = Column(Text)                                    # 操作详情
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
+
+# V1.1 — Bid execution evidence and immutable submission snapshots.
+class BidDocumentArtifact(Base):
+    __tablename__ = "bid_document_artifacts"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=True)
+    kind = Column(String, nullable=False)  # source/work/solution/commercial/quote/final
+    title = Column(String, nullable=False)
+    status = Column(String, default="draft")
+    version_no = Column(Integer, default=1)
+    content_ref = Column(String)
+    source_ref = Column(String)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class BidDecision(Base):
+    __tablename__ = "bid_decisions"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    decision = Column(String, nullable=False)  # bid / no_bid
+    reason = Column(Text, nullable=False)
+    decided_by = Column(String, nullable=False)
+    decided_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    supersedes_id = Column(Integer, ForeignKey("bid_decisions.id"), nullable=True)
+
+
+class SubmissionEvidence(Base):
+    __tablename__ = "submission_evidence"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    snapshot_id = Column(Integer, nullable=True)
+    evidence_type = Column(String, nullable=False)  # submission/result
+    result = Column(String)
+    rank = Column(Integer)
+    bid_amount = Column(Float)
+    award_amount = Column(Float)
+    procuring_unit = Column(String)
+    agency_unit = Column(String)
+    reference = Column(String)
+    recorded_by = Column(String, nullable=False)
+    recorded_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class SubmissionSnapshot(Base):
+    __tablename__ = "submission_snapshots"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=True)
+    snapshot_no = Column(Integer, nullable=False)
+    status = Column(String, default="submitted")
+    payload_json = Column(Text, nullable=False)
+    digest = Column(String, nullable=False)
+    submitted_by = Column(String, nullable=False)
+    submitted_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class ProductQuoteSnapshot(Base):
+    __tablename__ = "product_quote_snapshots"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    snapshot_id = Column(Integer, ForeignKey("submission_snapshots.id"), nullable=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
+    product_name = Column(String, nullable=False)
+    brand = Column(String)
+    model = Column(String)
+    manufacturer = Column(String)
+    cost = Column(Float)
+    quote = Column(Float)
+    specs_json = Column(Text)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
 # Install legacy-only session guards after model registration (no AI/MCP changes).
 from legacy_tenant_access import install_guards
 install_guards()

@@ -300,4 +300,16 @@ export const api = {
   instantiateWorkflowTemplate: (templateId, overrides = {}) =>
     request(`/api/workflow/templates/${encodeURIComponent(templateId)}/instantiate`,
       body(overrides)),
+
+  // V1.1 Bid Execution Foundation (Phases 22-24)
+  listBidArtifacts: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/artifacts?tenant_id=${tenantId}`),
+  createBidArtifact: (projectId, data) => request(`/api/v11/projects/${projectId}/artifacts`, body({ tenant_id: defaultTenant(), ...data })),
+  getBidDecision: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/decision?tenant_id=${tenantId}`),
+  decideBid: (projectId, data) => request(`/api/v11/projects/${projectId}/decision`, body({ tenant_id: defaultTenant(), ...data })),
+  submitBidSnapshot: (projectId, data) => request(`/api/v11/projects/${projectId}/submit`, body({ tenant_id: defaultTenant(), ...data })),
+  listBidSnapshots: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/snapshots?tenant_id=${tenantId}`),
+  createBidResult: (projectId, data) => request(`/api/v11/projects/${projectId}/result`, body({ tenant_id: defaultTenant(), ...data })),
+  listBidResults: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/results?tenant_id=${tenantId}`),
+  listQuoteSnapshots: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/quote-snapshots?tenant_id=${tenantId}`),
+  createQuoteSnapshot: (projectId, data) => request(`/api/v11/projects/${projectId}/quote-snapshots`, body({ tenant_id: defaultTenant(), ...data })),
 }

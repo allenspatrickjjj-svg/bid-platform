@@ -305,6 +305,17 @@ document execution workspace, bid/no-bid/result evidence, product/indicator/quot
 snapshots, external dispatch contract, callback-to-review/simulation/human accept,
 knowledge deposit, and real external integration operations.
 
+## Phase 22–24 — V1.1 Internal Bid Execution Foundation
+
+| Phase | Scope | Status |
+|---|---|---|
+| 22 | Real Bid Execution Document Workspace backed by `bid_document_artifacts`, reusing Solution references | ✅ Implemented |
+| 23 | Formal Bid/No-Bid decision history and submission/result evidence | ✅ Implemented |
+| 24 | Product/quote facts and immutable submission snapshots | ✅ Implemented |
+
+Shared migration `128001` creates the five execution/snapshot tables. External AI
+dispatch and callback product contracts remain the next review boundary.
+
 ## 已知技术债
 
 | 编号 | 债务 | 关联 Phase | 状态 |

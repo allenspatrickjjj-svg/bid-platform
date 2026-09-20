@@ -28,3 +28,9 @@ Phase 0–20 SEALED; V1.0.0 released; Phase 20 local Production-like deployment 
 - 本机锁 `.agent/ACTIVE_WRITER` 属于临时本机状态，**不写入本文件、不提交 Git**。
 - 只有 `ARCHITECTURE BLOCKER` / `USER ACTION REQUIRED` / `REAL INTEGRATION BLOCKED`
   三种状态允许暂停对应任务；其余独立工作继续自主推进。
+### V1.1 Phases 22–24
+
+Internal bid execution foundation implemented: API-backed document artifacts,
+formal Bid/No-Bid decisions, result evidence, product/quote snapshots and
+immutable submission digests (`128001`). External AI dispatch remains a separate
+product-contract review item.

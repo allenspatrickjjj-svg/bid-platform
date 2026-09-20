@@ -1,66 +1,22 @@
-import {
-  PageTitle,
-  Panel,
-  Tag,
-  useProjects,
-  useProjectParam,
-  useDashboard,
-  ProjectSelect,
-  LoadingBlock,
-} from '../components'
+import { useEffect, useState } from 'react'
+import { PageTitle, Panel, Tag, useProjects, useProjectParam, ProjectSelect, LoadingBlock, notify } from '../components'
+import { api } from '../api'
 
-type DocStatus = '已完成' | '进行中' | '未开始'
-
-interface DocTypeEntry {
-  name: string
-  files: string[]
-  status: DocStatus
-}
-
-const DOC_TYPES: DocTypeEntry[] = [
-  { name: '招标文件', files: ['招标文件（正本）', '招标文件（副本）'], status: '已完成' },
-  { name: '澄清文件', files: ['澄清回复函'], status: '已完成' },
-  { name: '技术方案', files: ['技术方案书', '技术指标响应表', '自主可控说明'], status: '进行中' },
-  { name: '商务文件', files: ['商务响应书', '售后服务方案', '进度安排表'], status: '进行中' },
-  { name: '报价文件', files: ['报价表', '分项报价清单'], status: '未开始' },
-  { name: '资质文件', files: ['企业资质证书', '业绩证明材料'], status: '已完成' },
-  { name: '人员资料', files: ['项目团队名单', '人员证书'], status: '未开始' },
-  { name: '最终投标文件', files: ['合稿装订', '电子标上传'], status: '未开始' },
-]
-
-const statusTag: Record<DocStatus, string> = {
-  '已完成': 'green',
-  '进行中': 'amber',
-  '未开始': 'gray',
-}
+type Row = Record<string, any>
+const kinds = ['source', 'work', 'solution', 'commercial', 'quote', 'final']
 
 export default function DocumentsCenter() {
-  const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id = pid ?? projects[0]?.id
-  const d = useDashboard(id)
-
-  if (!d) return <LoadingBlock />
-
-  return (
-    <>
-      <PageTitle title="🗂️ 投标文件中心" sub="按章节管理投标文件，每个文件反向关联对应评分点" />
-      <div className="panel dc-mb">
-        <div className="panel-b dc-row">
-          <span className="dc-label">当前项目：</span>
-          <ProjectSelect projects={projects} value={id} onChange={setPid} />
-        </div>
-      </div>
-
-      <div className="grid-2">
-        {DOC_TYPES.map((t) => (
-          <Panel key={t.name} title={t.name} extra={<Tag tone={statusTag[t.status]}>{t.status}</Tag>}>
-            {t.files.map((f) => (
-              <div className="mini-stat" key={f}><span>📄 {f}</span><span className="ms-v dc-draft">草稿 v1</span></div>
-            ))}
-          </Panel>
-        ))}
-      </div>
-    </>
-  )
+  const projects = useProjects(); const [pid, setPid] = useProjectParam(projects); const id = pid ?? projects[0]?.id
+  const [artifacts, setArtifacts] = useState<Row[]>([]); const [decision, setDecision] = useState<Row | null>(null); const [snapshots, setSnapshots] = useState<Row[]>([]); const [results, setResults] = useState<Row[]>([]); const [quotes, setQuotes] = useState<Row[]>([])
+  const [form, setForm] = useState({ kind: 'work', title: '', created_by: '', content_ref: '', source_ref: '', solution_id: '' }); const [decideForm, setDecideForm] = useState({ decision: 'bid', reason: '', decided_by: '' }); const [quote, setQuote] = useState({ product_name: '', brand: '', model: '', manufacturer: '', cost: '', quote: '' }); const [submitter, setSubmitter] = useState({ submitted_by: '', bid_amount: '', solution_id: '' }); const [result, setResult] = useState({ result: 'won', recorded_by: '', rank: '', procuring_unit: '', agency_unit: '' })
+  const reload = async () => { if (!id) return; const [a, d, s, r, q] = await Promise.all([api.listBidArtifacts(id), api.getBidDecision(id), api.listBidSnapshots(id), api.listBidResults(id), api.listQuoteSnapshots(id)]); setArtifacts(a || []); setDecision(d); setSnapshots(s || []); setResults(r || []); setQuotes(q || []) }
+  useEffect(() => { reload().catch(e => notify(e.message || '加载失败', 'error')) }, [id])
+  if (!id) return <LoadingBlock />
+  const save = async (fn: () => Promise<any>) => { try { await fn(); await reload(); notify('已保存', 'success') } catch (e: any) { notify(e.message || '保存失败', 'error') } }
+  return <><PageTitle title="🗂️ 投标执行工作区" sub="材料、方案引用、报价快照与提交证据通过真实版本链管理" /><div className="panel dc-mb"><div className="panel-b dc-row"><span className="dc-label">当前项目：</span><ProjectSelect projects={projects} value={id} onChange={setPid} /></div></div><div className="grid-2">
+    <Panel title="文档与方案引用"><form onSubmit={e => { e.preventDefault(); save(() => api.createBidArtifact(id, { ...form, solution_id: form.solution_id ? Number(form.solution_id) : undefined })) }}><select value={form.kind} onChange={e => setForm(x => ({ ...x, kind: e.target.value }))}>{kinds.map(k => <option key={k}>{k}</option>)}</select><input placeholder="材料标题" value={form.title} onChange={e => setForm(x => ({ ...x, title: e.target.value }))} required /><input placeholder="创建人" value={form.created_by} onChange={e => setForm(x => ({ ...x, created_by: e.target.value }))} required /><input placeholder="内容引用" value={form.content_ref} onChange={e => setForm(x => ({ ...x, content_ref: e.target.value }))} /><input placeholder="原文件来源" value={form.source_ref} onChange={e => setForm(x => ({ ...x, source_ref: e.target.value }))} /><input placeholder="现有 Solution ID（可选）" value={form.solution_id} onChange={e => setForm(x => ({ ...x, solution_id: e.target.value }))} /><button type="submit">登记材料版本</button></form>{artifacts.map(a => <div className="mini-stat" key={a.id}><span>📄 {a.title} · {a.kind}</span><Tag tone="gray">v{a.version_no || 1}</Tag></div>)}</Panel>
+    <Panel title="Bid / No-Bid 决策"><form onSubmit={e => { e.preventDefault(); save(() => api.decideBid(id, decideForm)) }}><select value={decideForm.decision} onChange={e => setDecideForm(x => ({ ...x, decision: e.target.value }))}><option value="bid">Bid</option><option value="no_bid">No-Bid</option></select><input placeholder="决策原因" value={decideForm.reason} onChange={e => setDecideForm(x => ({ ...x, reason: e.target.value }))} required /><input placeholder="确认主体" value={decideForm.decided_by} onChange={e => setDecideForm(x => ({ ...x, decided_by: e.target.value }))} required /><button type="submit">保存正式决策</button></form>{decision && <p>当前：<Tag tone={decision.decision === 'bid' ? 'green' : 'amber'}>{decision.decision}</Tag> {decision.reason}（{decision.decided_by}）</p>}</Panel>
+    <Panel title="产品/报价事实快照"><form onSubmit={e => { e.preventDefault(); save(() => api.createQuoteSnapshot(id, quote)) }}><input placeholder="产品名称" value={quote.product_name} onChange={e => setQuote(x => ({ ...x, product_name: e.target.value }))} required /><input placeholder="品牌" value={quote.brand} onChange={e => setQuote(x => ({ ...x, brand: e.target.value }))} /><input placeholder="型号" value={quote.model} onChange={e => setQuote(x => ({ ...x, model: e.target.value }))} /><input placeholder="厂家" value={quote.manufacturer} onChange={e => setQuote(x => ({ ...x, manufacturer: e.target.value }))} /><input placeholder="成本" type="number" value={quote.cost} onChange={e => setQuote(x => ({ ...x, cost: e.target.value }))} /><input placeholder="报价" type="number" value={quote.quote} onChange={e => setQuote(x => ({ ...x, quote: e.target.value }))} /><button type="submit">保存报价快照</button></form>{quotes.map(q => <div className="mini-stat" key={q.id}><span>{q.product_name} · {q.brand} {q.model}</span><span>{q.quote ?? '-'} 元</span></div>)}</Panel>
+    <Panel title="提交快照与结果证据"><form onSubmit={e => { e.preventDefault(); save(() => api.submitBidSnapshot(id, { submitted_by: submitter.submitted_by, bid_amount: submitter.bid_amount ? Number(submitter.bid_amount) : undefined, solution_id: submitter.solution_id ? Number(submitter.solution_id) : undefined, artifact_ids: artifacts.map(a => a.id), product_snapshot_ids: quotes.map(q => q.id) })) }}><input placeholder="提交人" value={submitter.submitted_by} onChange={e => setSubmitter(x => ({ ...x, submitted_by: e.target.value }))} required /><input placeholder="报价金额" type="number" value={submitter.bid_amount} onChange={e => setSubmitter(x => ({ ...x, bid_amount: e.target.value }))} /><button type="submit">创建不可变提交快照</button></form>{snapshots.map(s => <div className="mini-stat" key={s.id}><span>提交 #{s.snapshot_no} · {s.submitted_by}</span><Tag tone="purple">{String(s.digest).slice(0, 12)}</Tag></div>)}<hr /><form onSubmit={e => { e.preventDefault(); save(() => api.createBidResult(id, result)) }}><select value={result.result} onChange={e => setResult(x => ({ ...x, result: e.target.value }))}><option value="won">中标</option><option value="lost">未中标</option></select><input placeholder="记录人" value={result.recorded_by} onChange={e => setResult(x => ({ ...x, recorded_by: e.target.value }))} required /><input placeholder="排名" type="number" value={result.rank} onChange={e => setResult(x => ({ ...x, rank: e.target.value }))} /><input placeholder="采购单位" value={result.procuring_unit} onChange={e => setResult(x => ({ ...x, procuring_unit: e.target.value }))} /><input placeholder="代理单位" value={result.agency_unit} onChange={e => setResult(x => ({ ...x, agency_unit: e.target.value }))} /><button type="submit">记录结果证据</button></form>{results.map(r => <div className="mini-stat" key={r.id}><span>{r.result} · {r.procuring_unit || '采购单位未填'}</span><span>排名 {r.rank || '-'}</span></div>)}</Panel>
+  </div></>
 }
