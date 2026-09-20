@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 17 SEALED; V1.0.0 released. Phase 18 repository engineering is complete. Phase 19.1/19.2 governance planning is complete; approved RPO/RTO, infrastructure/provider, on-call ownership and production authorization remain pending decisions.
+Phase 17 SEALED; V1.0.0 released. Phase 19.1–19.4 repository governance artifacts and non-production validation are complete; cloud/provider/region, real infrastructure, credentials, people and production authorization remain pending decisions.
 
 ## 规则要点
 

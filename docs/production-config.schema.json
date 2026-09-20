@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Bid Platform production configuration manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["APP_ENV", "SECRET_KEY", "DATABASE_URL", "CORS_ORIGINS"],
+  "properties": {
+    "APP_ENV": {"const": "prod"},
+    "SECRET_KEY": {"type": "string", "minLength": 32},
+    "DATABASE_URL": {"type": "string", "pattern": "^postgresql://"},
+    "ADMIN_PASSWORD": {"type": "string", "minLength": 12},
+    "CORS_ORIGINS": {"type": "string", "minLength": 1},
+    "SESSION_TTL_HOURS": {"type": "number", "exclusiveMinimum": 0},
+    "BID_AUTO_MIGRATE": {"enum": ["0", "false", "no"]},
+    "BID_SKIP_DEMO": {"enum": ["1", "true", "yes"]},
+    "REDIS_URL": {"type": "string"},
+    "OBJECT_STORAGE_BUCKET": {"type": "string", "minLength": 1}
+  }
+}

@@ -88,6 +88,13 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - Non-production artifact dry-run: `scripts/ops/go_live_dry_run.py` → PASS; production_contacted=false.
   - Stop condition: **PRODUCTION GOVERNANCE DECISION REQUIRED**; no production resources or credentials were used.
 
+- Task: **Phase 19.3–19.4 / Backup Contract, Staging/DR Dry-Run & Go-Live —— COMPLETED / DECISION REQUIRED**
+  - Added provisional RPO ≤24h, RTO ≤8h, single-region and restore-based DR contracts.
+  - Added production configuration schema, incident/escalation template, staging/DR dry-run and go-live checklist.
+  - `scripts/ops/production_governance_check.py` PASS; production_contacted=false.
+  - Remaining decisions: cloud/provider/region, external storage, real resource sizing, credentials, named on-call contacts and production authorization.
+  - Stop condition: **READY FOR PRODUCTION INFRASTRUCTURE DECISION**.
+
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
   - 后端新增（最小、复用既有服务层，不新增授权规则）：

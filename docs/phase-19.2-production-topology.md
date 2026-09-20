@@ -17,6 +17,9 @@ Internet / private network
 The application image remains the repository-built immutable artifact. No
 container registry, cloud account, DNS, WAF, or database is provisioned here.
 
+Provisional operating mode: single-region production, isolated from Staging;
+cold/warm restore-based DR, no active-active; RPO ≤24h and RTO ≤8h.
+
 ## Environment separation
 
 | Environment | Data | Secrets | Allowed action |
