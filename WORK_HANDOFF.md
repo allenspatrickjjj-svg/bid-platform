@@ -6,7 +6,7 @@ Previous Writer: Codex
 
 Current Writer: WorkBuddy
 
-Handoff Status: READY FOR PRODUCTION AUTHORIZATION
+Handoff Status: PRODUCTION GOVERNANCE DECISION REQUIRED
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -80,6 +80,13 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - Repository evidence and safe procedure recorded in `docs/phase-18.6-rollback-dr-rpo-rto.md`.
   - Approved RPO/RTO, DR topology, off-host encrypted storage, incident ownership and production drills require external authorization.
   - Phase 18 stops at **READY FOR PRODUCTION AUTHORIZATION**; no production system or customer data was accessed.
+
+- Task: **Phase 19.1–19.2 / Production Governance Planning —— COMPLETED / DECISION REQUIRED**
+  - Governance options and minimum decision questions: `docs/phase-19.1-production-governance.md`.
+  - Proposed topology, environment separation and secret manifest: `docs/phase-19.2-production-topology.md`.
+  - Deployment/rollback/go-live runbook: `docs/PHASE-19-RUNBOOK.md`.
+  - Non-production artifact dry-run: `scripts/ops/go_live_dry_run.py` → PASS; production_contacted=false.
+  - Stop condition: **PRODUCTION GOVERNANCE DECISION REQUIRED**; no production resources or credentials were used.
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
