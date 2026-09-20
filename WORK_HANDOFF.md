@@ -2,11 +2,11 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
-Handoff Status: ACTIVE_WRITER — Phase 18.3 LOCAL GREEN
+Handoff Status: ACTIVE_WRITER — Phase 18.4 COMPLETED (real CI all green); next hard pointer = Phase 18.5
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
 
@@ -21,7 +21,7 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
 
 - Repository: `D:\bid-platform\bid-platform`
 - Branch: `master`
-- HEAD: `5203cc9`（V1.0.0 release baseline；Phase 17 SEALED）
+- HEAD: `614eefa`（Phase 18.4 前端供应链加固，CI 五道门禁全绿；远端同步）
 - Working tree: clean（已推送并由真实 CI 五道门禁验证）
 
 ## Current Work（最新，2026-09-19）
@@ -60,6 +60,13 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
   - 真实 runner：CI run `35447362786` 四 job 全绿（Browser E2E 71 项）；
     docker-build run `35447362835` 成功。release workflow 已被 GitHub 识别为 active，
     branch push 未触发发布。
+
+- Task: **Phase 18.4 / Supply-Chain & Image Hardening —— COMPLETED（真实 CI 五道门禁全绿）**
+  - 受控升级前端构建/开发工具链主版本，清除 Phase 18.1 审计发现的 1 critical / 1 high / 5 moderate：react-router-dom ^6.28.0→^7.18.4、@vitejs/plugin-react ^4.3.4→^6.1.1、vite ^5.4.11→^8.3.0、vitest ^2.1.9→^5.0.1。
+  - `npm audit` 由 1c/1h/5m → **0 漏洞**（info/low/moderate/high/critical 全 0）；锁文件 81 条 resolved 均来自 registry.npmjs.org，无异常源。
+  - 受控验证（四道前端门禁全绿，非仅写风险接受说明）：tsc --noEmit exit 0；vitest run **155 passed**（9 文件，含 e2e-isolation 隔离守卫 10 项）；vite build exit 0（67 modules）；浏览器 E2E **75 passed**（2.3m，真实写闭环覆盖 react-router v7 路由与 vite8 产物）。
+  - 仅改 `frontend/package.json` + `package-lock.json`，零业务源码改动；node_modules 随 npm install 同步至新版本。
+  - 提交 `614eefa`；真实 CI run `35490586760`（test/frontend-test/test-postgres/browser-e2e 全 success）+ docker-build `35490586750`（success）全绿。
 
 - Task: **Users 页身份桥绑定管理面板（Next ①）—— 已实现，本地全绿，待推送/CI**
   - 收口「/assistant 启用闭环」最后一块：此前 HTTP 面(`518b480`)与 E2E 解锁(`772f7ab`)已证可解锁，但管理入口仅裸 API。
@@ -156,11 +163,11 @@ Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & O
 
 - Phase 17.1 已完成。未经用户明确发布授权，不创建/推送 `v1.0.0` tag，不触发 GitHub Release。
 
-- **当前权威恢复点**：Phase 16 已收官（HEAD `9d89842`，CI 五道门禁全绿，工作树 clean，远端同步）。
+- **当前权威恢复点**：Phase 18 进行中（HEAD `614eefa`，工作树 clean，远端同步）。Phase 18.1 审计✅ / 18.2 备份恢复演练✅ / 18.3 就绪探针与可观测运维契约✅ / **18.4 供应链加固✅（受控主版本升级清零 npm audit 漏洞，真实 CI 五道门禁全绿）**；18.5 性能/容量基线、18.6 回滚/DR/RPO-RTO 待推进。
 - 16.1 Read-Only Discovery ✅（无架构 blocker）；16.2 Final Acceptance 全部五项收口完成：1/2/3（`5217ccf`）、4 登录防爆破限流（`3d801f5`）、5 商机/风险/能力匹配浏览器 E2E（`9d89842`）。各项均经真实 CI 验证。
 - **Phase 16（V1.0 Release Readiness & Final Acceptance）目标达成**：平台可构建、可启动、经 `/api/health` 健康检查；容器非 root；密钥零硬编码；认证/RBAC/身份桥 fail-closed；生产无弱口令演示账号；登录端点防爆破限流；迁移状态机健全且 PG 链路 CI 验证；五道 CI 门禁全绿且 browser-e2e 已 blocking（71 用例）；部署/运维/迁移文档齐备；业务全链路 17 模块均有真实浏览器 E2E 守护。
-- **无已定义的下一阶段强制任务指针**。历史候选（前端 `/assistant` 补完、Observability 收口、多租户自定义持久化演进、云部署/CD/TLS、发布自动化 tag/release）均标注「可选」或「不在本期」，按 Master Directive §5 属「多个同等级方向且涉及产品战略选择」，应由用户裁定是否进入新 Phase，不虚构新功能。
-- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=9d89842。
+- **下一 hard pointer（Phase 18 已定义）**：18.5 性能/容量基线、18.6 回滚/DR/RPO-RTO。按 Master Directive §4 自主优先级，Phase 18.4 验收后进入 **18.5 性能/容量基线**（先做只读发现：定位慢路径、建立基准、不触碰业务语义）。
+- 接棒落锁已完成：`.agent/ACTIVE_WRITER` writer=workbuddy / status=ACTIVE / head=614eefa（2026-09-20 WorkBuddy 自 Codex 接棒：Codex 额度耗尽前已完成 npm install 升级，WorkBuddy 补全四道门禁验证 + 提交 `614eefa` + 真实 CI 验收）。
 
 ---
 
