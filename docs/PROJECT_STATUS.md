@@ -16,7 +16,7 @@ Autonomy Contract:
 docs/WORK_AUTONOMY.md
 
 Current Roadmap State:
-Phase 17 SEALED; V1.0.0 released. Phase 19.1–19.4 repository governance artifacts and non-production validation are complete; cloud/provider/region, real infrastructure, credentials, people and production authorization remain pending decisions.
+Phase 0–20 SEALED; V1.0.0 released; Phase 20 local Production-like deployment accepted. Phase 21 discovery is complete with `V1.1 ROADMAP READY / PRODUCT REVIEW REQUIRED`; Cloud Migration remains deferred.
 
 ## 规则要点
 

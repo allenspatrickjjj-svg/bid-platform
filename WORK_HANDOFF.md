@@ -6,9 +6,23 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: LOCAL DEPLOYMENT READY / CLOUD MIGRATION DEFERRED
+Handoff Status: V1.1 ROADMAP READY / PRODUCT REVIEW REQUIRED
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
+
+## Phase 21 Handoff (2026-09-20)
+
+- Phase 0–20 and `v1.0.0` remain sealed; Cloud Migration remains deferred.
+- Read-only capability audit is recorded in `docs/phase-21-v1.1-product-gap-discovery.md`.
+- Key finding: the core internal scoring/strategy/solution/review/simulation and
+  MCP security boundaries exist, but DocumentsCenter is static and the repeatable
+  external AI loop lacks platform-triggered dispatch and callback ingestion.
+- V1.1 hard pointers are ordered by dependency: document execution workspace →
+  bid/no-bid and result evidence → product/indicator/quote snapshots → external
+  dispatch contract → callback-to-review/simulation/human accept → knowledge
+  deposit → real external integration operations.
+- Stop condition: `V1.1 ROADMAP READY / PRODUCT REVIEW REQUIRED`; no V1.1 business
+  implementation was included.
 
 ## Phase 20 Handoff (2026-09-20)
 

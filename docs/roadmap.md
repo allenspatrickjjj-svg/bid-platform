@@ -293,6 +293,18 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 
 结果：`LOCAL DEPLOYMENT READY / CLOUD MIGRATION DEFERRED`。
 
+---
+
+## Phase 21 — V1.1 Product Gap Discovery & Roadmap
+
+✅ Discovery complete. See [phase-21-v1.1-product-gap-discovery.md](phase-21-v1.1-product-gap-discovery.md).
+
+Result: `V1.1 ROADMAP READY / PRODUCT REVIEW REQUIRED`.
+No V1.1 implementation is authorized by discovery alone. Hard pointers are:
+document execution workspace, bid/no-bid/result evidence, product/indicator/quote
+snapshots, external dispatch contract, callback-to-review/simulation/human accept,
+knowledge deposit, and real external integration operations.
+
 ## 已知技术债
 
 | 编号 | 债务 | 关联 Phase | 状态 |
