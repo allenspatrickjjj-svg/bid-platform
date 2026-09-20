@@ -2,13 +2,30 @@
 
 ## Ownership
 
-Previous Writer: Codex
+Previous Writer: WorkBuddy
 
-Current Writer: WorkBuddy
+Current Writer: Codex
 
-Handoff Status: PRODUCTION GOVERNANCE DECISION REQUIRED
+Handoff Status: LOCAL DEPLOYMENT READY / CLOUD MIGRATION DEFERRED
 
 Reason: V1.0.0 remains immutable and released; Phase 18 Production Readiness & Operations Hardening started from the read-only discovery matrix.
+
+## Phase 20 Handoff (2026-09-20)
+
+- Local Production-like stack is implemented in `deploy/local-prod/` with an isolated
+  Compose project, network, named volumes, nginx reverse proxy (`127.0.0.1:18080`),
+  API and PostgreSQL 16. It does not touch the development stack or AI-Platform.
+- Real migration reached `127001`; live/readiness probes and injected admin login
+  passed through the proxy. API, web and PostgreSQL restart recovery passed.
+- Backup `D:\bid-platform-backup\bid-platform-local-prod\latest.sql` was hashed and
+  restored into a disposable PostgreSQL container; restored migration head was
+  `127001`.
+- A production migration bug was fixed: Alembic now receives
+  `URL.render_as_string(hide_password=False)` instead of the redacted `str(URL)`.
+  The password is runtime-only and never logged.
+- Result: `LOCAL DEPLOYMENT READY / CLOUD MIGRATION DEFERRED`. Cloud provider,
+  region, external backup, credentials, DNS, production deployment and customer
+  data remain outside scope.
 
 **更新（2026-09-19，WorkBuddy）**：按 Master Directive 自主推进。已交付——
 - `5217ccf`：Phase 16.1 Read-Only Discovery（`docs/v1-release-readiness.md`，无架构 blocker）+ Phase 16.2 收口项 1/2/3（部署 RUNBOOK + 根 README + PostgreSQL 真实备份 pg_dump/psql + 迁移文档一致性 52→58）。

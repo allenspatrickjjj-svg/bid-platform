@@ -283,6 +283,16 @@ Phase 9.1/9.2 已完成（Tool Registry + 投标场景工具集）。Phase 9.3 �
 
 ---
 
+## Phase 20 — Local Production-Like Deployment & Acceptance
+
+> Phase 19 的云生产路线暂缓；本阶段只建立 Windows + Docker Desktop 的本地生产形态验证，不接触云资源、生产数据库、DNS、生产 secrets 或客户数据。
+
+| 任务 | 状态 | 交付 |
+|---|---|---|
+| 20.1–20.8 Local Deployment, Persistence, Backup/Restore, Recovery, Runbook | ✅ | 独立 Compose stack、真实 PostgreSQL `127001`、HTTP acceptance、SHA-256 backup/isolated restore；见 `docs/PHASE-20-RUNBOOK.md` 与 `docs/phase-20-local-production-like.md` |
+
+结果：`LOCAL DEPLOYMENT READY / CLOUD MIGRATION DEFERRED`。
+
 ## 已知技术债
 
 | 编号 | 债务 | 关联 Phase | 状态 |

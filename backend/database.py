@@ -87,7 +87,12 @@ def _alembic_config(eng=None):
     # 显式给绝对路径，避免调用方工作目录不同导致找不到 script_location。
     cfg.set_main_option("script_location", os.path.join(BASE_DIR, "alembic"))
     if eng is not None:
-        cfg.set_main_option("sqlalchemy.url", str(eng.url))
+        # ``str(URL)`` intentionally redacts the password as ``***``.  Alembic
+        # needs the executable URL for a real PostgreSQL migration, so render
+        # the URL explicitly with its password while keeping it out of logs.
+        cfg.set_main_option(
+            "sqlalchemy.url", eng.url.render_as_string(hide_password=False)
+        )
     return cfg
 
 
