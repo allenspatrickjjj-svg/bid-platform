@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "bid-platform-external-executor": {
+      "type": "stdio",
+      "command": "C:/Users/louka/.workbuddy/binaries/python/envs/default/Scripts/python.exe",
+      "args": ["D:/bid-platform/bid-platform/backend/mcp_transport.py"],
+      "cwd": "D:/bid-platform/bid-platform",
+      "env": {
+        "MCP_AUTH_MODE": "launcher",
+        "MCP_AUTH_TOKEN": "<REPLACE_WITH_A_NONEMPTY_RANDOM_STRING>",
+        "MCP_LAUNCHER_TENANT_ID": "1",
+        "MCP_LAUNCHER_USER_ID": "<REPLACE_WITH_TENANT_USER_ID_OR_REMOVE>",
+        "MCP_LAUNCHER_TASK_ID": "<REPLACE_WITH_AUTHORIZED_AI_TASK_PACKAGE_TASK_ID>",
+        "DATABASE_URL": "sqlite:///D:/bid-platform/bid-platform/backend/bid_platform.db"
+      },
+      "timeout": 60000,
+      "disabled": false
+    }
+  }
+}
