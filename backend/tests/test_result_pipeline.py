@@ -10,6 +10,7 @@
 - 边界：不实现 TASK-025 Tender Operations Flywheel。
 """
 from __future__ import annotations
+from human_principal import make_human_principal
 
 import pytest
 from sqlalchemy import create_engine
@@ -23,6 +24,16 @@ import solution as solution_service
 import job as job_service
 import result_pipeline as rp
 from enterprise import CrossTenantError
+
+
+def _hp(db, t, username="rv1"):
+    """测试装置：构造【已认证 + 已绑定 Identity Bridge + 已授权】的人类主体。
+
+    返回 principal_user_id（已认证 User.id）。负向用例请直接调用
+    make_human_principal(..., bind=False/grant=False) 自定义。
+    """
+    uid, _ = make_human_principal(db, t, username)
+    return uid
 
 
 @pytest.fixture()
@@ -88,7 +99,7 @@ class TestHumanReview:
         """人工 accept → 生成 Final Version（写 Solution final，source=human）。"""
         t = _make_tenant(db)
         _, sol, _, sec, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "accept", reviewed_by="user-1")
+        rr = rp.human_review(db, t.id, job.id, "accept", reviewed_by="user-1", principal_user_id=_hp(db, t))
         assert rr.decision == "accept"
         assert rr.final_version is not None
         # Job → completed
@@ -109,7 +120,7 @@ class TestHumanReview:
     def test_reject_marks_job_failed(self, db):
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "reject", note="不合格")
+        rr = rp.human_review(db, t.id, job.id, "reject", note="不合格", principal_user_id=_hp(db, t))
         assert rr.decision == "reject"
         assert job_service.get_job(db, job.id).status == "failed"
         # 不生成 final
@@ -120,7 +131,7 @@ class TestHumanReview:
         （TASK-012 状态机不允许 awaiting_review→running）。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "revise", note="需补充")
+        rr = rp.human_review(db, t.id, job.id, "revise", note="需补充", principal_user_id=_hp(db, t))
         assert rr.decision == "revise"
         assert rr.final_version is None
         # Job 保持 awaiting_review（revise 仅记录标记）
@@ -130,7 +141,7 @@ class TestHumanReview:
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
         with pytest.raises(rp.DecisionError):
-            rp.human_review(db, t.id, job.id, "publish")
+            rp.human_review(db, t.id, job.id, "publish", principal_user_id=_hp(db, t))
 
 
 # =====================================================================
@@ -143,7 +154,7 @@ class TestIdempotency:
         """awaiting_review → accept → completed。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        rr = rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         assert rr.decision == "accept"
         assert job_service.get_job(db, job.id).status == "completed"
 
@@ -151,19 +162,19 @@ class TestIdempotency:
         """completed → accept 被拒绝（不产生副作用）。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         # 再次 accept → 拒绝
         with pytest.raises(rp.ResultNotReadyError):
-            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
 
     def test_repeat_accept_no_second_final(self, db):
         """重复 accept 不产生第二个 Final。"""
         t = _make_tenant(db)
         _, sol, _, sec, job = _make_job_with_result(db, t)
-        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         # 再次 accept 被拒绝
         with pytest.raises(rp.ResultNotReadyError):
-            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         versions = solution_service.list_section_versions(db, t.id, sol.id, sec.id)
         finals = [v for v in versions if v.content_type == "final"]
         assert len(finals) == 1   # 只有第一个 Final
@@ -172,9 +183,9 @@ class TestIdempotency:
         """重复 accept 不产生第二个 ResultReview。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+        rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         with pytest.raises(rp.ResultNotReadyError):
-            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         reviews = rp.list_result_reviews(db, t.id, job.id)
         assert len(reviews) == 1   # 只有一条确认记录
 
@@ -182,18 +193,18 @@ class TestIdempotency:
         """reject 后不能再次 accept。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rp.human_review(db, t.id, job.id, "reject", reviewed_by="u")
+        rp.human_review(db, t.id, job.id, "reject", reviewed_by="u", principal_user_id=_hp(db, t))
         with pytest.raises(rp.ResultNotReadyError):
-            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u")
+            rp.human_review(db, t.id, job.id, "accept", reviewed_by="u", principal_user_id=_hp(db, t))
         # reject 后不能再次 reject（终态）
         with pytest.raises(rp.ResultNotReadyError):
-            rp.human_review(db, t.id, job.id, "reject", reviewed_by="u")
+            rp.human_review(db, t.id, job.id, "reject", reviewed_by="u", principal_user_id=_hp(db, t))
 
     def test_revise_keeps_awaiting_review(self, db):
         """revise 保持 awaiting_review。"""
         t = _make_tenant(db)
         _, sol, _, _, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u")
+        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u", principal_user_id=_hp(db, t))
         assert rr.decision == "revise"
         assert job_service.get_job(db, job.id).status == "awaiting_review"
 
@@ -201,7 +212,7 @@ class TestIdempotency:
         """revise 不生成 Final。"""
         t = _make_tenant(db)
         _, sol, _, sec, job = _make_job_with_result(db, t)
-        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u")
+        rr = rp.human_review(db, t.id, job.id, "revise", reviewed_by="u", principal_user_id=_hp(db, t))
         assert rr.final_version is None
         versions = solution_service.list_section_versions(db, t.id, sol.id, sec.id)
         assert all(v.content_type != "final" for v in versions)
@@ -220,7 +231,7 @@ class TestIsolationAndBoundary:
         with pytest.raises(CrossTenantError):
             rp.process_result(db, tb.id, job_a.id)
         with pytest.raises(CrossTenantError):
-            rp.human_review(db, tb.id, job_a.id, "accept")
+            rp.human_review(db, tb.id, job_a.id, "accept", principal_user_id=_hp(db, tb))
 
     def test_no_tender_flywheel(self):
         """【边界】不实现 TASK-025 Tender Operations Flywheel。"""

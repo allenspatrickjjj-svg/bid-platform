@@ -14,6 +14,7 @@
   验证 wire 协议 + 认证/授权/tenant scope 边界。
 """
 from __future__ import annotations
+from human_principal import make_human_principal
 
 import pytest
 from sqlalchemy import create_engine
@@ -29,6 +30,16 @@ import result_pipeline
 from routers import external_dispatch as api
 from mcp_tools import MCPTools, MCPAuthContext, WORKBUDDY_EXECUTOR
 from mcp_transport import McpServer
+
+
+def _hp(db, t, username="rv1"):
+    """测试装置：构造【已认证 + 已绑定 Identity Bridge + 已授权】的人类主体。
+
+    返回 principal_user_id（已认证 User.id）。负向用例请直接调用
+    make_human_principal(..., bind=False/grant=False) 自定义。
+    """
+    uid, _ = make_human_principal(db, t, username)
+    return uid
 
 
 @pytest.fixture()
@@ -127,7 +138,7 @@ class TestRealLifecycle:
 
         # 平台侧 Human Accept（真实验收中由用户执行；此处验证管线贯通）
         accepted = result_pipeline.human_review(
-            db, ten.id, work.id, "accept", reviewed_by="human")
+            db, ten.id, work.id, "accept", reviewed_by="human", principal_user_id=_hp(db, ten))
         assert accepted.final_version
 
         # 知识沉淀（要求已 Human Accept + Final）

@@ -82,10 +82,15 @@ from result_pipeline import (
     ResultPipelineError,
     ResultNotReadyError,
     DecisionError,
+    HumanPrincipalRequiredError,
     human_review,
     list_result_reviews,
     process_result,
 )
+from identity_bridge import IdentityNotBoundError
+from rbac import PermissionDeniedError
+from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 
 router = APIRouter(prefix="/api", tags=["bidops-workspace"])
 
@@ -101,6 +106,13 @@ def _err(e: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
     if isinstance(e, _NOT_FOUND):
         return HTTPException(status_code=404, detail=str(e))
+    # 【Human Gate】未认证 / 身份桥未绑定 / 权限不足 —— fail closed
+    if isinstance(e, HumanPrincipalRequiredError):
+        return HTTPException(status_code=401, detail="需要已认证用户才能执行人工确认")
+    if isinstance(e, IdentityNotBoundError):
+        return HTTPException(status_code=403, detail="身份未绑定，无法执行人工确认")
+    if isinstance(e, PermissionDeniedError):
+        return HTTPException(status_code=403, detail="权限不足，无法执行人工确认")
     if isinstance(e, (SolutionError, ReviewError, SimulationError,
                       ResultPipelineError, RequirementMappingError,
                       VersionError, DecisionError, ResultNotReadyError)):
@@ -361,14 +373,23 @@ def process_result_api(job_id: int, payload: dict = Body(...),
 
 @router.post("/jobs/{job_id}/review")
 def human_review_api(job_id: int, payload: dict = Body(...),
+                     user=Depends(require_password_current),
                      db: Session = Depends(get_db)):
-    """人工确认（Accept → Final / Reject / Revise）。幂等，仅 awaiting_review 可执行。"""
+    """人工确认（Accept → Final / Reject / Revise）。幂等，仅 awaiting_review 可执行。
+
+    【Human Gate】身份与租户一律来自服务端会话，绝不取自请求体：
+    - ``user`` 来自已认证会话（``require_password_current``）；
+    - 租户由 ``resolve_tenant_for_user`` 按成员关系校验，请求体 tenant_id 只是「选择项」；
+    - 请求体 ``reviewed_by`` 被忽略，评审人身份由服务端从 TenantUser 推导。
+    """
     try:
+        tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
         rr = human_review(
-            db, payload.get("tenant_id"), job_id,
+            db, tenant_id, job_id,
             decision=payload.get("decision", ""),
             note=payload.get("note", ""),
-            reviewed_by=payload.get("reviewed_by", ""),
+            reviewed_by=payload.get("reviewed_by", ""),   # 仅兼容保留，服务端覆盖
+            principal_user_id=user.id,
         )
         return serialize(rr)
     except Exception as e:

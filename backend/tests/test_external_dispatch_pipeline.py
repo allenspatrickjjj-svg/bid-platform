@@ -1,4 +1,5 @@
 """Phases 25-27 contract tests; no real external executor is used."""
+from human_principal import make_human_principal
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -6,6 +7,16 @@ from sqlalchemy.orm import sessionmaker
 from database import Base
 import tenant, tender, solution, job, task_package, result_pipeline
 from routers import external_dispatch as api
+
+def _hp(db, t, username="rv1"):
+    """测试装置：构造【已认证 + 已绑定 Identity Bridge + 已授权】的人类主体。
+
+    返回 principal_user_id（已认证 User.id）。负向用例请直接调用
+    make_human_principal(..., bind=False/grant=False) 自定义。
+    """
+    uid, _ = make_human_principal(db, t, username)
+    return uid
+
 
 @pytest.fixture()
 def db():
@@ -36,7 +47,7 @@ def test_external_submission_review_accept_and_deposit(db):
     assert processed["human_accept_required"] is True and processed["final_created"] is False
     with pytest.raises(Exception):
         api.deposit_accepted(attempt["id"], {"tenant_id": ten.id}, db)
-    accepted = result_pipeline.human_review(db, ten.id, work.id, "accept", reviewed_by="human")
+    accepted = result_pipeline.human_review(db, ten.id, work.id, "accept", reviewed_by="human", principal_user_id=_hp(db, ten))
     assert accepted.final_version
     deposited = api.deposit_accepted(attempt["id"], {"tenant_id": ten.id, "review_id": processed["review_id"], "simulation_id": processed["simulation_id"]}, db)
     assert deposited["deposited"] is True

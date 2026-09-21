@@ -27,6 +27,17 @@ import job as job_service
 import main as app_main
 
 
+def _bind_human(db, t):
+    """把已登录 admin 绑定为租户 t 下【已绑定 + 已授权】的人工主体。
+
+    Human Gate 前置：API 层租户与身份均来自服务端会话，
+    因此登录用户必须是该租户成员且 Identity Bridge 已绑定并具备 review.accept。
+    """
+    from human_principal import make_human_principal
+    make_human_principal(db, t, username="admin")
+    db.commit()
+
+
 @pytest.fixture()
 def client(monkeypatch):
     tmp_engine = create_engine(
@@ -260,6 +271,7 @@ class TestResultPipelineApi:
         c, db = client
         auth = _login(c)
         t = _make_tenant(db)
+        _bind_human(db, t)
         tdr = _make_tender(db, t.id)
         sol, ch, sec = _make_solution_tree(db, t.id, tdr.id)
         job = self._make_job_awaiting(db, t.id, sol.id)
@@ -299,6 +311,7 @@ class TestResultPipelineApi:
         c, db = client
         auth = _login(c)
         t = _make_tenant(db)
+        _bind_human(db, t)
         tdr = _make_tender(db, t.id)
         sol, ch, sec = _make_solution_tree(db, t.id, tdr.id)
         job = self._make_job_awaiting(db, t.id, sol.id)
@@ -313,4 +326,5 @@ class TestResultPipelineApi:
     def test_unauth_401(self, client):
         c, db = client
         t = _make_tenant(db)
+        _bind_human(db, t)
         assert c.get(f"/api/tenants/{t.id}/solutions").status_code == 401
