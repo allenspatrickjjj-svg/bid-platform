@@ -32,6 +32,7 @@ import PlatformConsole from './pages/PlatformConsole'
 import RetrospectiveCenter from './pages/RetrospectiveCenter'
 import WorkflowDesigner from './pages/WorkflowDesigner'
 import Assistant from './pages/Assistant'
+import ExternalDispatchCenter from './pages/ExternalDispatchCenter'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
@@ -196,6 +197,7 @@ export default function App() {
             <Route path="/inquiries" element={<InquiryCenter />} />
             <Route path="/results" element={<ResultsCenter />} />
             <Route path="/templates" element={<TemplatesCenter />} />
+            <Route path="/external-dispatch" element={<ExternalDispatchCenter />} />
             <Route path="/analytics" element={<AnalyticsCenter />} />
             <Route path="/users" element={<Users />} />
           </Routes>

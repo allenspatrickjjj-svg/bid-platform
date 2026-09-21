@@ -937,3 +937,7 @@ tr:last-child td { border-bottom: none; }
 .wfd-txt1 { color: var(--red); }
 .wfd-w3 { width: 236; flex-shrink: 0; }
 .wfd-x2 { display: none; }
+
+/* Phase 28 — ExternalDispatchCenter（ed- 语义类前缀） */
+.ed-input { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.ed-attempt { display: inline-block; margin-right: 8px; }

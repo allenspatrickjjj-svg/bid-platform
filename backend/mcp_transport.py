@@ -222,6 +222,58 @@ TOOLS = {
             "job_id": {"type": "integer"}, "status": {"type": "string"}},
             "required": ["job_id", "status"]},
     },
+    # ---- Phase 28 — WorkBuddy External Executor 生命周期工具 ----
+    "get_executor_contract": {
+        "description": "获取 External Executor 注册/配置契约（身份/lease/工具/生命周期）",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    "list_claimable_dispatches": {
+        "description": "列出本租户可领取/可恢复的 external dispatch attempt",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    "claim_dispatch": {
+        "description": "认领 dispatch attempt（executor=WorkBuddy，进入 CLAIMED）",
+        "input_schema": {"type": "object", "properties": {
+            "dispatch_id": {"type": "integer"}}, "required": ["dispatch_id"]},
+    },
+    "heartbeat": {
+        "description": "lease 续约（首次心跳 CLAIMED→RUNNING）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
+    "get_dispatch_context": {
+        "description": "获取 task-scoped 最小必要上下文（禁止 dump 全库）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
+    "submit_dispatch_result": {
+        "description": "提交执行结果（Recommendation 非 Final，进入 SUBMITTED）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}, "result": {"type": "object"}},
+            "required": ["attempt_id", "result"]},
+    },
+    "get_dispatch_status": {
+        "description": "查询 attempt 状态与 lease 是否过期（审计视图）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
+    "process_dispatch_submission": {
+        "description": "submit 后触发下游：AI Review + Score Simulation",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
+    "deposit_dispatch_knowledge": {
+        "description": "沉淀知识（须已 Human Accept 并产生 Final）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"},
+            "review_id": {"type": "integer"}, "simulation_id": {"type": "integer"}},
+            "required": ["attempt_id"]},
+    },
+    "retry_dispatch": {
+        "description": "失败/过期 attempt 重试（新建 READY attempt）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
 }
 
 

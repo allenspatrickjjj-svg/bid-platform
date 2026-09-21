@@ -84,15 +84,23 @@ class TestProtocol:
         assert "protocolVersion" in resp["result"]
         assert resp["result"]["capabilities"]["tools"] is not None
 
-    def test_tools_list_has_nine(self, db):
+    def test_tools_list_has_nineteen(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
         resp = srv.handle_request({"jsonrpc": "2.0", "id": 2,
                                    "method": "tools/list", "params": {}})
         names = [t["name"] for t in resp["result"]["tools"]]
-        assert len(names) == 9
+        # 9 个既有业务边界工具 + 10 个 Phase 28 WorkBuddy 外部执行器生命周期工具
+        assert len(names) == 19
         assert "get_task_package" in names
         assert "submit_result" in names
         assert "update_job_status" in names
+        # Phase 28 新增工具齐备
+        for t in ("get_executor_contract", "list_claimable_dispatches",
+                  "claim_dispatch", "heartbeat", "get_dispatch_context",
+                  "submit_dispatch_result", "get_dispatch_status",
+                  "process_dispatch_submission", "deposit_dispatch_knowledge",
+                  "retry_dispatch"):
+            assert t in names
 
     def test_ping(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)

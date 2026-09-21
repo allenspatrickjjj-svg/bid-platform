@@ -313,4 +313,5 @@ export const api = {
   listQuoteSnapshots: (projectId, tenantId = defaultTenant()) => request(`/api/v11/projects/${projectId}/quote-snapshots?tenant_id=${tenantId}`),
   createQuoteSnapshot: (projectId, data) => request(`/api/v11/projects/${projectId}/quote-snapshots`, body({ tenant_id: defaultTenant(), ...data })),
   listExternalDispatches: (tenantId = defaultTenant()) => request(`/api/external-dispatch?tenant_id=${tenantId}`),
+  createExternalDispatch: (data) => request('/api/external-dispatch', body(data)),
 }

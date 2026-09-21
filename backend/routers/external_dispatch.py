@@ -8,6 +8,10 @@ from models import AITaskPackage, ExternalDispatch, ExternalExecutionAttempt
 router = APIRouter(prefix="/api/external-dispatch", tags=["external-dispatch"])
 STATUSES = {"READY", "DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED", "FAILED", "EXPIRED", "CANCELLED"}
 
+# Phase 28 — lease TTL（claim/heartbeat 续约窗口）。WorkBuddy 经 MCP 接入时
+# 必须周期性 heartbeat 续约，否则 lease 过期触发 recovery（重新 claim）。
+LEASE_TTL_MINUTES = 10
+
 def _attempt(db, tenant_id, attempt_id):
     x = db.query(ExternalExecutionAttempt).filter_by(id=attempt_id, tenant_id=tenant_id).first()
     if not x: raise HTTPException(404, "attempt 不存在或无权访问")
@@ -28,7 +32,9 @@ def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db)):
     pkg = db.query(AITaskPackage).filter_by(task_id=task_id, tenant_id=tenant_id).first()
     if not pkg or not requested_by: raise HTTPException(400, "有效 task_id 和 requested_by 必填")
     d = ExternalDispatch(tenant_id=tenant_id, task_id=task_id, requested_by=requested_by, status="READY"); db.add(d); db.flush()
-    a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=d.id, attempt_no=1, idempotency_key=payload.get("idempotency_key") or f"dispatch-{d.id}-1", status="READY"); db.add(a); db.commit(); db.refresh(a)
+    # attempt 初始状态 DISPATCHED：表示已发布到外部执行器可领取队列
+    # （生命周期：DISPATCHED → CLAIMED → RUNNING → SUBMITTED）。
+    a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=d.id, attempt_no=1, idempotency_key=payload.get("idempotency_key") or f"dispatch-{d.id}-1", status="DISPATCHED"); db.add(a); db.commit(); db.refresh(a)
     return {"dispatch": serialize(d), "attempt": serialize(a)}
 
 @router.get("")
@@ -45,8 +51,33 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
     tenant_id = payload.get("tenant_id", 1); executor = payload.get("executor")
     a = db.query(ExternalExecutionAttempt).filter_by(dispatch_id=dispatch_id, tenant_id=tenant_id).order_by(ExternalExecutionAttempt.attempt_no.desc()).first()
     if not a or not executor: raise HTTPException(400, "可领取 attempt 或 executor 不存在")
-    if a.status not in ("READY", "DISPATCHED") or (a.lease_expires_at and a.lease_expires_at > datetime.now().isoformat()): raise HTTPException(409, "attempt 不可领取")
-    a.status="CLAIMED"; a.executor=executor; a.lease_expires_at=(datetime.now()+timedelta(minutes=10)).isoformat(); db.commit(); return serialize(a)
+    now = datetime.now()
+    lease_active = bool(a.lease_expires_at) and a.lease_expires_at > now.isoformat()
+    if a.status == "SUBMITTED":
+        raise HTTPException(409, "attempt 已提交，不可重复领取")
+    if a.status == "FAILED":
+        raise HTTPException(409, "attempt 已失败，请使用 retry 创建新 attempt")
+    # 已 CLAIMED/RUNNING 且 lease 未过期 → 拒绝（防止双执行）
+    if a.status in ("CLAIMED", "RUNNING") and lease_active:
+        raise HTTPException(409, "attempt 正在执行，lease 未过期")
+    # 可领取：DISPATCHED/READY，或 lease 已过期的 CLAIMED/RUNNING（recovery 重新认领）
+    a.status = "CLAIMED"; a.executor = executor
+    a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
+    a.heartbeat_at = None
+    db.commit(); return serialize(a)
+
+@router.post("/attempts/{attempt_id}/heartbeat")
+def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+    """lease 续约 + 首次心跳将 CLAIMED 推进到 RUNNING（生命周期 RUNNING 态）。"""
+    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    if not payload.get("executor") or payload.get("executor") != a.executor: raise HTTPException(403, "executor 与 lease 不匹配")
+    if a.status not in ("CLAIMED", "RUNNING"): raise HTTPException(409, "attempt 未被合法 claim")
+    now = datetime.now()
+    if a.lease_expires_at and a.lease_expires_at < now.isoformat(): raise HTTPException(409, "lease 已过期，请重新 claim")
+    a.heartbeat_at = now.isoformat()
+    if a.status == "CLAIMED": a.status = "RUNNING"
+    a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
+    db.commit(); return serialize(a)
 
 @router.post("/attempts/{attempt_id}/submit")
 def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):

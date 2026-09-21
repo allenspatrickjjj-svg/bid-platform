@@ -267,6 +267,7 @@ export interface ApiClient {
   listQuoteSnapshots(projectId: Id, tenantId?: number): Promise<UnknownRecord[]>
   createQuoteSnapshot(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
   listExternalDispatches(tenantId?: number): Promise<UnknownRecord[]>
+  createExternalDispatch(data: UnknownRecord): Promise<UnknownRecord>
 }
 
 export const api: ApiClient

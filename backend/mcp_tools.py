@@ -30,16 +30,28 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
 from database import serialize
+from models import (
+    ExternalDispatch,
+    ExternalExecutionAttempt,
+    AITaskPackage,
+    AuditLog,
+)
 import task_package as tp
 import enterprise as ent
 import scoring as sc
 import strategy as st
 from rbac import has_permission
+
+
+# Phase 28 — External Executor 身份常量：真实 WorkBuddy Desktop 经 MCP 接入时，
+# claim/submit 等写操作必须以该 executor 身份落库（真实验收记录 executor=WorkBuddy）。
+WORKBUDDY_EXECUTOR = "WorkBuddy"
 
 
 # ----------------------------------------------------------------------
@@ -82,6 +94,17 @@ TOOL_PERMISSIONS = {
     "get_knowledge_context": "tender.read",
     "submit_result": "tender.write",
     "update_job_status": "tender.write",
+    # Phase 28 — WorkBuddy External Executor 生命周期工具
+    "get_executor_contract": "tender.read",
+    "list_claimable_dispatches": "tender.read",
+    "claim_dispatch": "tender.write",
+    "heartbeat": "tender.write",
+    "get_dispatch_context": "tender.read",
+    "submit_dispatch_result": "tender.write",
+    "get_dispatch_status": "tender.read",
+    "process_dispatch_submission": "tender.write",
+    "deposit_dispatch_knowledge": "tender.write",
+    "retry_dispatch": "tender.write",
 }
 
 
@@ -222,6 +245,218 @@ class MCPTools:
             raise MCPScopeError("Job 不属于该租户")
         transition_job(self._db, job_id, status)
         return {"ok": True, "job_id": job_id, "status": status}
+
+
+    # ======================================================================
+    # Phase 28 — WorkBuddy External Executor 生命周期工具
+    # ----------------------------------------------------------------------
+    # 安全边界（与既有工具一致）：
+    # - 所有工具强制 auth.tenant_id（不信任客户端自声明 tenant）。
+    # - executor 恒为 WORKBUDDY_EXECUTOR（真实 WorkBuddy 身份，禁止伪造）。
+    # - 每次状态变更落地 AuditLog（executor=WorkBuddy, simulated=false）。
+    # - 只经 routers.external_dispatch 既有契约（不重设计域模型）。
+    # ======================================================================
+
+    def _audit(self, action: str, entity_id: Any, detail: dict) -> None:
+        """落地外部执行审计（executor=WorkBuddy, simulated=false）。"""
+        try:
+            a = self._db.query(ExternalExecutionAttempt).filter_by(
+                id=entity_id, tenant_id=self._auth.tenant_id).first()
+            project_id = None
+            if a is not None:
+                d = self._db.query(ExternalDispatch).filter_by(
+                    id=a.dispatch_id, tenant_id=self._auth.tenant_id).first()
+                if d is not None:
+                    pkg = self._db.query(AITaskPackage).filter_by(
+                        task_id=d.task_id, tenant_id=self._auth.tenant_id).first()
+                    project_id = pkg.project_id if pkg else None
+            self._db.add(AuditLog(
+                tenant_id=self._auth.tenant_id,
+                user_id=self._auth.user_id,
+                project_id=project_id,
+                entity_type="external_execution_attempt",
+                entity_id=entity_id,
+                action=action,
+                detail=json.dumps(detail, ensure_ascii=False),
+            ))
+            self._db.commit()
+        except Exception:
+            try:
+                self._db.rollback()
+            except Exception:
+                pass
+
+    def get_executor_contract(self) -> dict:
+        """返回 External Executor 注册/配置契约（身份、lease、工具、生命周期）。"""
+        self._require_permission("get_executor_contract")
+        from routers.external_dispatch import LEASE_TTL_MINUTES
+        return {
+            "executor": WORKBUDDY_EXECUTOR,
+            "auth_mode": "mcp_launcher_or_token",
+            "lease_ttl_minutes": LEASE_TTL_MINUTES,
+            "heartbeat_interval_seconds": 60,
+            "supported_tools": [
+                "get_executor_contract", "list_claimable_dispatches",
+                "claim_dispatch", "heartbeat", "get_dispatch_context",
+                "submit_dispatch_result", "get_dispatch_status",
+                "process_dispatch_submission", "deposit_dispatch_knowledge",
+                "retry_dispatch",
+            ],
+            "task_scope_required": True,
+            "simulated_required": False,
+            "lifecycle": ["DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED"],
+            "result_flow": ["External Result", "AI Review", "Score Simulation",
+                            "Human Accept", "Final", "Knowledge Deposit"],
+            "notes": ("WorkBuddy 经 MCP 接入；不得直接访问数据库；不得绕过 "
+                      "tenant/RBAC/task scope；不得自行 Human Accept 或写 "
+                      "Final/Knowledge（须人工确认）。"),
+        }
+
+    def list_claimable_dispatches(self) -> list:
+        """列出本租户可领取/可恢复的 attempt（最小必要信息）。"""
+        self._require_permission("list_claimable_dispatches")
+        now = datetime.now().isoformat()
+        rows = self._db.query(ExternalDispatch).filter_by(
+            tenant_id=self._auth.tenant_id).all()
+        out: list = []
+        for d in rows:
+            attempts = (self._db.query(ExternalExecutionAttempt)
+                        .filter_by(tenant_id=self._auth.tenant_id, dispatch_id=d.id)
+                        .order_by(ExternalExecutionAttempt.attempt_no).all())
+            for a in attempts:
+                lease_expired = (a.lease_expires_at is not None
+                                 and a.lease_expires_at < now
+                                 and a.status in ("CLAIMED", "RUNNING"))
+                claimable = (a.status in ("READY", "DISPATCHED")
+                             or lease_expired)
+                out.append({
+                    "dispatch_id": d.id,
+                    "task_id": d.task_id,
+                    "attempt_id": a.id,
+                    "attempt_no": a.attempt_no,
+                    "status": a.status,
+                    "executor": a.executor,
+                    "lease_expires_at": a.lease_expires_at,
+                    "claimable": claimable,
+                })
+        return out
+
+    def claim_dispatch(self, dispatch_id: int) -> dict:
+        """认领一个 dispatch attempt（executor=WorkBuddy），进入 CLAIMED。"""
+        self._require_permission("claim_dispatch")
+        from routers import external_dispatch as _api
+        out = _api.claim(dispatch_id,
+                         {"tenant_id": self._auth.tenant_id,
+                          "executor": WORKBUDDY_EXECUTOR}, self._db)
+        self._audit("claim", out.get("id"),
+                    {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                     "lifecycle": "CLAIMED"})
+        return out
+
+    def heartbeat(self, attempt_id: int) -> dict:
+        """lease 续约（首次心跳 CLAIMED→RUNNING）。"""
+        self._require_permission("heartbeat")
+        from routers import external_dispatch as _api
+        out = _api.heartbeat(attempt_id,
+                             {"tenant_id": self._auth.tenant_id,
+                              "executor": WORKBUDDY_EXECUTOR}, self._db)
+        self._audit("heartbeat", attempt_id,
+                    {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                     "lifecycle": out.get("status")})
+        return out
+
+    def get_dispatch_context(self, attempt_id: int) -> dict:
+        """获取 task-scoped / 最小必要上下文（禁止 dump 全库）。"""
+        self._require_permission("get_dispatch_context")
+        a = self._db.query(ExternalExecutionAttempt).filter_by(
+            id=attempt_id, tenant_id=self._auth.tenant_id).first()
+        if a is None:
+            raise MCPScopeError("attempt 不存在或无权访问")
+        if a.status not in ("CLAIMED", "RUNNING"):
+            raise MCPError("attempt 未被合法 claim，无法获取上下文")
+        d = self._db.query(ExternalDispatch).filter_by(
+            id=a.dispatch_id, tenant_id=self._auth.tenant_id).first()
+        if d is None:
+            raise MCPScopeError("dispatch 不存在或无权访问")
+        pkg = tp.get_task_package(self._db, d.task_id)
+        if pkg.tenant_id != self._auth.tenant_id:
+            raise MCPScopeError("task 不属于该租户")
+        detail = tp.task_package_detail(self._db, pkg.task_id)
+        # 最小必要：仅暴露授权字段，不返回未授权数据库内容
+        return {
+            "task_id": pkg.task_id,
+            "attempt_id": a.id,
+            "objective": detail.get("objective"),
+            "allowed_context": detail.get("allowed_context"),
+            "input": detail.get("input"),
+            "constraints": detail.get("constraints"),
+            "output_schema": detail.get("output_schema"),
+            "executor": a.executor,
+        }
+
+    def submit_dispatch_result(self, attempt_id: int, result: dict) -> dict:
+        """提交执行结果（Recommendation，非 Final）；进入 SUBMITTED。"""
+        self._require_permission("submit_dispatch_result")
+        from routers import external_dispatch as _api
+        out = _api.submit(attempt_id,
+                          {"tenant_id": self._auth.tenant_id,
+                           "executor": WORKBUDDY_EXECUTOR, "result": result},
+                          self._db)
+        self._audit("submit", attempt_id,
+                    {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                     "lifecycle": "SUBMITTED"})
+        return out
+
+    def get_dispatch_status(self, attempt_id: int) -> dict:
+        """查询 attempt 状态与 lease 是否过期（审计视图）。"""
+        self._require_permission("get_dispatch_status")
+        a = self._db.query(ExternalExecutionAttempt).filter_by(
+            id=attempt_id, tenant_id=self._auth.tenant_id).first()
+        if a is None:
+            raise MCPScopeError("attempt 不存在或无权访问")
+        now = datetime.now().isoformat()
+        expired = (a.lease_expires_at is not None
+                   and a.lease_expires_at < now
+                   and a.status in ("CLAIMED", "RUNNING"))
+        out = serialize(a)
+        out["lease_expired"] = expired
+        return out
+
+    def process_dispatch_submission(self, attempt_id: int) -> dict:
+        """submit 后触发下游：AI Review + Score Simulation（不替代 Human Accept）。"""
+        self._require_permission("process_dispatch_submission")
+        from routers import external_dispatch as _api
+        out = _api.process_submitted(attempt_id,
+                                     {"tenant_id": self._auth.tenant_id}, self._db)
+        self._audit("process", attempt_id,
+                    {"executor": WORKBUDDY_EXECUTOR,
+                     "review_id": out.get("review_id"),
+                     "simulation_id": out.get("simulation_id")})
+        return out
+
+    def deposit_dispatch_knowledge(self, attempt_id: int,
+                                  review_id: Optional[int] = None,
+                                  simulation_id: Optional[int] = None) -> dict:
+        """沉淀知识（要求已 Human Accept 并产生 Final；WorkBuddy 不自行产生）。"""
+        self._require_permission("deposit_dispatch_knowledge")
+        from routers import external_dispatch as _api
+        payload: dict = {"tenant_id": self._auth.tenant_id}
+        if review_id is not None:
+            payload["review_id"] = review_id
+        if simulation_id is not None:
+            payload["simulation_id"] = simulation_id
+        out = _api.deposit_accepted(attempt_id, payload, self._db)
+        self._audit("deposit", attempt_id, {"executor": WORKBUDDY_EXECUTOR})
+        return out
+
+    def retry_dispatch(self, attempt_id: int) -> dict:
+        """失败/过期 attempt 重试（新建 READY attempt）。"""
+        self._require_permission("retry_dispatch")
+        from routers import external_dispatch as _api
+        out = _api.retry(attempt_id,
+                         {"tenant_id": self._auth.tenant_id}, self._db)
+        self._audit("retry", attempt_id, {"executor": WORKBUDDY_EXECUTOR})
+        return out
 
 
 def dispatch(db: Session, auth: MCPAuthContext, tool: str,
