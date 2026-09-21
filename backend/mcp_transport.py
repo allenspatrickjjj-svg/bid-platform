@@ -57,6 +57,17 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 
+def _wire_json(value: Any) -> str:
+    """Encode JSON-RPC lines with Unicode-safe escaping for Windows stdio.
+
+    Escaping non-ASCII on the wire preserves the original Unicode after the
+    client decodes JSON, while avoiding Windows console/pipe encoders choking
+    on lone surrogate code points.  Business payloads are never ASCII-
+    coerced; only the transport representation is escaped.
+    """
+    return json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+
+
 class McpError(Exception):
     """MCP 协议/认证错误。"""
 
@@ -421,7 +432,7 @@ class McpServer:
                 resp = {"jsonrpc": "2.0", "id": msg.get("id"),
                         "error": {"code": INTERNAL_ERROR,
                                   "message": traceback.format_exc(limit=1)}}
-            sys.stdout.write(json.dumps(resp))
+            sys.stdout.write(_wire_json(resp))
             sys.stdout.write("\n")
             sys.stdout.flush()
 

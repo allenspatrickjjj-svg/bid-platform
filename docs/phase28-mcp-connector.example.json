@@ -7,7 +7,6 @@
       "cwd": "D:/bid-platform/bid-platform",
       "env": {
         "MCP_AUTH_MODE": "launcher",
-        "MCP_AUTH_TOKEN": "<REPLACE_WITH_A_NONEMPTY_RANDOM_STRING>",
         "MCP_LAUNCHER_TENANT_ID": "1",
         "MCP_LAUNCHER_TASK_ID": "task-phase28-real-wb-real-1789962352",
         "DATABASE_URL": "sqlite:///D:/bid-platform/bid-platform/backend/bid_platform.db"

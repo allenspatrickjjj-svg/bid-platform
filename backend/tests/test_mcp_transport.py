@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -75,6 +77,12 @@ def _cred(t, user=None, task_id=None):
 # =====================================================================
 
 class TestProtocol:
+
+    def test_wire_json_round_trips_cjk_and_emoji(self):
+        payload = {"result": {"content": "投标方案：质量优先，✅ 🚀"}}
+        encoded = mcp_t._wire_json(payload)
+        assert json.loads(encoded) == payload
+        assert "投标方案" not in encoded
 
     def test_initialize(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
