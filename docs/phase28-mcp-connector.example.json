@@ -9,8 +9,7 @@
         "MCP_AUTH_MODE": "launcher",
         "MCP_AUTH_TOKEN": "<REPLACE_WITH_A_NONEMPTY_RANDOM_STRING>",
         "MCP_LAUNCHER_TENANT_ID": "1",
-        "MCP_LAUNCHER_USER_ID": "<REPLACE_WITH_TENANT_USER_ID_OR_REMOVE>",
-        "MCP_LAUNCHER_TASK_ID": "<REPLACE_WITH_AUTHORIZED_AI_TASK_PACKAGE_TASK_ID>",
+        "MCP_LAUNCHER_TASK_ID": "task-phase28-real-wb-real-1789962352",
         "DATABASE_URL": "sqlite:///D:/bid-platform/bid-platform/backend/bid_platform.db"
       },
       "timeout": 60000,
