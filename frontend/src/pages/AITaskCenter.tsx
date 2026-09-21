@@ -46,12 +46,15 @@ interface Review {
   note?: string | null
 }
 
+interface Dispatch extends Record<string, unknown> { id: Id; task_id: string; status: string; requested_by: string; attempts?: Array<Record<string, unknown>> }
+
 export default function AITaskCenter() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
   const [filter, setFilter] = useState('all') // all | awaiting_review | completed | ...
   const [detailId, setDetailId] = useState<Id | null>(null)
   const [reviews, setReviews] = useState<Review[]>([])
   const [reloadKey, setReload] = useState(0)
+  const [dispatches, setDispatches] = useState<Dispatch[]>([])
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
@@ -63,6 +66,8 @@ export default function AITaskCenter() {
         setJobs([])
       })
   }, [reloadKey])
+
+  useEffect(() => { api.listExternalDispatches(TENANT).then((rows) => setDispatches(rows as unknown as Dispatch[])).catch(() => setDispatches([])) }, [reloadKey])
 
   const openDetail = useCallback(async (job: Job) => {
     if (detailId === job.id) { setDetailId(null); setReviews([]); return }
@@ -139,6 +144,12 @@ export default function AITaskCenter() {
             </tbody>
           </table>
         </div>
+      </Panel>
+
+      <Panel title="External Dispatch 执行契约">
+        <p className="ait-sub">显示平台发起的 dispatch 与 append-only attempts；External Result 仍须经过 AI Review、Score Simulation 与 Human Accept。</p>
+        {dispatches.length === 0 && <EmptyBlock>暂无外部派发任务</EmptyBlock>}
+        {dispatches.map((d) => <div key={d.id} className="ait-row-sep"><Tag tone="blue">{d.status}</Tag>{' '}Task {d.task_id} · 发起人 {d.requested_by}<div className="ait-sub">Attempts：{(d.attempts || []).map((a) => `#${String(a.attempt_no)} ${String(a.status)}`).join(' / ') || '—'}</div></div>)}
       </Panel>
 
       {detailId && (

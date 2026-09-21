@@ -317,7 +317,15 @@ Shared migration `128001` creates the five execution/snapshot tables. External A
 dispatch and callback product contracts remain the next review boundary.
 
 Phase 22–24 acceptance: `ACCEPTED / SEALED` after CI run for `b851e12` (all five
-blocking jobs green). Phase 25 is now active: External Task Dispatch Contract.
+blocking jobs green).
+
+| Phase | Scope | Status |
+|---|---|---|
+| 25 | External dispatch, lease claim, attempt/retry and idempotent submission contract | ✅ ACCEPTED / SEALED (`a542133`, all blocking gates green) |
+| 26 | Submitted result into existing Review → Simulation → Human Accept → Final chain | ✅ Implemented |
+| 27 | Human-Accept/Final-gated knowledge deposit with external-attempt provenance | ✅ Implemented |
+
+Phase 28 Real External Integration Operations remains explicitly unauthorized.
 
 ## 已知技术债
 

@@ -6,7 +6,7 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: Phase 25 ACTIVE / V1.1 External Execution Contract
+Handoff Status: Phase 26–27 ENGINEERING COMPLETE / CI VERIFICATION PENDING
 
 Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the internal bid execution, decision, evidence and immutable snapshot foundation without cloud or external AI changes.
 
@@ -24,6 +24,14 @@ Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the inte
 
 - Commit `85ad66c` adds `external_dispatches` and `external_execution_attempts` with READY/DISPATCHED/CLAIMED/RUNNING/SUBMITTED and failure/retry states, lease claim, retry lineage and idempotent result digest checks.
 - Real WorkBuddy/external executor integration has not been connected; this contract is tested/simulated only.
+- Fix baseline `a542133` passed all five blocking gates; Phase 25 is ACCEPTED / SEALED.
+
+## Phase 26–27 Handoff
+
+- External submission now writes only a Recommendation to the authoritative package-bound AIJob and invokes existing Review/Simulation.
+- Existing Human Accept remains the sole Final producer. Knowledge deposit requires that accepted ResultReview and final_version, then records external attempt provenance and digest.
+- Contract tests cover submission idempotency/conflict, review/simulation, Human Accept/Final and idempotent deposit. Browser E2E covers the authenticated management surface.
+- Real WorkBuddy/external executor tested: NO. Phase 28 remains unauthorized.
 
 ## Phase 21 Handoff (2026-09-20)
 
