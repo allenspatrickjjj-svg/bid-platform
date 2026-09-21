@@ -1107,4 +1107,12 @@ InquiryCenter(inq-)13 / ProjectDashboard(pd-)28 / ScoreCenter(sc-)12 / WorkflowD
 - `frontend`：新增 `ExternalDispatchCenter.tsx` 状态页 + `api.js`/`api.d.ts`/`App.jsx`/`styles.css`/`design-system.test.js` 收敛。
 验证：后端全量 strict（`-W error`）**1159 passed**；前端 `tsc --noEmit` 0 错、`vitest` **157 passed**、`vite build` 成功（68 模块）；封存 external-dispatch 测试仍通过。已提交 `0507eea`（11 文件 / +723），远程 master 已核对一致；docker-build CI ✅，主 CI（test/test-postgres/frontend-test/browser-e2e）运行中。
 **下一步（阻塞于用户）**：真实 Happy Path（WorkBuddy Desktop 实际 claim→context→submit→process→Human Accept→Final→Knowledge Deposit）必须由用户在其 WorkBuddy Desktop 完成 launcher-mode MCP 连接器接入与操作，禁止伪造/绕过；用户完成后从同一 attempt 继续，达标后 Phase 28 才 ACCEPTED/SEALED。写入锁：workbuddy / ACTIVE。
+
+2026-09-22 +08:00 — **Phase 28 Human Accept 安全门禁修复完成 + 验证（阻塞于用户建立主体）**。Phase 28 真实 Happy Path 已于前序会话完成（WorkBuddy Desktop 作为真实 External Executor claim→heartbeat→context→真实生成→submit，Attempt #1 保持 SUBMITTED 历史完好；AI Review/Score Simulation 真实记录已存在）。本次续作：
+- 修复 Human Accept 安全边界：`reviewed_by` 不再是客户端可信任身份来源；服务端从 authenticated principal（User.id）→ Identity Bridge → TenantUser → RBAC(review.accept) 推导 reviewer，fail closed。新增 `test_human_accept_gate.py`（10 例：unauth/unbound/insufficient/cross-tenant/forged/allow/duplicate/executor-cannot-accept）。
+- 本地回归 **1170 passed, 0 failures**；Commit `091fc9c5df1557f4a1d1fa4a591ca09e3e74ef94`（parent 492c714）已 push 到 master。
+- 阻塞 CI 真实核验全绿：CI run 35668854701（test/test-postgres/frontend-test/browser-e2e 均 success）、docker-build run 35668854710（success）。历史 CI 重核：35610437994（4 jobs success）、35610437940（docker-build success）。
+- 真实 dev DB 核验：`tenant_users=0`、绑定=0、`memberships=0` → 无真实 Human Principal；合法 provisioning 路径已存在（`POST /api/tenants/{tenant_id}/identity-bindings` → `bind_principal`，admin 门禁 + 重认证 + 禁自我签发）。
+**停止点：USER ACTION REQUIRED — ESTABLISH HUMAN PRINCIPAL**。未执行 Human Accept / Final / Knowledge Deposit（不得因用户曾声明 ACCEPT 而绕过身份认证，亦不得伪造主体）。
+**下一步（待用户本人执行，经认证会话）**：① admin 登录；② 在目标租户（mcp-demo id=1）建 TenantUser；③ `POST /api/tenants/1/identity-bindings`（user_id=1, tenant_user_id=<新建>, actor_password=<admin口令>）绑定；④ RBAC 授予 `review.accept`；⑤ 调用 `POST /api/jobs/{job_id}/review`（decision=accept）由真实 principal 触发 Human Accept → Final → Knowledge Deposit → Phase 28 封存（V1.1 RC）。写入锁：workbuddy / ACTIVE。
 写入锁：workbuddy / ACTIVE。
