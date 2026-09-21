@@ -1099,4 +1099,12 @@ InquiryCenter(inq-)13 / ProjectDashboard(pd-)28 / ScoreCenter(sc-)12 / WorkflowD
 **关键踩坑**：多行组件开标签（Panel 编排画布 title 在第一行、style 在第一行末、extra 在第二行）find_tag_end 找到 extra 里 span 的 >，
 导致 flex/minWidth 语义类错放到 extra span 而非包 div → 手动修为 div.wfd-mnw4 包 Panel。批量脚本对「组件开标签跨多行」仍需人工 diff 复核。
 进度：TD-13 全部 31 页收敛完毕，技术债清零。
+
+2026-09-19 +08:00 — **Phase 28 Real WorkBuddy Integration Operations — engineering complete (local)**。Phase 0–27 维持 SEALED（基线 `d6d77a4`）。已完成 28.1 真实集成侦察 + 28.2–28.5 全部可自主工程：
+- `backend/routers/external_dispatch.py`：生命周期新增 `DISPATCHED` 起始态 + lease 过期恢复（`claim`/`heartbeat`）；
+- `backend/mcp_tools.py`：新增 10 个 WorkBuddy-facing MCP 工具，**复用** Phase 25–27 已封存 router 函数（不复制领域模型），强制 Auth/Authz/Tenant/Task-Scope；审计写入 `AuditLog(executor="WorkBuddy", simulated=false)`；
+- `backend/mcp_transport.py`：注册 10 个新工具 schema（`launcher` 认证通道，stdio 进程边界即信任边界）；
+- `frontend`：新增 `ExternalDispatchCenter.tsx` 状态页 + `api.js`/`api.d.ts`/`App.jsx`/`styles.css`/`design-system.test.js` 收敛。
+验证：后端全量 strict（`-W error`）**1159 passed**；前端 `tsc --noEmit` 0 错、`vitest` **157 passed**、`vite build` 成功（68 模块）；封存 external-dispatch 测试仍通过。已提交 `0507eea`（11 文件 / +723），远程 master 已核对一致；docker-build CI ✅，主 CI（test/test-postgres/frontend-test/browser-e2e）运行中。
+**下一步（阻塞于用户）**：真实 Happy Path（WorkBuddy Desktop 实际 claim→context→submit→process→Human Accept→Final→Knowledge Deposit）必须由用户在其 WorkBuddy Desktop 完成 launcher-mode MCP 连接器接入与操作，禁止伪造/绕过；用户完成后从同一 attempt 继续，达标后 Phase 28 才 ACCEPTED/SEALED。写入锁：workbuddy / ACTIVE。
 写入锁：workbuddy / ACTIVE。

@@ -325,8 +325,22 @@ blocking jobs green).
 | 26 | Submitted result into existing Review → Simulation → Human Accept → Final chain | ✅ ACCEPTED / SEALED (`2ecda47`) |
 | 27 | Human-Accept/Final-gated knowledge deposit with external-attempt provenance | ✅ ACCEPTED / SEALED (`2ecda47`) |
 
-Phase 28 Real External Integration Operations remains explicitly unauthorized.
-Stop state: `V1.1 EXTERNAL EXECUTION CONTRACT READY / REAL WORKBUDDY INTEGRATION AUTHORIZATION REQUIRED`.
+## Phase 28 — Real WorkBuddy Integration Operations
+
+> Phase 0–27 SEALED (baseline `d6d77a4`). Goal: integrate **real WorkBuddy Desktop** as the External Executor into the Phase 25–27 contract and obtain ≥1 reproducible real end-to-end evidence (DISPATCHED → CLAIMED → RUNNING → SUBMITTED → AI Review → Score Simulation → Human Accept → Final → Knowledge Deposit) with `executor=WorkBuddy`, `simulated=false`.
+
+| Task | Scope | Status |
+|---|---|---|
+| 28.1 Real Integration Discovery | Inventory MCP server, External Dispatch API, auth, task scope, local capabilities | ✅ Done |
+| 28.2–28.5 WorkBuddy MCP tools / contract / claim-lease-heartbeat / context / submit / process / recovery / audit / UI | Extend `external_dispatch.py` (DISPATCHED + lease recovery); add 10 MCP tools reusing sealed routers; 10 schemas; `ExternalDispatchCenter` page | ✅ Implemented + committed (`0507eea`); CI running |
+| 28.6 Full gates + commit + push + blocking CI | backend strict, frontend tsc/vitest/build, pg_smoke, browser-e2e, docker-build | ◑ Engineering green (docker-build ✅; local backend 1159 strict + frontend 157); main CI run in progress |
+| 28.7 Governance docs + USER ACTION REQUIRED handshake | ACTIVE_WRITER / HANDOFF / roadmap; exact launcher-mode MCP connector config | ✅ Docs updated; handshake emitted |
+
+Security boundaries frozen: WorkBuddy → MCP → Authentication → Authorization → Tenant → Task Scope → Business Service. WorkBuddy never directly accesses PostgreSQL, never receives the whole project DB, never bypasses tenant/RBAC/task-scope, never self-produces Human Accept / Final / Knowledge Deposit.
+
+**Acceptance gate (NOT yet met):** `REAL WORKBUDDY E2E = VERIFIED` requires the user's actual WorkBuddy Desktop to connect via the launcher-mode MCP connector and run a real claim → context → submit → (process → Human Accept → Final → Knowledge Deposit) cycle. This is **USER ACTION REQUIRED** — must not be faked or bypassed. Phase 28 is `ACCEPTED / SEALED` only after real E2E evidence AND CI all green.
+
+
 
 ## 已知技术债
 
