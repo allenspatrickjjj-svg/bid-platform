@@ -34,3 +34,10 @@ Internal bid execution foundation implemented: API-backed document artifacts,
 formal Bid/No-Bid decisions, result evidence, product/quote snapshots and
 immutable submission digests (`128001`). External AI dispatch remains a separate
 product-contract review item.
+
+### V1.1 Phases 25–27
+
+External dispatch/attempt/lease contract, existing Review → Simulation → Human
+Accept → Final integration, and Final-gated knowledge deposit are accepted and
+sealed at `2ecda47`. Contract and simulated paths are tested; a real WorkBuddy
+executor has not been connected. Phase 28 requires explicit authorization.

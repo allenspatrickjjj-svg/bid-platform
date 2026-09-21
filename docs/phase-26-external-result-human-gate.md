@@ -1,6 +1,6 @@
 # Phase 26 — External Result → Review → Simulation → Human Accept
 
-Status: IMPLEMENTED
+Status: ACCEPTED / SEALED (`2ecda47`, blocking CI green)
 
 Submitting a leased attempt writes its recommendation into the package-bound `AIJob`
 and moves it to `awaiting_review`. Processing reuses `result_pipeline.process_result`

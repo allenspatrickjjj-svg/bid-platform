@@ -6,7 +6,7 @@ Previous Writer: WorkBuddy
 
 Current Writer: Codex
 
-Handoff Status: Phase 26–27 ENGINEERING COMPLETE / CI VERIFICATION PENDING
+Handoff Status: V1.1 EXTERNAL EXECUTION CONTRACT READY / REAL WORKBUDDY INTEGRATION AUTHORIZATION REQUIRED
 
 Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the internal bid execution, decision, evidence and immutable snapshot foundation without cloud or external AI changes.
 
@@ -32,6 +32,7 @@ Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the inte
 - Existing Human Accept remains the sole Final producer. Knowledge deposit requires that accepted ResultReview and final_version, then records external attempt provenance and digest.
 - Contract tests cover submission idempotency/conflict, review/simulation, Human Accept/Final and idempotent deposit. Browser E2E covers the authenticated management surface.
 - Real WorkBuddy/external executor tested: NO. Phase 28 remains unauthorized.
+- Commit `2ecda47` passed test, test-postgres, frontend-test, browser-e2e and docker-build. Phases 26–27 are ACCEPTED / SEALED.
 
 ## Phase 21 Handoff (2026-09-20)
 

@@ -322,10 +322,11 @@ blocking jobs green).
 | Phase | Scope | Status |
 |---|---|---|
 | 25 | External dispatch, lease claim, attempt/retry and idempotent submission contract | ✅ ACCEPTED / SEALED (`a542133`, all blocking gates green) |
-| 26 | Submitted result into existing Review → Simulation → Human Accept → Final chain | ✅ Implemented |
-| 27 | Human-Accept/Final-gated knowledge deposit with external-attempt provenance | ✅ Implemented |
+| 26 | Submitted result into existing Review → Simulation → Human Accept → Final chain | ✅ ACCEPTED / SEALED (`2ecda47`) |
+| 27 | Human-Accept/Final-gated knowledge deposit with external-attempt provenance | ✅ ACCEPTED / SEALED (`2ecda47`) |
 
 Phase 28 Real External Integration Operations remains explicitly unauthorized.
+Stop state: `V1.1 EXTERNAL EXECUTION CONTRACT READY / REAL WORKBUDDY INTEGRATION AUTHORIZATION REQUIRED`.
 
 ## 已知技术债
 
