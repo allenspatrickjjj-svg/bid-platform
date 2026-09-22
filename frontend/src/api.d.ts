@@ -249,6 +249,7 @@ export interface ApiClient {
   getSimulation(id: Id, tenantId?: number): Promise<UnknownRecord>
   processJob(jobId: Id): Promise<UnknownRecord>
   humanReviewJob(jobId: Id, decision: string, reviewedBy: Id): Promise<UnknownRecord>
+  getJobAssessment(jobId: Id, tenantId?: number): Promise<UnknownRecord>
   listJobReviews(jobId: Id, tenantId?: number): Promise<UnknownRecord[]>
   listJobs(tenantId?: number, status?: string | null): Promise<UnknownRecord[]>
 

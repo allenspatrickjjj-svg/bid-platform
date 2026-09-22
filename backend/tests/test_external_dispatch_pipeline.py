@@ -60,3 +60,14 @@ def test_submission_idempotency_and_conflict(db):
     assert first["submission_digest"] == second["submission_digest"]
     with pytest.raises(Exception):
         api.submit(attempt["id"], {**payload, "result": {"content": "different"}}, db)
+
+def test_submitted_external_result_cannot_be_accepted_before_assessment(db):
+    ten, _, _, work, attempt = setup_chain(db)
+    api.submit(attempt["id"], {"tenant_id": ten.id, "executor": "contract-runner",
+                                "result": {"content": "unassessed recommendation"}}, db)
+    uid = _hp(db, ten)
+    with pytest.raises(result_pipeline.ResultNotReadyError, match="缺少对应评审"):
+        result_pipeline.human_review(db, ten.id, work.id, "accept", principal_user_id=uid)
+    assert job.get_job(db, work.id).status == "awaiting_review"
+    processed = api.process_submitted(attempt["id"], {"tenant_id": ten.id}, db)
+    assert processed["review_id"] and processed["simulation_id"]

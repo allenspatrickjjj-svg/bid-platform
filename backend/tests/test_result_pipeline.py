@@ -73,11 +73,31 @@ class TestProcessResult:
 
     def test_process_runs_review_and_simulation(self, db):
         t = _make_tenant(db)
-        _, sol, _, _, job = _make_job_with_result(db, t)
+        _, sol, _, _, job = _make_job_with_result(db, t, {"content": "真实外部投标方案建议"})
         out = rp.process_result(db, t.id, job.id)
         assert out["job_id"] == job.id
         assert out["review_id"] is not None     # AI Review 已执行
         assert out["simulation_id"] is not None  # Score Simulation 已执行
+        from models import ReviewResult, ReviewIssue, ScoreSimulation
+        review = db.query(ReviewResult).filter_by(id=out["review_id"]).one()
+        simulation = db.query(ScoreSimulation).filter_by(id=out["simulation_id"]).one()
+        assert review.source_job_id == job.id
+        assert review.source_result_digest == out["source_result_digest"]
+        assert review.execution_mode == "simulated"  # 规则评审，非真实 AI 模型
+        assert simulation.review_id == review.id
+        assert not db.query(ReviewIssue).filter_by(review_id=review.id,
+                                                    category="format").all()
+        # 评审外部结果不能提前写入方案，更不能生成 Final。
+        assert solution_service.list_section_versions(db, t.id, sol.id, sol.chapters[0].sections[0].id) == []
+        again = rp.process_result(db, t.id, job.id)
+        assert again["review_id"] == review.id
+        assert again["simulation_id"] == simulation.id
+
+    def test_process_rejects_empty_external_content(self, db):
+        t = _make_tenant(db)
+        _, _, _, _, job = _make_job_with_result(db, t, {"content": " "})
+        with pytest.raises(rp.ResultNotReadyError, match="缺少可评审正文"):
+            rp.process_result(db, t.id, job.id)
 
     def test_process_requires_result(self, db):
         t = _make_tenant(db)

@@ -23,6 +23,8 @@
 from __future__ import annotations
 
 from typing import Optional
+import hashlib
+import json
 
 from sqlalchemy.orm import Session
 
@@ -130,6 +132,29 @@ def _job_solution_id(db: Session, job) -> Optional[int]:
     return None
 
 
+def _submitted_external_attempt(db: Session, tenant_id: int, job_id: int):
+    """Locate an authoritative submitted attempt by its task package, not result claims."""
+    from models import AITaskPackage, ExternalDispatch, ExternalExecutionAttempt
+    rows = (db.query(ExternalExecutionAttempt, AITaskPackage)
+            .join(ExternalDispatch, ExternalDispatch.id == ExternalExecutionAttempt.dispatch_id)
+            .join(AITaskPackage, AITaskPackage.task_id == ExternalDispatch.task_id)
+            .filter(ExternalExecutionAttempt.tenant_id == tenant_id,
+                    ExternalDispatch.tenant_id == tenant_id,
+                    AITaskPackage.tenant_id == tenant_id,
+                    ExternalExecutionAttempt.status == "SUBMITTED").all())
+    matches = []
+    for attempt, package in rows:
+        try:
+            task_input = json.loads(package.input_json or "{}")
+            if isinstance(task_input, dict) and int(task_input.get("job_id", 0)) == job_id:
+                matches.append(attempt)
+        except (TypeError, ValueError):
+            continue
+    if len(matches) > 1:
+        raise ResultNotReadyError("同一 Job 存在多个已提交外部 attempt，来源不明确")
+    return matches[0] if matches else None
+
+
 def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
     """处理 AI 外部执行结果（WorkBuddy submit 后）：
     AI Job → Result → AI Review → Score Simulation 的编排入口。
@@ -140,6 +165,18 @@ def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
     result = get_job_result(db, job_id)
     if result is None:
         raise ResultNotReadyError("Job 结果未就绪")
+    if not isinstance(result, dict):
+        raise ResultNotReadyError("Job 结果不是可评审对象")
+
+    content = result.get("content") or result.get("final")
+    if not isinstance(content, str) or not content.strip():
+        raise ResultNotReadyError("外部结果缺少可评审正文")
+    digest = hashlib.sha256(json.dumps(
+        result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+    attempt = _submitted_external_attempt(db, tenant_id, job_id)
+    if attempt is not None and attempt.submission_digest != digest:
+        raise ResultNotReadyError("外部结果与已提交 attempt digest 不一致")
 
     out: dict = {"job_id": job_id, "result": result,
                  "review_id": None, "simulation_id": None}
@@ -148,12 +185,28 @@ def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
     if sol_id is not None:
         # AI Review（TASK-019）
         import review as review_service
-        rv = review_service.analyze_solution(db, tenant_id, sol_id)
+        from models import ReviewResult, ScoreSimulation
+        rv = db.query(ReviewResult).filter_by(
+            tenant_id=tenant_id, source_job_id=job_id).order_by(
+            ReviewResult.id.desc()).first()
+        if rv is not None and rv.source_result_digest != digest:
+            raise ResultNotReadyError("外部结果与既有评审来源不一致")
+        if rv is None:
+            rv = review_service.analyze_solution(
+                db, tenant_id, sol_id, content_override=content,
+                source_job_id=job_id, source_result_digest=digest,
+                execution_mode="simulated",
+                summary="外部提交结果规则评审（非 AI 模型评审）")
         out["review_id"] = rv.id
         # Score Simulation（TASK-020）
         import simulation as sim_service
-        sim = sim_service.simulate_scores(db, tenant_id, sol_id, review_id=rv.id)
+        sim = db.query(ScoreSimulation).filter_by(
+            tenant_id=tenant_id, review_id=rv.id).order_by(
+            ScoreSimulation.id.desc()).first()
+        if sim is None:
+            sim = sim_service.simulate_scores(db, tenant_id, sol_id, review_id=rv.id)
         out["simulation_id"] = sim.id
+        out["source_result_digest"] = digest
     return out
 
 
@@ -192,6 +245,29 @@ def human_review(db: Session, tenant_id: int, job_id: int, decision: str,
         raise ResultNotReadyError(
             f"Job 状态 {job.status} 不能进行人工确认（必须为 awaiting_review；"
             "已 accept/reject 的终态不可重复确认）")
+
+    # For a real submitted external attempt, Final cannot be produced from an
+    # unassessed or subsequently changed result. Existing non-external review
+    # workflows retain their independent contract.
+    if decision == "accept":
+        attempt = _submitted_external_attempt(db, tenant_id, job_id)
+        if attempt is not None:
+            from models import ReviewResult, ScoreSimulation
+            result = get_job_result(db, job_id)
+            if not isinstance(result, dict):
+                raise ResultNotReadyError("外部结果不存在")
+            digest = hashlib.sha256(json.dumps(
+                result, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")).hexdigest()
+            review = db.query(ReviewResult).filter_by(
+                tenant_id=tenant_id, source_job_id=job_id,
+                source_result_digest=digest).first()
+            simulation = (db.query(ScoreSimulation).filter_by(
+                tenant_id=tenant_id, review_id=review.id).first()
+                if review is not None else None)
+            if (attempt.submission_digest != digest or review is None
+                    or simulation is None):
+                raise ResultNotReadyError("外部结果缺少对应评审与评分模拟，禁止 Human Accept")
 
     sol_id = _job_solution_id(db, job)
     final_version = None

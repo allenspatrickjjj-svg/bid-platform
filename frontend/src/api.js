@@ -238,6 +238,8 @@ export const api = {
   processJob: (jobId) => request(`/api/jobs/${jobId}/process`, body({ tenant_id: 1 })),
   humanReviewJob: (jobId, decision, reviewedBy) =>
     request(`/api/jobs/${jobId}/review`, body({ tenant_id: 1, decision, reviewed_by: reviewedBy })),
+  getJobAssessment: (jobId, tenantId = defaultTenant()) =>
+    request(`/api/jobs/${jobId}/assessment?tenant_id=${tenantId}`),
   listJobReviews: (jobId, tenantId = defaultTenant()) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
   listJobs: (tenantId = defaultTenant(), status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
 

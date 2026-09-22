@@ -156,6 +156,9 @@ def analyze_solution(
     solution_id: int,
     execution_mode: str = "simulated",
     summary: str = "",
+    content_override: str | None = None,
+    source_job_id: int | None = None,
+    source_result_digest: str | None = None,
 ) -> ReviewResult:
     """对方案当前版本做 11 维度审查，生成 ReviewResult + ReviewIssue。
 
@@ -167,7 +170,10 @@ def analyze_solution(
 
     reqs = _linked_requirements(db, solution_id)
     items = _linked_score_items(db, solution_id)
-    full_text = _solution_full_text(db, tenant_id, solution_id)
+    # External result assessment must inspect the submitted recommendation,
+    # not the currently stored (possibly empty) Solution draft/final.
+    full_text = (content_override if content_override is not None
+                 else _solution_full_text(db, tenant_id, solution_id))
     strategy_snapshot = _approved_strategy_snapshot(db, tenant_id, sol)
     strategy_issues = _check_strategy_alignment(strategy_snapshot, full_text)
     strategy_conclusion = "无已批准策略"
@@ -180,6 +186,8 @@ def analyze_solution(
         tenant_id=tenant_id, tender_id=sol.tender_id,
         solution_id=solution_id, solution_version=sol.current_version or 0,
         summary=review_summary,
+        source_job_id=source_job_id,
+        source_result_digest=source_result_digest,
         execution_mode=execution_mode or "simulated",
     )
     db.add(review)

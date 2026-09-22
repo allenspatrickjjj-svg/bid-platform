@@ -86,6 +86,7 @@ from result_pipeline import (
     human_review,
     list_result_reviews,
     process_result,
+    _submitted_external_attempt,
 )
 from identity_bridge import IdentityNotBoundError
 from rbac import PermissionDeniedError
@@ -392,6 +393,48 @@ def human_review_api(job_id: int, payload: dict = Body(...),
             principal_user_id=user.id,
         )
         return serialize(rr)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/jobs/{job_id}/assessment")
+def job_assessment_api(job_id: int, tenant_id: int = Query(...),
+                       user=Depends(require_password_current),
+                       db: Session = Depends(get_db)):
+    """Human reviewer material with authoritative external-result provenance."""
+    from identity_bridge import require_principal
+    from rbac import assert_permission
+    from job import get_job, get_job_result
+    from models import ReviewResult, ScoreSimulation
+    import hashlib
+    import json
+    try:
+        resolved_tenant = resolve_tenant_for_user(db, user.id, tenant_id)
+        principal = require_principal(db, user.id, resolved_tenant)
+        assert_permission(db, resolved_tenant, principal.id, "review.accept")
+        job = get_job(db, job_id)
+        if job.tenant_id != resolved_tenant:
+            raise CrossTenantError("Job 不属于该租户")
+        result = get_job_result(db, job_id)
+        attempt = _submitted_external_attempt(db, resolved_tenant, job_id)
+        digest = (hashlib.sha256(json.dumps(result, ensure_ascii=False,
+                 sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+                  if isinstance(result, dict) else None)
+        review = db.query(ReviewResult).filter_by(
+            tenant_id=resolved_tenant, source_job_id=job_id,
+            source_result_digest=digest).first() if digest else None
+        simulation = db.query(ScoreSimulation).filter_by(
+            tenant_id=resolved_tenant, review_id=review.id).first() if review else None
+        ready = (job.status == "awaiting_review" and result is not None
+                 and (attempt is None or (attempt.submission_digest == digest
+                                          and review is not None and simulation is not None)))
+        return {"job_id": job_id, "job_status": job.status,
+                "result": result, "is_external": attempt is not None,
+                "attempt_id": attempt.id if attempt else None,
+                "source_result_digest": digest,
+                "review": review_detail(db, review.id) if review else None,
+                "simulation": simulation_detail(db, simulation.id) if simulation else None,
+                "ready_for_accept": ready}
     except Exception as e:
         raise _err(e)
 

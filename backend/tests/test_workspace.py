@@ -284,6 +284,13 @@ class TestResultPipelineApi:
         assert out["review_id"] is not None
         assert out["simulation_id"] is not None
 
+        assert c.get(f"/api/jobs/{job.id}/assessment?tenant_id={t.id}").status_code == 401
+        material = c.get(f"/api/jobs/{job.id}/assessment?tenant_id={t.id}", headers=auth)
+        assert material.status_code == 200, material.text
+        assert material.json()["ready_for_accept"] is True
+        assert material.json()["review"]["source_job_id"] == job.id
+        assert material.json()["simulation"]["review_id"] == out["review_id"]
+
         # 人工确认 accept → Final
         r = c.post(f"/api/jobs/{job.id}/review",
                    json={"tenant_id": t.id, "decision": "accept",

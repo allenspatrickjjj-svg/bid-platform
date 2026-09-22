@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
-import { api, type Id } from '../api'
+import { api, type Id, type UnknownRecord } from '../api'
 
 const TENANT = 1
 const STATUS_LABEL: Record<string, string> = {
@@ -55,6 +55,8 @@ export default function AITaskCenter() {
   const [reviews, setReviews] = useState<Review[]>([])
   const [reloadKey, setReload] = useState(0)
   const [dispatches, setDispatches] = useState<Dispatch[]>([])
+  const [assessment, setAssessment] = useState<UnknownRecord | null>(null)
+  const [assessmentError, setAssessmentError] = useState('')
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
@@ -75,16 +77,27 @@ export default function AITaskCenter() {
     try { setReviews((await api.listJobReviews(job.id, TENANT)) as unknown as Review[]) } catch { setReviews([]) }
   }, [detailId])
 
+  const openAssessment = async (job: Job) => {
+    setAssessment(null); setAssessmentError('')
+    try { setAssessment(await api.getJobAssessment(job.id, TENANT)) }
+    catch (e) { setAssessmentError((e as Error).message) }
+  }
+
   if (!jobs) return <LoadingBlock />
 
   const filtered = jobs.filter((j) => filter === 'all' || j.status === filter)
 
   const confirm = async (job: Job, decision: string) => {
+    if (!assessment || assessment.job_id !== job.id || !assessment.ready_for_accept) {
+      notify('请先查看该 Job 的完整审核材料；未完成来源评审与模拟不得接受', 'err')
+      return
+    }
     if (decision === 'accept' && !window.confirm('确认接受 AI 结果并生成最终版？')) return
     if (decision === 'reject' && !window.confirm('确认拒绝该 AI 结果？不可撤销。')) return
     try {
       const rr = (await api.humanReviewJob(job.id, decision, '评审员')) as { final_version?: number | null }
       notify(`${VERB[decision]}（final_version=${rr.final_version ?? '—'}）`)
+      setAssessment(null)
       reload()
     } catch (e: unknown) { notify(e instanceof Error ? e.message : '操作失败', 'err') }
   }
@@ -130,8 +143,7 @@ export default function AITaskCenter() {
                   <td>
                     {j.status === 'awaiting_review' ? (
                       <div className="ait-btn-row">
-                        <button className="btn ait-btn-sm"  onClick={() => void confirm(j, 'accept')}>接受</button>
-                        <button className="btn ghost ait-btn-sm"  onClick={() => void confirm(j, 'reject')}>拒绝</button>
+                        <button className="btn ghost ait-btn-sm" onClick={() => void openAssessment(j)}>查看审核材料</button>
                       </div>
                     ) : (
                       <button className="btn ghost ait-btn-sm"  onClick={() => void openDetail(j)}>
@@ -145,6 +157,34 @@ export default function AITaskCenter() {
           </table>
         </div>
       </Panel>
+
+      {assessmentError && <Panel title="审核材料加载失败"><EmptyBlock>{assessmentError}</EmptyBlock></Panel>}
+      {assessment && (() => {
+        const result = assessment.result as UnknownRecord | null
+        const review = assessment.review as UnknownRecord | null
+        const sim = assessment.simulation as UnknownRecord | null
+        const issues = (review?.issues as UnknownRecord[] | undefined) || []
+        const risks = (sim?.risk_items as UnknownRecord[] | undefined) || []
+        const job = jobs.find((j) => j.id === assessment.job_id)
+        return <Panel title={`人工审核材料 · Job #${assessment.job_id}`}>
+          <p>来源：{assessment.is_external ? `External Attempt #${assessment.attempt_id}` : '平台任务'}；
+            执行器：{String(result?.executor || '—')}；simulated：{String(result?.simulated ?? '未声明')}</p>
+          <p>结果摘要：{String(result?.summary || '—')}</p>
+          <pre className="ait-assessment-content">{String(result?.content || result?.final || '无正文')}</pre>
+          <p>评审：{review ? `#${review.id} · ${review.execution_mode} · ${review.summary}` : '尚无对应来源评审'}</p>
+          {issues.map((issue) => <div className="ait-row-sep" key={String(issue.id)}>
+            {String(issue.severity)} / {String(issue.category)}：{String(issue.suggestion)}
+          </div>)}
+          <p>评分模拟：{sim ? `#${sim.id} · ${sim.execution_mode} · 预计 ${sim.expected_score}（${sim.score_range_min}～${sim.score_range_max}）` : '尚无对应模拟'}</p>
+          {risks.map((risk, index) => <div className="ait-row-sep" key={index}>风险：{String(risk.item)}</div>)}
+          {sim?.expected_score === 0 && <p className="ait-warning">预计得分为 0 可能代表缺少评分项映射，不可当作真实得分结论。</p>}
+          {!assessment.ready_for_accept && <p className="ait-warning">来源评审 / 模拟尚未完整对应本次提交，禁止接受。</p>}
+          {job && assessment.ready_for_accept === true && <div className="ait-btn-row">
+            <button className="btn ait-btn-sm" onClick={() => void confirm(job, 'accept')}>审核后接受并生成 Final</button>
+            <button className="btn ghost ait-btn-sm" onClick={() => void confirm(job, 'reject')}>拒绝</button>
+          </div>}
+        </Panel>
+      })()}
 
       <Panel title="External Dispatch 执行契约">
         <p className="ait-sub">显示平台发起的 dispatch 与 append-only attempts；External Result 仍须经过 AI Review、Score Simulation 与 Human Accept。</p>

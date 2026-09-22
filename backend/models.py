@@ -1169,6 +1169,8 @@ class ReviewResult(Base):
     solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=False)
     solution_version = Column(Integer, default=0)        # 评审针对的方案版本
     summary = Column(Text)                               # 评审总结
+    source_job_id = Column(Integer, nullable=True)        # server-validated AIJob.id
+    source_result_digest = Column(String, nullable=True)  # 外部结果 canonical JSON SHA-256
     execution_mode = Column(String, default="simulated") # ai / simulated
     status = Column(String, default="open")              # open / resolved（Recommendation）
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
