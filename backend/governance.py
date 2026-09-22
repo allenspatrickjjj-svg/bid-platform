@@ -74,8 +74,9 @@ def bootstrap_orphan_governor(db: Session, actor: User, tenant_id: int,
                               target_user_id: int, reason: str):
     if not actor or not is_platform_admin(db, actor.id):
         raise GovernanceDenied("需要系统治理主体")
-    if actor.id == target_user_id:
-        raise GovernanceDenied("系统管理员不得自动成为租户治理主体")
+    # A system principal receives no tenant access implicitly. Explicitly
+    # selecting that same User for an orphan tenant is a separate, audited
+    # governance assignment and is permitted.
     tenant = db.query(Tenant).filter_by(id=tenant_id).with_for_update().one_or_none()
     target = db.query(User).filter_by(id=target_user_id).one_or_none()
     if tenant is None or target is None or not is_orphan(db, tenant_id):

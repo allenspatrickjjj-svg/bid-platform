@@ -164,6 +164,22 @@ class TestSystemBootstrap:
 
 class TestOrphanGovernance:
 
+    def test_explicit_self_governance_requires_selection_and_audit(self, client, monkeypatch):
+        bootstrap_platform_admin(client, monkeypatch)
+        admin_id = user_id_by_username("admin")
+        admin_tok = login(client, "admin")
+        tid = create_tenant(client, admin_tok, "orphan-self", "孤儿租户")
+        db = _db()
+        assert db.query(LegacyUserMembership).filter_by(tenant_id=tid, user_id=admin_id).first() is None
+        result = bootstrap_orphan_governor(client, admin_tok, tid, admin_id,
+                                           reason="explicit local governance assignment")
+        assert result["governor_user_id"] == admin_id
+        assert db.query(TenantGovernanceGrant).filter_by(tenant_id=tid, user_id=admin_id).count() == 1
+        assert db.query(GovernanceEvent).filter_by(action="tenant.orphan_bootstrap",
+                                                    tenant_id=tid, actor_user_id=admin_id,
+                                                    target_user_id=admin_id).count() == 1
+        assert "review.accept" not in rbac_service.permissions_of_user(db, tid, admin_id)
+
     def test_platform_admin_orphan_governance_pass(self, client, monkeypatch):
         bootstrap_platform_admin(client, monkeypatch)
         admin_tok = login(client, "admin")
