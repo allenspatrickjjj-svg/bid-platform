@@ -9,8 +9,8 @@ import { useTenantStore } from '../store/tenantStore'
 // =====================================================================
 // 治理中心（Governance）
 // 两块严格隔离的区域：
-//   1) 系统治理（System Administration）：仅当「尚无平台治理主体」(bootstrap_available)
-//      且当前操作者具备部署层授权时可见 —— 一次性系统引导 / 孤儿租户治理。
+//   1) 系统治理（System Administration）：引导开放时显示一次性引导；
+//      已获平台治理身份时显示孤儿租户治理。引导关闭不能隐藏后者。
 //      ⚠️ 系统引导按钮绝不出现在普通「用户管理」页，仅在此独立页面。
 //   2) 租户治理（Tenant Administration）：租户成员 / 身份 / 角色 / 权限管理，
 //      由租户治理主体经 RBAC 授权后操作；平台治理主体不直接拥有租户业务权。
@@ -60,8 +60,9 @@ export default function Governance() {
           icon="👤" bg="var(--ic-green)" tone="down" />
       </StatGrid>
 
-      {status.bootstrap_available && (
+      {(status.bootstrap_available || status.is_platform_admin) && (
         <SystemAdministration
+          bootstrapAvailable={status.bootstrap_available}
           isPlatformAdmin={status.is_platform_admin}
           onChanged={loadStatus}
         />
@@ -73,22 +74,23 @@ export default function Governance() {
 }
 
 // ----------------------------------------------------------------- 系统治理
-function SystemAdministration({ isPlatformAdmin, onChanged }: {
+function SystemAdministration({ bootstrapAvailable, isPlatformAdmin, onChanged }: {
+  bootstrapAvailable: boolean
   isPlatformAdmin: boolean
   onChanged: () => void
 }) {
   const [tab, setTab] = useState<'bootstrap' | 'orphan'>('bootstrap')
   return (
     <Panel title="⚙️ 系统治理（System Administration）">
-      <div className="gov-caption">仅当平台治理主体空缺且部署层授权就绪时开放；一次性操作，执行后通道永久关闭</div>
+      <div className="gov-caption">系统引导仅开放一次；孤儿租户治理仅由已认证的平台治理主体显式执行，不授予隐式租户业务权限</div>
       <div className="gov-tabs">
-        <button className={`btn ${tab === 'bootstrap' ? 'primary' : 'ghost'}`}
-          onClick={() => setTab('bootstrap')}>一次性系统引导</button>
-        <button className={`btn ${tab === 'orphan' ? 'primary' : 'ghost'}`}
+        {bootstrapAvailable && <button className={`btn ${tab === 'bootstrap' ? 'primary' : 'ghost'}`}
+          onClick={() => setTab('bootstrap')}>一次性系统引导</button>}
+        <button className={`btn ${tab === 'orphan' || !bootstrapAvailable ? 'primary' : 'ghost'}`}
           onClick={() => setTab('orphan')}
           disabled={!isPlatformAdmin}>孤儿租户治理 {!isPlatformAdmin && '（需平台治理主体）'}</button>
       </div>
-      {tab === 'bootstrap'
+      {bootstrapAvailable && tab === 'bootstrap'
         ? <SystemBootstrap onBootstrapped={onChanged} />
         : <OrphanGovernance onChanged={onChanged} />}
     </Panel>

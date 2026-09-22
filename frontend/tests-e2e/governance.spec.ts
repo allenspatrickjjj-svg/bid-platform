@@ -36,6 +36,19 @@ test.describe('治理中心（系统治理 / 租户治理 隔离）', () => {
     await expect(orphanBtn).toBeDisabled()
   })
 
+  test('引导关闭后平台治理主体仍可进入孤儿租户治理', async ({ page }) => {
+    await loginViaUI(page, ADMIN)
+    await page.route('**/api/governance/system/status', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ bootstrap_available: false, is_platform_admin: true }),
+    }))
+    await navItem(page, '治理中心').click()
+    await expect(page.getByText('系统治理（System Administration）')).toBeVisible()
+    await expect(page.getByRole('button', { name: /孤儿租户治理/ })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '执行一次性系统引导' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '加载孤儿租户与用户' })).toBeVisible()
+  })
+
   test('租户治理区在非治理主体下返回隔离提示（无自动越权）', async ({ page }) => {
     await loginViaUI(page, ADMIN)
     await navItem(page, '治理中心').click()
