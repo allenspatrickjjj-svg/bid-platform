@@ -2,11 +2,30 @@
 
 ## Ownership
 
-Previous Writer: WorkBuddy
+Previous Writer: Codex
 
-Current Writer: Codex
+Current Writer: WorkBuddy
 
-Handoff Status: V1.1 EXTERNAL EXECUTION CONTRACT READY / REAL WORKBUDDY INTEGRATION AUTHORIZATION REQUIRED
+Handoff Status: SYSTEM BOOTSTRAP MECHANISM READY / ORPHAN TENANT GOVERNANCE READY / TENANT MEMBERSHIP MGMT READY / TENANT RBAC UI READY — USER ACTION REQUIRED: AUTHORIZE FIRST SYSTEM PLATFORM ADMIN
+
+## Governance V1.0 Handoff (2026-09-22)
+
+- Commits `30d438b`（机制+UI+测试）+ `06cf6a0`（CI 修复）已 push 到 master；
+  阻塞 CI 真实核验全绿：CI run（test / test-postgres / frontend-test / browser-e2e 全 success）、docker-build success。
+- 一次性系统引导：`POST /api/governance/system/bootstrap` + 部署层凭据 `BID_SYSTEM_BOOTSTRAP_TOKEN`（prod 强制 ≥32 位）；
+  仅当系统治理主体数=0 时开放，重复引导 DENIED，凭据绝不入库/日志/审计。**本回合未执行真实引导，无任何 platform_admin 主体。**
+- 孤儿租户治理：platform_admin 可指派孤儿租户首位治理主体，不自动加入租户业务成员，全程 GovernanceEvent 审计。
+- 系统/租户严格隔离：`is_platform_admin` 读 SystemRoleAssignment（server-owned），platform_admin 不蕴含 review.accept、无跨租户业务访问。
+- 租户治理闭环：成员 → 加入现有用户 → TenantUser → 身份绑定 → 租户角色 → 有效权限；review.accept 经租户 RBAC 获得。
+- UI：独立治理中心页 `/governance`（系统治理仅 bootstrap_available 可见 + 租户治理）；系统引导按钮绝不在普通用户管理页。
+- 测试：test_governance_security 18 例 + E2E governance.spec 3 例；后端回归 1170 全绿。
+- 数据冻结：dispatch_id=1/attempt_id=1 未变，Phase 28 Human Accept 未执行，Final 未建，Knowledge Deposit 未做。
+- E2E 测试治理主体：`e2e_seed.py`（BID_E2E_SEED_GOVERNOR=1 且非 prod 时种 manager 为默认租户治理主体，生产绝不注入）。
+- NEXT STOP = USER ACTION REQUIRED — AUTHORIZE FIRST SYSTEM PLATFORM ADMIN（真实用户经部署层凭据执行一次性引导）。
+
+## Phase 22–24 Handoff
+
+Handoff Status (superseded above): V1.1 EXTERNAL EXECUTION CONTRACT READY / REAL WORKBUDDY INTEGRATION AUTHORIZATION REQUIRED
 
 Reason: V1.0.0 remains immutable and released; Phases 22–24 establish the internal bid execution, decision, evidence and immutable snapshot foundation without cloud or external AI changes.
 
