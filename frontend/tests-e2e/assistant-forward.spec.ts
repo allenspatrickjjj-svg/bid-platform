@@ -14,69 +14,66 @@
  * - 前端 token 存于 localStorage，page.request 需手动附带 Authorization 头。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, ADMIN, MEMBER } from './helpers'
+import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, provisionTenantUserViaGovernance } from './helpers'
 
 interface PlainTenant { id: number }
-interface PlainOrg { id: number }
-interface PlainTU { id: number }
-interface PlainRole { id: number }
 
+/**
+ * 治理门禁（V1.0）后的正向解锁链路。
+ * 开通 TenantUser / 建角色 / 授权 / 授角色均须租户治理主体；E2E 以种子治理主体
+ * manager（BID_E2E_SEED_GOVERNOR，仅 dev）打通正常治理链路，legacy admin 兼容路径
+ * 签发身份桥绑定；member 登录后 /assistant 工具目录可见：
+ *   治理主体(manager) → provision 租户身份(member) → 建角色 → 授 project.read → 授角色
+ *   → 管理员签发绑定 → member 登录 → 工具目录可见。
+ */
 test('管理员签发身份桥绑定后，member 登录可见工具目录（正向解锁，真实 HTTP）', async ({ page }) => {
   // 1) 管理员登录（获取会话，token 存于 localStorage）
   await loginViaUI(page, ADMIN)
   const adminToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
   expect(adminToken.length).toBeGreaterThan(0)
-  const auth = { Authorization: `Bearer ${adminToken}` }
+  const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
 
   // 2) 取默认租户 id（动态，避免硬编码）
-  const tenantsResp = await page.request.get('/api/tenants', { headers: auth })
+  const tenantsResp = await page.request.get('/api/tenants', { headers: adminAuth })
   expect(tenantsResp.ok()).toBe(true)
   const tenants = (await tenantsResp.json()) as PlainTenant[]
   expect(tenants.length).toBeGreaterThan(0)
   const tenantId = tenants[0].id
 
-  // 3) 建组织（成员关系归属组织）
-  const orgResp = await page.request.post(`/api/tenants/${tenantId}/organizations`, {
-    headers: auth,
-    data: { code: `e2e_org_${Date.now()}`, name: 'E2E 组织' },
-  })
-  expect(orgResp.ok()).toBe(true)
-  const orgId = (await orgResp.json() as PlainOrg).id
+  // 3) 切到种子治理主体 manager：确认治理端点就绪，为 member（id=3）开通租户身份。
+  await reLogin(page, MANAGER)
+  await assertSeedGovernorReady(page, tenantId)
+  const mgrToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const mgrAuth = { Authorization: `Bearer ${mgrToken}`, 'Content-Type': 'application/json' }
+  const tuId = await provisionTenantUserViaGovernance(page, tenantId, 3, MANAGER.password)
 
-  // 4) 新建一个 TenantUser 身份（真实端点）
-  const username = `tu_fwd_${Date.now()}`
-  const tuResp = await page.request.post(`/api/tenants/${tenantId}/users`, {
-    headers: auth,
-    data: { username, password: '123456', name: 'E2E-TU' },
-  })
-  expect(tuResp.ok()).toBe(true)
-  const tuId = (await tuResp.json() as PlainTU).id
-  expect(tuId).toBeGreaterThan(0)
-
-  // 5) 建角色并授予 project.read（bid-assistant 工具所需权限码）
+  // 5) manager（治理主体）建角色并授予 project.read（bid-assistant 工具所需权限码）
   const roleCode = `e2e_reader_${Date.now()}`
-  const roleResp = await page.request.post(`/api/tenants/${tenantId}/roles`, {
-    headers: auth,
-    data: { code: roleCode, name: 'E2E 只读' },
+  const roleResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles`, {
+    headers: mgrAuth,
+    data: { code: roleCode, name: 'E2E 只读', actor_password: MANAGER.password },
   })
-  expect(roleResp.ok()).toBe(true)
-  const roleId = (await roleResp.json() as PlainRole).id
-  const permResp = await page.request.post(`/api/roles/${roleId}/permissions`, {
-    headers: auth,
-    data: { permission_code: 'project.read' },
+  expect(roleResp.status(), `建角色失败：${await roleResp.text()}`).toBe(200)
+  const roleId = ((await roleResp.json()) as { role_id: number }).role_id
+  const permResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`, {
+    headers: mgrAuth,
+    data: { permission_code: 'project.read', actor_password: MANAGER.password },
   })
-  expect(permResp.ok()).toBe(true)
+  expect(permResp.status(), `授权失败：${await permResp.text()}`).toBe(200)
 
-  // 6) 建成员关系：把 TenantUser 挂到组织并赋予角色
-  const memResp = await page.request.post(`/api/tenants/${tenantId}/memberships`, {
-    headers: auth,
-    data: { organization_id: orgId, user_id: tuId, role_code: roleCode },
+  // 6) manager（治理主体）把角色授予该租户身份（治理流程）
+  const grantResp = await page.request.post(`/api/governance/tenants/${tenantId}/principals/${tuId}/roles`, {
+    headers: mgrAuth,
+    data: { role_id: roleId, actor_password: MANAGER.password },
   })
-  expect(memResp.ok()).toBe(true)
+  expect(grantResp.status(), `授角色失败：${await grantResp.text()}`).toBe(200)
 
-  // 7) 管理员签发绑定：将 seed 的 member（id=3，非自我签发）绑定到该 TenantUser
+  // 7) 切回 legacy admin：签发绑定 member(id=3) → 该 TenantUser
+  await reLogin(page, ADMIN)
+  const adminToken2 = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const adminAuth2 = { Authorization: `Bearer ${adminToken2}`, 'Content-Type': 'application/json' }
   const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
-    headers: auth,
+    headers: adminAuth2,
     data: {
       user_id: 3,
       tenant_user_id: tuId,
@@ -84,7 +81,7 @@ test('管理员签发身份桥绑定后，member 登录可见工具目录（正�
       reason: 'e2e-forward-unlock',
     },
   })
-  expect(bindResp.status()).toBe(200)
+  expect(bindResp.status(), `签发绑定失败：${await bindResp.text()}`).toBe(200)
   const bindBody = (await bindResp.json()) as { action: string }
   expect(bindBody.action).toBe('bind')
 

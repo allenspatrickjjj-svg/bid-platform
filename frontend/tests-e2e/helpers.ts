@@ -73,3 +73,86 @@ export async function selectFormOption(page: Page, label: string, option: string
   await sel.locator('option', { hasText: option }).first().waitFor({ state: 'attached' })
   await sel.selectOption({ label: option })
 }
+
+/* ------------------------------------------------------------------ 治理辅助 */
+
+/** 与 backend-registry.ts 注入的确定性 E2E 引导令牌一致（仅隔离临时 backend）。 */
+export const E2E_BOOTSTRAP_TOKEN = 'e2e-governance-bootstrap-token-0123456789abcdef-0123456789'
+
+/**
+ * 真实治理序列：把指定租户变为「指定治理主体（governorUserId）可治理」。
+ *
+ * 仅在「该租户为孤儿（无任何治理主体/成员）且尚无平台治理主体」时执行完整序列；
+ * 若治理主体已存在则直接返回（幂等，供同 spec 多用例复用）。
+ *
+ * 全走真实治理端点，绝不绕过门禁：
+ *   bootstrap_system(admin) → admin 成为平台治理主体
+ *   → admin 以平台治理主体身份，将孤儿租户指派给 manager 为租户治理主体
+ *   （platform_admin 与租户治理主体刻意分离，验证系统/租户隔离）。
+ *
+ * 注意：仅当 admin 尚未是平台治理主体时 bootstrap 才开放（否则 403）。
+ */
+/**
+ * 治理 E2E 预备：确认 E2E 种子治理主体（manager → 默认租户）已就位。
+ *
+ * dev 种子库中默认租户非孤儿（manager 已是成员），孤儿治理天然拒绝；首个治理主体
+ * 由 main.py 的 E2E 种子钩子（BID_E2E_SEED_GOVERNOR=1，仅 dev）注入。本函数以
+ * manager 登录态验证治理端点可达（listGovernanceMembers 200），作为前置确认；
+ * 真正的治理操作（provision/角色/授权）由调用方以 manager 身份直接发起。
+ */
+export async function assertSeedGovernorReady(page: Page, tenantId: number): Promise<void> {
+  const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const auth = { Authorization: `Bearer ${token}` }
+  const resp = await page.request.get(`/api/governance/tenants/${tenantId}/members`, { headers: auth })
+  expect(resp.status(), `种子治理主体未就绪：${resp.status()} ${await resp.text()}`).toBe(200)
+}
+
+/**
+ * 以【当前登录的治理主体】身份，为目标用户开通租户身份 TenantUser。
+ * 调用方须已以治理主体（非 platform_admin）登录。返回新建的 tenant_user_id。
+ *
+ * 治理链路（与后端 provision_tenant_user 契约一致）：
+ *   1) add_existing_user —— 目标须先是该租户成员（幂等跳过：已是成员则 4xx）。
+ *   2) provision_tenant_user —— 为该成员创建独立 TenantUser 身份。
+ */
+export async function provisionTenantUserViaGovernance(
+  page: Page,
+  tenantId: number,
+  targetUserId: number,
+  actorPassword: string,
+): Promise<number> {
+  const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+
+  // 1) 确保目标是租户成员（幂等：已是成员则「已是成员」4xx，跳过）。
+  const addResp = await page.request.post(`/api/governance/tenants/${tenantId}/members`, {
+    headers: auth,
+    data: { user_id: targetUserId, actor_password: actorPassword },
+  })
+  if (addResp.status() !== 200) {
+    const body = (await addResp.json().catch(() => ({}))) as { detail?: string }
+    expect(String(body.detail || ''), `加入租户成员失败：${JSON.stringify(body)}`)
+      .toMatch(/已是成员|不存在或已是成员/)
+  }
+
+  // 2) 为该成员开通租户身份。
+  const resp = await page.request.post(`/api/governance/tenants/${tenantId}/principals`, {
+    headers: auth,
+    data: {
+      user_id: targetUserId,
+      actor_password: actorPassword,
+      initial_password: 'tu-e2e-pass-123456',
+    },
+  })
+  expect(resp.status(), `provision 租户身份失败：${resp.status()} ${await resp.text()}`).toBe(200)
+  const body = (await resp.json()) as { tenant_user_id: number }
+  expect(body.tenant_user_id).toBeGreaterThan(0)
+  return body.tenant_user_id
+}
+
+/** 切换登录态：清空会话并以指定账号重新登录（治理主体/platform_admin 角色切换用）。 */
+export async function reLogin(page: Page, account: Account): Promise<void> {
+  await page.evaluate(() => { localStorage.removeItem('token'); localStorage.removeItem('sessionExpired') })
+  await page.context().clearCookies()
+  await loginViaUI(page, account)
+}

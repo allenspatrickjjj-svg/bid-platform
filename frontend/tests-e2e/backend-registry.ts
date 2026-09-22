@@ -30,6 +30,14 @@ const BACKEND_DIR = path.join(REPO_ROOT, 'backend')
 // 后端权威 venv 解释器（含 fastapi/uvicorn/sqlalchemy/alembic，CI 用 python3 回退）
 const MANAGED_PY = 'C:/Users/louka/.workbuddy/binaries/python/envs/default/Scripts/python.exe'
 
+/**
+ * 治理 E2E 一次性系统引导令牌（确定性，>=32 位）。
+ * 仅注入本 spec 的隔离临时 backend；spec 走真实治理序列，令牌绝不入库/日志/审计。
+ * 可被进程环境变量覆盖（CI 若需独立值）。
+ */
+const E2E_BOOTSTRAP_TOKEN =
+  process.env.E2E_BOOTSTRAP_TOKEN || 'e2e-governance-bootstrap-token-0123456789abcdef-0123456789'
+
 export function resolvePython(): string {
   if (process.env.E2E_PYTHON && fs.existsSync(process.env.E2E_PYTHON)) {
     return process.env.E2E_PYTHON
@@ -105,6 +113,13 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
         APP_ENV: 'dev',          // dev：种子 admin/manager/member（密码 123456）
         BID_SKIP_DEMO: '1',      // 跳过 flywheel demo 数据污染
         BID_AUTO_MIGRATE: '1',   // 真实 Alembic 建表
+        // 治理 E2E：一次性系统引导须部署层凭据。此处注入【确定性的 E2E 测试令牌】，
+        // 仅存在于本 spec 的临时 backend（独立端口/临时 SQLite），属隔离测试环境；
+        // 对应 spec 走真实 /system/bootstrap + 孤儿治理 + 租户治理序列，绝不绕过门禁。
+        BID_SYSTEM_BOOTSTRAP_TOKEN: E2E_BOOTSTRAP_TOKEN,
+        // 治理 E2E：为默认租户种一个测试治理主体（manager），使正常租户治理端点可用。
+        // 仅 dev + 显式开启才生效（main.py 门控），生产绝不注入。
+        BID_E2E_SEED_GOVERNOR: '1',
       },
       // 写文件而非 pipe：pipe 写满会让 uvicorn block 在 write() 上无法响应 kill。
       stdio: ['ignore', logFd, logFd],

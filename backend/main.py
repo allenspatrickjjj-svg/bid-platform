@@ -63,6 +63,19 @@ async def lifespan(_app: FastAPI):
     finally:
         rbac_db.close()
 
+    # E2E 隔离种子：仅在显式开启且 dev 环境时，为默认租户种一个测试治理主体。
+    # 目的：治理门禁（V1.0）下，正常租户治理端点须先有治理主体；E2E 不执行真实
+    # 一次性系统引导（不提升任何用户为 platform_admin），改以【测试种子治理主体】
+    # 打通正常治理链路（provision/角色/授权/绑定）。生产绝不注入（双 env 门控）。
+    import os
+    if os.environ.get("BID_E2E_SEED_GOVERNOR") == "1" and not get_settings().is_production:
+        from e2e_seed import ensure_e2e_governor
+        gov_db = SessionLocal()
+        try:
+            ensure_e2e_governor(gov_db)
+        finally:
+            gov_db.close()
+
     if get_settings().bid_skip_demo not in ("1", "true", "True"):
         try:
             from demo_flywheel import ensure_flywheel_demo
