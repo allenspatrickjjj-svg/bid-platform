@@ -941,3 +941,17 @@ tr:last-child td { border-bottom: none; }
 /* Phase 28 — ExternalDispatchCenter（ed- 语义类前缀） */
 .ed-input { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
 .ed-attempt { display: inline-block; margin-right: 8px; }
+
+/* 治理中心（Governance）gov- 语义类前缀 */
+.gov-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.gov-pad { padding: 4px 2px; }
+.gov-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+.gov-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-2); min-width: 200px; flex: 1; }
+.gov-field .inp { width: 100%; }
+.gov-err { color: #fb7185; font-size: 12.5px; margin: 10px 0; }
+.gov-divider { height: 1px; background: var(--border-2); margin: 18px 0; }
+.gov-grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.gov-card { background: var(--panel-2); border: 1px solid var(--border-2); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.gov-card-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.gov-caption { color: var(--text-3); font-size: 12px; margin-bottom: 12px; line-height: 1.5; }
+.gov-mt8 { margin-top: 8px; }

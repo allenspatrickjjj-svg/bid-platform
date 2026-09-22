@@ -59,6 +59,14 @@ class TestDevDemoAccounts:
 
 
 class TestProductionAdmin:
+    @pytest.fixture(autouse=True)
+    def _prod_bootstrap_token(self, monkeypatch):
+        # prod 模式必须注入部署层引导令牌（V1.0 一次性系统引导硬约束）
+        monkeypatch.setenv(
+            "BID_SYSTEM_BOOTSTRAP_TOKEN",
+            "test-bootstrap-token-32-chars-minimum-length-required-ok",
+        )
+
     def test_prod_with_injected_password(self, tmp_db, monkeypatch):
         monkeypatch.setenv("APP_ENV", "prod")
         monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")

@@ -497,6 +497,40 @@ class RolePermission(Base):
     permission_id = Column(Integer, ForeignKey("permissions.id"), nullable=False)
 
 
+class SystemRoleAssignment(Base):
+    """Server-owned assignment of an existing system Role to a legacy User."""
+    __tablename__ = "system_role_assignments"
+    __table_args__ = (UniqueConstraint("user_id", "role_id", name="uq_system_role_assignment"),
+                      UniqueConstraint("role_id", name="uq_initial_system_role_owner"))
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class TenantGovernanceGrant(Base):
+    """Explicit tenant administration; independent of business RBAC roles."""
+    __tablename__ = "tenant_governance_grants"
+    __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_tenant_governor"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class GovernanceEvent(Base):
+    """Append-only security event; never contains passwords or bootstrap tokens."""
+    __tablename__ = "governance_events"
+    id = Column(Integer, primary_key=True)
+    action = Column(String, nullable=False)
+    actor_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=True)
+    target_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    target_id = Column(Integer, nullable=True)
+    reason = Column(Text)
+    created_at = Column(String, nullable=False)
+
+
 # =====================================================================
 # TASK-011 — RAG Foundation（KnowledgeBase / Document / Chunk）
 # =====================================================================

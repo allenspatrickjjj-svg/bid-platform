@@ -23,6 +23,9 @@
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from auth import require_password_current
+from governance import GovernanceDenied, provision_tenant_user, grant_tenant_role, require_governor
+from rbac import is_platform_admin
 
 from database import get_db
 from models import Tenant
@@ -70,7 +73,10 @@ def list_tenant(db: Session = Depends(get_db)):
 
 
 @router.post("/tenants")
-def create_tenant_api(payload: dict = Body(...), db: Session = Depends(get_db)):
+def create_tenant_api(payload: dict = Body(...), db: Session = Depends(get_db),
+                      actor=Depends(require_password_current)):
+    if not is_platform_admin(db, actor.id):
+        raise HTTPException(403, "需要系统治理主体")
     try:
         t = create_tenant(
             db,
@@ -93,7 +99,10 @@ def get_tenant_api(tenant_id: int, db: Session = Depends(get_db)):
 
 
 @router.patch("/tenants/{tenant_id}")
-def update_tenant_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def update_tenant_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                      actor=Depends(require_password_current)):
+    if not is_platform_admin(db, actor.id):
+        raise HTTPException(403, "需要系统治理主体")
     try:
         t = update_tenant(
             db,
@@ -108,7 +117,10 @@ def update_tenant_api(tenant_id: int, payload: dict = Body(...), db: Session = D
 
 
 @router.delete("/tenants/{tenant_id}")
-def delete_tenant_api(tenant_id: int, db: Session = Depends(get_db)):
+def delete_tenant_api(tenant_id: int, db: Session = Depends(get_db),
+                      actor=Depends(require_password_current)):
+    if not is_platform_admin(db, actor.id):
+        raise HTTPException(403, "需要系统治理主体")
     try:
         delete_tenant(db, tenant_id)
     except TenantError as e:
@@ -128,7 +140,12 @@ def list_org_api(tenant_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/tenants/{tenant_id}/organizations")
-def create_org_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def create_org_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                   actor=Depends(require_password_current)):
+    try:
+        require_governor(db, actor, tenant_id, payload.get("actor_password"))
+    except GovernanceDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
     try:
         o = create_organization(
             db,
@@ -145,6 +162,7 @@ def create_org_api(tenant_id: int, payload: dict = Body(...), db: Session = Depe
 
 @router.delete("/organizations/{org_id}")
 def delete_org_api(org_id: int, db: Session = Depends(get_db)):
+    raise HTTPException(403, "组织删除需专用治理流程")
     try:
         delete_organization(db, org_id)
     except TenantError as e:
@@ -155,20 +173,13 @@ def delete_org_api(org_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------- 用户 & 成员
 
 @router.post("/tenants/{tenant_id}/users")
-def create_tu_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def create_tu_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                  actor=Depends(require_password_current)):
     try:
-        u = create_tenant_user(
-            db,
-            tenant_id,
-            username=payload.get("username", ""),
-            password=payload.get("password", ""),
-            name=payload.get("name", ""),
-            title=payload.get("title", ""),
-            email=payload.get("email", ""),
-        )
-    except TenantError as e:
-        raise _err(e)
-    return _tu_public(u)
+        return provision_tenant_user(db, actor, tenant_id, payload.get("user_id"),
+                                     payload.get("actor_password"), payload.get("password"))
+    except GovernanceDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
 
 
 @router.get("/tenants/{tenant_id}/users")
@@ -181,18 +192,18 @@ def list_tu_api(tenant_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/tenants/{tenant_id}/memberships")
-def add_membership_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def add_membership_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                       actor=Depends(require_password_current)):
+    from models import Role
+    role = db.query(Role).filter_by(tenant_id=tenant_id, is_system=False,
+                                    code=payload.get("role_code")).first()
+    if role is None:
+        raise HTTPException(403, "仅可分配目标租户已批准的角色")
     try:
-        m = add_membership(
-            db,
-            tenant_id,
-            org_id=payload.get("organization_id"),
-            user_id=payload.get("user_id"),
-            role_code=payload.get("role_code", "member"),
-        )
-    except TenantError as e:
-        raise _err(e)
-    return _membership_public(m)
+        return grant_tenant_role(db, actor, tenant_id, payload.get("user_id"),
+                                 role.id, payload.get("actor_password"))
+    except GovernanceDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
 
 
 @router.get("/tenants/{tenant_id}/memberships")
@@ -207,11 +218,7 @@ def list_membership_api(tenant_id: int, org_id: int | None = Query(default=None)
 
 @router.delete("/memberships/{membership_id}")
 def remove_membership_api(membership_id: int, db: Session = Depends(get_db)):
-    try:
-        remove_membership(db, membership_id)
-    except TenantError as e:
-        raise _err(e)
-    return {"ok": True}
+    raise HTTPException(403, "角色撤销需专用治理流程")
 
 
 # ---------------------------------------------------------------- 资源归属

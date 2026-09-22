@@ -29,6 +29,7 @@ import SolutionWorkspace from './pages/SolutionWorkspace'
 import AITaskCenter from './pages/AITaskCenter'
 import Observability from './pages/Observability'
 import PlatformConsole from './pages/PlatformConsole'
+import Governance from './pages/Governance'
 import RetrospectiveCenter from './pages/RetrospectiveCenter'
 import WorkflowDesigner from './pages/WorkflowDesigner'
 import Assistant from './pages/Assistant'
@@ -79,6 +80,7 @@ const MODULES = [
   ]},
   { group: '平台管理', adminOnly: true, items: [
     { icon: '🧠', label: 'AI 平台配置台', path: '/platform' },
+    { icon: '🛡️', label: '治理中心', path: '/governance' },
     { icon: '👥', label: '用户管理', path: '/users' },
   ]},
 ]
@@ -200,6 +202,7 @@ export default function App() {
             <Route path="/external-dispatch" element={<ExternalDispatchCenter />} />
             <Route path="/analytics" element={<AnalyticsCenter />} />
             <Route path="/users" element={<Users />} />
+            <Route path="/governance" element={<Governance />} />
           </Routes>
         </div>
       </div>

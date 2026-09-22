@@ -300,4 +300,9 @@ def is_platform_admin(db: Session, user_id: int) -> bool:
     永远不是平台管理员；本函数仅在未来引入独立系统级成员机制时扩展。
     只要返回 True，必须确证该绑定指向 is_system=True 的系统角色。
     """
-    return False
+    from models import SystemRoleAssignment
+    return db.query(SystemRoleAssignment.id).join(
+        Role, SystemRoleAssignment.role_id == Role.id
+    ).filter(SystemRoleAssignment.user_id == user_id,
+             Role.is_system.is_(True), Role.tenant_id.is_(None),
+             Role.code == PLATFORM_ADMIN).first() is not None

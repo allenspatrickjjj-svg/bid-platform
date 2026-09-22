@@ -19,6 +19,9 @@
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from auth import require_password_current
+from governance import (GovernanceDenied, create_tenant_role,
+                        grant_role_permission, require_governor)
 
 from database import get_db
 from rbac import (
@@ -58,15 +61,12 @@ def list_permissions(db: Session = Depends(get_db)):
 
 @router.post("/tenants/{tenant_id}/roles")
 def create_role_api(tenant_id: int, payload: dict = Body(...),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db), actor=Depends(require_password_current)):
     try:
-        r = create_role(db, tenant_id,
-                        code=payload.get("code", ""),
-                        name=payload.get("name", ""),
-                        description=payload.get("description", ""))
-    except RbacError as e:
-        raise _err(e)
-    return _role_pub(r)
+        return create_tenant_role(db, actor, tenant_id, payload.get("actor_password"),
+                                  payload.get("code"), payload.get("name"))
+    except GovernanceDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
 
 
 @router.get("/tenants/{tenant_id}/roles")
@@ -76,34 +76,28 @@ def list_role_api(tenant_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/roles/{role_id}")
 def delete_role_api(role_id: int, db: Session = Depends(get_db)):
-    try:
-        delete_role(db, role_id)
-    except RbacError as e:
-        raise _err(e)
-    return {"ok": True}
+    raise HTTPException(403, "角色删除需专用治理流程")
 
 
 # ---------------------------------------------------------------- 角色-权限
 
 @router.post("/roles/{role_id}/permissions")
 def assign_perm_api(role_id: int, payload: dict = Body(...),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db), actor=Depends(require_password_current)):
+    from models import Role
+    role = db.query(Role).filter_by(id=role_id, is_system=False).first()
+    if not role:
+        raise HTTPException(404, "角色不存在")
     try:
-        assign_permission_to_role(db, role_id, payload.get("permission_code", ""))
-    except RbacError as e:
-        raise _err(e)
-    return {"role_id": role_id,
-            "permissions": sorted(role_permission_codes(db, role_id))}
+        return grant_role_permission(db, actor, role.tenant_id, role_id,
+                                     payload.get("permission_code"), payload.get("actor_password"))
+    except GovernanceDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
 
 
 @router.delete("/roles/{role_id}/permissions/{permission_code}")
 def revoke_perm_api(role_id: int, permission_code: str, db: Session = Depends(get_db)):
-    try:
-        revoke_permission_from_role(db, role_id, permission_code)
-    except RbacError as e:
-        raise _err(e)
-    return {"role_id": role_id,
-            "permissions": sorted(role_permission_codes(db, role_id))}
+    raise HTTPException(403, "权限撤销需专用治理流程")
 
 
 # ---------------------------------------------------------------- 授权查询

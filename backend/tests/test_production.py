@@ -34,6 +34,8 @@ class TestSettings:
     def test_env_and_worker_flags(self, monkeypatch):
         monkeypatch.setenv("APP_ENV", "prod")
         monkeypatch.setenv("SECRET_KEY", "test-only-production-secret")
+        monkeypatch.setenv("BID_SYSTEM_BOOTSTRAP_TOKEN",
+                           "test-bootstrap-token-32-chars-minimum-length-required-ok")
         monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
         monkeypatch.setenv("WORKER_ENABLED", "true")
         from config import Settings

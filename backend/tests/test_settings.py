@@ -44,7 +44,10 @@ def test_prod_rejects_missing_or_blank_secret(env, key):
 
 
 def test_prod_web_does_not_require_mcp_token():
-    assert Settings(APP_ENV="prod", SECRET_KEY="test-only").mcp_auth_token == ""
+    assert Settings(
+        APP_ENV="prod", SECRET_KEY="test-only",
+        bid_system_bootstrap_token="test-bootstrap-token-32-chars-minimum-length-required-ok",
+    ).mcp_auth_token == ""
 
 
 def test_reload_is_single_source(monkeypatch):
@@ -79,7 +82,10 @@ def test_typed_invalid_port_rejected():
 
 
 def test_constructor_field_names():
-    assert Settings(env="production", secret_key="test-only").is_production
+    assert Settings(
+        env="production", secret_key="test-only",
+        bid_system_bootstrap_token="test-bootstrap-token-32-chars-minimum-length-required-ok",
+    ).is_production
 
 
 def test_provider_env_resolver_stays_independent(tmp_path, monkeypatch):

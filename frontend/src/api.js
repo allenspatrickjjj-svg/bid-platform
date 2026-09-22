@@ -76,13 +76,29 @@ export const api = {
   // ---- 身份桥绑定管理（管理员）----
   listTenantUsers: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/users`),
   listIdentityBindings: (tenantId = defaultTenant()) =>
-    request(`/api/tenants/${tenantId}/identity-bindings`),
+    request(`/api/tenants/${tenantId}/identity-bindings`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
   bindIdentity: (data, tenantId = defaultTenant()) =>
-    request(`/api/tenants/${tenantId}/identity-bindings`, body(data)),
+    request(`/api/tenants/${tenantId}/identity-bindings`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
   revokeIdentity: (data, tenantId = defaultTenant()) =>
-    request(`/api/tenants/${tenantId}/identity-bindings/revoke`, body(data)),
+    request(`/api/tenants/${tenantId}/identity-bindings/revoke`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
   getIdentityBindingEvents: (userId, tenantId = defaultTenant()) =>
-    request(`/api/tenants/${tenantId}/identity-bindings/events${userId ? `?user_id=${userId}` : ''}`),
+    request(`/api/tenants/${tenantId}/identity-bindings/events${userId ? `?user_id=${userId}` : ''}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+
+  systemStatus: () => request('/api/governance/system/status'),
+  bootstrapSystem: (bootstrapToken) => request('/api/governance/system/bootstrap', body({ bootstrap_token: bootstrapToken })),
+  listOrphanTenants: () => request('/api/governance/system/orphans'),
+  listSystemUsers: () => request('/api/governance/system/users'),
+  bootstrapOrphanTenant: (tenantId, targetUserId, reason) => request(`/api/governance/system/orphans/${tenantId}/governor`, body({ target_user_id: Number(targetUserId), reason })),
+  listGovernanceMembers: (tenantId = defaultTenant()) => request(`/api/governance/tenants/${tenantId}/members`),
+  listEligibleUsers: (tenantId = defaultTenant()) => request(`/api/governance/tenants/${tenantId}/eligible-users`),
+  addGovernanceMember: (tenantId, userId, actorPassword) => request(`/api/governance/tenants/${tenantId}/members`, body({ user_id: Number(userId), actor_password: actorPassword })),
+  removeGovernanceMember: (tenantId, userId, actorPassword, reason) => request(`/api/governance/tenants/${tenantId}/members/${userId}/remove`, body({ actor_password: actorPassword, reason })),
+  provisionGovernancePrincipal: (tenantId, userId, actorPassword, initialPassword) => request(`/api/governance/tenants/${tenantId}/principals`, body({ user_id: Number(userId), actor_password: actorPassword, initial_password: initialPassword })),
+  listGovernanceRoles: (tenantId = defaultTenant()) => request(`/api/governance/tenants/${tenantId}/roles`),
+  createGovernanceRole: (tenantId, code, name, actorPassword) => request(`/api/governance/tenants/${tenantId}/roles`, body({ code, name, actor_password: actorPassword })),
+  grantGovernancePermission: (tenantId, roleId, permissionCode, actorPassword) => request(`/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`, body({ permission_code: permissionCode, actor_password: actorPassword })),
+  grantGovernanceRole: (tenantId, tenantUserId, roleId, actorPassword) => request(`/api/governance/tenants/${tenantId}/principals/${tenantUserId}/roles`, body({ role_id: Number(roleId), actor_password: actorPassword })),
+  governanceEffectivePermissions: (tenantId, tenantUserId) => request(`/api/governance/tenants/${tenantId}/principals/${tenantUserId}/permissions`),
 
   isLoggedIn: () => !!getToken(),
 

@@ -294,28 +294,37 @@ class TestRbacAPI:
         codes = {p["code"] for p in r.json()}
         assert "tenant.manage" in codes and "project.write" in codes
 
-    def test_role_lifecycle_via_api(self, client):
-        token = _login(client)
-        h = _auth(token)
-        t = client.post("/api/tenants", json={"code": "rbac1", "name": "RBAC租户"},
-                        headers=h).json()
-        tid = t["id"]
-        r = client.post(f"/api/tenants/{tid}/roles",
-                        json={"code": "editor", "name": "编辑"}, headers=h)
+    def test_role_lifecycle_via_api(self, client, monkeypatch):
+        # 新治理模型：租户创建须 platform_admin；角色/权限须该租户治理主体。
+        from governance_helpers import (
+            auth, bootstrap_orphan_governor, bootstrap_platform_admin,
+            create_tenant, login, user_id_by_username,
+        )
+        admin_token = bootstrap_platform_admin(client, monkeypatch)
+        tid = create_tenant(client, admin_token, "rbac1", "RBAC租户")
+        manager_id = user_id_by_username("manager")
+        bootstrap_orphan_governor(client, admin_token, tid, manager_id,
+                                  reason="init rbac tenant")
+        m_token = login(client, "manager")
+        h = auth(m_token)
+        r = client.post(f"/api/governance/tenants/{tid}/roles",
+                        json={"code": "editor", "name": "编辑",
+                              "actor_password": "123456"}, headers=h)
         assert r.status_code == 200, r.text
-        rid = r.json()["id"]
-        assert r.json()["is_system"] is False
+        rid = r.json()["role_id"]
+        assert r.json()["code"] == "editor"
         # 绑定权限
-        r2 = client.post(f"/api/roles/{rid}/permissions",
-                         json={"permission_code": "project.write"}, headers=h)
+        r2 = client.post(f"/api/governance/tenants/{tid}/roles/{rid}/permissions",
+                         json={"permission_code": "project.write",
+                               "actor_password": "123456"}, headers=h)
         assert r2.status_code == 200
-        assert "project.write" in r2.json()["permissions"]
+        assert r2.json()["permission"] == "project.write"
         # 授权查询
         perm_list = client.get("/api/rbac/permissions", headers=h).json()
         _ = perm_list
-        # 删除角色
+        # 角色删除已收拢到专用治理流程（默认拒绝）
         r3 = client.delete(f"/api/roles/{rid}", headers=h)
-        assert r3.status_code == 200
+        assert r3.status_code == 403
 
     def test_rbac_endpoint_requires_auth(self, client):
         r = client.get("/api/rbac/permissions")

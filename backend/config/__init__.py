@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     # === 安全 ===
     # 生产强制非空（model_validator 校验）；dev 默认空字符串不抛
     secret_key: str = Field(default="", repr=False, alias="SECRET_KEY")
+    bid_system_bootstrap_token: str = Field(default="", repr=False, alias="BID_SYSTEM_BOOTSTRAP_TOKEN")
     # 会话 TTL（小时），≤0 表示不限制；V1.0-36 引入
     session_ttl_hours: float = Field(default=12.0, alias="SESSION_TTL_HOURS")
 
@@ -116,10 +117,19 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_production(self) -> "Settings":
         """APP_ENV=prod 时 SECRET_KEY 必须非空。"""
-        if self.env.lower() in ("prod", "production") and not self.secret_key.strip():
-            raise ValueError(
-                "APP_ENV=prod 必须设置 SECRET_KEY（非空）。请通过环境变量或 .env 注入。"
-            )
+        if self.env.lower() in ("prod", "production"):
+            if not self.secret_key.strip():
+                raise ValueError(
+                    "APP_ENV=prod 必须设置 SECRET_KEY（非空）。请通过环境变量或 .env 注入。"
+                )
+            # 一次性系统引导令牌：生产环境必须由部署层显式注入（≥32 位强随机）。
+            # 不得有可用默认值；缺省/过短均视为未配置，引导通道保持 fail closed。
+            tok = (self.bid_system_bootstrap_token or "").strip()
+            if len(tok) < 32:
+                raise ValueError(
+                    "APP_ENV=prod 必须设置 BID_SYSTEM_BOOTSTRAP_TOKEN（≥32 位强随机，"
+                    "由部署层注入，不得提交/记录/写库）。"
+                )
         return self
 
     @property

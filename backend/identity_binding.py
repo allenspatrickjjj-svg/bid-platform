@@ -31,6 +31,7 @@ from auth import verify_password
 from models import (
     IdentityBindingEvent,
     LegacyUserMembership,
+    TenantGovernanceGrant,
     TenantUser,
     User,
 )
@@ -101,7 +102,12 @@ def _load_actor(db: Session, actor_user_id: Any, actor_password: Any,
     if actor is None:
         raise IdentityBindingNotAllowedError("操作者不存在")
     if (actor.role or "").strip().lower() != ADMIN_ROLE:
-        raise IdentityBindingNotAllowedError("仅管理员可签发或撤销身份绑定")
+        # 兼容旧 admin；否则须为该租户的治理主体（TenantGovernanceGrant）。
+        gov = db.query(TenantGovernanceGrant).filter_by(
+            tenant_id=tenant_id, user_id=uid).first()
+        if gov is None:
+            raise IdentityBindingNotAllowedError(
+                "仅管理员或租户治理主体可签发或撤销身份绑定")
     if not isinstance(actor_password, str) or not actor_password:
         raise IdentityBindingNotAllowedError("缺少操作者口令，拒绝签发或撤销")
     if not verify_password(actor_password, actor.password_hash):

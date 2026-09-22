@@ -166,9 +166,12 @@ class TestTenantIsolation:
 
 class TestTenantAPI:
 
-    def test_login_then_create_tenant(self, client):
-        token = _login(client)
-        h = _auth(token)
+    def test_login_then_create_tenant(self, client, monkeypatch):
+        # 租户创建是系统级治理操作，须由 platform_admin 执行。
+        # 通过一次性部署令牌引导出首位系统治理主体后，方可创建租户。
+        from governance_helpers import bootstrap_platform_admin
+        admin_token = bootstrap_platform_admin(client, monkeypatch)
+        h = _auth(admin_token)
         r = client.post("/api/tenants", json={"code": "t1", "name": "租户甲"}, headers=h)
         assert r.status_code == 200, r.text
         body = r.json()
@@ -179,22 +182,43 @@ class TestTenantAPI:
         r = client.get("/api/tenants")
         assert r.status_code == 401
 
-    def test_full_tenant_flow_via_api(self, client):
-        token = _login(client)
-        h = _auth(token)
-        t = client.post("/api/tenants", json={"code": "flow", "name": "流程租户"}, headers=h).json()
-        tid = t["id"]
-        # 创建组织 + 用户 + 成员
+    def test_full_tenant_flow_via_api(self, client, monkeypatch):
+        # 新治理模型：租户创建须 platform_admin；租户内组织/成员/角色须该租户治理主体。
+        from governance_helpers import (
+            auth, bootstrap_orphan_governor, bootstrap_platform_admin,
+            create_tenant, login, user_id_by_username,
+        )
+        admin_token = bootstrap_platform_admin(client, monkeypatch)
+        # 系统治理主体创建租户
+        tid = create_tenant(client, admin_token, "flow", "流程租户")
+        # 孤儿租户：由 platform_admin 显式指派首位治理主体（不得自动加入本人）
+        manager_id = user_id_by_username("manager")
+        bootstrap_orphan_governor(client, admin_token, tid, manager_id,
+                                  reason="初始化租户治理")
+        # 治理主体登录后执行租户内操作
+        m_token = login(client, "manager")
+        h = auth(m_token)
         o = client.post(f"/api/tenants/{tid}/organizations",
                         json={"code": "orgX", "name": "X部门"}, headers=h).json()
-        u = client.post(f"/api/tenants/{tid}/users",
-                        json={"username": "u-flow", "password": "pw123456", "name": "流程用户"},
-                        headers=h).json()
-        m = client.post(f"/api/tenants/{tid}/memberships",
-                        json={"organization_id": o["id"], "user_id": u["id"],
-                              "role_code": "member"}, headers=h).json()
-        assert m["tenant_id"] == tid
-        # 资源归属 + 隔离
+        # 先以既有 legacy 用户新增为租户成员，再派生租户身份（TenantUser）
+        member_id = user_id_by_username("member")
+        am = client.post(f"/api/governance/tenants/{tid}/members",
+                         json={"user_id": member_id, "actor_password": "123456"},
+                         headers=h).json()
+        assert am["tenant_id"] == tid
+        tu = client.post(f"/api/governance/tenants/{tid}/principals",
+                         json={"user_id": member_id, "actor_password": "123456",
+                               "initial_password": "pw-tenant-member-12"},
+                         headers=h).json()
+        # 创建租户角色并授予该租户身份
+        role = client.post(f"/api/governance/tenants/{tid}/roles",
+                           json={"code": "member", "name": "成员",
+                                 "actor_password": "123456"}, headers=h).json()
+        gr = client.post(f"/api/governance/tenants/{tid}/principals/{tu['tenant_user_id']}/roles",
+                         json={"role_id": role["role_id"], "actor_password": "123456"},
+                         headers=h).json()
+        assert gr["tenant_id"] == tid
+        # 资源归属 + 隔离（仅要求登录）
         ro = client.post(f"/api/tenants/{tid}/resources",
                          json={"resource_type": "project", "resource_id": 42},
                          headers=h).json()

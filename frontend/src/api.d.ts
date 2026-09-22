@@ -140,6 +140,21 @@ export interface ApiClient {
   bindIdentity(data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
   revokeIdentity(data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
   getIdentityBindingEvents(userId?: Id, tenantId?: Id): Promise<UnknownRecord>
+  systemStatus(): Promise<UnknownRecord>
+  bootstrapSystem(bootstrapToken: string): Promise<UnknownRecord>
+  listOrphanTenants(): Promise<UnknownRecord[]>
+  listSystemUsers(): Promise<UnknownRecord[]>
+  bootstrapOrphanTenant(tenantId: Id, targetUserId: Id, reason: string): Promise<UnknownRecord>
+  listGovernanceMembers(tenantId?: Id): Promise<UnknownRecord[]>
+  listEligibleUsers(tenantId?: Id): Promise<UnknownRecord[]>
+  addGovernanceMember(tenantId: Id, userId: Id, actorPassword: string): Promise<UnknownRecord>
+  removeGovernanceMember(tenantId: Id, userId: Id, actorPassword: string, reason: string): Promise<UnknownRecord>
+  provisionGovernancePrincipal(tenantId: Id, userId: Id, actorPassword: string, initialPassword: string): Promise<UnknownRecord>
+  listGovernanceRoles(tenantId?: Id): Promise<UnknownRecord[]>
+  createGovernanceRole(tenantId: Id, code: string, name: string, actorPassword: string): Promise<UnknownRecord>
+  grantGovernancePermission(tenantId: Id, roleId: Id, permissionCode: string, actorPassword: string): Promise<UnknownRecord>
+  grantGovernanceRole(tenantId: Id, tenantUserId: Id, roleId: Id, actorPassword: string): Promise<UnknownRecord>
+  governanceEffectivePermissions(tenantId: Id, tenantUserId: Id): Promise<UnknownRecord>
   isLoggedIn(): boolean
 
   getHome(): Promise<UnknownRecord>
