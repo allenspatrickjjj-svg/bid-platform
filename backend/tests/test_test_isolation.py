@@ -95,11 +95,19 @@ class TestDevDatabaseIsolation:
     def test_dev_db_mtime_and_hash_unchanged(self, dev_db_path, dev_db_snapshot,
                                              fingerprint_db):
         current = fingerprint_db(dev_db_path)
+        if not dev_db_snapshot["exists"]:
+            # CI 全新 checkout：开发库本就不存在。更强的断言是「测试绝不能顺带建库」。
+            assert not current["exists"], "默认 pytest 不得初始化/创建开发库"
+            return
+        assert current["exists"], "开发库被删除"
         assert current["mtime_ns"] == dev_db_snapshot["mtime_ns"], "开发库 mtime 被改动"
         assert current["sha256"] == dev_db_snapshot["sha256"], "开发库字节内容被改动"
 
     def test_dev_db_schema_and_data_unchanged(self, dev_db_path, dev_db_snapshot,
                                               fingerprint_db):
         current = fingerprint_db(dev_db_path)
+        if not dev_db_snapshot["exists"]:
+            assert not current["exists"], "默认 pytest 不得初始化/创建开发库"
+            return
         assert current["schema"] == dev_db_snapshot["schema"], "开发库 schema 被改动"
         assert current["counts"] == dev_db_snapshot["counts"], "开发库数据行数被改动"
