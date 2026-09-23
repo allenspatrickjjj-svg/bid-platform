@@ -3,6 +3,17 @@
 All notable changes to Bid Platform are recorded here. Versions follow Semantic
 Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
+## [Unreleased] — V1.2 (planning)
+
+### Governance
+
+- Phase 31 — V1.2 Product Planning & Gap Discovery (READ-ONLY) complete and FROZEN.
+  Capability matrix + P0/P1/P2/P3 priorities + Phase 32–40 proposal recorded in
+  `docs/phase-31-v1.2-product-gap-discovery.md`. Roadmap decisions A1–A4 / P1–P4 approved.
+- Phase 32 — Canonical Business Domain Convergence started (READ-ONLY inventory +
+  Entity Mapping Matrix first; Legacy = read compatibility, Canonical = single future
+  write authority; NO dual-write / NO guessed mapping / NO ID-equality inference).
+
 ## [1.1.0] - 2026-09-23
 
 > Phase 22–28 + Local Runtime & Data Convergence + Phase 29 V1.1 RC Closure.

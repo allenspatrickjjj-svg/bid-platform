@@ -18,6 +18,21 @@ docs/WORK_AUTONOMY.md
 Current Roadmap State:
 Phase 0–20 SEALED; V1.0.0 released; Phase 20 local Production-like deployment accepted. Phase 21 discovery is complete with `V1.1 ROADMAP READY / PRODUCT REVIEW REQUIRED`; Cloud Migration remains deferred.
 
+### V1.2 Phase 31 — Product Planning & Gap Discovery (READ-ONLY, FROZEN 2026-09-23)
+
+READ-ONLY gap discovery complete and FROZEN. Capability matrix (24 closed-loop stages) +
+P0/P1/P2/P3 + Phase 32–40 proposal in `docs/phase-31-v1.2-product-gap-discovery.md`.
+COMPLETE=0 / PARTIAL=15 / PLACEHOLDER=5 / MISSING=1 (stage 20 submission/opening) /
+LEGACY=1 group (dual-track legacy↔canonical coexistence). Roadmap decisions A1–A4 / P1–P4 approved.
+
+### V1.2 Phase 32 — Canonical Business Domain Convergence (IN PROGRESS)
+
+Architecture freeze: Legacy = read compatibility; Canonical = single future write authority;
+NO dual-write / NO guessed mapping / NO ID-equality inference / NO third Project·Tender aggregate.
+First action = READ-ONLY inventory + Entity Mapping Matrix. No migration before the Mapping
+Matrix and the Phase 32 SPEC are frozen; unresolvable legacy entities are marked UNRESOLVED.
+Next stop: PHASE 32 SPEC READY.
+
 ## 规则要点
 
 - 任意时刻只有一个 ACTIVE WRITER 修改 working tree，另一个为 HOT STANDBY（只读）。

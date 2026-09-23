@@ -354,6 +354,23 @@ Security boundaries frozen: WorkBuddy → MCP → Authentication → Authorizati
 
 **V1.2 product-depth candidates（不在 V1.1 RC 范围）：** `AnalysisCenter` 写操作深度、Price Analysis 独立实现、Selection/AI-advice 正式评分数据源接入（接入前一律「待评估」，不得用固定数字替代）。
 
+## Phase 31 — V1.2 Product Planning & Gap Discovery（READ-ONLY，FROZEN 2026-09-23）
+
+READ-ONLY gap discovery：能力矩阵（24 闭环阶段）+ P0/P1/P2/P3 优先级 + Phase 32–40 提案。
+分类：COMPLETE=0 / PARTIAL=15 / PLACEHOLDER=5 / MISSING=1（阶段20 递交/开标）/ LEGACY=1 组（双轨并存）。
+Roadmap 决策 A1–A4 / P1–P4 已批准。详见 [phase-31-v1.2-product-gap-discovery.md](phase-31-v1.2-product-gap-discovery.md)。
+
+## Phase 32 — Canonical Business Domain Convergence（进行中）
+
+**架构冻结**：Legacy = read compatibility；Canonical = single future write authority；
+NO dual-write / NO guessed mapping / NO ID-equality inference / NO third Project·Tender aggregate。
+第一动作 = READ-ONLY inventory + Entity Mapping Matrix（Legacy/Canonical 项目业务实体逐项映射）。
+Mapping Matrix 完成前：NO migration / NO table deletion / NO legacy write removal / NO navigation deletion / NO bulk data rewrite。
+Phase 32 SPEC 冻结前不实施 migration；无法安全映射的 legacy entity 标记 UNRESOLVED（不猜测、不自动迁移）。
+停止点：PHASE 32 SPEC READY；仅仓库事实无法解决的归属冲突报 ARCHITECTURE DECISION REQUIRED。
+
+后续提案：Phase 33 分析三域 → 34 定价引擎 → 35 Selection 评分 → 36 投标组装 → 37 AI Task UX → 38 时间控制+提醒 → 39 递交+问询+匹配 → 40 横切治理收口。
+
 ## 已知技术债
 
 | 编号 | 债务 | 关联 Phase | 状态 |

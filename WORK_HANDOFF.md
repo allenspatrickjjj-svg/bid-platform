@@ -1,5 +1,24 @@
 # BID-PLATFORM WORK HANDOFF
 
+## PHASE 31 FROZEN → PHASE 32 STARTED (2026-09-23)
+
+- **Phase 31 (V1.2 Product Planning & Gap Discovery, READ-ONLY) FROZEN**：gap discovery 完成，
+  决策 A1–A4 / P1–P4 已批准。报告 `docs/phase-31-v1.2-product-gap-discovery.md`（含决策记录 §11）入 Git。
+  基线：HEAD=REMOTE master=`7b2bdcc`，tag `v1.1.0`→`be6b6b7`（INTEGRITY PASS）。**v1.1.0 不修改。**
+- **Git 状态核对**：报告文件此前为 untracked（未入 Git）；「worktree clean」指无已跟踪改动，
+  「未 commit」指报告未入 Git——两者经 `git status`/`git ls-files` 真实核对一致，非聊天推断。
+- **Phase 32 (Canonical Business Domain Convergence) 启动**：
+  - 架构冻结：Legacy = read compatibility；Canonical = single future write authority；
+    NO dual-write / NO guessed mapping / NO ID-equality inference / NO third Project·Tender aggregate。
+  - 第一动作 = READ-ONLY inventory + Entity Mapping Matrix。
+  - Mapping Matrix 完成前：NO migration / NO table deletion / NO legacy write removal /
+    NO navigation deletion / NO bulk data rewrite。
+  - SPEC 冻结前不实施 migration；UNRESOLVED 实体不猜测不自动迁移。
+  - 停止点：PHASE 32 SPEC READY（或 ARCHITECTURE DECISION REQUIRED）。
+- 治理文档已同步：roadmap / PROJECT_STATUS / WORK_HANDOFF / CHANGELOG [Unreleased]。
+
+---
+
 ## V1.1.0 FORMAL RELEASE SEALED (2026-09-23, release commit `be6b6b7`)
 
 - **授权范围（用户显式）**：版本升级 1.1.0 + release commit + annotated tag `v1.1.0` + push tag + GitHub Release。
