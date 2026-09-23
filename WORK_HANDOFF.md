@@ -1166,3 +1166,39 @@ Local Runtime / System-of-Record（授权第 6 条，重要环境差异）：
 回归门禁（授权第 8 条）：后端全量回归 + strict（-W error）0 失败；前端 tsc --noEmit 0 错、vitest 159 passed；`python -m compileall` 通过；pg_smoke（PostgreSQL 迁移 + 运行时 + 种子）交由 CI test-postgres；browser-e2e / docker-build 交由 CI。Commit 见下；阻塞 CI 待真实核验。
 
 PHASE 28 = SEALED / V1.1 RC。NEXT AUTONOMOUS TASK = 无（闭环已完成）；环境统一（dev SQLite ↔ PostgreSQL）作为后续独立工程任务，不在本 closure 范围。写入锁：workbuddy / ACTIVE。
+
+================================================================
+LOCAL RUNTIME & DATA CONVERGENCE — EXECUTED (2026-09-23)
+================================================================
+授权：PHASE 28 SEALED 后的下一自主阶段（10 节授权指令）。禁止重开/重写 Phase 28 历史。全程本地（无云/生产）。
+
+目标达成：唯一正式本地 Production-like runtime = Windows → Docker Compose → nginx :18080 → API → PostgreSQL 16。
+- SQLite（backend/bid_platform.db）= 已归档的历史迁移源/恢复证据，不再服务；`:8000` host dev runtime 当前未运行（已停止/自然退出），非必需。
+- PostgreSQL = 唯一正式本地运行时 DB；`:18080` = 唯一正式本地应用入口；`:8000` dev runtime = 已退役。
+
+关键产物：
+- `backend/scripts/migrate_sqlite_to_pg.py`：可审计/可重复 fail-closed 迁移工具（schema-head 对齐门禁、Core bulk insert 抑制 ORM 引导副作用、FK 拓扑序、序列修复、逐表+Phase 28 证据+摘要链校验）。
+- `docs/sqlite-to-pg-migration-manifest.md`：迁移清单（schema delta 127001→132001、Phase 28 权威证据表、硬规则、回滚、验收门禁）。
+- `backups/bid_platform.authoritative.132001.db`：权威 SQLite 逐字节副本，sha256=02c8d52a…（== 源 dev SQLite 当时指纹）。
+- `backups/postgres-bid.pre-cutover-*.sql`：cutover 前 live `bid` pg_dump（恢复副本）。
+
+源保留（②）：权威 SQLite 已备份+sha256；live `bid` 在 cutover 前 pg_dump；Phase 28 证据按原样保留（Job#23 / Attempt#1 / SC#11 / RR#5 / KB#19 / Review#14），未重新生成。
+
+SCHEMA FIRST（③）：PostgreSQL 仅经 Alembic 抵达 head 132001（非 SQLite schema dump）。
+
+SHADOW MIGRATION FIRST（⑤）：隔离库 `bid_shadow`（同 postgres 实例）先行迁移；逐表行数 sqlite=pg 全 OK；Phase 28 证据齐全；摘要链 = OK（attempt=review=kb=cc783f5a43b4…d79）。
+- 修正：初始 verify 把 "Human Accept=1 / Final=1" 误判为全表计数（源含 5 accept / 5 final-human，仅 Phase 28 特定记录 RR#5/SC#11 为权威）；改为校验特定权威行存在（RR#5 decision=accept / SC#11 final+human / KB#19 accepted-final+sol5+v1）。
+- 真因发现：运行中的 local-prod 镜像**过期**（容器 /app/models.py 缺 provenance 列，但镜像本身正确）→ 重建+重新创建 api 容器（镜像正确）→ 迁移工具经正确 ORM 元数据携带 provenance 列。
+- app 启动校验：临时 api 指向 bid_shadow，`/api/live` `/api/ready`=200；admin/manager/member 用户可读；auth 路径正常（用 local-prod ADMIN_PASSWORD 登录 401=预期，因迁移用户保留 dev 密码哈希，非缺陷）。
+
+CUTOVER（⑥，本地-only）：cutover 前备份 live `bid`；`bid` → `bid_preconv`（恢复副本），`bid_shadow` → `bid`（正式）。重建 api 容器（BID_AUTO_MIGRATE=1）自动把 `bid` 升到 132001（幂等）。
+- 配套修复：`deploy/local-prod/docker-compose.yml` 显式声明 `BID_SYSTEM_BOOTSTRAP_TOKEN`（APP_ENV=prod 启动必需），并在 `deploy/local-prod/.env`（gitignored，本地密钥）提供 POSTGRES_PASSWORD/SECRET_KEY/ADMIN_PASSWORD/BID_SYSTEM_BOOTSTRAP_TOKEN。
+
+POST-CUTOVER ACCEPTANCE（⑦，只读）：canonical `bid` head=132001；ai_jobs=24 / knowledge_documents=19 / review_results=14 / solution_contents=11 / tenants=3 / users=3（旧 stale `bid` 为 0 → 证明 api 读的是迁移数据）；Phase 28 证据齐全；摘要链完整。**未再次 Accept / 未再次 Deposit**。
+- 注意：cutover 后 canonical 登录用**迁移后的 dev 密码**（非 local-prod ADMIN_PASSWORD）；RBAC/租户边界随数据迁移保留。
+
+REGRESSION（⑨）：后端全量 491 → exit 0（全 PASS）；前端 tsc --noEmit 0 错、vite build 成功；pg_smoke 由 CI test-postgres 覆盖；Docker 镜像重建（正确 ORM 模型）；迁移校验（实跑 PG head 132001）；browser-e2e / docker-build 由 CI。
+- commit e24f368（parent e460e2f）；push e460e2f..e24f368 → origin master；remote SHA=e24f368。
+- 阻塞 CI（真实 runner 逐 job 核验）：CI 运行 35822511621 四个 job（test-postgres / browser-e2e / test / frontend-test = success）；docker-build 35822511640 = success。GREEN。
+
+STOP REPORT 见对话最终交付（§10 模板逐项）。NEXT AUTONOMOUS TASK = 无（收敛闭环完成）；如继续则由其自主启动下一阶段。写入锁：workbuddy / ACTIVE。
