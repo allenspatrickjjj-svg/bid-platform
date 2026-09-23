@@ -1,5 +1,23 @@
 # BID-PLATFORM WORK HANDOFF
 
+## PHASE 32 SPEC READY (2026-09-23, commit `d52b432`)
+
+- **Phase 32 前两个动作完成并入 Git**：
+  - `docs/phase-32-entity-mapping-matrix.md`：11 个 legacy 实体 READ-ONLY 盘点（含 file:line 证据）。
+    仅 User/Membership 身份桥已解决（身份非业务）；其余 10 个业务实体映射键 UNRESOLVED，
+    但全部为 SPEC 可定义桥接策略，**无架构阻塞冲突 → 不触发 ARCHITECTURE DECISION REQUIRED**。
+  - `docs/phase-32-canonical-domain-convergence-spec.md`：完整 SPEC——canonical ownership、
+    `canonical_entity_links` 桥表（禁 'guessed' 来源）、读兼容投影、按域写切换（legacy 410 Gone）、
+    导航双组保留、回滚、迁移策略（仅建桥表骨架，零行迁移零批量改写）、租户边界、
+    RBAC 新权限点（bridge.manage/product.write/task.write/inquiry.write）、审计、测试+E2E、
+    Slice 32.1–32.5、3 个冻结确认点。
+- **停止点已达：PHASE 32 SPEC READY。等待用户 FREEZE 后才可实施 migration（Slice 32.2 起）。**
+- 验证：commit `d52b432`（parent `723a7e3`），push 后 remote==local 核对一致；
+  CI 5/5 success（test/test-postgres/frontend-test/browser-e2e/docker-build）。
+- v1.1.0 未触碰（tag `v1.1.0`→`be6b6b7` 不变）。
+
+---
+
 ## PHASE 31 FROZEN → PHASE 32 STARTED (2026-09-23)
 
 - **Phase 31 (V1.2 Product Planning & Gap Discovery, READ-ONLY) FROZEN**：gap discovery 完成，
