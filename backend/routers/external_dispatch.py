@@ -1,12 +1,39 @@
 import hashlib, json
 from datetime import datetime, timedelta
+from typing import Optional
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db, serialize
-from models import AITaskPackage, ExternalDispatch, ExternalExecutionAttempt
+from models import AITaskPackage, ExternalDispatch, ExternalExecutionAttempt, User
+from auth import get_optional_current_user
+from legacy_tenant_http import resolve_tenant_for_user
 
 router = APIRouter(prefix="/api/external-dispatch", tags=["external-dispatch"])
 STATUSES = {"READY", "DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED", "FAILED", "EXPIRED", "CANCELLED"}
+
+# Phase 29 RC — External Dispatch 身份边界（控制面 / 执行器数据面分离）：
+# - 执行器数据面（claim/heartbeat/submit/process/deposit/retry）只允许经 MCP
+#   authenticated executor 以「Python 函数内部复用」方式调用（user=None）。
+# - 这些操作若经 HTTP 到达（PROTECTED 已强制 require_password_current → user 非 None），
+#   一律拒绝：人类会话不得直接驱动执行器生命周期（防 bypass / forged executor）。
+# - 执行器身份由 mcp_tools 固定为 WORKBUDDY_EXECUTOR + MCPAuthContext.tenant_id，
+#   绝不来自请求字段 / 用户自报姓名 / 任意 HTTP session / 客户端 tenant_id。
+def _is_http_human(user) -> bool:
+    """区分「人类 HTTP 调用」与「MCP 内部函数复用」。
+
+    HTTP 请求经 FastAPI 依赖注入得到真实 ``User`` 实例；MCP 以纯函数调用并省略
+    该参数时，参数拿到的是 FastAPI 的 ``Depends`` 标记对象（或 None）——两者都不是
+    ``User`` 实例，据此判定为非人类（执行器数据面放行）。
+    """
+    return isinstance(user, User)
+
+
+def _deny_human_executor(user: Optional[User], op: str) -> None:
+    """执行器数据面守卫：人类 HTTP 会话调用执行器操作 → 403。"""
+    if _is_http_human(user):
+        raise HTTPException(
+            status_code=403,
+            detail=f"{op} 属 External Executor 数据面，仅经 MCP authenticated executor 调用，人类会话禁止使用")
 
 # Phase 28 — lease TTL（claim/heartbeat 续约窗口）。WorkBuddy 经 MCP 接入时
 # 必须周期性 heartbeat 续约，否则 lease 过期触发 recovery（重新 claim）。
@@ -27,8 +54,10 @@ def _attempt_context(db, attempt):
     return dispatch, package, task_input
 
 @router.post("")
-def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db)):
-    tenant_id = payload.get("tenant_id", 1); task_id = payload.get("task_id"); requested_by = payload.get("requested_by")
+def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    # CONTROL PLANE：人类发起派发。tenant 由会话+成员关系推导（客户端 tenant_id 仅为选择项）。
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id")) if _is_http_human(user) else payload.get("tenant_id", 1)
+    task_id = payload.get("task_id"); requested_by = payload.get("requested_by")
     pkg = db.query(AITaskPackage).filter_by(task_id=task_id, tenant_id=tenant_id).first()
     if not pkg or not requested_by: raise HTTPException(400, "有效 task_id 和 requested_by 必填")
     d = ExternalDispatch(tenant_id=tenant_id, task_id=task_id, requested_by=requested_by, status="READY"); db.add(d); db.flush()
@@ -38,16 +67,19 @@ def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db)):
     return {"dispatch": serialize(d), "attempt": serialize(a)}
 
 @router.get("")
-def list_dispatches(tenant_id: int = 1, db: Session = Depends(get_db)):
-    rows = db.query(ExternalDispatch).filter_by(tenant_id=tenant_id).order_by(ExternalDispatch.id.desc()).all()
+def list_dispatches(tenant_id: int = None, db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    # CONTROL PLANE（读）：人类查看 + MCP 内部复用；tenant 由会话推导（HTTP）或内部上下文（MCP）。
+    tid = resolve_tenant_for_user(db, user.id, tenant_id) if _is_http_human(user) else (tenant_id or 1)
+    rows = db.query(ExternalDispatch).filter_by(tenant_id=tid).order_by(ExternalDispatch.id.desc()).all()
     out = []
     for dispatch in rows:
-        attempts = db.query(ExternalExecutionAttempt).filter_by(tenant_id=tenant_id, dispatch_id=dispatch.id).order_by(ExternalExecutionAttempt.attempt_no).all()
+        attempts = db.query(ExternalExecutionAttempt).filter_by(tenant_id=tid, dispatch_id=dispatch.id).order_by(ExternalExecutionAttempt.attempt_no).all()
         item = serialize(dispatch); item["attempts"] = [serialize(x) for x in attempts]; out.append(item)
     return out
 
 @router.post("/{dispatch_id}/claim")
-def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    _deny_human_executor(user, "claim")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); executor = payload.get("executor")
     a = db.query(ExternalExecutionAttempt).filter_by(dispatch_id=dispatch_id, tenant_id=tenant_id).order_by(ExternalExecutionAttempt.attempt_no.desc()).first()
     if not a or not executor: raise HTTPException(400, "可领取 attempt 或 executor 不存在")
@@ -67,8 +99,9 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
     db.commit(); return serialize(a)
 
 @router.post("/attempts/{attempt_id}/heartbeat")
-def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
     """lease 续约 + 首次心跳将 CLAIMED 推进到 RUNNING（生命周期 RUNNING 态）。"""
+    _deny_human_executor(user, "heartbeat")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
     if not payload.get("executor") or payload.get("executor") != a.executor: raise HTTPException(403, "executor 与 lease 不匹配")
     if a.status not in ("CLAIMED", "RUNNING"): raise HTTPException(409, "attempt 未被合法 claim")
@@ -80,7 +113,8 @@ def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(
     db.commit(); return serialize(a)
 
 @router.post("/attempts/{attempt_id}/submit")
-def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    _deny_human_executor(user, "submit")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
     if not payload.get("executor") or payload.get("executor") != a.executor: raise HTTPException(403, "executor 与 lease 不匹配")
     raw = json.dumps(payload.get("result") or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":")); digest = hashlib.sha256(raw.encode()).hexdigest()
@@ -102,7 +136,8 @@ def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get
     out = serialize(a); out["job_id"] = job_id; out["external_result_is_final"] = False; return out
 
 @router.post("/attempts/{attempt_id}/process")
-def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    _deny_human_executor(user, "process")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
     if a.status != "SUBMITTED": raise HTTPException(409, "仅 SUBMITTED attempt 可进入评审")
     _, _, task_input = _attempt_context(db, a); job_id = task_input.get("job_id")
@@ -115,7 +150,8 @@ def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = 
     return result
 
 @router.post("/attempts/{attempt_id}/deposit-knowledge")
-def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    _deny_human_executor(user, "deposit-knowledge")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
     if a.status != "SUBMITTED": raise HTTPException(409, "仅已提交结果可沉淀")
     _, _, task_input = _attempt_context(db, a); job_id = task_input.get("job_id")
@@ -134,7 +170,8 @@ def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = D
     return {"deposited": bool(ids), "knowledge_document_ids": ids, "source_attempt_id": a.id, "final_version": accepted.final_version}
 
 @router.post("/attempts/{attempt_id}/retry")
-def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    _deny_human_executor(user, "retry")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); old = _attempt(db, tenant_id, attempt_id)
     if old.status not in ("FAILED", "EXPIRED"): raise HTTPException(409, "仅失败或过期 attempt 可重试")
     a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=old.dispatch_id, attempt_no=old.attempt_no+1, idempotency_key=payload.get("idempotency_key") or f"retry-{old.dispatch_id}-{old.attempt_no+1}", status="READY"); db.add(a); db.commit(); db.refresh(a); return serialize(a)

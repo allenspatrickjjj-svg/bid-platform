@@ -4,9 +4,6 @@ import {
 import type { Id } from '../api'
 
 const sourcingTag: Record<string, string> = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
-const WEIGHTS: [string, number][] = [
-  ['技术指标符合度', 30], ['功能符合度', 20], ['性能', 15], ['成本', 15], ['品牌', 10], ['供货能力', 5], ['售后能力', 5],
-]
 
 interface DashboardProduct {
   id: Id
@@ -28,10 +25,15 @@ export default function SelectionCenter() {
 
   if (!d) return <LoadingBlock />
   const selected = d.products.filter((p) => p.sourcing_status === '已选型')
+  // Phase 29 RC：无正式选型评分数据源 → 评分/理由一律展示「待评估」，
+  // 不得以固定数字或写死文案替代伪造业务评分（V1.2 接入真实评分后 wire）。
+  const scoreText = () => '待评估'
+  const reasonText = (status: string) =>
+    status === '已选型' ? '已确认选型（评分待接入）' : status === '寻源中' ? '对比中（评分待接入）' : '待启动'
 
   return (
     <>
-      <PageTitle title="✅ 产品选型中心" sub="综合评分选型，记录最终选择理由与历史使用情况" />
+      <PageTitle title="✅ 产品选型中心" sub="产品选型清单与状态跟踪；综合评分待接入正式数据源" />
       <div className="panel sel-mb" >
         <div className="panel-b sel-toolbar" >
           <span className="sel-label">当前项目：</span>
@@ -52,24 +54,16 @@ export default function SelectionCenter() {
                     <td>{p.brand} {p.model}</td>
                     <td>{p.manufacturer}</td>
                     <td><Tag tone={sourcingTag[p.sourcing_status] || 'gray'}>{p.sourcing_status}</Tag></td>
-                    <td>{p.sourcing_status === '待寻源' ? '—' : (75 + (p.compared_count * 4))}</td>
-                    <td className="sel-muted-sm">
-                      {p.sourcing_status === '已选型' ? '指标满足、供货稳定、历史项目使用良好' : p.sourcing_status === '寻源中' ? '对比中' : '待启动'}
-                    </td>
+                    <td><Tag tone="gray">{scoreText()}</Tag></td>
+                    <td className="sel-muted-sm">{reasonText(p.sourcing_status)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Panel>
-        <Panel title="选型评分权重">
-          {WEIGHTS.map(([name, w]) => (
-            <div className="mini-stat" key={name}>
-              <span>{name}</span>
-              <span className="ms-v">{w}%</span>
-            </div>
-          ))}
-          <div className="sel-note">评分模型：技术 30% + 功能 20% + 性能 15% + 成本 15% + 品牌 10% + 供货 5% + 售后 5%</div>
+        <Panel title="选型评分">
+          <div className="sel-note">正式选型评分数据源尚未接入（V1.2 候选）。当前不展示任何固定/伪造评分；评分与权重模型将在接入真实数据后启用。</div>
         </Panel>
       </div>
     </>

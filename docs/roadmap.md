@@ -341,7 +341,18 @@ Security boundaries frozen: WorkBuddy → MCP → Authentication → Authorizati
 
 **Acceptance gate (MET, 2026-09-23):** Real WorkBuddy Desktop ran a real claim → context → submit cycle (Attempt #1 = SUBMITTED, executor=WorkBuddy, simulated=false). Human Accept executed by authenticated tenant1-user2 (ResultReview id=5). Knowledge Deposit executed from the accepted Final (doc id=19, full provenance, digest chain cc783f5a… end-to-end). Phase 28 is **ACCEPTED / SEALED**. Local runtime caveat: authoritative Phase 28 dataset lives in `backend/bid_platform.db` (host dev SQLite); local-prod PostgreSQL does not contain it — environment unification is a separate future task (see WORK_HANDOFF 2026-09-23).
 
+## Phase 29 — V1.1 Release Candidate Readiness & RC Closure
 
+| Item | Scope | Status |
+|---|---|---|
+| RC inventory + product/architecture/DB/UI/version audit | Traceability matrix Phase 22–28; release gates | ✅ Done |
+| `/api/v11` tenant-guard hardening | server-derived tenant (fail-closed) | ✅ Fixed (`d30345b`) |
+| A. External Dispatch identity boundary | Control Plane (`create`/`list`) vs Executor Data Plane (`claim`/`heartbeat`/`submit`/`process`/`deposit`/`retry`); human HTTP → executor ops = 403; executor entry = MCP only; 15 security tests | ✅ Fixed |
+| B. Hardcoded business score removal | `SelectionCenter` `75+compared_count*4` + fixed reasons, `ProjectDashboard` hardcoded AI advice → 「待评估」 | ✅ Fixed |
+| C. Accepted V1.1 limitations | `AnalysisCenter` read-only; Price Analysis shared impl | ✅ Recorded (V1.2 candidates) |
+| D. Version | VERSION/package = `1.0.0`, tag `v1.0.0`; no v1.1.0 tag/Release/deploy | ✅ Held (deferred to Release Authorization) |
+
+**V1.2 product-depth candidates（不在 V1.1 RC 范围）：** `AnalysisCenter` 写操作深度、Price Analysis 独立实现、Selection/AI-advice 正式评分数据源接入（接入前一律「待评估」，不得用固定数字替代）。
 
 ## 已知技术债
 

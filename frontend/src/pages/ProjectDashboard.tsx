@@ -365,8 +365,9 @@ export default function ProjectDashboard() {
         <div className="panel">
           <div className="panel-h"><span className="t">✦ AI 作战建议</span></div>
           <div className="panel-b">
-            <div className="ai-card warn"><div className="ai-h"><span className="spark">✦</span>售后服务响应不足</div><div className="ai-b">「售后服务」评分点响应仅 30%，存在失分风险，建议套用企业售后模板重写。</div><div className="ai-btn-inline" onClick={() => navigate('/schemes')}>套用模板 →</div></div>
-            <div className="ai-card"><div className="ai-h"><span className="spark">✦</span>报价策略</div><div className="ai-b">当前报价评分预计 20.5 分，若下浮 3% 预计可提升至 22 分，毛利降至 15.8%。</div><div className="ai-btn-inline" onClick={() => navigate('/cost')}>模拟测算 →</div></div>
+            {/* Phase 29 RC：AI 作战建议暂无正式数据源，不得展示写死的伪造评分/建议。
+                接入真实 AI 建议服务前，统一展示「待评估」占位。 */}
+            <div className="ai-card"><div className="ai-h"><span className="spark">✦</span>AI 作战建议</div><div className="ai-b">待评估 — AI 建议数据源尚未接入（V1.2 候选），当前不提供固定/伪造评分与建议。</div></div>
           </div>
         </div>
       </div>

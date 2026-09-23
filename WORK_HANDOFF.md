@@ -1220,3 +1220,22 @@ STOP REPORT 见对话最终交付（§10 模板逐项）。NEXT AUTONOMOUS TASK 
 Gates：backend 1566 passed(exit 0) / 前端 tsc=0 / vitest 159 / build exit 0 / PG migration smoke ALL PASSED(零漂移+回滚+seed幂等，临时空库，跑完即删) / canonical :18080 live·ready·index=200 / docker-build·browser-e2e·security 由 CI。
 
 commit d30345b（parent 309d363）→ push 309d363..d30345b。blocking CI 待逐 job 核验（见对话最终 RC Gate Report）。
+
+---
+
+## Phase 29 RC Closure（2026-09-23 收尾，两项 closure）
+
+冻结基线：HEAD=16bb483；canonical=:18080/PostgreSQL/head=132001；未重开 Phase 22–28；未再次 WorkBuddy/Human Accept/Final/Deposit。
+
+A. **External Dispatch 身份边界（已闭合）**：架构定为 CONTROL PLANE（authenticated human → Identity Bridge → TenantUser → Tenant RBAC，操作=create/list）与 EXECUTOR DATA PLANE（WorkBuddy → MCP authenticated executor → tenant scope → task scope → attempt lease → business service，操作=claim/heartbeat/context/submit_result/process/deposit/retry）。
+- 实现：`auth.get_optional_current_user`（无 token→None，有 token→校验）；router 各端点注入 `user`（关键字参数，MCP 以纯函数内部复用省略时拿到 Depends 标记，`_is_http_human` 以 `isinstance(user, User)` 区分）；执行器端点对 HTTP 人类一律 403；control-plane `create`/`list` 经 `resolve_tenant_for_user` 服务端推导租户。
+- 执行器身份：恒由 mcp_tools 固定 `WORKBUDDY_EXECUTOR` + `MCPAuthContext.tenant_id`，**不**来自请求字段/自报姓名/任意 session/客户端 tenant_id。保持现有已验证 MCP 契约，未新增第二套 executor 认证。
+- 安全测试 `backend/tests/test_external_dispatch_identity_boundary.py`（15 passed）：human→claim/heartbeat/submit/process/retry=403、forged executor name=403、unauthenticated=401、wrong tenant=403/404、human control-plane list/create=PASS、MCP executor claim→heartbeat→submit=PASS、executor 身份恒定、wrong-tenant MCP scope=DENY、duplicate submit 幂等契约保持。
+
+B. **SelectionCenter / ProjectDashboard 伪造评分清除（已闭合）**：`SelectionCenter` 删 `75+compared_count*4` 评分、写死选型理由、写死权重面板；`ProjectDashboard` 删两张写死 AI 建议卡（30%/20.5 分/22 分/15.8%）。无正式数据源 → 一律「待评估」，不用固定数字替代。守卫测试 `frontend/tests/no-hardcoded-score.test.tsx`（5 passed，源码级扫描伪造评分模式 + 断言「待评估」占位）。
+
+C. **两个 PARTIAL = ACCEPTED V1.1 LIMITATION**（不扩展产品范围，无伪造数据/无 dead button/无 broken route）：`AnalysisCenter` read-only、Price Analysis 复用共享分析实现 → 已记录到 CHANGELOG `[Unreleased]` / roadmap / PROJECT_STATUS / 本文件，作为 V1.2 product-depth candidates。另：Selection/AI-advice 正式评分数据源接入同列 V1.2。
+
+D. **版本保持**：VERSION=1.0.0 / package=1.0.0 / tag=v1.0.0；CHANGELOG=`[Unreleased]` V1.1。本轮**禁止** v1.1.0 tag / GitHub Release / 生产部署（留 Explicit Release Authorization）。
+
+Gates 见最终 RC 报告。写入锁：workbuddy / ACTIVE。

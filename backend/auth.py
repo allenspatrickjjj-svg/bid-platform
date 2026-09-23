@@ -193,6 +193,22 @@ def get_current_user(
     return user
 
 
+def get_optional_current_user(
+    cred: HTTPAuthorizationCredentials = Depends(TOKEN_HEADER),
+    db: Session = Depends(get_db),
+) -> "User | None":
+    """可选认证：无 Bearer token 时返回 None，有 token 时按 get_current_user 校验。
+
+    用于「既被人类 HTTP 调用、又被 MCP 以纯函数内部复用」的 router：
+    - MCP 直接以 Python 函数调用（不传该依赖，默认 None）→ 不触发 HTTP 校验；
+    - HTTP 请求经 PROTECTED 的 require_password_current 已强制登录，故到达时
+      user 必非 None，路由可据此区分「人类 HTTP」与「MCP 内部复用」。
+    """
+    if not cred or not cred.credentials:
+        return None
+    return get_current_user(cred, db)
+
+
 def require_role(minimum: str):
     """生成要求至少某个角色的依赖（member / manager / admin）。"""
     floor = ROLE_LEVEL.get(minimum, 3)

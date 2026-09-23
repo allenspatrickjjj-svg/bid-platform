@@ -42,6 +42,17 @@ Accept → Final integration, and Final-gated knowledge deposit are accepted and
 sealed at `2ecda47`. Contract and simulated paths are tested; a real WorkBuddy
 executor ran a real claim → context → submit cycle (Attempt #1 = SUBMITTED).
 
+### V1.1 Phase 29 — RC Readiness & RC Closure (2026-09-23)
+
+V1.1 RC audit + closure complete. Fixed: `/api/v11` tenant guard (server-derived,
+fail-closed); External Dispatch identity boundary (Control Plane vs Executor Data
+Plane — human HTTP → executor ops = 403, executor entry = MCP authenticated
+contract only); removed fabricated business scores (`SelectionCenter`/`ProjectDashboard`
+now render "待评估" with no formal data source). Accepted V1.1 limitations recorded
+as V1.2 product-depth candidates: `AnalysisCenter` read-only, Price Analysis shared
+implementation. Version held at `1.0.0` / tag `v1.0.0`; no v1.1.0 tag/Release/deploy
+(deferred to explicit Release Authorization). All blocking gates green.
+
 ### V1.1 Phase 28 — Real WorkBuddy Integration Operations (ACCEPTED / SEALED, 2026-09-23)
 
 Happy Path executed by real principals: WorkBuddy Desktop as real External

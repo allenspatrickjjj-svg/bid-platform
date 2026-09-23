@@ -26,6 +26,26 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
 - Phase 29 — `/api/v11` tenant guard hardening: server-derived tenant via `resolve_tenant_for_user`
   (client-supplied `tenant_id` is now only a selection hint, fail-closed).
+- Phase 29 RC — External Dispatch identity boundary (Control Plane / Executor Data Plane):
+  executor data-plane operations (`claim`/`heartbeat`/`submit`/`process`/`deposit`/`retry`) now
+  reject human HTTP sessions (403); the only executor entry is the MCP authenticated executor
+  contract (server-fixed `executor=WorkBuddy` + tenant/task scope). Control-plane `create`/`list`
+  derive tenant server-side. 15 new identity-boundary security tests.
+
+### Fixed
+
+- Phase 29 RC — Removed fabricated business scores: `SelectionCenter` no longer shows a
+  hardcoded `75 + compared_count*4` score or fixed selection reasons; `ProjectDashboard`
+  no longer shows hardcoded AI advice scores. With no formal scoring data source these now
+  render "待评估" (score unavailable). Guard test: `frontend/tests/no-hardcoded-score.test.tsx`.
+
+### Accepted V1.1 Limitations (V1.2 product-depth candidates)
+
+- `AnalysisCenter` is read-only (no write actions) — accepted V1.1 limitation; no fabricated
+  data, no dead buttons, no broken routes.
+- Price Analysis reuses the shared analysis implementation — accepted V1.1 limitation.
+- Selection/AI-advice scoring data source is not yet integrated — surfaces render "待评估"
+  until a real data source is wired (no fixed/placeholder numbers).
 
 ## [1.0.0] - 2026-09-19
 
