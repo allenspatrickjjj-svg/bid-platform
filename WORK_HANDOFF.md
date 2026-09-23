@@ -1,5 +1,29 @@
 # BID-PLATFORM WORK HANDOFF
 
+## V1.1 RC Closure SEALED (2026-09-23, HEAD `726c4d4`)
+
+- Phase 29 RC Closure 两项全部落地并封闭：
+  - **A. External Dispatch 身份边界**（`ecccad7`）：控制面=人类会话→Identity Bridge→Tenant RBAC（create/list）；
+    执行器数据面=WorkBuddy→MCP authenticated executor→tenant/task scope（claim/heartbeat/submit/process/retry）。
+    `get_optional_current_user` + `_is_http_human(isinstance User)` 区分两界；人类会话调执行器端点一律 403；
+    无 Bearer 401。15 条安全测试全过，Phase 28 MCP 内部直调契约（位置参数 `db` 在前）保持兼容。
+  - **B. 伪造评分清除**（`ecccad7`）：SelectionCenter 删 `75+compared_count*4`/WEIGHTS 权重面板/写死理由；
+    ProjectDashboard 删两张写死 AI 建议卡；统一「待评估」占位 + 数据源未接入（V1.2 候选）显式标注。
+    守卫测试 `frontend/tests/no-hardcoded-score.test.tsx`（5 条）。
+  - **C. 两个 PARTIAL** 记为 ACCEPTED V1.1 LIMITATION（CHANGELOG/roadmap/PROJECT_STATUS），V1.2 产品深度候选。
+  - **D. 版本**：全仓保持 1.0.0；**无 v1.1.0 tag / GitHub Release / 生产部署**——待显式发布授权。
+- CI 双红修复（`726c4d4`）：① frontend-test tsc——守卫测试改用 `import.meta.glob(..., {as:'raw',eager:true})`
+  + `/// <reference types="vite/client" />`（frontend 无 @types/node，.tsx 测试禁用 node:fs/node:path/__dirname）；
+  ② browser-e2e——sourcing 步骤5 断言对齐「待评估」契约（`row.locator('.tag').first()` 解 strict 双 Tag 违规）。
+- **CI 726c4d4 全绿**：test / test-postgres / frontend-test / browser-e2e / docker-build 全 success（逐 job 实读）。
+- **Canonical :18080 = 726c4d4**：重建 `bid-platform:local-prod` 镜像 + recreate api/web；
+  live/ready/index=200；serve bundle 含「待评估」×2、伪造评分 0；PG head=132001；version=1.0.0。
+- **V1.1 RC STATUS = READY**。下一步唯一动作 = 用户显式发布授权（tag v1.1.0 + Release + 部署）。
+- 坑（复用价值）：compose project 名漂移会产生 `bid-platform-local-prod-*` 旧孤儿容器占 18080，
+  需 stop/rm 旧孤儿再 `up`；web 报 `host not found in upstream "api"` 时 `docker restart web` 即可。
+
+---
+
 ## Ownership
 
 Previous Writer: Codex
