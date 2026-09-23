@@ -1,15 +1,25 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 
 // Phase 29 RC — 不得向用户展示伪造业务评分/AI 建议。
 // 守卫：选型/驾驶舱源码中禁止出现「固定数字评分公式」与「写死的 AI 评分/建议文案」；
 // 无正式数据源时必须展示「待评估」占位。
-const pages = (name: string) =>
-  readFileSync(resolve(__dirname, `../src/pages/${name}`), 'utf-8')
+// 说明：使用 Vite 的 import.meta.glob 读取源码，避免 node:fs/node:path/__dirname，
+// 以通过 CI 的 tsc --noEmit（frontend tsconfig 未启用 @types/node）。
+const sources = import.meta.glob('../src/pages/*.tsx', {
+  as: 'raw',
+  eager: true,
+}) as Record<string, string>
 
-const selection = pages('SelectionCenter.tsx')
-const dashboard = pages('ProjectDashboard.tsx')
+const page = (name: string): string => {
+  const key = `../src/pages/${name}`
+  const src = sources[key]
+  if (typeof src !== 'string') throw new Error(`missing page source: ${key}`)
+  return src
+}
+
+const selection = page('SelectionCenter.tsx')
+const dashboard = page('ProjectDashboard.tsx')
 
 // 伪造评分的典型模式：数字字面量参与评分计算、写死的百分比/分数文案。
 const FORGED_PATTERNS: [RegExp, string][] = [

@@ -10,8 +10,8 @@
  * （GET /projects/{id}/dashboard），寻源中心写入（spec / sourcing_status）真实驱动
  * 选型中心读侧——本用例全程真实 UI + 真实 HTTP，不直接构造 Product/Spec 最终态。
  *
- * 选型中心评分是前端按 compared_count 派生（75 + compared_count*4）、理由按状态派生，
- * 属真实产品行为，断言其随寻源状态推进而变化，不写死数值来源。
+ * Phase 29 RC：选型中心评分数据源未接入 → 评分/理由按状态派生为「待评估 / 已确认选型（评分待接入）」
+ * 占位，绝不展示伪造数字。断言其随寻源状态推进而变化，不写死数值来源。
  *
  * 隔离：本 spec 独享一个 backend + 独立临时 SQLite（Phase 14.4 per-spec 隔离），
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
@@ -111,7 +111,7 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
     await expect(page.getByText('已寻源 1 / 1')).toBeVisible()
   })
 
-  test('步骤5：选型中心贯通 — 已选型 + 评分 + 选择理由（跨域读侧验证）', async ({ page }) => {
+  test('步骤5：选型中心贯通 — 已选型 + 评分待接入占位 + 选择理由（跨域读侧验证）', async ({ page }) => {
     await loginViaUI(page, ADMIN)
     await navItem(page, '产品选型中心').click()
     await selectProject(page)
@@ -119,16 +119,16 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
     // 已选型 1 / 1
     await expect(page.getByText('已选型 1 / 1')).toBeVisible()
 
-    // 选型清单：该产品状态「已选型」、理由为已选型的派生文案
+    // 选型清单：该产品状态「已选型」（行内状态 Tag + 评分占位 Tag 各一）
     const row = page.locator('tr', { hasText: PRODUCT })
     await expect(row).toBeVisible()
-    await expect(row.locator('.tag')).toHaveText('已选型')
-    // 评分非「—」（已选型 compared_count=0 → 75+0*4=75，真实派生值）
-    await expect(row.locator('td').nth(4)).toHaveText('75')
-    // 已选型的选择理由（区别于寻源中「对比中」/待寻源「待启动」）
-    await expect(row.getByText('指标满足、供货稳定、历史项目使用良好')).toBeVisible()
+    await expect(row.locator('.tag').first()).toHaveText('已选型')
+    // Phase 29 RC：无正式评分数据源 → 评分列展示「待评估」，绝不展示伪造数字
+    await expect(row.locator('td').nth(4)).toHaveText('待评估')
+    // 已选型的选择理由（区别于寻源中「对比中（评分待接入）」/待寻源「待启动」）
+    await expect(row.getByText('已确认选型（评分待接入）')).toBeVisible()
 
-    // 权重模型面板存在（读侧完整渲染）
-    await expect(page.getByText('技术指标符合度')).toBeVisible()
+    // 评分面板：显式标注数据源未接入（V1.2 候选），无写死权重模型
+    await expect(page.getByText(/正式选型评分数据源尚未接入/)).toBeVisible()
   })
 })
