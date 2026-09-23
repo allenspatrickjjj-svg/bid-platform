@@ -21,7 +21,7 @@ def _load_module():
     return module
 
 
-def _minimal_repo(tmp_path: Path, *, version: str = "1.0.0") -> Path:
+def _minimal_repo(tmp_path: Path, *, version: str = "1.1.0") -> Path:
     (tmp_path / "frontend").mkdir()
     (tmp_path / "backend").mkdir()
     (tmp_path / "VERSION").write_text(f"{version}\n", encoding="utf-8")
@@ -39,7 +39,7 @@ def _minimal_repo(tmp_path: Path, *, version: str = "1.0.0") -> Path:
 
 def test_repository_release_contract_is_consistent():
     module = _load_module()
-    assert module.validate_release(REPO_ROOT, "v1.0.0") == "1.0.0"
+    assert module.validate_release(REPO_ROOT, "v1.1.0") == "1.1.0"
 
 
 @pytest.mark.parametrize("version", ["1", "1.0", "01.0.0", "1.0.0-rc1", "v1.0.0"])

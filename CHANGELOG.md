@@ -3,11 +3,13 @@
 All notable changes to Bid Platform are recorded here. Versions follow Semantic
 Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
-## [Unreleased] — V1.1 (Release Candidate readiness)
+## [1.1.0] - 2026-09-23
 
-> Phase 22–28 + Local Runtime & Data Convergence. Version bump to `1.1.0`,
-> tag `v1.1.0`, GitHub Release and production deployment are deferred and
-> require explicit Release Authorization (not granted yet).
+> Phase 22–28 + Local Runtime & Data Convergence + Phase 29 V1.1 RC Closure.
+> Formally released as `v1.1.0` under explicit Release Authorization (code release
+> only: version bump, release commit, annotated tag, GitHub Release). Production
+> deployment, production DB migration, image publish, secrets/DNS and cloud changes
+> are NOT authorized and were NOT performed.
 
 ### Added
 
@@ -65,4 +67,5 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
 - Blocking backend, PostgreSQL, frontend, browser E2E, and Docker runtime CI gates.
 
+[1.1.0]: https://github.com/allenspatrickjjj-svg/bid-platform/releases/tag/v1.1.0
 [1.0.0]: https://github.com/allenspatrickjjj-svg/bid-platform/releases/tag/v1.0.0

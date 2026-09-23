@@ -90,7 +90,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="投标作战管控大数据一张图平台",
-    version="1.0.0",
+    version="1.1.0",
     description="企业级投标全过程智能作战与数据资产平台 · AI 定位：企业投标智能中枢",
     default_response_class=SafeJSONResponse,
     lifespan=lifespan,
