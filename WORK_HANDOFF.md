@@ -1,5 +1,26 @@
 # BID-PLATFORM WORK HANDOFF
 
+## V1.1.0 FORMAL RELEASE SEALED (2026-09-23, release commit `be6b6b7`)
+
+- **授权范围（用户显式）**：版本升级 1.1.0 + release commit + annotated tag `v1.1.0` + push tag + GitHub Release。
+  **未授权/未执行**：生产部署、生产数据库迁移、生产镜像发布、生产 secrets/DNS、任何云端变更。
+- **执行链**：
+  1. 版本升级 6 文件一致 → `VERSION`/`frontend/package.json`(+lock)/`backend/main.py` 全 1.1.0；
+     `CHANGELOG.md` `[Unreleased]—V1.1` 转正为 `## [1.1.0] - 2026-09-23` + 底部 `[1.1.0]` 链接；
+     `test_release_contract.py` 断言 tag 改 `v1.1.0`。
+  2. 契约绿：`scripts/verify_release.py --tag v1.1.0` PASS；契约测试 10/10；
+     backend 全量 1221 passed/0 failed/0 error；frontend tsc=0 + vitest 164/164。
+  3. release commit `be6b6b7` → push master → 5 blocking checks（test/test-postgres/frontend-test/browser-e2e/docker-build）**全 success**（逐 job 实读）。
+  4. annotated tag `v1.1.0`（`-F .git/tag_msg.txt`）指向 `be6b6b7`（`git rev-list -n1 v1.1.0` 已核）→ push tag（远程 annotated SHA `d7cafe7`）。
+  5. tag push 触发 release workflow → **success** → GitHub Release 已建：
+     `Bid Platform v1.1.0`（非 draft）`https://github.com/allenspatrickjjj-svg/bid-platform/releases/tag/v1.1.0`。
+- **Release workflow 自带三重闸**：tag 必须==VERSION、tag 必须指向当前 master HEAD、5 blocking checks 必须绿——全部满足。
+- **坑（复用）**：后台跑 pytest 全量时若管道接 `grep RESULT`，grep 会吞 pytest 输出且传递非零退出码致任务「failed」假象；
+  且后台进程偶发被清理导致结果文件未写。**改前台跑 + 结果写文件**（给足 timeout）最稳。
+- 下一步：仅当用户授权生产部署时，才推进生产镜像/迁移/secrets/DNS/云端。V1.1.0 代码发布线已封存。
+
+---
+
 ## V1.1 RC Closure SEALED (2026-09-23, HEAD `726c4d4`)
 
 - Phase 29 RC Closure 两项全部落地并封闭：
