@@ -1202,3 +1202,21 @@ REGRESSION（⑨）：后端全量 491 → exit 0（全 PASS）；前端 tsc --n
 - 阻塞 CI（真实 runner 逐 job 核验）：CI 运行 35822511621 四个 job（test-postgres / browser-e2e / test / frontend-test = success）；docker-build 35822511640 = success。GREEN。
 
 STOP REPORT 见对话最终交付（§10 模板逐项）。NEXT AUTONOMOUS TASK = 无（收敛闭环完成）；如继续则由其自主启动下一阶段。写入锁：workbuddy / ACTIVE。
+
+---
+
+## Phase 29 — V1.1 Release Candidate Readiness（2026-09-23，进行中→收尾）
+
+冻结基线：HEAD=309d363 / canonical=:18080 / DB=PostgreSQL / head=132001；Phase 28 + Convergence 均 SEALED，未重开。
+
+范围：V1.1 RC 盘点 + 产品验收审计 + 架构回归 + DB/迁移审计 + UI 验收 + Release gates + 版本审计 + RC Gate Report。**不**创建 tag/Release/生产部署（属 Explicit Release Authorization）。
+
+审计发现并处置：
+1. **/api/v11 租户守卫缺口（已修复，安全加固）**：9 端点原 `tenant_id = payload.get(...,1)` / `Query=1` 信客户端，无身份校验 → 已注入 `require_password_current` + `resolve_tenant_for_user` 服务端推导租户（fail-closed，客户端 tenant_id 仅为选择项）；actor 字段保留操作者备注（与会话身份解耦，不动 UI/测试）。backend 1566 passed，无回归。
+2. **external_dispatch 身份注入（DEFERRED → Architecture Decision）**：WorkBuddy 经 MCP 以 executor 名义 claim/submit，executor 是会话外的外部执行器，其身份模型改造涉架构决策，不在「普通工程缺口」范围，保留待授权。
+3. **版本一致性（保持 1.0.0）**：VERSION/package.json/main.py/CHANGELOG 一致且 release contract 绿；提升 1.1.0 = 宣称已发布，与「不 tag/不 Release」冲突 → 仅补 CHANGELOG `[Unreleased]` V1.1 段，版本号提升留待 Release Authorization。
+4. **UI 验收**：16 页 READY 13 / PARTIAL 3（AnalysisCenter 只读、SelectionCenter 评分写死、价格分析同 AnalysisCenter）/ PLACEHOLDER 0 / BROKEN 0。PARTIAL 为产品深度问题，非阻断 RC 的工程缺陷。
+
+Gates：backend 1566 passed(exit 0) / 前端 tsc=0 / vitest 159 / build exit 0 / PG migration smoke ALL PASSED(零漂移+回滚+seed幂等，临时空库，跑完即删) / canonical :18080 live·ready·index=200 / docker-build·browser-e2e·security 由 CI。
+
+commit d30345b（parent 309d363）→ push 309d363..d30345b。blocking CI 待逐 job 核验（见对话最终 RC Gate Report）。
