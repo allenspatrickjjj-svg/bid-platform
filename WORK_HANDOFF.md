@@ -1135,3 +1135,34 @@ InquiryCenter(inq-)13 / ProjectDashboard(pd-)28 / ScoreCenter(sc-)12 / WorkflowD
 **停止点：USER ACTION REQUIRED — ESTABLISH HUMAN PRINCIPAL**。未执行 Human Accept / Final / Knowledge Deposit（不得因用户曾声明 ACCEPT 而绕过身份认证，亦不得伪造主体）。
 **下一步（待用户本人执行，经认证会话）**：① admin 登录；② 在目标租户（mcp-demo id=1）建 TenantUser；③ `POST /api/tenants/1/identity-bindings`（user_id=1, tenant_user_id=<新建>, actor_password=<admin口令>）绑定；④ RBAC 授予 `review.accept`；⑤ 调用 `POST /api/jobs/{job_id}/review`（decision=accept）由真实 principal 触发 Human Accept → Final → Knowledge Deposit → Phase 28 封存（V1.1 RC）。写入锁：workbuddy / ACTIVE。
 写入锁：workbuddy / ACTIVE。
+
+2026-09-23 +08:00 — **PHASE 28 FINAL CLOSURE — Knowledge Deposit 执行 + 全量只读验收 → Phase 28 SEALED（V1.1 RC）**。本回合由用户显式授权（PHASE 28 FINAL CLOSURE AUTHORIZED）执行，不得重做 Human Accept / 不得改动 Attempt #1 / External Result / Review #14 / Simulation #14 / ResultReview #5。
+
+前置事实（前序条目已记录 + 本次只读核验确认）：Human Accept 已由真实 tenant1-user2（User 2，经认证会话）于 2026-09-23 09:27 执行（ResultReview id=5，decision=accept，final_version=1，reviewed_by=tenant1-user2）；Job #23=completed、Final=SolutionContent #11（content_type=final、source=human、version_no=1）、Review #14（source_job_id=23，source_result_digest=cc783f5a…）、Simulation #14（review_id=14）、Attempt #1（SUBMITTED，submission_digest=cc783f5a…）均完好。
+
+本回合工程改动（治理缺口修复，对应授权第 8 条）：
+- `backend/rbac.py`：新增权限点 `knowledge.deposit`（已确认终稿沉淀，须经人工 Accept）；`ensure_system_rbac` 自动建权限行并绑定 platform_admin。
+- `backend/alembic/versions/132001_knowledge_deposit_provenance.py`：KnowledgeDocument 增加溯源字段（solution_id / final_version / originating_job_id / accepted_by / provenance / source_digest）+ 唯一约束 `uq_kb_accepted_final(tenant_id, solution_id, final_version)`（去重/幂等硬保证）；跨方言：SQLite 走 batch_alter_table，PostgreSQL 直写 DDL。
+- `backend/models.py`：KnowledgeDocument 模型同步新增字段与唯一约束。
+- `backend/flywheel.py`：`deposit_accepted_final`（模块函数 + 类方法）—【Knowledge Gate fail closed】严格校验完整人工确认链（final/human + accept ResultReview + completed Job + 权威 digest），任何缺失均拒绝；沉淀携带完整 provenance；同一 (tenant, solution, accepted final version) 首存 CREATED、重放返回既有（idempotent）、同键 digest 冲突 DENY；`_ensure_knowledge_base` 提升为模块级。
+- `backend/routers/flywheel.py`：新增 `POST /api/tenants/{tenant_id}/solutions/{solution_id}/final/deposit-knowledge`（身份/租户来自服务端会话 + 须持 `knowledge.deposit`，AI/MCP/WorkBuddy 执行体不可绕过）。
+- `backend/tests/human_principal.py`：新增 `grant_knowledge_deposit_permission`。
+- `backend/tests/test_phase28_knowledge_deposit.py`（10 例）：5 条 DENY 路径（未确认 External Result / Review only / Simulation only / reject / 跨租户 404）+ confirmed Human Final PASS + 溯源完整性 + 去重/幂等（首存/重放/idempotent/冲突 DENY）。
+
+实际沉淀（dev SQLite = system-of-record，授权第 2 条）：以 reviewer（User 2 / tenant1-user2，已授予 knowledge.deposit）为 principal 调用 `deposit_accepted_final(db, 1, 5, 1, principal_user_id=2)` → KnowledgeDocument id=19（source=accepted-final、tenant_id=1、solution_id=5、final_version=1、originating_job_id=23、accepted_by=tenant1-user2、source_digest=cc783f5a…、provenance 含完整链路、10 个 RAG chunk）。重放返回既有（idempotent）。
+
+只读验收（授权第 7 条，dev DB 指纹核验，0 写）：
+- Job #23=completed；Attempt #1=SUBMITTED/preserved；Human Accept count=1（accepted_by=tenant1-user2）；Final=exactly 1 authoritative accepted version（content_type=final、source=human）；
+- Knowledge Deposit=exactly 1（source=accepted Final、tenant_id=1、accepted_by=tenant1-user2）；
+- provenance chain COMPLETE：External Result digest == Attempt#1 submission_digest == Review#14 source_result_digest == Deposited doc source_digest == cc783f5a…；Final content == External Result content；Deposited content_hash == sha256(Final content)；
+- duplicate accept=DENIED（Human Accept 终态幂等，ResultReview accept 仅 1 份）；duplicate knowledge deposit=DENIED/idempotent（重放返回既有，仅 1 份）；cross-tenant access=DENIED/404（代码 + 测试证明）。
+
+Local Runtime / System-of-Record（授权第 6 条，重要环境差异）：
+- Phase 28 权威数据位于 **backend/bid_platform.db（host dev SQLite）**；
+- **local-prod PostgreSQL 不含 Phase 28 数据集**（已证明无 Job #23）；
+- `:8000` host runtime = HEAD 代码 + dev SQLite；`:18080` local-prod = stale / 独立数据集；
+- 本回合**未**为 closure 把 dev SQLite 复制到 PostgreSQL；数据迁移/环境统一为后续独立工程任务。
+
+回归门禁（授权第 8 条）：后端全量回归 + strict（-W error）0 失败；前端 tsc --noEmit 0 错、vitest 159 passed；`python -m compileall` 通过；pg_smoke（PostgreSQL 迁移 + 运行时 + 种子）交由 CI test-postgres；browser-e2e / docker-build 交由 CI。Commit 见下；阻塞 CI 待真实核验。
+
+PHASE 28 = SEALED / V1.1 RC。NEXT AUTONOMOUS TASK = 无（闭环已完成）；环境统一（dev SQLite ↔ PostgreSQL）作为后续独立工程任务，不在本 closure 范围。写入锁：workbuddy / ACTIVE。

@@ -40,4 +40,17 @@ product-contract review item.
 External dispatch/attempt/lease contract, existing Review → Simulation → Human
 Accept → Final integration, and Final-gated knowledge deposit are accepted and
 sealed at `2ecda47`. Contract and simulated paths are tested; a real WorkBuddy
-executor has not been connected. Phase 28 requires explicit authorization.
+executor ran a real claim → context → submit cycle (Attempt #1 = SUBMITTED).
+
+### V1.1 Phase 28 — Real WorkBuddy Integration Operations (ACCEPTED / SEALED, 2026-09-23)
+
+Happy Path executed by real principals: WorkBuddy Desktop as real External
+Executor; Human Accept by authenticated `tenant1-user2` (ResultReview id=5);
+Final = SolutionContent #11 (content_type=final, source=human, version_no=1);
+Knowledge Deposit executed from the accepted Final via fail-closed
+`deposit_accepted_final` → KnowledgeDocument id=19 (full provenance, digest
+chain `cc783f5a…` end-to-end). Governance gap closed: `knowledge.deposit`
+permission, migration `132001` (provenance + `uq_kb_accepted_final`), 10 tests.
+Phase 28 is **ACCEPTED / SEALED** (V1.1 RC). Local runtime caveat: authoritative
+Phase 28 dataset lives in `backend/bid_platform.db` (host dev SQLite); local-prod
+PostgreSQL does not contain it — environment unification is a separate task.

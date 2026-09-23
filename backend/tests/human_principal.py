@@ -29,6 +29,7 @@ import rbac as rbac_service
 
 
 HUMAN_ACCEPT_PERMISSION = "review.accept"
+KNOWLEDGE_DEPOSIT_PERMISSION = "knowledge.deposit"
 REVIEWER_ROLE = "reviewer"
 
 
@@ -74,6 +75,12 @@ def grant_review_permission(db: Session, tenant_id: int, tenant_user,
         mem.role_code = REVIEWER_ROLE
     db.flush()
     return role
+
+
+def grant_knowledge_deposit_permission(db: Session, tenant_id: int, tenant_user,
+                                       permission: str = KNOWLEDGE_DEPOSIT_PERMISSION):
+    """给 TenantUser 授予 knowledge.deposit 权限（Knowledge Deposit Gate）。"""
+    return grant_review_permission(db, tenant_id, tenant_user, permission=permission)
 
 
 def make_human_principal(db: Session, tenant, username: str = "reviewer1",

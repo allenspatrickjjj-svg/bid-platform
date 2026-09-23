@@ -68,6 +68,7 @@ SYSTEM_PERMISSIONS = {
     "strategy.write": "编辑投标策略",
     "solution.write": "编辑技术方案",
     "review.accept": "人工确认/接受 AI 结果（Human Accept）",
+    "knowledge.deposit": "沉淀已确认终稿到企业知识库（Knowledge Deposit，须经人工 Accept）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，

@@ -28,6 +28,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db, serialize
+from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 from tenant import get_tenant
 from tender import get_tender, CrossTenantError
 import flywheel as fw_service
@@ -124,6 +126,49 @@ def deposit_knowledge(
             "knowledge_document_ids": doc_ids,
             "deposited": len(doc_ids) > 0,
         }
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise _err(e)
+
+
+# ----------------------------------------------------------------------
+# ----------------------------------------------------------------------
+# Phase 28 — 正式 Knowledge Deposit（已确认终稿 → 企业知识库）
+# ----------------------------------------------------------------------
+@router.post("/api/tenants/{tenant_id}/solutions/{solution_id}/final/deposit-knowledge")
+def deposit_accepted_final_api(
+    tenant_id: int,
+    solution_id: int,
+    payload: dict = Body(default={}),
+    user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """把已确认终稿沉淀到企业知识库（Knowledge Deposit）。
+
+    【Knowledge Gate — fail closed】
+    - 身份/租户一律来自服务端会话（绝不取自请求体）；
+    - 必须持有 ``knowledge.deposit`` 权限（已认证人类主体，AI/MCP/WorkBuddy 执行体不可绕过）；
+    - 服务端严格校验「已确认终稿」完整链路（final/human + accept + completed job +
+      权威 digest），任何缺失均拒绝；
+    - 跨租户 → 404（不泄露存在性）；
+    - 同一 (tenant, solution, accepted final version) 去重/幂等（重复重放返回既有）。
+    """
+    try:
+        resolved_tenant = resolve_tenant_for_user(db, user.id, tenant_id)
+        from identity_bridge import require_principal
+        from rbac import assert_permission, PermissionDeniedError
+        principal = require_principal(db, user.id, resolved_tenant)
+        assert_permission(db, resolved_tenant, principal.id, "knowledge.deposit")
+        final_version = int(payload.get("final_version", 1))
+        if final_version <= 0:
+            raise ValueError("final_version 必须为正整数")
+        out = fw_service.deposit_accepted_final(
+            db, resolved_tenant, solution_id, final_version,
+            principal_user_id=user.id)
+        return out
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001

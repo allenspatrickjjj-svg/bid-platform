@@ -565,6 +565,10 @@ class KnowledgeDocument(Base):
                          name="uq_knowledge_document_legacy_source"),
         Index("ix_knowledge_document_legacy_source",
               "tenant_id", "source_type", "source_id"),
+        # Phase 28 去重/幂等硬保证：同一 (tenant, solution, accepted final version)
+        # 只沉淀一次。历史文档该组为 NULL，唯一约束对 NULL 不冲突。
+        UniqueConstraint("tenant_id", "solution_id", "final_version",
+                         name="uq_kb_accepted_final"),
     )
 
     id = Column(Integer, primary_key=True)
@@ -577,6 +581,14 @@ class KnowledgeDocument(Base):
     content_hash = Column(String)    # stable fingerprint for idempotent re-indexing
     status = Column(String, default="active")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    # ---- Phase 28 — 已确认终稿沉淀溯源（Knowledge Deposit provenance） ----
+    solution_id = Column(Integer, nullable=True)        # 来源方案
+    final_version = Column(Integer, nullable=True)      # 被人工确认的终稿版本号
+    originating_job_id = Column(Integer, nullable=True) # 来源 AI Job（外部执行）
+    accepted_by = Column(String, nullable=True)         # 人工确认者（服务端推导身份）
+    source_digest = Column(String, nullable=True)       # 权威结果 digest（ReviewResult）
+    provenance = Column(Text, nullable=True)            # JSON：完整溯源链
 
     knowledge_base = relationship("KnowledgeBase", back_populates="documents")
     chunks = relationship("KnowledgeChunk", back_populates="document",

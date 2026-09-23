@@ -333,12 +333,13 @@ blocking jobs green).
 |---|---|---|
 | 28.1 Real Integration Discovery | Inventory MCP server, External Dispatch API, auth, task scope, local capabilities | ✅ Done |
 | 28.2–28.5 WorkBuddy MCP tools / contract / claim-lease-heartbeat / context / submit / process / recovery / audit / UI | Extend `external_dispatch.py` (DISPATCHED + lease recovery); add 10 MCP tools reusing sealed routers; 10 schemas; `ExternalDispatchCenter` page | ✅ Implemented + committed (`0507eea`); CI running |
-| 28.6 Full gates + commit + push + blocking CI | backend strict, frontend tsc/vitest/build, pg_smoke, browser-e2e, docker-build | ◑ Engineering green (docker-build ✅; local backend 1159 strict + frontend 157); main CI run in progress |
+| 28.6 Full gates + commit + push + blocking CI | backend strict, frontend tsc/vitest/build, pg_smoke, browser-e2e, docker-build | ✅ Done (`V1.0-<closure>`) |
 | 28.7 Governance docs + USER ACTION REQUIRED handshake | ACTIVE_WRITER / HANDOFF / roadmap; exact launcher-mode MCP connector config | ✅ Docs updated; handshake emitted |
+| 28.8 Knowledge Deposit closure (authorized) | `knowledge.deposit` permission + 132001 migration (provenance + uq_kb_accepted_final) + fail-closed `deposit_accepted_final` + HTTP endpoint + 10 tests; deposit doc id=19 from accepted Final (solution 5 v1 / job 23) with full provenance; read-only verification all green | ✅ Done (2026-09-23) |
 
 Security boundaries frozen: WorkBuddy → MCP → Authentication → Authorization → Tenant → Task Scope → Business Service. WorkBuddy never directly accesses PostgreSQL, never receives the whole project DB, never bypasses tenant/RBAC/task-scope, never self-produces Human Accept / Final / Knowledge Deposit.
 
-**Acceptance gate (NOT yet met):** `REAL WORKBUDDY E2E = VERIFIED` requires the user's actual WorkBuddy Desktop to connect via the launcher-mode MCP connector and run a real claim → context → submit → (process → Human Accept → Final → Knowledge Deposit) cycle. This is **USER ACTION REQUIRED** — must not be faked or bypassed. Phase 28 is `ACCEPTED / SEALED` only after real E2E evidence AND CI all green.
+**Acceptance gate (MET, 2026-09-23):** Real WorkBuddy Desktop ran a real claim → context → submit cycle (Attempt #1 = SUBMITTED, executor=WorkBuddy, simulated=false). Human Accept executed by authenticated tenant1-user2 (ResultReview id=5). Knowledge Deposit executed from the accepted Final (doc id=19, full provenance, digest chain cc783f5a… end-to-end). Phase 28 is **ACCEPTED / SEALED**. Local runtime caveat: authoritative Phase 28 dataset lives in `backend/bid_platform.db` (host dev SQLite); local-prod PostgreSQL does not contain it — environment unification is a separate future task (see WORK_HANDOFF 2026-09-23).
 
 
 
