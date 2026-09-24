@@ -34,7 +34,13 @@ BID_TOOL_NAMES = frozenset({
 
 
 def _money(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    """金额舍入：**委托** canonical 定价引擎（AI 不是算术权威）。
+
+    Phase 34.2：唯一算术权威下沉到 ``pricing_service``，此处仅保留同名薄封装，
+    语义与 ``pricing_service.money`` 完全一致（ROUND_HALF_UP 到分）。
+    """
+    from pricing_service import money as _canonical_money
+    return _canonical_money(value)
 
 
 class BidAgentToolService:
@@ -72,37 +78,51 @@ class BidAgentToolService:
         return {"products": products, "count": len(products)}
 
     def cost_calculate(self, ctx: AgentToolExecutionContext) -> dict:
+        """成本/报价测算：**委托** canonical 定价引擎（AI_AS_ARITHMETIC_AUTHORITY=0）。
+
+        Phase 34.2：本工具不再自带算术——唯一算术权威是 ``pricing_service``。
+        工具只负责把 Task Scope 内的入参规整为引擎输入，并把引擎输出映射回
+        既有工具契约（字段名与既有测试断言保持不变）。
+        工具口径为「无税」（EXEMPT）：既有契约无税率入参，绝不静默假定税率。
+        """
+        from pricing_service import calculate as pricing_calculate
         self._scope(ctx)
-        rows = []
-        total_cost = Decimal("0")
-        total_quote = Decimal("0")
-        for index, item in enumerate(ctx.arguments["items"]):
-            quantity = Decimal(str(item["quantity"]))
-            unit_cost = Decimal(str(item["unit_cost"]))
-            unit_price = Decimal(str(item.get("unit_price", item["unit_cost"])))
-            line_cost = _money(quantity * unit_cost)
-            line_quote = _money(quantity * unit_price)
-            total_cost += line_cost
-            total_quote += line_quote
-            rows.append({
-                "index": index,
+        items = ctx.arguments["items"]
+        if not isinstance(items, list) or not items:
+            raise ValueError("items 必须是非空数组")
+        engine_items = []
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError("items 每一项都必须是对象")
+            unit_cost = item.get("unit_cost")
+            if unit_cost is None:
+                raise ValueError("items 需要 quantity / unit_cost")
+            engine_items.append({
                 "name": item.get("name", ""),
-                "quantity": float(quantity),
-                "line_cost": float(line_cost),
-                "line_quote": float(line_quote),
+                "quantity": item.get("quantity"),
+                "unit_cost": unit_cost,
+                "pricing_mode": "MANUAL",
+                "unit_bid_price": item.get("unit_price", unit_cost),
             })
-        total_cost = _money(total_cost)
-        total_quote = _money(total_quote)
-        gross_profit = _money(total_quote - total_cost)
-        margin = (_money(gross_profit / total_quote * Decimal("100"))
-                  if total_quote else Decimal("0.00"))
+        result = pricing_calculate(
+            {"currency": ctx.arguments.get("currency", "CNY"),
+             "tax_mode": "EXEMPT", "default_tax_rate": 0},
+            engine_items)
+        rows = [{
+            "index": index,
+            "name": ln.get("name") or "",
+            "quantity": float(Decimal(ln["quantity"])),
+            "line_cost": float(Decimal(ln["line_cost_excl_tax"])),
+            "line_quote": float(Decimal(ln["line_net_excl_tax"])),
+        } for index, ln in enumerate(result["lines"])]
+        totals = result["totals"]
         return {
             "items": rows,
-            "estimated_cost": float(total_cost),
-            "current_quote": float(total_quote),
-            "gross_profit": float(gross_profit),
-            "gross_margin": float(margin),
-            "currency": ctx.arguments.get("currency", "CNY"),
+            "estimated_cost": float(Decimal(totals["total_cost_excl_tax"])),
+            "current_quote": float(Decimal(totals["total_excl_tax"])),
+            "gross_profit": float(Decimal(totals["gross_profit"])),
+            "gross_margin": float(Decimal(totals["margin_pct"])),
+            "currency": totals["currency"],
         }
 
     def task_create(self, ctx: AgentToolExecutionContext) -> dict:

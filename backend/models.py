@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -1419,6 +1420,8 @@ class SubmissionSnapshot(Base):
     digest = Column(String, nullable=False)
     submitted_by = Column(String, nullable=False)
     submitted_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 34.4 additive：提交价格证据关联锁定报价版本（可空 → 存量行有效）
+    quote_version_id = Column(Integer, ForeignKey("quote_versions.id"), nullable=True)
 
 
 class ProductQuoteSnapshot(Base):
@@ -1436,6 +1439,14 @@ class ProductQuoteSnapshot(Base):
     quote = Column(Float)
     specs_json = Column(Text)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    # Phase 34.4 additive：升级为版本链的价格事实（可空 → 存量行有效）。
+    # 既有 cost/quote 为历史 Float 契约，**不重写历史数据**（DESTROY=0）。
+    quote_version_id = Column(Integer, ForeignKey("quote_versions.id"), nullable=True)
+    quantity = Column(Numeric(18, 6))
+    unit = Column(String)
+    tax_rate = Column(Numeric(18, 6))
+    tax_amount = Column(Numeric(18, 6))
+    discount_amount = Column(Numeric(18, 6))
 
 class ExternalDispatch(Base):
     __tablename__ = "external_dispatches"
@@ -1787,3 +1798,177 @@ class AnalysisItemStrategyLink(Base):
     strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
     relation_type = Column(String, nullable=False, default="supports")
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+# =====================================================================
+# Phase 34 — Pricing & Quote Engine（定价/报价引擎）
+# =====================================================================
+# 说明：
+# - 不新建 Project / Tender / Product 聚合：Quote 归属既有 canonical Tender；
+#   成本基准只读引用 legacy Product（CanonicalProduct 现无成本字段，不复制第二套）。
+# - QuoteVersion 为 append-only：DRAFT → PENDING_REVIEW → LOCKED；
+#   LOCKED 不可原地修改，改价必须 supersede 出新版本并重新锁定。
+# - 金额/比率一律 Numeric + Decimal 运算（ROUND_HALF_UP），算术权威在
+#   pricing_service，AI 工具与工作流只做委托，AI 不得充当算术权威。
+# - tax_mode ∈ UNSET/EXCLUSIVE/INCLUSIVE/EXEMPT：UNSET 允许草稿，锁定禁止
+#   （SILENT_TAX_DEFAULT=0 —— 绝不静默假定税率）。
+
+QUOTE_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "LOCKED", "REJECTED", "SUPERSEDED")
+QUOTE_TAX_MODES = ("UNSET", "EXCLUSIVE", "INCLUSIVE", "EXEMPT")
+QUOTE_PRICING_MODES = ("MANUAL", "TARGET_MARGIN", "MARKUP")
+QUOTE_COST_BASIS_SOURCES = ("PRODUCT", "MANUAL", "SNAPSHOT")
+QUOTE_CEILING_SOURCES = ("NONE", "INTERNAL_BUDGET", "TENDER_MANDATORY")
+
+
+class Quote(Base):
+    """报价聚合：一个 (tenant_id, tender_id) 仅一个逻辑报价。"""
+
+    __tablename__ = "quotes"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_id", name="uq_quote_scope"),
+        Index("ix_quote_tender", "tenant_id", "tender_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    currency = Column(String, nullable=False, default="CNY")
+    created_by = Column(String, nullable=False)          # 服务端身份
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    versions = relationship("QuoteVersion", back_populates="quote",
+                            cascade="all, delete-orphan")
+
+
+class QuoteVersion(Base):
+    """报价版本（append-only）：LOCKED 后不可原地修改。"""
+
+    __tablename__ = "quote_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "quote_id", "version_no", name="uq_quote_version_no"),
+        CheckConstraint("version_no > 0", name="ck_quote_version_no_pos"),
+        CheckConstraint(
+            "status IN ('DRAFT', 'PENDING_REVIEW', 'LOCKED', 'REJECTED', 'SUPERSEDED')",
+            name="ck_quote_version_status"),
+        CheckConstraint(
+            "tax_mode IN ('UNSET', 'EXCLUSIVE', 'INCLUSIVE', 'EXEMPT')",
+            name="ck_quote_version_tax_mode"),
+        CheckConstraint(
+            "ceiling_source IN ('NONE', 'INTERNAL_BUDGET', 'TENDER_MANDATORY')",
+            name="ck_quote_version_ceiling_source"),
+        Index("ix_quote_version_quote", "tenant_id", "quote_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    quote_id = Column(Integer, ForeignKey("quotes.id"), nullable=False)
+    version_no = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="DRAFT")
+    currency = Column(String, nullable=False, default="CNY")
+    tax_mode = Column(String, nullable=False, default="UNSET")   # UNSET 禁止锁定
+    default_tax_rate = Column(Numeric(18, 6), nullable=False, default=0)
+
+    # 价格天花板（D3）：INTERNAL_BUDGET=内部预算→仅告警；
+    # TENDER_MANDATORY=招标强制限价→锁定阻断器，须由 CONFIRMED 强制 PRICE 条目背书。
+    ceiling_source = Column(String, nullable=False, default="NONE")
+    ceiling_amount = Column(Numeric(18, 6))
+    ceiling_analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"), nullable=True)
+    min_margin_pct = Column(Numeric(18, 6))                # 内部最低毛利率 → 仅告警
+
+    # Phase 33 provenance：仅 CONFIRMED PRICE 分析版本可成为正式定价输入
+    source_analysis_version_id = Column(Integer, ForeignKey("tender_analysis_versions.id"), nullable=True)
+    source_analysis_status_snapshot = Column(String)
+    analysis_superseded = Column(Boolean, nullable=False, default=False)
+
+    # 计算结果（服务端确定性引擎产出并冻结）
+    calculation_result_json = Column(Text)
+    calculation_digest = Column(String)
+    calculation_rule_version = Column(String)
+
+    created_by = Column(String, nullable=False)            # 服务端派生
+    reviewed_by = Column(String)                           # 服务端派生
+    locked_by = Column(String)                             # 服务端派生
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    reviewed_at = Column(String)
+    locked_at = Column(String)
+    superseded_at = Column(String)
+    note = Column(String)
+
+    quote = relationship("Quote", back_populates="versions")
+    items = relationship("QuoteItem", back_populates="version",
+                         cascade="all, delete-orphan")
+
+
+class QuoteItem(Base):
+    """报价分项（BOQ）：金额/比率一律 Numeric，语义由 pricing_service 仲裁。"""
+
+    __tablename__ = "quote_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_quote_item_quantity_pos"),
+        CheckConstraint("unit_cost >= 0", name="ck_quote_item_unit_cost_nonneg"),
+        CheckConstraint(
+            "cost_basis_source IN ('PRODUCT', 'MANUAL', 'SNAPSHOT')",
+            name="ck_quote_item_cost_basis_source"),
+        CheckConstraint(
+            "pricing_mode IN ('MANUAL', 'TARGET_MARGIN', 'MARKUP')",
+            name="ck_quote_item_pricing_mode"),
+        Index("ix_quote_item_version", "tenant_id", "quote_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    quote_version_id = Column(Integer, ForeignKey("quote_versions.id"), nullable=False)
+    line_no = Column(Integer, nullable=False, default=1)
+    name = Column(String, nullable=False)
+    unit = Column(String, nullable=False, default="项")
+    quantity = Column(Numeric(18, 6), nullable=False, default=1)
+
+    # 成本基准（只读引用 legacy Product，不复制产品成本所有权）
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
+    cost_basis_source = Column(String, nullable=False, default="MANUAL")
+    unit_cost = Column(Numeric(18, 6), nullable=False, default=0)   # 创建时刻捕获并冻结
+    cost_basis_digest = Column(String)
+
+    tax_rate = Column(Numeric(18, 6))                      # 为空继承版本 default_tax_rate
+    discount_rate = Column(Numeric(18, 6), nullable=False, default=0)
+    discount_amount = Column(Numeric(18, 6), nullable=False, default=0)
+    adjustment_reason = Column(String)
+
+    pricing_mode = Column(String, nullable=False, default="MANUAL")
+    unit_bid_price = Column(Numeric(18, 6))                # MANUAL 输入 / 其余模式引擎算出
+    target_margin_pct = Column(Numeric(18, 6))             # 毛利率（on price）
+    markup_pct = Column(Numeric(18, 6))                    # 加成率（on cost）
+
+    # 引擎输出（冻结，供快照与复算）
+    line_cost_excl_tax = Column(Numeric(18, 6))
+    line_total_excl_tax = Column(Numeric(18, 6))
+    line_discount_amount = Column(Numeric(18, 6))
+    line_net_excl_tax = Column(Numeric(18, 6))
+    line_tax_amount = Column(Numeric(18, 6))
+    line_net_incl_tax = Column(Numeric(18, 6))
+
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    version = relationship("QuoteVersion", back_populates="items")
+    analysis_links = relationship("QuoteItemAnalysisLink", back_populates="item",
+                                  cascade="all, delete-orphan")
+
+
+class QuoteItemAnalysisLink(Base):
+    """报价分项 ↔ PRICE 分析条目的显式溯源链接（对齐 Phase 33 链接范式）。"""
+
+    __tablename__ = "quote_item_analysis_links"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "quote_item_id", "analysis_item_id",
+                         name="uq_quote_item_analysis_pair"),
+        Index("ix_quote_item_analysis_item", "tenant_id", "quote_item_id"),
+        Index("ix_quote_analysis_analysis_item", "tenant_id", "analysis_item_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    quote_item_id = Column(Integer, ForeignKey("quote_items.id"), nullable=False)
+    analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"), nullable=False)
+    relation_type = Column(String, nullable=False, default="prices")
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    item = relationship("QuoteItem", back_populates="analysis_links")

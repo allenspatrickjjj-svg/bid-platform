@@ -4,13 +4,18 @@
 前置：环境变量 DATABASE_URL 指向一个【空的】PostgreSQL 库（可连通、有建表权限）。
 
 逐项验证（任一失败即非零退出）：
-  1. init_db() 在全新 PG 上 -> "created"，建出 80 张业务表 + alembic_version；
+  1. init_db() 在全新 PG 上 -> "created"，建出 84 张业务表 + alembic_version；
   2. 再次 init_db() -> "upgraded"（受管库幂等）；
   3. 迁移 schema 与 ORM metadata 零漂移（表集合一致）；
-  4. downgrade base -> 业务表清空；re-upgrade -> 80 表（回滚路径真实成立）；
+  4. downgrade base -> 业务表清空；re-upgrade -> 84 表（回滚路径真实成立）；
   5. PG 强制外键下，种子/演示数据可在空库重建（seed.seed 幂等 + 飞轮 demo）。
 
 本脚本【只】操作 DATABASE_URL 指定的库，不读取、不触碰任何 SQLite 开发库。
+
+【Phase 40 债务（保留记录）】下述「84 张业务表」为**硬编码绝对表数断言**，每加一张表
+都要手工同步（Phase 33: 74→80、Phase 34: 80→84），属于 brittle 断言。理想形态是改为
+**结构/相对断言**（断言「迁移后表集合 == ORM metadata 表集合」+「本次新增表存在」），
+该重构归入 Phase 40 横切治理收口，不在本 Phase 执行。
 沙箱/本地联调可用无凭据容器：
   docker run -d --name bidpg -e POSTGRES_PASSWORD=bid -e POSTGRES_DB=bid \
     -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:16
@@ -56,8 +61,8 @@ def main() -> None:
     if not insp.has_table("alembic_version"):
         _fail("created 后缺少 alembic_version 表")
     tables = _biz_tables(eng)
-    if len(tables) != 80:
-        _fail(f"created 后应建 80 张业务表，实际 {len(tables)}：{sorted(tables)[:5]}...")
+    if len(tables) != 84:
+        _fail(f"created 后应建 84 张业务表，实际 {len(tables)}：{sorted(tables)[:5]}...")
     print(f"[PG-SMOKE] 1. 全新库 created：{len(tables)} 表 + alembic_version OK")
 
     # --- 2. 受管库 upgraded（幂等） ---
@@ -75,15 +80,15 @@ def main() -> None:
         _fail(f"表集合漂移：仅库有={sorted(only_db)} 仅ORM有={sorted(only_meta)}")
     print(f"[PG-SMOKE] 3. PG schema 与 ORM metadata 表集合零漂移（{len(meta_tables)} 表）OK")
 
-    # --- 4. downgrade base -> 空；re-upgrade -> 80（回滚路径） ---
+    # --- 4. downgrade base -> 空；re-upgrade -> 84（回滚路径） ---
     from alembic import command
     cfg = database._alembic_config(eng)
     command.downgrade(cfg, "base")
     if _biz_tables(eng):
         _fail("downgrade base 后业务表未清空")
     command.upgrade(cfg, "head")
-    if len(_biz_tables(eng)) != 80:
-        _fail("downgrade 后 re-upgrade 未恢复 80 表")
+    if len(_biz_tables(eng)) != 84:
+        _fail("downgrade 后 re-upgrade 未恢复 84 表")
     print("[PG-SMOKE] 4. downgrade base 清空 + re-upgrade 重建 OK（回滚路径成立）")
 
     # --- 5. PG 强制外键下种子/演示数据可重建（幂等） ---

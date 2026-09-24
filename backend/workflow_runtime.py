@@ -319,8 +319,13 @@ _BID_DRAFT_SECTIONS = (
 
 
 def _bid_money(value: Decimal) -> Decimal:
-    """金额统一到分（四舍五入）。"""
-    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    """金额统一到分（四舍五入）——**委托** canonical 定价引擎。
+
+    Phase 34.2：唯一算术权威下沉到 ``pricing_service``，此处保留同名薄封装，
+    语义与 ``pricing_service.money`` 完全一致（ROUND_HALF_UP 到分）。
+    """
+    from pricing_service import money as _canonical_money
+    return _canonical_money(value)
 
 
 def _bid_stage_outputs(context: WorkflowNodeContext) -> dict[str, dict]:
@@ -429,10 +434,11 @@ def action_bid_quote(context: WorkflowNodeContext) -> dict:
     if currency != "CNY":
         raise WorkflowError("bid.stage.quote 目前只支持 CNY")
 
-    rows: list[dict] = []
-    total_cost = Decimal("0")
-    total_quote = Decimal("0")
-    for index, item in enumerate(items):
+    # Phase 34.2：算术**委托** canonical 定价引擎（AI/工作流都不是算术权威）。
+    # 入参校验仍由本节点负责（消息与既有契约一致），测算交给 pricing_service。
+    from pricing_service import calculate as pricing_calculate
+    engine_items: list[dict] = []
+    for item in items:
         if not isinstance(item, dict):
             raise WorkflowError("input.items 每一项都必须是对象")
         try:
@@ -446,31 +452,33 @@ def action_bid_quote(context: WorkflowNodeContext) -> dict:
             raise WorkflowError("input.items.quantity 必须为正数")
         if unit_cost < 0 or unit_price < 0:
             raise WorkflowError("input.items 单价不能为负")
-        line_cost = _bid_money(quantity * unit_cost)
-        line_quote = _bid_money(quantity * unit_price)
-        total_cost += line_cost
-        total_quote += line_quote
-        rows.append({
-            "index": index,
+        engine_items.append({
             "name": str(item.get("name") or ""),
-            "quantity": float(quantity),
-            "line_cost": float(line_cost),
-            "line_quote": float(line_quote),
+            "quantity": str(quantity),
+            "unit_cost": str(unit_cost),
+            "pricing_mode": "MANUAL",
+            "unit_bid_price": str(unit_price),
         })
 
-    total_cost = _bid_money(total_cost)
-    total_quote = _bid_money(total_quote)
-    gross_profit = _bid_money(total_quote - total_cost)
-    gross_margin = (_bid_money(gross_profit / total_quote * Decimal("100"))
-                    if total_quote else Decimal("0.00"))
+    result = pricing_calculate(
+        {"currency": "CNY", "tax_mode": "EXEMPT", "default_tax_rate": 0},
+        engine_items)
+    rows = [{
+        "index": index,
+        "name": str(ln.get("name") or ""),
+        "quantity": float(Decimal(ln["quantity"])),
+        "line_cost": float(Decimal(ln["line_cost_excl_tax"])),
+        "line_quote": float(Decimal(ln["line_net_excl_tax"])),
+    } for index, ln in enumerate(result["lines"])]
+    totals = result["totals"]
     return {
         "stage": "quote",
         "stage_label": "报价",
         "items": rows,
-        "estimated_cost": float(total_cost),
-        "current_quote": float(total_quote),
-        "gross_profit": float(gross_profit),
-        "gross_margin": float(gross_margin),
+        "estimated_cost": float(Decimal(totals["total_cost_excl_tax"])),
+        "current_quote": float(Decimal(totals["total_excl_tax"])),
+        "gross_profit": float(Decimal(totals["gross_profit"])),
+        "gross_margin": float(Decimal(totals["margin_pct"])),
         "currency": "CNY",
     }
 
