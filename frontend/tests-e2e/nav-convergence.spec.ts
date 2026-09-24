@@ -27,9 +27,11 @@ test.describe('Phase 32 导航收敛', () => {
     await expect(navItem(page, '模块化方案编制')).toBeVisible()
     await expect(navItem(page, '投标策略中心')).toBeVisible()
 
-    // legacy 路由仍注册 → 深链直达（非破坏性）
+    // legacy 路由仍注册 → 深链直达（非破坏性）。
+    // 注意：'项目作战中心' 同时出现在侧边栏按钮与 legacy 页面标题，
+    // 故断言必须限定到主内容区 .content，避免 strict-mode 歧义。
     await page.goto('/projects')
-    await expect(page.getByText('项目作战中心')).toBeVisible()
+    await expect(page.locator('.content').getByText('项目作战中心')).toBeVisible()
   })
 
   test('普通用户：legacy 入口隐藏，仅 canonical；legacy 深链直达不破坏', async ({ page }) => {
@@ -49,6 +51,6 @@ test.describe('Phase 32 导航收敛', () => {
 
     // 但 legacy 深链直达仍可用（路由保留，页面/表未删）
     await page.goto('/projects')
-    await expect(page.getByText('项目作战中心')).toBeVisible()
+    await expect(page.locator('.content').getByText('项目作战中心')).toBeVisible()
   })
 })
