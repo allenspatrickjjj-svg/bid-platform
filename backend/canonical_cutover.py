@@ -1,0 +1,113 @@
+"""Phase 32 — canonical 写切换开关（按租户 × 域，可逆）。
+
+AM-3：cutover 后 legacy 写端点返回 **HTTP 409 + LEGACY_WRITE_DISABLED**
+（不是 410：409 表达「可恢复的资源状态冲突」，开关 OFF 即恢复，无需迁移）。
+
+架构红线：
+- 开关只控制「谁有写权威」，**不删端点、不删表、不删数据**；
+- **NO dual-write**：任一时刻只有一个写侧可用（ON=canonical，OFF=legacy）；
+- 回退 = 开关 OFF，不需要任何数据修复。
+"""
+from __future__ import annotations
+
+import datetime
+
+from sqlalchemy.orm import Session
+
+from models import CanonicalCutoverFlag
+
+
+LEGACY_WRITE_DISABLED = "LEGACY_WRITE_DISABLED"
+
+DOMAINS = (
+    "biz_project",   # 项目壳（legacy: crud/project）
+    "tender",        # 招标（legacy: crud/project 的招标字段；bid_document 传入胶片）
+    "result",        # 结果（legacy: crud/* 结果写 / legacy bid_result）
+    "score_card",    # 评分（Phase 33 起）
+    "solution",      # 方案（Phase 33 起）
+    "product",       # 产品主数据（C2）
+    "bid_task",      # 投标任务（C3）
+    "inquiry",       # 问询（C3）
+)
+
+# legacy crud entity → 所属 cutover 域（None = 不参与本 Phase 切换）
+CRUD_ENTITY_DOMAIN = {
+    "project": "biz_project",
+    "product": "product",
+    "spec": "product",
+    "task": "bid_task",
+    "inquiry": "inquiry",
+    "score": "score_card",
+    "scheme": "solution",
+    # 项目级写端点（/api/projects/{id}/result|cost）使用的域标记。
+    "result": "result",
+    "cost": "result",
+}
+
+
+def _now() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+class LegacyWriteDisabled(Exception):
+    """该域已切到 canonical 写权威，legacy 写被拒绝（HTTP 409）。"""
+
+    def __init__(self, domain: str):
+        super().__init__(f"域 {domain} 已切换至 canonical 写权威")
+        self.domain = domain
+        self.error_code = LEGACY_WRITE_DISABLED
+
+
+def is_enabled(db: Session, tenant_id: int, domain: str) -> bool:
+    """该租户该域是否已切到 canonical 写权威（无记录 = OFF，fail safe）。"""
+    if domain not in DOMAINS:
+        return False
+    flag = (db.query(CanonicalCutoverFlag)
+            .filter(CanonicalCutoverFlag.tenant_id == tenant_id,
+                    CanonicalCutoverFlag.domain == domain)
+            .first())
+    return bool(flag and flag.enabled)
+
+
+def set_enabled(db: Session, tenant_id: int, domain: str, enabled: bool,
+                updated_by: str) -> bool:
+    """设置开关（幂等）。domain 必须在 DOMAINS 白名单内。"""
+    if domain not in DOMAINS:
+        raise ValueError(f"未登记的 cutover 域: {domain}")
+    flag = (db.query(CanonicalCutoverFlag)
+            .filter(CanonicalCutoverFlag.tenant_id == tenant_id,
+                    CanonicalCutoverFlag.domain == domain)
+            .first())
+    if flag is None:
+        flag = CanonicalCutoverFlag(tenant_id=tenant_id, domain=domain)
+        db.add(flag)
+    # ORM 对象赋值（不得使用 Core update：租户 scoped 会话禁止 Core 写）。
+    flag.enabled = bool(enabled)
+    flag.updated_by = updated_by
+    flag.updated_at = _now()
+    db.commit()
+    db.refresh(flag)
+    return flag.enabled
+
+
+def require_legacy_write(db: Session, tenant_id: int, domain: str) -> None:
+    """legacy 写闸：该域已切到 canonical 写权威则抛 ``LegacyWriteDisabled`` → 409。"""
+    if is_enabled(db, tenant_id, domain):
+        raise LegacyWriteDisabled(domain)
+
+
+def require_legacy_write_for_entity(db: Session, tenant_id: int, entity: str) -> None:
+    """按 legacy crud entity 名取域并校验；未登记域直接放行。"""
+    domain = CRUD_ENTITY_DOMAIN.get(entity)
+    if domain is None:
+        return
+    require_legacy_write(db, tenant_id, domain)
+
+
+def flags_for_tenant(db: Session, tenant_id: int) -> dict[str, bool]:
+    """返回该租户全部域的开关状态（缺省 OFF）。"""
+    rows = (db.query(CanonicalCutoverFlag)
+            .filter(CanonicalCutoverFlag.tenant_id == tenant_id)
+            .all())
+    state = {row.domain: bool(row.enabled) for row in rows}
+    return {domain: state.get(domain, False) for domain in DOMAINS}

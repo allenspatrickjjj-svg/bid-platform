@@ -20,7 +20,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from auth import require_write
+from canonical_cutover import require_legacy_write_for_entity
 from database import get_db, serialize
+from legacy_tenant_http import require_legacy_tenant
 from models import (
     Project, ScoreItem, Product, ProductSpec, BidTask, Inquiry,
     SchemeModule, CostQuote, BidResult,
@@ -130,8 +132,12 @@ def _apply(model, obj, payload, allow_id=False):
 
 
 @router.post("/crud/{entity}")
-def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
+def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(get_db),
+                  user=Depends(require_write),
+                  session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    # Phase 32：该域已切到 canonical 写权威 → 409 LEGACY_WRITE_DISABLED（可逆）。
+    require_legacy_write_for_entity(db, session_tenant, entity)
     obj = model()
     _apply(model, obj, payload)
 
@@ -161,8 +167,10 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
 
 
 @router.patch("/crud/{entity}/{obj_id}")
-def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                  session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    require_legacy_write_for_entity(db, session_tenant, entity)
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")
@@ -179,8 +187,10 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
 
 
 @router.delete("/crud/{entity}/{obj_id}")
-def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=Depends(require_write)):
+def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=Depends(require_write),
+                  session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    require_legacy_write_for_entity(db, session_tenant, entity)
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")
@@ -218,8 +228,10 @@ def upsert_cost(project_id: int, payload: dict = Body(...), db: Session = Depend
 
 
 @router.put("/projects/{project_id}/result")
-def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
+def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write),
+                  session_tenant: int = Depends(require_legacy_tenant)):
     """录入 / 更新中标结果，并同步项目状态。"""
+    require_legacy_write_for_entity(db, session_tenant, "result")
     p = db.query(Project).filter(Project.id == project_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="项目不存在")

@@ -1465,3 +1465,146 @@ class ExternalExecutionAttempt(Base):
 # Install legacy-only session guards after model registration (no AI/MCP changes).
 from legacy_tenant_access import install_guards
 install_guards()
+
+
+# =====================================================================
+# Phase 32 — Canonical Business Domain Convergence
+# =====================================================================
+# 说明：
+# - `canonical_entity_links`：legacy ↔ canonical 的**唯一显式映射表**。
+#   架构冻结红线：NO guessed mapping / NO ID-equality inference / NO dual-write。
+#   `tenant_id` 参与唯一约束（AM-1），保证租户内一条 legacy 行对一类 canonical
+#   只有一条权威链；`link_source` 取值受 CK 限制（proven/derived/manual），
+#   'guessed' 及其余取值一律拒绝（AM-2）。
+# - `canonical_cutover_flags`：按租户 × 域的写切换开关。ON 时该域 legacy 写被
+#   拦截为 HTTP 409 LEGACY_WRITE_DISABLED（AM-3，可逆，端点不删）。
+# - C2/C3 新建的轻量 canonical 域（产品 / 投标任务 / 问询）只承载主数据与状态，
+#   匹配评分选型（Phase 35）与工作流深度（Phase 38/39）不在本 Phase。
+
+LINK_SOURCES = ("proven", "derived", "manual")
+
+
+class CanonicalEntityLink(Base):
+    """Legacy ↔ canonical 显式映射（写入即证据；撤销为 append-only 软失效）。"""
+
+    __tablename__ = "canonical_entity_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "legacy_type", "legacy_id", "canonical_type",
+            name="uq_canonical_link_scope",
+        ),
+        CheckConstraint(
+            "link_source IN ('proven', 'derived', 'manual')",
+            name="ck_canonical_link_source",
+        ),
+        CheckConstraint(
+            "link_source <> 'derived' OR "
+            "(link_source_ref IS NOT NULL AND evidence IS NOT NULL)",
+            name="ck_canonical_link_derived_evidence",
+        ),
+        Index("ix_canonical_link_legacy", "tenant_id", "legacy_type", "legacy_id"),
+        Index("ix_canonical_link_canonical", "tenant_id", "canonical_type", "canonical_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    legacy_type = Column(String, nullable=False)
+    legacy_id = Column(Integer, nullable=False)
+    canonical_type = Column(String, nullable=False)
+    canonical_id = Column(Integer, nullable=False)
+    link_source = Column(String, nullable=False)
+    link_source_ref = Column(String)      # derived: 服务侧注册规则 ID；manual/proven: 凭据/证据引用
+    evidence = Column(Text)               # 建立依据（derived 必填且可复算）
+    created_by = Column(String, nullable=False)   # 服务端身份，绝不取请求体
+    created_at = Column(String, nullable=False)
+    # 撤销为**软失效**（保留历史）：撤销后置值，行本身永不删除（除因数取消 SERV）。
+    voided_at = Column(String)
+    voided_by = Column(String)
+
+
+class CanonicalCutoverFlag(Base):
+    """按租户 × 域的 canonical 写切换开关（ON=canonical 为唯一写权威）。"""
+
+    __tablename__ = "canonical_cutover_flags"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "domain", name="uq_canonical_cutover_domain"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    domain = Column(String, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False, server_default="0")
+    updated_by = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+
+class CanonicalProduct(Base):
+    """C2 — 轻量 canonical 产品主数据（匹配/评分/选型智能归 Phase 35）。"""
+
+    __tablename__ = "canonical_products"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    name = Column(String, nullable=False)
+    category = Column(String)
+    brand = Column(String)
+    model = Column(String)
+    manufacturer = Column(String)
+    status = Column(String, default="active")       # active / archived
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+    specs = relationship("CanonicalProductSpec", back_populates="product",
+                         cascade="all, delete-orphan")
+
+
+class CanonicalProductSpec(Base):
+    """C2 — canonical 产品规格；``requirement_id`` 为 Phase 35 预留的显式关联点。"""
+
+    __tablename__ = "canonical_product_specs"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("canonical_products.id"), nullable=False)
+    requirement_id = Column(Integer, ForeignKey("requirements.id"), nullable=True)
+    spec_type = Column(String)
+    spec_name = Column(String)
+    requirement_value = Column(String)
+    our_value = Column(String)
+    match_status = Column(String)                    # 未评估 / 满足 / 偏差 ...
+
+    product = relationship("CanonicalProduct", back_populates="specs")
+
+
+class CanonicalBidTask(Base):
+    """C3 — 轻量 canonical 投标任务（工作流深度归 Phase 38）。"""
+
+    __tablename__ = "canonical_bid_tasks"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True)
+    name = Column(String, nullable=False)
+    assignee = Column(String)
+    deadline = Column(String)
+    status = Column(String, default="未开始")
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class CanonicalInquiry(Base):
+    """C3 — 轻量 canonical 问询（工作流深度归 Phase 39）。"""
+
+    __tablename__ = "canonical_inquiries"
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True)
+    source = Column(Text)
+    question = Column(Text, nullable=False)
+    understanding = Column(Text)
+    suggested = Column(Text)
+    status = Column(String, default="待发函")
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)

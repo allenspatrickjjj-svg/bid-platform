@@ -15,6 +15,7 @@ from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability
 from routers import identity_binding, v11, external_dispatch
 from routers import auth as auth_router
+from routers import canonical as canonical_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
 from structured_logging import (
@@ -162,7 +163,7 @@ async def request_trace_context(request, call_next):
 app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
-PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch]
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router]
 from routers import governance as governance_router
 PROTECTED.append(governance_router)
 from legacy_tenant_access import LegacyTenantDenied
@@ -171,6 +172,18 @@ from legacy_tenant_http import require_legacy_tenant
 @app.exception_handler(LegacyTenantDenied)
 async def legacy_tenant_denied(request, exc):
     return SafeJSONResponse(status_code=404, content={"detail": "资源不存在或不属于当前租户"})
+
+# Phase 32 — legacy 写切换拦截：409 + LEGACY_WRITE_DISABLED（可逆，端点不删）。
+from canonical_cutover import LegacyWriteDisabled, LEGACY_WRITE_DISABLED
+
+@app.exception_handler(LegacyWriteDisabled)
+async def legacy_write_disabled(request, exc):
+    return SafeJSONResponse(status_code=409, content={
+        "detail": str(exc),
+        "error_code": LEGACY_WRITE_DISABLED,
+        "domain": exc.domain,
+        "canonical_write_endpoint": "/api/canonical/...",
+    })
 
 LEGACY_ROUTERS = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]
 for r in PROTECTED:

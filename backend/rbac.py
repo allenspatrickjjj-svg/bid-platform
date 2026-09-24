@@ -69,6 +69,11 @@ SYSTEM_PERMISSIONS = {
     "solution.write": "编辑技术方案",
     "review.accept": "人工确认/接受 AI 结果（Human Accept）",
     "knowledge.deposit": "沉淀已确认终稿到企业知识库（Knowledge Deposit，须经人工 Accept）",
+    # Phase 32 — canonical 域收敛：桥管理与三个新建 canonical 轻量域写权限。
+    "bridge.manage": "建立/撤销 legacy↔canonical 显式映射桥（敏感写，须已绑定身份主体）",
+    "product.write": "canonical 产品主数据写",
+    "task.write": "canonical 投标任务写",
+    "inquiry.write": "canonical 问询写",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
