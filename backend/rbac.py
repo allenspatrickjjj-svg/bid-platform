@@ -74,6 +74,13 @@ SYSTEM_PERMISSIONS = {
     "product.write": "canonical 产品主数据写",
     "task.write": "canonical 投标任务写",
     "inquiry.write": "canonical 问询写",
+    # Phase 33 — Structured Tender Analysis：分析域五个独立权限点（最小授权）。
+    # platform_admin 为系统级、不自动获得租户 analysis.confirm（见 SPEC §6）。
+    "analysis.read": "查看结构化招标分析（版本/条目/证据/链接）",
+    "analysis.edit": "编辑草稿/待评审分析条目与证据",
+    "analysis.confirm": "人工确认分析版本（服务端身份，AI 不得直接确认）",
+    "analysis.link_score": "链接分析条目到 canonical 评分项",
+    "analysis.link_strategy": "链接分析条目到 canonical 投标策略",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
