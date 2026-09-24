@@ -597,6 +597,12 @@ tr:last-child td { border-bottom: none; }
 .an-req { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .an-subhead { font-size: 13px; margin-bottom: 4px; }
 .an-box { background: var(--panel-2); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px; font-size: 13px; color: var(--text-2); }
+.an-select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); font-size: 13px; color: var(--text); max-width: 340px; }
+.an-ver { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.an-links { display: flex; gap: 12px; margin-top: 8px; font-size: 12.5px; color: var(--text-2); }
+.an-ev { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); padding: 4px 0; }
+.an-ev-loc { font-weight: 600; color: var(--text); }
+.an-ev-excerpt { color: var(--text-2); }
 
 /* ---- BidProjectCenter 语义类 ---- */
 .bp-select { padding: 6px 10px; }

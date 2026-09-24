@@ -284,6 +284,19 @@ export interface ApiClient {
   createQuoteSnapshot(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
   listExternalDispatches(tenantId?: number): Promise<UnknownRecord[]>
   createExternalDispatch(data: UnknownRecord): Promise<UnknownRecord>
+
+  /* Phase 33 — Structured Tender Analysis */
+  getAnalysisSummary(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>
+  listAnalysisVersions(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>
+  getAnalysisVersion(tenderId: Id, versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  createAnalysisVersion(tenderId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  editAnalysisItem(itemId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  confirmAnalysisVersion(versionId: Id, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  submitAnalysisVersion(versionId: Id, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  supersedeAnalysisVersion(versionId: Id, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  linkAnalysisScore(itemId: Id, scoreItemId: Id, tenantId?: Id): Promise<UnknownRecord>
+  linkAnalysisStrategy(itemId: Id, strategyId: Id, tenantId?: Id): Promise<UnknownRecord>
+  listCanonicalTenders(tenantId?: Id): Promise<UnknownRecord>
 }
 
 export const api: ApiClient

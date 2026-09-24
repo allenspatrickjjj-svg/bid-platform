@@ -332,4 +332,31 @@ export const api = {
   createQuoteSnapshot: (projectId, data) => request(`/api/v11/projects/${projectId}/quote-snapshots`, body({ tenant_id: defaultTenant(), ...data })),
   listExternalDispatches: (tenantId = defaultTenant()) => request(`/api/external-dispatch?tenant_id=${tenantId}`),
   createExternalDispatch: (data) => request('/api/external-dispatch', body(data)),
+
+  // Phase 33 — Structured Tender Analysis（结构化招标分析）
+  // 三个 Analysis 工作区（商务/技术/价格）共享同一 Structured Tender Analysis 域：
+  // 读取同一 confirmed 版本，仅按 domain 过滤（单一数据源，非三个复制引擎）。
+  getAnalysisSummary: (tenderId, tenantId = defaultTenant()) =>
+    request(`/api/tenders/${tenderId}/analysis`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  listAnalysisVersions: (tenderId, tenantId = defaultTenant()) =>
+    request(`/api/tenders/${tenderId}/analysis/versions`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  getAnalysisVersion: (tenderId, versionId, tenantId = defaultTenant()) =>
+    request(`/api/tenders/${tenderId}/analysis/versions/${versionId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  createAnalysisVersion: (tenderId, data, tenantId = defaultTenant()) =>
+    request(`/api/tenders/${tenderId}/analysis/versions`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  editAnalysisItem: (itemId, data, tenantId = defaultTenant()) =>
+    request(`/api/analysis-items/${itemId}`, { ...patch(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  confirmAnalysisVersion: (versionId, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/analysis-versions/${versionId}/confirm`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  submitAnalysisVersion: (versionId, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/analysis-versions/${versionId}/submit`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  supersedeAnalysisVersion: (versionId, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/analysis-versions/${versionId}/supersede`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  linkAnalysisScore: (itemId, scoreItemId, tenantId = defaultTenant()) =>
+    request(`/api/analysis-items/${itemId}/score-links`, { ...body({ score_item_id: scoreItemId }), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  linkAnalysisStrategy: (itemId, strategyId, tenantId = defaultTenant()) =>
+    request(`/api/analysis-items/${itemId}/strategy-links`, { ...body({ strategy_id: strategyId }), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  // canonical 招标（用于选择 tender）；带 X-Tenant-ID 头，区别于上方 legacy listTenders
+  listCanonicalTenders: (tenantId = defaultTenant()) =>
+    request('/api/canonical/tenders', { headers: { 'X-Tenant-ID': String(tenantId) } }),
 }
