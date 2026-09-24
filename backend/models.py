@@ -1608,3 +1608,182 @@ class CanonicalInquiry(Base):
     status = Column(String, default="待发函")
     created_by = Column(String, nullable=False)
     created_at = Column(String, nullable=False)
+
+
+# =====================================================================
+# Phase 33 — Structured Tender Analysis（结构化招标分析）持久化基础 33.1
+# =====================================================================
+# 说明（与 docs/phase-33-structured-tender-analysis-spec.md 一致）：
+# - Tender → 一个逻辑 TenderAnalysis；TenderAnalysis → append-only 版本；
+#   版本 → AnalysisItem → AnalysisEvidence。
+# - 不删除任何 legacy 表；不引入第三评分模型（链接到既有 canonical
+#   score_items_v2 / tender_strategies，而非新建评分/策略模型）。
+# - CONFIRMED 版本不可原地修改；重新分析/修改创建新版本（生命周期服务侧
+#   强约束在 33.3 服务层落地，此处仅落 schema + 数据库级 CHECK/唯一约束）。
+# - 全部携带 tenant_id，跨租户默认拒绝；证据仅记录解析器真实提供的
+#   页码/位置（parser 不提供时保持 NULL，绝不编造）。
+
+ANALYSIS_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "CONFIRMED", "SUPERSEDED")
+ANALYSIS_ITEM_DOMAINS = ("BUSINESS", "TECHNICAL", "PRICE")
+ANALYSIS_ITEM_STATUSES = ("PENDING_REVIEW", "CONFIRMED", "REJECTED")
+ANALYSIS_EXTRACTION_SOURCES = ("HUMAN", "AI", "RULE")
+
+
+class TenderAnalysis(Base):
+    """结构化招标分析的逻辑聚合：一个 (tenant_id, tender_id) 仅一个逻辑分析。"""
+
+    __tablename__ = "tender_analyses"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_id", name="uq_tender_analysis_scope"),
+        Index("ix_tender_analysis_tender", "tenant_id", "tender_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    versions = relationship("TenderAnalysisVersion", back_populates="analysis",
+                            cascade="all, delete-orphan")
+
+
+class TenderAnalysisVersion(Base):
+    """分析版本：append-only；CONFIRMED 不可原地修改，supersede 生成新版本。"""
+
+    __tablename__ = "tender_analysis_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_analysis_id", "version_no",
+                         name="uq_analysis_version_no"),
+        CheckConstraint("version_no > 0", name="ck_analysis_version_no_pos"),
+        CheckConstraint("status IN ('DRAFT', 'PENDING_REVIEW', 'CONFIRMED', 'SUPERSEDED')",
+                        name="ck_analysis_version_status"),
+        Index("ix_analysis_version_analysis", "tenant_id", "tender_analysis_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_analysis_id = Column(Integer, ForeignKey("tender_analyses.id"), nullable=False)
+    version_no = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="DRAFT")
+    source_document_digest = Column(String)
+    source_document_version = Column(String)
+    created_by = Column(String, nullable=False)   # 服务端身份，绝不取请求体
+    confirmed_by = Column(String)                 # 服务端身份
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    confirmed_at = Column(String)
+    superseded_at = Column(String)
+
+    analysis = relationship("TenderAnalysis", back_populates="versions")
+    items = relationship("AnalysisItem", back_populates="version",
+                         cascade="all, delete-orphan")
+
+
+class AnalysisItem(Base):
+    """分析条目：归属一个版本；domain ∈ BUSINESS/TECHNICAL/PRICE。"""
+
+    __tablename__ = "analysis_items"
+    __table_args__ = (
+        CheckConstraint("domain IN ('BUSINESS', 'TECHNICAL', 'PRICE')",
+                        name="ck_analysis_item_domain"),
+        CheckConstraint("status IN ('PENDING_REVIEW', 'CONFIRMED', 'REJECTED')",
+                        name="ck_analysis_item_status"),
+        CheckConstraint("extraction_source IN ('HUMAN', 'AI', 'RULE')",
+                        name="ck_analysis_item_extraction_source"),
+        Index("ix_analysis_item_version", "tenant_id", "analysis_version_id"),
+        Index("ix_analysis_item_domain", "tenant_id", "analysis_version_id", "domain"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    analysis_version_id = Column(Integer, ForeignKey("tender_analysis_versions.id"), nullable=False)
+    domain = Column(String, nullable=False)              # BUSINESS / TECHNICAL / PRICE
+    requirement = Column(Text, nullable=False)           # 归一化要求
+    mandatory = Column(Boolean, nullable=False, default=False)
+    risk = Column(Text)                                  # 风险陈述
+    response_strategy = Column(Text)                     # 建议/草稿响应
+    owner_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    status = Column(String, nullable=False, default="PENDING_REVIEW")
+    confirmed_by = Column(String)                        # 服务端身份
+    confirmed_at = Column(String)
+    extraction_source = Column(String, nullable=False, default="HUMAN")
+    source_job_id = Column(String)                       # AI 结果血缘（可空）
+    source_result_digest = Column(String)
+
+    version = relationship("TenderAnalysisVersion", back_populates="items")
+    evidences = relationship("AnalysisEvidence", back_populates="item",
+                             cascade="all, delete-orphan")
+
+
+class AnalysisEvidence(Base):
+    """一等证据/来源：绑定到精确源文档/版本/digest 与（可得时的）位置。
+
+    唯一证据身份 = digest + 位置（非单一来源字符串）；允许多条证据。
+    parser 不提供 page/location 时保持 NULL，绝不编造。
+    """
+
+    __tablename__ = "analysis_evidences"
+    __table_args__ = (
+        CheckConstraint("extraction_source IN ('HUMAN', 'AI', 'RULE')",
+                        name="ck_analysis_evidence_extraction_source"),
+        Index("ix_analysis_evidence_item", "tenant_id", "analysis_item_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"), nullable=False)
+    document_id = Column(Integer, ForeignKey("tender_documents.id"), nullable=True)
+    section_id = Column(Integer, ForeignKey("tender_sections.id"), nullable=True)
+    page_ref = Column(String)                            # 仅 parser 真实提供时填写
+    location_ref = Column(String)                        # 仅 parser 真实提供时填写
+    excerpt = Column(Text)                               # 原文摘录
+    source_digest = Column(String)                       # 源快照 digest
+    source_version = Column(String)
+    extraction_source = Column(String, nullable=False, default="HUMAN")
+    source_job_id = Column(String)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    item = relationship("AnalysisItem", back_populates="evidences")
+
+
+class AnalysisItemScoreLink(Base):
+    """分析条目 ↔ canonical 评分项（score_items_v2）显式链接。
+
+    unique pair (tenant 内唯一)；tenant-safe FK 一致性由服务层强约束。
+    """
+
+    __tablename__ = "analysis_item_score_items"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "analysis_item_id", "score_item_id",
+                         name="uq_analysis_item_score_pair"),
+        Index("ix_analysis_item_score_item", "tenant_id", "analysis_item_id"),
+        Index("ix_analysis_score_score_item", "tenant_id", "score_item_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"), nullable=False)
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=False)
+    relation_type = Column(String, nullable=False, default="supports")
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class AnalysisItemStrategyLink(Base):
+    """分析条目 ↔ canonical 投标策略（tender_strategies）显式链接。
+
+    unique pair (tenant 内唯一)；tenant-safe FK 一致性由服务层强约束。
+    """
+
+    __tablename__ = "analysis_item_strategies"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "analysis_item_id", "strategy_id",
+                         name="uq_analysis_item_strategy_pair"),
+        Index("ix_analysis_item_strategy_item", "tenant_id", "analysis_item_id"),
+        Index("ix_analysis_strategy_strategy", "tenant_id", "strategy_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"), nullable=False)
+    strategy_id = Column(Integer, ForeignKey("tender_strategies.id"), nullable=False)
+    relation_type = Column(String, nullable=False, default="supports")
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
