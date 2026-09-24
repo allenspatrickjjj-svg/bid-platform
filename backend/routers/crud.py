@@ -20,13 +20,15 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from auth import require_write
-from canonical_cutover import require_legacy_write_for_entity
+from canonical_cutover import is_enabled as cutover_enabled, require_legacy_write_for_entity
 from database import get_db, serialize
 from legacy_tenant_http import require_legacy_tenant
 from models import (
     Project, ScoreItem, Product, ProductSpec, BidTask, Inquiry,
-    SchemeModule, CostQuote, BidResult,
+    SchemeModule, CostQuote, BidResult, Tender, User,
 )
+import analysis_service
+import scoring as scoring_service
 
 router = APIRouter(prefix="/api", tags=["crud"])
 
@@ -355,37 +357,130 @@ def export_products(project_id: int, db: Session = Depends(get_db)):
 
 # ---------------------------------------------------------------- 解析结果落库
 
+def _apply_operator(db: Session, user) -> str:
+    """服务端身份标签（外侧身份），不取请求体中的任何姓名字段。"""
+    row = db.query(User).filter(User.id == user.id).first()
+    if row is not None and row.username:
+        return row.username
+    return f"user:{user.id}"
+
+
 @router.post("/biddoc/apply")
-def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
-    """把招标文件解析结果（评分项 + 任务清单）一次性写入项目。"""
+def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db),
+                   user=Depends(require_write),
+                   session_tenant: int = Depends(require_legacy_tenant)):
+    """把招标文件解析结果一次性写入项目（评分项 + 任务清单）。
+
+    Phase 33.5 兼容/切换契约（docs/phase-33-structured-tender-analysis-spec.md §5）：
+
+    - **未切换（score_card 域 OFF）**：保持 legacy 行为——写 legacy ``score_items``（兼容读）。
+    - **已切换（score_card 域 ON）**：
+        * 解析 → draft/pending-review 结构化分析（``tender_analysis_versions``），
+          **绝不直接 CONFIRMED**（AI_CONFIRMED_FACT=0；actor 服务端派生）；
+        * 评分项投影到 canonical ``score_items_v2``（单一写侧，SCORE_DUAL_WRITE=0），
+          **不再写 legacy ``score_items``**（LEGACY_SCORE_NEW_WRITES=0）；
+        * 任务仍写 legacy ``bid_tasks``（该实体在本 Phase 不参与 score 切换）。
+    项目归属校验：project.tenant_id 必须等于会话租户，跨租户一律 404。
+    """
     pid = payload.get("project_id")
-    p = db.query(Project).filter(Project.id == pid).first()
+    p = (db.query(Project)
+         .filter(Project.id == pid, Project.tenant_id == session_tenant)
+         .first())
     if not p:
-        raise HTTPException(status_code=404, detail="项目不存在")
+        raise HTTPException(status_code=404, detail="项目不存在或不属于当前租户")
 
     created_scores, created_tasks = 0, 0
+    created_canonical_scores = 0
+    analysis_version_id = None
     only_new = payload.get("only_new", True)
+    score_cutover = cutover_enabled(db, session_tenant, "score_card")
 
-    existing_score_names = {s.name for s in p.scores} if only_new else set()
-    for it in payload.get("score_items") or []:
-        name = it.get("name")
-        if not name or name in existing_score_names:
-            continue
-        mx = float(it.get("max") or 0)
-        db.add(ScoreItem(
-            project_id=pid,
-            category=it.get("category") or "技术",
-            name=name,
-            requirement=it.get("requirement") or "",
-            max_score=mx,
-            target_score=round(mx * 0.9, 1),
-            current_score=0,
-            strategy="",
-            status="未开始",
-        ))
-        existing_score_names.add(name)
-        created_scores += 1
+    # ---- 评分项 ----
+    score_items = payload.get("score_items") or []
+    if score_cutover:
+        # 单写侧：投影到 canonical score_items_v2，绝不写 legacy score_items。
+        tender_id = payload.get("tender_id")
+        if not tender_id:
+            # 尽力由 project 反查一个 canonical Tender（同名/最近），否则 400。
+            t = (db.query(Tender)
+                 .filter(Tender.tenant_id == session_tenant,
+                         Tender.title == p.name)
+                 .order_by(Tender.id.desc()).first())
+            if t is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="score_card 域已切换：投影 canonical 需要 tender_id（或同名 canonical Tender）")
+            tender_id = t.id
+        else:
+            t = (db.query(Tender)
+                 .filter(Tender.id == tender_id, Tender.tenant_id == session_tenant)
+                 .first())
+            if t is None:
+                raise HTTPException(status_code=404, detail="招标不存在或不属于当前租户")
+        # 复用/创建一张 canonical 评分卡承载投影（幂等：按 tender 首张 active 卡）。
+        card = (db.query(scoring_service.ScoreCard)
+                .filter(scoring_service.ScoreCard.tenant_id == session_tenant,
+                        scoring_service.ScoreCard.tender_id == tender_id,
+                        scoring_service.ScoreCard.status == "active")
+                .order_by(scoring_service.ScoreCard.id.asc()).first())
+        if card is None:
+            card = scoring_service.create_score_card(
+                db, session_tenant, tender_id, name=f"{t.title} 评分卡",
+                total_score=100.0)
+        existing_names = {it.name for it in scoring_service.list_score_items(
+            db, session_tenant, card.id)} if only_new else set()
+        cat_map = {"技术": "technical", "商务": "business", "价格": "price"}
+        for it in score_items:
+            name = (it.get("name") or "").strip()
+            if not name or name in existing_names:
+                continue
+            mx = float(it.get("max") or 0)
+            scoring_service.add_score_item(
+                db, session_tenant, card.id, name=name,
+                category=cat_map.get(it.get("category") or "技术", "technical"),
+                weight=0.0, max_score=mx, target_score=round(mx * 0.9, 1))
+            existing_names.add(name)
+            created_canonical_scores += 1
 
+        # 解析 → draft 结构化分析（extraction_source=AI；actor 服务端派生）。
+        analysis_items = [{
+            "domain": cat_map.get(it.get("category") or "技术", "technical").upper(),
+            "requirement": (it.get("requirement") or it.get("name") or "").strip() or "（未命名要求）",
+            "mandatory": False,
+            "extraction_source": "AI",
+        } for it in score_items if (it.get("name") or "").strip()]
+        version = analysis_service.create_draft_version(
+            db, session_tenant, tender_id,
+            created_by=_apply_operator(db, user),
+            items=analysis_items,
+            source_document_digest=payload.get("source_document_digest"),
+            source_document_version=payload.get("source_document_version"),
+            initial_status="PENDING_REVIEW")
+        analysis_version_id = version.id
+    else:
+        # legacy 兼容路径（写闸保护：score_card 域 ON 时此处不可达）。
+        require_legacy_write_for_entity(db, session_tenant, "score")
+        existing_score_names = {s.name for s in p.scores} if only_new else set()
+        for it in score_items:
+            name = it.get("name")
+            if not name or name in existing_score_names:
+                continue
+            mx = float(it.get("max") or 0)
+            db.add(ScoreItem(
+                project_id=pid,
+                category=it.get("category") or "技术",
+                name=name,
+                requirement=it.get("requirement") or "",
+                max_score=mx,
+                target_score=round(mx * 0.9, 1),
+                current_score=0,
+                strategy="",
+                status="未开始",
+            ))
+            existing_score_names.add(name)
+            created_scores += 1
+
+    # ---- 任务清单（legacy bid_tasks，本 Phase 不随 score 切换） ----
     existing_task_names = {t.name for t in p.tasks} if only_new else set()
     for t in payload.get("tasks") or []:
         name = t.get("name")
@@ -402,10 +497,18 @@ def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db), use
         created_tasks += 1
 
     db.commit()
-    _recalc_scores(p)
+    if not score_cutover:
+        _recalc_scores(p)
     _recalc_completion(p)
     db.commit()
-    return {"ok": True, "created_scores": created_scores, "created_tasks": created_tasks}
+    return {
+        "ok": True,
+        "created_scores": created_scores,
+        "created_tasks": created_tasks,
+        "score_cutover": bool(score_cutover),
+        "created_canonical_scores": created_canonical_scores,
+        "analysis_version_id": analysis_version_id,
+    }
 
 
 @router.post("/projects/{project_id}/tasks/batch")
