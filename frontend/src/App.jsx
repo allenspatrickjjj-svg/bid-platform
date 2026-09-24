@@ -38,6 +38,7 @@ import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
 import { useAuthStore } from './store/authStore'
+import { HIDDEN_LEGACY_DOMAINS } from './navConvergence'
 
 const MODULES = [
   { group: '作战驾驶舱', items: [
@@ -58,14 +59,14 @@ const MODULES = [
     { icon: '📡', label: '可观测性', path: '/observability' },
   ]},
   { group: '投标业务', items: [
-    { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12' },
-    { icon: '📄', label: '招标文件中心', path: '/biddoc' },
+    { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12', legacy: true, domain: 'project' },
+    { icon: '📄', label: '招标文件中心', path: '/biddoc', legacy: true, domain: 'bid_document' },
     { icon: '💼', label: '商务分析中心', path: '/analysis/business' },
     { icon: '⚙️', label: '技术分析中心', path: '/analysis/technical' },
     { icon: '💰', label: '价格分析中心', path: '/analysis/price' },
-    { icon: '📊', label: '评审与评分中心', path: '/scores' },
-    { icon: '🧭', label: '投标策略中心', path: '/strategy' },
-    { icon: '📝', label: '模块化方案编制', path: '/schemes' },
+    { icon: '📊', label: '评审与评分中心', path: '/scores', legacy: true, domain: 'score_item' },
+    { icon: '🧭', label: '投标策略中心', path: '/strategy', legacy: true, domain: 'strategy' },
+    { icon: '📝', label: '模块化方案编制', path: '/schemes', legacy: true, domain: 'scheme_module' },
     { icon: '🔍', label: '产品寻源中心', path: '/sourcing' },
     { icon: '✅', label: '产品选型中心', path: '/selection' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
@@ -89,7 +90,7 @@ function getInitials(name) {
   return (name || '?')[0]
 }
 
-function Sidebar({ user, onLogout }) {
+export function Sidebar({ user, onLogout }) {
   const navigate = useNavigate()
   const location = useLocation()
   const isAdmin = user?.role === 'admin'
@@ -101,8 +102,17 @@ function Sidebar({ user, onLogout }) {
   }
 
   // 不可变过滤（原实现 push 到浅拷贝的嵌套数组，会污染常量 MODULES，
-  // 导致 admin 每次重渲染重复插入「用户管理」）
-  const modules = MODULES.filter((g) => !g.adminOnly || isAdmin)
+  // 导致 admin 每次重渲染重复插入「用户管理」）。
+  // Phase 32 导航收敛（AM-4 阶段 B）：普通用户隐藏「已有 canonical replacement」的
+  // legacy 入口（页面/路由/表保留，deep-link 仍可达）；管理员可见 legacy（diagnostic/rollback）。
+  const modules = MODULES
+    .filter((g) => !g.adminOnly || isAdmin)
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (it) => !(it.legacy && !isAdmin && it.domain != null && HIDDEN_LEGACY_DOMAINS.has(it.domain)),
+      ),
+    }))
 
   return (
     <aside className="sidebar">
