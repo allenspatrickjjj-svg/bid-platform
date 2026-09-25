@@ -15,9 +15,25 @@ from config import get_settings as _get_settings
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "bid_platform.db")
 
+
+def _normalize_pg_driver(url: str) -> str:
+    """把无显式驱动的 ``postgresql://`` 固定为 ``postgresql+psycopg2://``。
+
+    原因（Phase 34.7 CI 实证）：新版 SQLAlchemy 对 ``postgresql://`` 的默认 DBAPI
+    已回退到 psycopg(v3)，而本项目的依赖清单提供的是 ``psycopg2-binary``
+    （requirements.txt）。不固定驱动时，CI/生产会在 ``create_engine`` 处直接
+    ``ModuleNotFoundError: No module named 'psycopg'``（发生在导入期，早于任何业务代码）。
+
+    显式化后：已带驱动的 URL（``+psycopg2`` / ``+psycopg`` 等）原样保留，行为不变。
+    """
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
 # 生产切换：DATABASE_URL=postgresql://... （docker-compose 中已按此约定预留）
 DATABASE_URL = _get_settings().database_url or None
-SQLALCHEMY_DATABASE_URL = DATABASE_URL or f"sqlite:///{DB_PATH}"
+SQLALCHEMY_DATABASE_URL = _normalize_pg_driver(DATABASE_URL) if DATABASE_URL else f"sqlite:///{DB_PATH}"
 
 if DATABASE_URL:
     engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
