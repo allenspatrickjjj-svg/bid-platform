@@ -1412,7 +1412,8 @@ class SubmissionSnapshot(Base):
     __tablename__ = "submission_snapshots"
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    # Phase 34.8：解绑 legacy Project 强制依赖（报价快照可按 tenant+quote_version 归属）
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
     solution_id = Column(Integer, ForeignKey("solutions.id"), nullable=True)
     snapshot_no = Column(Integer, nullable=False)
     status = Column(String, default="submitted")
@@ -1428,7 +1429,8 @@ class ProductQuoteSnapshot(Base):
     __tablename__ = "product_quote_snapshots"
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    # Phase 34.8：解绑 legacy Project 强制依赖（报价快照可按 tenant+quote_version 归属）
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
     snapshot_id = Column(Integer, ForeignKey("submission_snapshots.id"), nullable=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
     product_name = Column(String, nullable=False)

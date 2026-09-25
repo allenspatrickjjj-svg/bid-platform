@@ -630,6 +630,31 @@ class TestSubmissionSnapshot:
         assert vfy["reproducible"] is True
         assert vfy["stored_digest"] == vfy["recomputed_digest"]
 
+    def test_snapshot_without_legacy_project_no_implicit_write(self, client):
+        """Seal blocker 回归：租户无 legacy Project 时，生成报价快照不得隐式创建
+        legacy Project 行（Frozen Phase 32 invariant）。快照以
+        (tenant_id, quote_version_id) 归属，project_id 留 NULL。"""
+        c, db = client
+        auth, t, principal, tender = _setup(c, db)
+        # 关键：不调用 _project —— 该租户不存在任何 legacy Project。
+        assert db.query(Project).filter(Project.tenant_id == t.id).count() == 0
+        v = _to_locked(c, db, auth, t, tender)
+        locked = _lock(c, auth, t, v["id"]).json()
+        r = c.post(f"/api/pricing/quote-versions/{locked['id']}/snapshot", json={},
+                   headers=_hdr(auth, t.id))
+        assert r.status_code == 200, r.text
+        snap = r.json()
+        assert snap["quote_version_id"] == locked["id"]
+        # canonical ownership 不依赖 legacy project
+        assert snap["project_id"] is None
+        # 核心断言：未为生成快照而创建任何 legacy Project 行
+        assert db.query(Project).filter(Project.tenant_id == t.id).count() == 0
+        # 快照仍可复算
+        vfy = c.get(f"/api/pricing/quote-versions/{locked['id']}/snapshot/verify",
+                    params={"snapshot_id": snap["snapshot_id"]},
+                    headers=_hdr(auth, t.id)).json()
+        assert vfy["reproducible"] is True
+
     def test_snapshot_immutable_after_later_quote_change(self, client):
         """后续改价/改成本不得改变已生成快照（SUBMISSION_SNAPSHOT_MUTATION=0）。"""
         c, db = client

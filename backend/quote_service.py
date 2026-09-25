@@ -640,6 +640,10 @@ def create_snapshot(db: Session, tenant_id: int, version_id: int, *,
 
     沿用 Phase 22–24 契约（``submission_snapshots`` + ``product_quote_snapshots``），
     通过 additive 列 ``quote_version_id`` 建立版本链；存量行不受影响。
+
+    canonical ownership = ``(tenant_id, quote_version_id)``；``project_id`` 仅作
+    Phase 22–24 兼容回指且已可空。**绝不**为生成快照而隐式创建 legacy ``Project``
+    行（Frozen Phase 32：no new business workflow may create legacy Project rows）。
     """
     v = get_version(db, tenant_id, version_id)
     if v.status != "LOCKED":
@@ -673,22 +677,10 @@ def create_snapshot(db: Session, tenant_id: int, version_id: int, *,
     raw = _canonical_json(payload)
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
+    # Phase 34.8：报价快照的 canonical ownership = (tenant_id, quote_version_id)。
+    # project_id 仅是 Phase 22–24 兼容回指（可空）；**绝不**为生成快照而隐式写入
+    # legacy Project 行（Frozen Phase 32 invariant）。无 legacy 项目时留 NULL。
     pid = project_id
-    if pid is None:
-        # 兼容：Phase 22–24 快照以 legacy project 为维度；缺省取该租户首个项目。
-        # 若租户仅使用新报价域（无 legacy project），自洽创建一个关联项目以复用既有快照表
-        # （project_id 非 NULL，须保证有值；不改变既有契约/引擎）。
-        from models import Project
-        p = (db.query(Project)
-             .filter(Project.tenant_id == tenant_id)
-             .order_by(Project.id.asc()).first())
-        if p is None:
-            p = Project(tenant_id=tenant_id,
-                        name=f"报价快照关联项目-{tenant_id}",
-                        project_code=f"QSNAP-{tenant_id}")
-            db.add(p)
-            db.flush()
-        pid = p.id
 
     snapshot_no = (db.query(SubmissionSnapshot)
                    .filter(SubmissionSnapshot.tenant_id == tenant_id,
