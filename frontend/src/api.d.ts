@@ -297,6 +297,25 @@ export interface ApiClient {
   linkAnalysisScore(itemId: Id, scoreItemId: Id, tenantId?: Id): Promise<UnknownRecord>
   linkAnalysisStrategy(itemId: Id, strategyId: Id, tenantId?: Id): Promise<UnknownRecord>
   listCanonicalTenders(tenantId?: Id): Promise<UnknownRecord>
+
+  /* Phase 34 — Pricing & Quote Engine */
+  ensureQuote(tenderId: Id, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  getQuote(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>
+  createQuoteVersion(tenderId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  listQuoteVersions(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>
+  getQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  previewQuoteFromAnalysis(tenderId: Id, analysisVersionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  addQuoteItem(versionId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  editQuoteItem(itemId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  deleteQuoteItem(itemId: Id, tenantId?: Id): Promise<UnknownRecord>
+  bindQuoteAnalysis(versionId: Id, analysisVersionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  calculateQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  submitQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  reviewQuoteVersion(versionId: Id, approve?: boolean, tenantId?: Id): Promise<UnknownRecord>
+  lockQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  supersedeQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  createQuoteSnapshot(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  verifyQuoteSnapshot(versionId: Id, snapshotId: Id, tenantId?: Id): Promise<UnknownRecord>
 }
 
 export const api: ApiClient

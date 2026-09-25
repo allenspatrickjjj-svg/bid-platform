@@ -14,6 +14,7 @@ from database import SessionLocal, init_db
 from safe_json import SafeJSONResponse
 from routers import home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability
 from routers import identity_binding, v11, external_dispatch
+from routers import pricing as pricing_router
 from routers import auth as auth_router
 from routers import canonical as canonical_router
 from routers import analysis as analysis_router
@@ -164,7 +165,7 @@ async def request_trace_context(request, call_next):
 app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
-PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router]
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router]
 from routers import governance as governance_router
 PROTECTED.append(governance_router)
 from legacy_tenant_access import LegacyTenantDenied

@@ -214,11 +214,26 @@ def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=
 # ---------------------------------------------------------------- 项目级写入
 
 @router.put("/projects/{project_id}/cost")
-def upsert_cost(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
-    """手动保存成本报价（覆盖自动汇总值）。"""
-    p = db.query(Project).filter(Project.id == project_id).first()
+def upsert_cost(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                user=Depends(require_write),
+                session_tenant: int = Depends(require_legacy_tenant)):
+    """手动保存成本报价（覆盖自动汇总值）。
+
+    Phase 34.5 兼容/切换契约（docs/phase-34-pricing-quote-engine-spec.md §16.3）：
+
+    - **写闸**：``quote`` 域已切换（canonical 报价写权威）时，legacy 成本写一律
+      返回 **409 LEGACY_WRITE_DISABLED**（``QUOTE_DUAL_WRITE=0``）。
+    - **租户守卫**：此前本端点缺少 ``require_legacy_tenant`` 与租户过滤，任意已认证
+      写用户可改任意项目成本；现按会话租户过滤，跨租户一律 404。
+    - 未切换时保持 legacy 兼容行为（自动汇总后允许人工覆盖）。
+    """
+    # 单一写切换权威：legacy 成本写引用 quote 域（D4，不设独立 cost 开关）。
+    require_legacy_write_for_entity(db, session_tenant, "cost")
+    p = (db.query(Project)
+         .filter(Project.id == project_id, Project.tenant_id == session_tenant)
+         .first())
     if not p:
-        raise HTTPException(status_code=404, detail="项目不存在")
+        raise HTTPException(status_code=404, detail="项目不存在或不属于当前租户")
     _recalc_cost(db, p)
     c = p.cost
     for k in ("estimated_cost", "current_quote", "gross_profit", "gross_margin"):

@@ -1,0 +1,449 @@
+"""Phase 34.3/34.4 — Pricing & Quote Engine HTTP 面（生命周期/锁定 + 提交快照）。
+
+安全约束（与 SPEC §12/§13/§14 一致）：
+- 操作者身份取自服务端会话 ``require_password_current``；
+  ``created_by``/``reviewed_by``/``locked_by``/``submitted_by`` 由 ``_operator`` 派生，
+  **绝不取请求体**（``CLIENT_TRUSTED_LOCK_ACTOR=0``）；
+- 身份解析链：authenticated User → Identity Bridge → TenantUser → RBAC → 事务；
+- 跨租户 ID 一律 404（不泄露存在性）；权限不足 403；生命周期冲突 409；参数非法 400；
+- ``platform_admin`` 为系统级、不自动获得租户 ``quote.lock``；
+- 绑定 PRICE 分析时只接受 CONFIRMED；DRAFT/PENDING_REVIEW 仅走只读预览端点
+  （``DRAFT_ANALYSIS_AS_FORMAL_PRICE_INPUT=0``）；
+- 锁定后版本只读（``LOCKED_VERSION_MUTATION=0``）；改价必须 supersede 出新版本。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+import quote_service as svc
+import rbac as rbac_service
+from auth import require_password_current
+from database import get_db
+from identity_bridge import resolve_principal
+from legacy_tenant_http import require_legacy_tenant, resolve_tenant_for_user
+from models import User
+
+router = APIRouter(tags=["pricing-quote-engine"])
+
+
+def _body(payload: Any) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
+    return payload
+
+
+def _operator(db: Session, user) -> str:
+    """服务端身份标签（外侧身份），不取请求体中的任何姓名字段。"""
+    row = db.query(User).filter(User.id == user.id).first()
+    if row is not None and row.username:
+        return row.username
+    return f"user:{user.id}"
+
+
+def _actor(db: Session, user, requested, permission: str):
+    """解析「会话租户 + 服务端身份主体 + 权限」三元组（fail closed）。"""
+    tenant_id = resolve_tenant_for_user(db, user.id, requested)
+    principal = resolve_principal(db, user.id, tenant_id)
+    allowed = bool(principal is not None
+                   and rbac_service.has_permission(
+                       db, tenant_id, principal.id, permission))
+    return tenant_id, principal, allowed
+
+
+def _require(tenant_id, principal, allowed, permission: str):
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail=f"缺少 {permission} 权限或未绑定身份主体")
+    return tenant_id, principal
+
+
+def _map_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, svc.QuoteTenancyError):
+        return HTTPException(status_code=404, detail="资源不存在或不属于当前租户")
+    if isinstance(exc, svc.QuoteNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, (svc.QuoteLifecycleError, svc.QuoteLockError)):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, svc.QuoteValidationError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=400, detail="quote 请求未通过服务端校验")
+
+
+def _audit(db: Session, tenant_id: int, *, action: str, principal,
+           entity_id: int | None = None, entity_type: str = "quote_version",
+           detail: str = ""):
+    from observability import record_audit
+    return record_audit(
+        db, tenant_id,
+        user_id=getattr(principal, "id", None),
+        entity_type=entity_type, entity_id=entity_id,
+        action=action, detail=detail)
+
+
+# ----------------------------------------------------------------------
+# 报价聚合 / 版本
+# ----------------------------------------------------------------------
+
+@router.post("/api/pricing/tenders/{tender_id}/quote")
+def ensure_quote(tender_id: int, payload: Any = Body(default=None),
+                 session_tenant: int = Depends(require_legacy_tenant),
+                 user=Depends(require_password_current),
+                 db: Session = Depends(get_db)):
+    """确保/创建报价聚合（一 tender 一逻辑报价）。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        q = svc.get_or_create_quote(db, tenant_id, tender_id,
+                                    created_by=_operator(db, user),
+                                    currency=body.get("currency") or "CNY")
+        db.commit()
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="create", principal=principal,
+           entity_id=q.id, entity_type="quote",
+           detail=f"tender#{tender_id}")
+    return svc.quote_dict(db, q)
+
+
+@router.get("/api/pricing/tenders/{tender_id}/quote")
+def get_quote(tender_id: int, session_tenant: int = Depends(require_legacy_tenant),
+              user=Depends(require_password_current),
+              db: Session = Depends(get_db)):
+    """报价摘要 + 当前 LOCKED 版本。"""
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    try:
+        svc.get_tender(db, tenant_id, tender_id)  # tenant 守卫：跨租户 tender → 404
+        q = svc.get_quote(db, tenant_id, tender_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    if q is None:
+        return {"tenant_id": tenant_id, "tender_id": tender_id,
+                "quote_id": None, "version_count": 0, "locked_version": None}
+    return svc.quote_dict(db, q)
+
+
+@router.post("/api/pricing/tenders/{tender_id}/quote-versions")
+def create_version(tender_id: int, payload: Any = Body(default=None),
+                   session_tenant: int = Depends(require_legacy_tenant),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    """创建 DRAFT 报价版本（+ 可选分项）。**不得**直接创建 LOCKED。"""
+    body = _body(payload)
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    if (body.get("status") or "").strip().upper() == "LOCKED":
+        raise HTTPException(status_code=400,
+                            detail="版本不得由写入侧直接置为 LOCKED（须经评审 + 锁定）")
+    try:
+        v = svc.create_draft_version(
+            db, tenant_id, tender_id, created_by=_operator(db, user),
+            items=body.get("items") or (),
+            currency=body.get("currency") or "CNY",
+            tax_mode=body.get("tax_mode") or "UNSET",
+            default_tax_rate=body.get("default_tax_rate") or 0,
+            ceiling_source=body.get("ceiling_source") or "NONE",
+            ceiling_amount=body.get("ceiling_amount"),
+            min_margin_pct=body.get("min_margin_pct"),
+            note=body.get("note"))
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="create", principal=principal,
+           entity_id=v.id, detail=f"tender#{tender_id} v{v.version_no} DRAFT")
+    return svc.version_dict(db, v, include_items=True)
+
+
+@router.get("/api/pricing/tenders/{tender_id}/quote-versions")
+def list_versions(tender_id: int, session_tenant: int = Depends(require_legacy_tenant),
+                  user=Depends(require_password_current),
+                  db: Session = Depends(get_db)):
+    """append-only 版本历史。"""
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    try:
+        svc.get_tender(db, tenant_id, tender_id)  # tenant 守卫
+        rows = svc.list_versions(db, tenant_id, tender_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    return {"tenant_id": tenant_id, "tender_id": tender_id, "count": len(rows),
+            "items": [svc.version_dict(db, v) for v in rows]}
+
+
+@router.get("/api/pricing/quote-versions/{version_id}")
+def get_version(version_id: int, session_tenant: int = Depends(require_legacy_tenant),
+                user=Depends(require_password_current),
+                db: Session = Depends(get_db)):
+    """版本详情（分项 + 计算结果 + provenance）。"""
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    try:
+        v = svc.get_version(db, tenant_id, version_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    return svc.version_dict(db, v, include_items=True)
+
+
+@router.get("/api/pricing/tenders/{tender_id}/quote-preview")
+def preview(tender_id: int, analysis_version_id: int = Query(...),
+            tax_mode: str = Query(default="EXCLUSIVE"),
+            session_tenant: int = Depends(require_legacy_tenant),
+            user=Depends(require_password_current),
+            db: Session = Depends(get_db)):
+    """**只读**预览：可传 DRAFT/PENDING_REVIEW/CONFIRMED 分析版本，但绝不写任何权威字段。"""
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    try:
+        return svc.preview_from_analysis(
+            db, tenant_id, tender_id, analysis_version_id=analysis_version_id,
+            tax_mode=tax_mode)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+
+
+# ----------------------------------------------------------------------
+# 分项
+# ----------------------------------------------------------------------
+
+@router.post("/api/pricing/quote-versions/{version_id}/items")
+def add_item(version_id: int, payload: Any = Body(default=None),
+             session_tenant: int = Depends(require_legacy_tenant),
+             user=Depends(require_password_current),
+             db: Session = Depends(get_db)):
+    body = _body(payload)
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        v = svc.get_version(db, tenant_id, version_id)
+        it = svc.add_item(db, tenant_id, v, body, created_by=_operator(db, user))
+        db.commit()
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="create", principal=principal,
+           entity_id=it.id, entity_type="quote_item", detail=f"v{v.version_no}")
+    return svc.item_dict(it)
+
+
+@router.patch("/api/pricing/quote-items/{item_id}")
+def edit_item(item_id: int, payload: Any = Body(default=None),
+              session_tenant: int = Depends(require_legacy_tenant),
+              user=Depends(require_password_current),
+              db: Session = Depends(get_db)):
+    body = _body(payload)
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        it = svc.edit_item(db, tenant_id, item_id, body)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="edit", principal=principal,
+           entity_id=it.id, entity_type="quote_item", detail=it.name)
+    return svc.item_dict(it)
+
+
+@router.delete("/api/pricing/quote-items/{item_id}")
+def delete_item(item_id: int, session_tenant: int = Depends(require_legacy_tenant),
+                user=Depends(require_password_current),
+                db: Session = Depends(get_db)):
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        svc.delete_item(db, tenant_id, item_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="delete", principal=principal,
+           entity_id=item_id, entity_type="quote_item")
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------
+# 绑定 PRICE 分析 / 算价
+# ----------------------------------------------------------------------
+
+@router.post("/api/pricing/quote-versions/{version_id}/bind-analysis")
+def bind_analysis(version_id: int, payload: Any = Body(default=None),
+                  session_tenant: int = Depends(require_legacy_tenant),
+                  user=Depends(require_password_current),
+                  db: Session = Depends(get_db)):
+    """绑定 **CONFIRMED** PRICE 分析版本为正式定价输入（草稿一律拒绝）。"""
+    body = _body(payload)
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    av_id = body.get("analysis_version_id")
+    if not av_id:
+        raise HTTPException(status_code=400, detail="analysis_version_id 必填")
+    links = [(int(a), int(b)) for a, b in (body.get("item_links") or [])]
+    try:
+        v = svc.bind_analysis(db, tenant_id, version_id,
+                              analysis_version_id=int(av_id), item_links=links)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="bind_analysis", principal=principal,
+           entity_id=v.id, detail=f"analysis_version#{av_id} CONFIRMED")
+    return svc.version_dict(db, v, include_items=True)
+
+
+@router.post("/api/pricing/quote-versions/{version_id}/calculate")
+def calculate(version_id: int, payload: Any = Body(default=None),
+              session_tenant: int = Depends(require_legacy_tenant),
+              user=Depends(require_password_current),
+              db: Session = Depends(get_db)):
+    """服务端确定性算价并持久化结果/digest（LOCKED 版本只读）。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        result = svc.calculate(db, tenant_id, version_id, persist=True)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="calculate", principal=principal,
+           entity_id=version_id, detail=result.get("digest", ""))
+    return {"tenant_id": tenant_id, "quote_version_id": version_id, **result}
+
+
+# ----------------------------------------------------------------------
+# 生命周期
+# ----------------------------------------------------------------------
+
+@router.post("/api/pricing/quote-versions/{version_id}/submit")
+def submit(version_id: int, payload: Any = Body(default=None),
+           session_tenant: int = Depends(require_legacy_tenant),
+           user=Depends(require_password_current),
+           db: Session = Depends(get_db)):
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        v = svc.submit_for_review(db, tenant_id, version_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="submit", principal=principal,
+           entity_id=v.id, detail=f"v{v.version_no} PENDING_REVIEW")
+    return svc.version_dict(db, v)
+
+
+@router.post("/api/pricing/quote-versions/{version_id}/review")
+def review(version_id: int, payload: Any = Body(default=None),
+           session_tenant: int = Depends(require_legacy_tenant),
+           user=Depends(require_password_current),
+           db: Session = Depends(get_db)):
+    """评审通过/驳回。``reviewed_by`` 服务端派生，请求体同名键一律忽略。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.review")
+    _require(tenant_id, principal, allowed, "quote.review")
+    approve = bool(body.get("approve", True))
+    try:
+        v = svc.review(db, tenant_id, version_id, approve=approve,
+                       reviewed_by=_operator(db, user), note=body.get("note"))
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id,
+           action="review_approve" if approve else "review_reject",
+           principal=principal, entity_id=v.id,
+           detail=f"v{v.version_no} by {v.reviewed_by}")
+    return svc.version_dict(db, v)
+
+
+@router.post("/api/pricing/quote-versions/{version_id}/lock")
+def lock(version_id: int, payload: Any = Body(default=None),
+         session_tenant: int = Depends(require_legacy_tenant),
+         user=Depends(require_password_current),
+         db: Session = Depends(get_db)):
+    """锁定报价版本。``locked_by`` 服务端派生（CLIENT_TRUSTED_LOCK_ACTOR=0）。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.lock")
+    if not allowed:
+        raise HTTPException(status_code=403,
+                            detail="缺少 quote.lock 权限或未绑定身份主体")
+    try:
+        v = svc.lock_version(db, tenant_id, version_id,
+                             locked_by=_operator(db, user))
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="lock", principal=principal,
+           entity_id=v.id, detail=f"v{v.version_no} LOCKED by {v.locked_by}")
+    return svc.version_dict(db, v, include_items=True)
+
+
+@router.post("/api/pricing/quote-versions/{version_id}/supersede")
+def supersede(version_id: int, payload: Any = Body(default=None),
+              session_tenant: int = Depends(require_legacy_tenant),
+              user=Depends(require_password_current),
+              db: Session = Depends(get_db)):
+    """改价：复制分项生成新 DRAFT，源 LOCKED → SUPERSEDED（绝不原地修改）。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    try:
+        v = svc.supersede_version(db, tenant_id, version_id,
+                                  created_by=_operator(db, user),
+                                  note=body.get("note"))
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    _audit(db, tenant_id, action="supersede", principal=principal,
+           entity_id=v.id, detail=f"from v{version_id} → new v{v.version_no} DRAFT")
+    return svc.version_dict(db, v, include_items=True)
+
+
+# ----------------------------------------------------------------------
+# 提交价格快照（34.4）
+# ----------------------------------------------------------------------
+
+@router.post("/api/pricing/quote-versions/{version_id}/snapshot")
+def create_snapshot(version_id: int, payload: Any = Body(default=None),
+                    session_tenant: int = Depends(require_legacy_tenant),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    """生成提交价格快照（仅 LOCKED）；``submitted_by`` 服务端派生。"""
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.snapshot")
+    _require(tenant_id, principal, allowed, "quote.snapshot")
+    try:
+        out = svc.create_snapshot(db, tenant_id, version_id,
+                                  submitted_by=_operator(db, user),
+                                  project_id=body.get("project_id"))
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc
+    snap = out["snapshot"]
+    _audit(db, tenant_id, action="snapshot", principal=principal,
+           entity_id=snap.id, entity_type="quote_snapshot",
+           detail=f"v{version_id} digest={out['digest'][:16]}")
+    return {"snapshot_id": snap.id, "snapshot_no": snap.snapshot_no,
+            "project_id": snap.project_id, "quote_version_id": out["quote_version_id"],
+            "digest": out["digest"], "submitted_by": snap.submitted_by,
+            "submitted_at": snap.submitted_at}
+
+
+@router.get("/api/pricing/quote-versions/{version_id}/snapshot/verify")
+def verify_snapshot(version_id: int, snapshot_id: int = Query(...),
+                    session_tenant: int = Depends(require_legacy_tenant),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    """快照可复算校验（不可变性证明）。"""
+    tenant_id, principal, allowed = _actor(
+        db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    try:
+        return svc.verify_snapshot(db, tenant_id, snapshot_id)
+    except svc.QuoteError as exc:
+        raise _map_error(exc) from exc

@@ -359,4 +359,41 @@ export const api = {
   // canonical 招标（用于选择 tender）；带 X-Tenant-ID 头，区别于上方 legacy listTenders
   listCanonicalTenders: (tenantId = defaultTenant()) =>
     request('/api/canonical/tenders', { headers: { 'X-Tenant-ID': String(tenantId) } }),
+
+  // Phase 34 — Pricing & Quote Engine（定价/报价引擎）
+  // 金额一律读服务端确定性计算结果（前端不做任何汇总/算术）。
+  ensureQuote: (tenderId, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/pricing/tenders/${tenderId}/quote`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  getQuote: (tenderId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/tenders/${tenderId}/quote`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  createQuoteVersion: (tenderId, data, tenantId = defaultTenant()) =>
+    request(`/api/pricing/tenders/${tenderId}/quote-versions`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  listQuoteVersions: (tenderId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/tenders/${tenderId}/quote-versions`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  getQuoteVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  previewQuoteFromAnalysis: (tenderId, analysisVersionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/tenders/${tenderId}/quote-preview?analysis_version_id=${analysisVersionId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  addQuoteItem: (versionId, data, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/items`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  editQuoteItem: (itemId, data, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-items/${itemId}`, { ...patch(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  deleteQuoteItem: (itemId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-items/${itemId}`, { method: 'DELETE', headers: { 'X-Tenant-ID': String(tenantId) } }),
+  bindQuoteAnalysis: (versionId, analysisVersionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/bind-analysis`, { ...body({ analysis_version_id: analysisVersionId }), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  calculateQuoteVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/calculate`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  submitQuoteVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/submit`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  reviewQuoteVersion: (versionId, approve = true, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/review`, { ...body({ approve }), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  lockQuoteVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/lock`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  supersedeQuoteVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/supersede`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  createQuoteSnapshot: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/snapshot`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  verifyQuoteSnapshot: (versionId, snapshotId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/snapshot/verify?snapshot_id=${snapshotId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
 }

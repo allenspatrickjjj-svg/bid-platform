@@ -148,6 +148,7 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'ResultsCenter.tsx', prefix: 're-' },
     { file: 'TemplatesCenter.tsx', prefix: 'tp-' },
     { file: 'AnalysisCenter.tsx', prefix: 'an-' },
+    { file: 'PricingWorkspace.tsx', prefix: 'pr-' },
     { file: 'BidProjectCenter.tsx', prefix: 'bp-' },
     { file: 'ProjectCenter.tsx', prefix: 'pj-' },
     { file: 'KnowledgeBase.tsx', prefix: 'kb-' },

@@ -28,6 +28,10 @@ DOMAINS = (
     "product",       # 产品主数据（C2）
     "bid_task",      # 投标任务（C3）
     "inquiry",       # 问询（C3）
+    # Phase 34 — 报价：**唯一**的定价/成本写切换权威（D4）。
+    # legacy 成本（cost_quotes / PUT /projects/{id}/cost）一律引用本域，
+    # 不设独立的 cost 写开关（no independent cost/quote write flags）。
+    "quote",
 )
 
 # legacy crud entity → 所属 cutover 域（None = 不参与本 Phase 切换）
@@ -41,7 +45,8 @@ CRUD_ENTITY_DOMAIN = {
     "scheme": "solution",
     # 项目级写端点（/api/projects/{id}/result|cost）使用的域标记。
     "result": "result",
-    "cost": "result",
+    # Phase 34（D4）：legacy 成本写引用 **quote** 域开关（无独立 cost 域）。
+    "cost": "quote",
 }
 
 

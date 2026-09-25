@@ -6,6 +6,7 @@ import BidDocAnalysis from './pages/BidDocAnalysis'
 import ProjectCenter from './pages/ProjectCenter'
 import ScoreCenter from './pages/ScoreCenter'
 import AnalysisCenter from './pages/AnalysisCenter'
+import PricingWorkspace from './pages/PricingWorkspace'
 import StrategyCenter from './pages/StrategyCenter'
 import SchemeCenter from './pages/SchemeCenter'
 import SourcingCenter from './pages/SourcingCenter'
@@ -70,6 +71,7 @@ const MODULES = [
     { icon: '🔍', label: '产品寻源中心', path: '/sourcing' },
     { icon: '✅', label: '产品选型中心', path: '/selection' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
+    { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents' },
     { icon: '✉️', label: '问题/问询函中心', path: '/inquiries', badge: '3' },
@@ -204,6 +206,7 @@ export default function App() {
             <Route path="/sourcing" element={<SourcingCenter />} />
             <Route path="/selection" element={<SelectionCenter />} />
             <Route path="/knowledge" element={<KnowledgeBase />} />
+            <Route path="/pricing" element={<PricingWorkspace />} />
             <Route path="/cost" element={<CostCenter />} />
             <Route path="/documents" element={<DocumentsCenter />} />
             <Route path="/inquiries" element={<InquiryCenter />} />

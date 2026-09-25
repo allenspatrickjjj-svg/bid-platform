@@ -81,6 +81,13 @@ SYSTEM_PERMISSIONS = {
     "analysis.confirm": "人工确认分析版本（服务端身份，AI 不得直接确认）",
     "analysis.link_score": "链接分析条目到 canonical 评分项",
     "analysis.link_strategy": "链接分析条目到 canonical 投标策略",
+    # Phase 34 — Pricing & Quote Engine：报价域五个独立权限点（最小授权）。
+    # platform_admin 为系统级、不自动获得租户 quote.lock（同 analysis.confirm）。
+    "quote.read": "查看报价版本/分项/计算结果/快照",
+    "quote.write": "建版本、增删改分项、绑定 PRICE 分析、算价、提交评审、生成新版本",
+    "quote.review": "报价评审通过 / 驳回",
+    "quote.lock": "锁定报价版本（服务端身份，AI 不得直接锁定）",
+    "quote.snapshot": "生成提交价格快照",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
