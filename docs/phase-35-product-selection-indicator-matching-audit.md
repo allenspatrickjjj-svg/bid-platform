@@ -1,8 +1,9 @@
 # Phase 35 — Product Selection & Indicator Matching 只读审计报告
 
-> 阶段状态：**PHASE 35 SPEC READY FOR FREEZE**（本文件仅审计 + 盘点，不含任何实现）
+> 阶段状态：**PHASE 35 FROZEN SPEC**（审计事实层；推荐解决路径已与 Corrective Freeze A/B 同步，见 §5 同步说明）
 > 接管目录：`D:\bid-platform\bid-platform`（ACTIVE_WRITER）
-> 基线 HEAD：`7b4f10958f1260b38aba4db710065decd75bed79`
+> 原始审计基线 HEAD：`7b4f10958f1260b38aba4db710065decd75bed79`（commit `92ea892` 落库）
+> 冻结同步基线 HEAD：`92ea892a4635ad2de08a3822eeb5ab55ac31a513`
 > 基线 MIGRATION HEAD：`135002`
 > v1.1.0：RELEASED / IMMUTABLE（本报告不改任何契约）
 
@@ -207,7 +208,7 @@ SPEC 层使用 `TenderAnalysisItem` / `TenderAnalysisEvidence`，但 ORM 实际�
 | 6 | Selection | SelectionCenter | 无后端 | 无 | 无 | — | 无 | 无 | 无 | — | MISSING | PLACEHOLDER(COMPLETE状态) | 否 | — | 建 Selection 域 |
 | 7 | Product Center UI | 无 | 无 | 无 | — | — | — | — | — | — | — | MISSING | 否 | — | 新建 Selection Workspace |
 | 8 | Requirement | (分析抽取) | Requirement API | — | `Requirement` | canonical | — | 无 | 无 | — | — | COMPLETE(模型) | 是 | Canonical | 复用为 SelectionRequirement 源 |
-| 9 | Technical AnalysisItem | AnalysisCenter | analysis API | analysis_service | `AnalysisItem` | canonical | analysis.* | 无 | AI 草稿 | test_phase33 | phase33 E2E | COMPLETE(条目) | 是 | Canonical | 仅 CONFIRMED+TECHNICAL 为正式输入 |
+| 9 | Technical AnalysisItem | AnalysisCenter | analysis API | analysis_service | `AnalysisItem` | canonical | analysis.* | 无 | AI 草稿 | test_phase33 | phase33 E2E | COMPLETE(条目) | 是 | Canonical | 上游不可变（Correction A）；SelectionRequirement.source_analysis_item_id 引用，不反向加 requirement_id |
 | 10 | AnalysisEvidence | AnalysisCenter | analysis API | analysis_service | `AnalysisEvidence` | canonical | analysis.* | 无 | 抽取 | test_phase33 | phase33 E2E | COMPLETE | 是 | Canonical | 复用为 Match Evidence 范式 |
 | 11 | ScoreCard | ScoringWorkspace | scoring API | scoring.py | `ScoreCard`/`BizScoreItem` | canonical | — | 无 | 推荐≠事实 | test_scoring | scoring E2E | COMPLETE | 是 | Canonical | 只读关联，不新建评分模型 |
 | 12 | Evidence(评分) | ScoringWorkspace | scoring API | scoring.py | `Evidence` | canonical | — | 无 | 无 | test_scoring | — | COMPLETE | 是 | Canonical | 不复制 |
@@ -234,11 +235,15 @@ SPEC 层使用 `TenderAnalysisItem` / `TenderAnalysisEvidence`，但 ORM 实际�
 
 ---
 
-## 5. 关键缺口汇总（决定 Phase 35 实施范围）
+## 5. 关键缺口汇总（决定 Phase 35 实施范围，经 Corrective Freeze 同步）
 
-1. **Canonical Product 证据字段缺失**：`CanonicalProduct`/`CanonicalProductSpec` 无 `evidence`/`source` 列 → SPEC 建议 additive 扩展选品快照与 spec source。
-2. **结构化指标/偏差/合规缺失**：技术/功能/性能指标仅自由文本行；合规状态仅 legacy `match_status` 文本，无 UNKNOWN/COMPLIANT/PARTIAL/DEVIATION/NOT_COMPLIANT 枚举与偏差量。
-3. **Requirement ↔ AnalysisItem 断链**：`AnalysisItem.requirement` 仅为文本列，无 `requirement_id` FK → 技术匹配无法结构化回溯"哪条招标要求"。
+> **Corrective Freeze 同步说明**：本审计报告事实无误，但 SPEC 在冻结期对两处推荐解决方案做了方向性修正，AUDIT 仅在"建议解决路径"层面对齐，不改动既有事实描述：
+> - **Correction A**：不再建议在 `AnalysisItem` 增加 `requirement_id` 列（保留 Phase 33 上游不可变）；下游选型改用 `SelectionRequirement.source_analysis_item_id` 引用上游。事实"AnalysisItem 无 requirement_id FK"仍成立。
+> - **Correction B**：不再建议在 `CanonicalProductSpec` 增加项目级 match/compliance/required_value 等字段；匹配/合规只落在独立 `ProductRequirementMatch`。事实"CanonicalProductSpec 仅有产品固有规格字段"仍成立。
+
+1. **Canonical Product 证据字段缺失**：`CanonicalProduct`/`CanonicalProductSpec` 无 `evidence`/`source` 列 → SPEC 建议仅对 spec 做产品主数据自身的 additive 扩展（normalized_value / normalized_unit / source / evidence_digest / manufacturer_evidence_ref，须确有缺口），匹配/合规走独立 `ProductRequirementMatch`。
+2. **结构化指标/偏差/合规缺失**：技术/功能/性能指标仅自由文本行；合规状态仅 legacy `match_status` 文本，无 UNKNOWN/COMPLIANT/PARTIAL/DEVIATION/NOT_COMPLIANT 枚举与偏差量 → 由 `ProductRequirementMatch.compliance_status` 承载。
+3. **Requirement ↔ AnalysisItem 断链（Correction A 解决路径）**：`AnalysisItem.requirement` 仅为文本列，无 `requirement_id` FK（保留 Phase 33 上游不可变）；技术匹配的结构化回溯经 `SelectionRequirement.source_analysis_item_id` → `AnalysisItem` 实现，不反向修改上游表。
 4. **Selection 业务域完全缺失**：无模型、无服务、无 API、无权限点、无审计接线、无测试/E2E。
 5. **product.read 权限缺失** + 产品列表读未做 RBAC 校验。
 6. **选型/确认/锁定关键动作未进 AuditLog**。
