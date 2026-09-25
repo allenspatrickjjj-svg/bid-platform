@@ -313,7 +313,7 @@ export interface ApiClient {
   submitQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   reviewQuoteVersion(versionId: Id, approve?: boolean, tenantId?: Id): Promise<UnknownRecord>
   lockQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
-  supersedeQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  createQuoteRevision(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   createQuoteSnapshot(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   verifyQuoteSnapshot(versionId: Id, snapshotId: Id, tenantId?: Id): Promise<UnknownRecord>
 }

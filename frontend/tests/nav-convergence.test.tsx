@@ -12,15 +12,19 @@ vi.mock('react-router-dom', async (importOriginal) => {
   }
 })
 
-describe('Phase 32 导航收敛映射表（AM-4 阶段 B）', () => {
+describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
   it('REPLACED 域 = 普通用户隐藏的 legacy 域，且均绑定真实 canonicalRoute', () => {
     const replaced = LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED')
-    expect(replaced.length).toBe(5)
+    expect(replaced.length).toBe(6)
     for (const e of replaced) {
       expect(e.canonicalRoute).toBeTruthy()
       expect(HIDDEN_LEGACY_DOMAINS.has(e.domain)).toBe(true)
       expect(e.normalUserVisibility).toBe('hidden')
     }
+    // /cost 已被 /pricing 取代
+    const cost = replaced.find((e) => e.domain === 'cost')
+    expect(cost).toBeTruthy()
+    expect(cost?.canonicalRoute).toBe('/pricing')
     const notYet = LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'NOT_YET_REPLACEABLE')
     expect(notYet.length).toBeGreaterThan(0)
     for (const e of notYet) {
@@ -33,18 +37,28 @@ describe('Phase 32 导航收敛映射表（AM-4 阶段 B）', () => {
     const html = renderToStaticMarkup(
       <Sidebar user={{ role: 'member', name: 'M' }} onLogout={() => {}} />,
     )
-    // canonical 入口可见
+    // canonical 入口可见（含新取代 /cost 的 /pricing）
     expect(html).toContain('作战项目')
     expect(html).toContain('招标作战中心')
     expect(html).toContain('评分拆解中心')
     expect(html).toContain('方案工作台')
     expect(html).toContain('投标策略')
-    // legacy 入口对普通用户隐藏
+    expect(html).toContain('定价与报价工作区')
+    // legacy 入口对普通用户隐藏（含 /cost）
     expect(html).not.toContain('项目作战中心')
     expect(html).not.toContain('招标文件中心')
     expect(html).not.toContain('评审与评分中心')
     expect(html).not.toContain('模块化方案编制')
     expect(html).not.toContain('投标策略中心')
+    expect(html).not.toContain('成本与报价中心')
+  })
+
+  it('普通用户 /cost 侧边栏入口计数 = 0（被 /pricing 取代）', () => {
+    const html = renderToStaticMarkup(
+      <Sidebar user={{ role: 'member', name: 'M' }} onLogout={() => {}} />,
+    )
+    // 普通用户侧边栏不应出现「成本与报价中心」
+    expect(html).not.toContain('成本与报价中心')
   })
 
   it('管理员：legacy + canonical 双显（diagnostic / rollback）', () => {
@@ -61,5 +75,23 @@ describe('Phase 32 导航收敛映射表（AM-4 阶段 B）', () => {
     expect(html).toContain('方案工作台')
     expect(html).toContain('投标策略中心')
     expect(html).toContain('投标策略')
+    // 管理员仍可看到 legacy /cost（诊断/回滚入口），且与 /pricing 并存
+    expect(html).toContain('成本与报价中心')
+    expect(html).toContain('定价与报价工作区')
+  })
+
+  it('未取代的 legacy 能力对普通用户仍可见（不误伤 NOT_YET_REPLACEABLE）', () => {
+    const html = renderToStaticMarkup(
+      <Sidebar user={{ role: 'member', name: 'M' }} onLogout={() => {}} />,
+    )
+    // 这些 legacy 域尚无 canonical 页面，必须保留为唯一入口
+    expect(html).toContain('产品寻源中心')
+    expect(html).toContain('产品选型中心')
+    expect(html).toContain('产品/指标知识库')
+    expect(html).toContain('项目结果中心')
+    expect(html).toContain('商务分析中心')
+    expect(html).toContain('技术分析中心')
+    expect(html).toContain('价格分析中心')
+    expect(html).toContain('问题/问询函中心')
   })
 })

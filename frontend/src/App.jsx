@@ -72,7 +72,7 @@ const MODULES = [
     { icon: '✅', label: '产品选型中心', path: '/selection' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
     { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
-    { icon: '🧾', label: '成本与报价中心', path: '/cost' },
+    { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents' },
     { icon: '✉️', label: '问题/问询函中心', path: '/inquiries', badge: '3' },
     { icon: '🏁', label: '项目结果中心', path: '/results' },

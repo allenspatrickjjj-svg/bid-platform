@@ -9,7 +9,8 @@
 - ``platform_admin`` 为系统级、不自动获得租户 ``quote.lock``；
 - 绑定 PRICE 分析时只接受 CONFIRMED；DRAFT/PENDING_REVIEW 仅走只读预览端点
   （``DRAFT_ANALYSIS_AS_FORMAL_PRICE_INPUT=0``）；
-- 锁定后版本只读（``LOCKED_VERSION_MUTATION=0``）；改价必须 supersede 出新版本。
+- 锁定后版本只读（``LOCKED_VERSION_MUTATION=0``）；改价须 ``/revision`` 派生新 DRAFT，
+  源 LOCKED 保持权威直至新版本被成功锁定（``AUTHORITATIVE_LOCKED_QUOTE_GAP=0``）。
 """
 from __future__ import annotations
 
@@ -383,23 +384,27 @@ def lock(version_id: int, payload: Any = Body(default=None),
     return svc.version_dict(db, v, include_items=True)
 
 
-@router.post("/api/pricing/quote-versions/{version_id}/supersede")
-def supersede(version_id: int, payload: Any = Body(default=None),
-              session_tenant: int = Depends(require_legacy_tenant),
-              user=Depends(require_password_current),
-              db: Session = Depends(get_db)):
-    """改价：复制分项生成新 DRAFT，源 LOCKED → SUPERSEDED（绝不原地修改）。"""
+@router.post("/api/pricing/quote-versions/{version_id}/revision")
+def create_revision(version_id: int, payload: Any = Body(default=None),
+                   session_tenant: int = Depends(require_legacy_tenant),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    """改价：从 LOCKED 版本派生新 DRAFT，源保持 LOCKED（绝不立即取代）。
+
+    仅当新版本被成功锁定（lock 事务内原子 supersede 旧 LOCKED）时源才变 SUPERSEDED；
+    若新版本锁定失败，源 LOCKED 不变，权威报价无空窗。
+    """
     body = _body(payload) if payload else {}
     tenant_id, principal, allowed = _actor(
         db, user, body.get("tenant_id", session_tenant), "quote.write")
     _require(tenant_id, principal, allowed, "quote.write")
     try:
-        v = svc.supersede_version(db, tenant_id, version_id,
-                                  created_by=_operator(db, user),
-                                  note=body.get("note"))
+        v = svc.create_revision(db, tenant_id, version_id,
+                                created_by=_operator(db, user),
+                                note=body.get("note"))
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="supersede", principal=principal,
+    _audit(db, tenant_id, action="revision", principal=principal,
            entity_id=v.id, detail=f"from v{version_id} → new v{v.version_no} DRAFT")
     return svc.version_dict(db, v, include_items=True)
 

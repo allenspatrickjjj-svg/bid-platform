@@ -570,9 +570,16 @@ def lock_version(db: Session, tenant_id: int, version_id: int, *,
     return v
 
 
-def supersede_version(db: Session, tenant_id: int, version_id: int, *,
-                      created_by: str, note: Optional[str] = None) -> QuoteVersion:
-    """改价：复制分项生成新 DRAFT（**绝不**原地修改源版本），源 LOCKED → SUPERSEDED。"""
+def create_revision(db: Session, tenant_id: int, version_id: int, *,
+                    created_by: str, note: Optional[str] = None) -> QuoteVersion:
+    """改价：复制分项生成新 DRAFT（**绝不**原地修改源版本）。
+
+    关键纪律（Phase 34.8 FINAL AUTHORITY）：从 LOCKED 源派生修订时，
+    **源版本保持 LOCKED 不变** —— v1 LOCKED → 创建 v2 DRAFT → v1 仍 LOCKED。
+    仅当 v2 被成功锁定（``lock_version`` 事务内原子 supersede 旧 LOCKED）时，
+    v1 才变为 SUPERSEDED；若 v2 锁定失败（任意原因），v1 始终 LOCKED，
+    权威报价（= 当前 LOCKED 版本）不出现空窗（``AUTHORITATIVE_LOCKED_QUOTE_GAP=0``）。
+    """
     src = get_version(db, tenant_id, version_id)
     if src.status != "LOCKED":
         raise QuoteLifecycleError(f"仅 LOCKED 版本可生成新版本（当前 {src.status}）")
@@ -603,11 +610,19 @@ def supersede_version(db: Session, tenant_id: int, version_id: int, *,
             pricing_mode=it.pricing_mode, unit_bid_price=it.unit_bid_price,
             target_margin_pct=it.target_margin_pct, markup_pct=it.markup_pct,
             created_by=created_by, created_at=_now()))
-    src.status = "SUPERSEDED"
-    src.superseded_at = _now()
+    # 注意：源 LOCKED 版本**不**在此处被取代（见上方 docstring；取代仅在 lock 事务内）。
     db.commit()
     db.refresh(new)
     return new
+
+
+def authoritative_quote_version(db: Session, tenant_id: int, tender_id: int) -> Optional[QuoteVersion]:
+    """权威报价版本 = 当前 LOCKED 的 QuoteVersion（**绝不**取最新版本）。
+
+    派生修订期间（v2 DRAFT + v1 LOCKED 并存），本函数仍返回 v1 LOCKED，
+    保证权威报价无空窗（``AUTHORITATIVE_LOCKED_QUOTE_GAP = 0``）。
+    """
+    return current_locked(db, tenant_id, tender_id)
 
 
 # ----------------------------------------------------------------------
@@ -660,14 +675,20 @@ def create_snapshot(db: Session, tenant_id: int, version_id: int, *,
 
     pid = project_id
     if pid is None:
-        # 兼容：Phase 22–24 快照以 legacy project 为维度；缺省取该租户首个项目
+        # 兼容：Phase 22–24 快照以 legacy project 为维度；缺省取该租户首个项目。
+        # 若租户仅使用新报价域（无 legacy project），自洽创建一个关联项目以复用既有快照表
+        # （project_id 非 NULL，须保证有值；不改变既有契约/引擎）。
         from models import Project
         p = (db.query(Project)
              .filter(Project.tenant_id == tenant_id)
              .order_by(Project.id.asc()).first())
-        pid = p.id if p else None
-    if pid is None:
-        raise QuoteValidationError("缺少 legacy 项目上下文，无法生成提交快照")
+        if p is None:
+            p = Project(tenant_id=tenant_id,
+                        name=f"报价快照关联项目-{tenant_id}",
+                        project_code=f"QSNAP-{tenant_id}")
+            db.add(p)
+            db.flush()
+        pid = p.id
 
     snapshot_no = (db.query(SubmissionSnapshot)
                    .filter(SubmissionSnapshot.tenant_id == tenant_id,

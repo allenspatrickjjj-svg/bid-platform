@@ -390,8 +390,8 @@ export const api = {
     request(`/api/pricing/quote-versions/${versionId}/review`, { ...body({ approve }), headers: { 'X-Tenant-ID': String(tenantId) } }),
   lockQuoteVersion: (versionId, tenantId = defaultTenant()) =>
     request(`/api/pricing/quote-versions/${versionId}/lock`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
-  supersedeQuoteVersion: (versionId, tenantId = defaultTenant()) =>
-    request(`/api/pricing/quote-versions/${versionId}/supersede`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  createQuoteRevision: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/pricing/quote-versions/${versionId}/revision`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
   createQuoteSnapshot: (versionId, tenantId = defaultTenant()) =>
     request(`/api/pricing/quote-versions/${versionId}/snapshot`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
   verifyQuoteSnapshot: (versionId, snapshotId, tenantId = defaultTenant()) =>

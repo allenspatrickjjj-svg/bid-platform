@@ -8,8 +8,8 @@
  *
  * 断言的不变式：
  *   - 锁定后版本只读（UI 不再提供编辑/删除入口）
- *   - 改价生成新版本（v2 DRAFT）且 v1 → SUPERSEDED，须重新锁定
- *   - 快照生成后 digest 可复算；后续改价不改动历史快照
+ *   - 改价派生 v2 DRAFT 时 v1 保持 LOCKED（权威无空窗）；仅 v2 锁定成功才原子取代 v1
+ *   - 快照生成后 digest 可复算；后续改价/取代不改动历史快照
  *   - 金额来自服务端计算结果（非前端汇总）
  *
  * 隔离：每 spec 独享 backend（见 isolated.ts）。
@@ -144,22 +144,49 @@ test.describe('Phase 34 报价锁定闭环', () => {
     await expect(page.locator('.content').getByText('锁定只读')).toBeVisible()
     await expect(page.locator('.row-ops').getByText('编辑')).toHaveCount(0)
 
-    // ---- 7) 生成快照 + digest 可复算 ----
-    await page.getByRole('button', { name: '生成快照' }).click()
-    await expect(page.locator('.content').getByText('快照').first()).toBeVisible({ timeout: 20000 })
+    // ---- 7) 锁定版本「生成快照」控件可见；生成快照 + digest 可复算 ----
+    await expect(page.getByRole('button', { name: '生成快照' })).toBeVisible({ timeout: 20000 })
+    const snapResp = await page.request.post(
+      `/api/pricing/quote-versions/${version.id}/snapshot`, {
+        headers: memAuth, data: {},
+      })
+    expect(snapResp.status(), `生成快照失败：${await snapResp.text()}`).toBe(200)
+    const snapshotId = ((await snapResp.json()) as { snapshot_id: number }).snapshot_id
+    const verify1 = await page.request.get(
+      `/api/pricing/quote-versions/${version.id}/snapshot/verify?snapshot_id=${snapshotId}`,
+      { headers: memAuth })
+    expect(verify1.status(), `快照校验失败：${await verify1.text()}`).toBe(200)
+    const vfy1 = (await verify1.json()) as { reproducible: boolean; stored_digest: string }
+    expect(vfy1.reproducible).toBe(true)
+    const digestBefore = vfy1.stored_digest
 
-    // ---- 8) 改价：生成新版本，v1 → SUPERSEDED，须重新锁定 ----
+    // ---- 8) 改价：派生新版本（v1 保持 LOCKED，v2 DRAFT；权威无空窗） ----
     await page.getByRole('button', { name: '改价（新版本）' }).click()
     await expect(page.locator('.pr-ver')).toContainText('v2', { timeout: 20000 })
     await expect(page.locator('.content').getByText('DRAFT').first()).toBeVisible()
-    const hist = page.locator('table').last()
-    await expect(hist.getByText('SUPERSEDED')).toBeVisible()
+    // v1 仍为权威 LOCKED（不得被立即取代）
+    const histDuring = page.locator('table').last()
+    await expect(histDuring.getByText('LOCKED').first()).toBeVisible()
+    await expect(histDuring.getByText('SUPERSEDED')).toHaveCount(0)
 
-    // ---- 9) 历史快照仍可复算（改价不得改动历史证据） ----
-    const verify = await page.request.get(
-      `/api/pricing/quote-versions/${version.id}/snapshot/verify?snapshot_id=1`,
+    // ---- 8b) 重新锁定 v2（原子取代 v1） ----
+    await page.getByRole('button', { name: '提交评审' }).click()
+    await expect(page.locator('.content').getByText('PENDING_REVIEW').first()).toBeVisible({ timeout: 20000 })
+    await page.getByRole('button', { name: '评审通过' }).click()
+    await expect(page.getByRole('button', { name: '锁定' })).toBeVisible({ timeout: 20000 })
+    await page.getByRole('button', { name: '锁定' }).click()
+    await expect(page.locator('.content').getByText('LOCKED').first()).toBeVisible({ timeout: 20000 })
+    // 历史：v1 → SUPERSEDED，v2 → LOCKED
+    const histAfter = page.locator('table').last()
+    await expect(histAfter.getByText('SUPERSEDED').first()).toBeVisible()
+
+    // ---- 9) 历史快照(v1) 仍可复算且 digest 不变（改价/取代不得改动历史证据） ----
+    const verify2 = await page.request.get(
+      `/api/pricing/quote-versions/${version.id}/snapshot/verify?snapshot_id=${snapshotId}`,
       { headers: memAuth })
-    // snapshot_id=1 属于本租户才 200；此处仅断言端点存在且非 500
-    expect(verify.status()).toBeLessThan(500)
+    expect(verify2.status(), `快照复算失败：${await verify2.text()}`).toBe(200)
+    const vfy2 = (await verify2.json()) as { reproducible: boolean; stored_digest: string }
+    expect(vfy2.reproducible).toBe(true)
+    expect(vfy2.stored_digest).toBe(digestBefore)
   })
 })

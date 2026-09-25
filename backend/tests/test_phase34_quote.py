@@ -299,31 +299,38 @@ class TestLockedImmutability:
                      headers=_hdr(auth, t.id))
         assert r.status_code == 409, r.text
 
-    def test_revision_creates_new_version_and_supersedes_old(self, client):
+    def test_revision_keeps_source_locked(self, client):
         c, db = client
         auth, t, principal, tender = _setup(c, db)
         v = _to_locked(c, db, auth, t, tender)
         locked = _lock(c, auth, t, v["id"]).json()
         assert locked["version_no"] == 1
-        r = c.post(f"/api/pricing/quote-versions/{locked['id']}/supersede", json={},
+        r = c.post(f"/api/pricing/quote-versions/{locked['id']}/revision", json={},
                    headers=_hdr(auth, t.id))
         assert r.status_code == 200, r.text
         new_v = r.json()
         assert new_v["version_no"] == 2
         assert new_v["status"] == "DRAFT"
         assert len(new_v["items"]) == 2
-        # 源版本被取代
+        # 源版本保持 LOCKED（不被立即取代）
         old = c.get(f"/api/pricing/quote-versions/{locked['id']}",
                     headers=_hdr(auth, t.id)).json()
-        assert old["status"] == "SUPERSEDED"
+        assert old["status"] == "LOCKED"
+        # 权威报价仍为 v1（不取最新版本）
+        q = c.get(f"/api/pricing/tenders/{tender.id}/quote",
+                  headers=_hdr(auth, t.id)).json()
+        assert q["locked_version"]["id"] == locked["id"]
 
     def test_second_lock_supersedes_previous_locked(self, client):
         c, db = client
         auth, t, principal, tender = _setup(c, db)
         v1 = _to_locked(c, db, auth, t, tender)
         _lock(c, auth, t, v1["id"])
-        v2 = c.post(f"/api/pricing/quote-versions/{v1['id']}/supersede", json={},
+        v2 = c.post(f"/api/pricing/quote-versions/{v1['id']}/revision", json={},
                     headers=_hdr(auth, t.id)).json()
+        # 修订后 v1 仍为 LOCKED（权威无空窗）
+        assert c.get(f"/api/pricing/quote-versions/{v1['id']}",
+                     headers=_hdr(auth, t.id)).json()["status"] == "LOCKED"
         c.post(f"/api/pricing/quote-versions/{v2['id']}/submit", json={},
                headers=_hdr(auth, t.id))
         r = _lock(c, auth, t, v2["id"])
@@ -331,6 +338,76 @@ class TestLockedImmutability:
         old = c.get(f"/api/pricing/quote-versions/{v1['id']}",
                     headers=_hdr(auth, t.id)).json()
         assert old["status"] == "SUPERSEDED"
+        # 权威报价切换为 v2
+        q = c.get(f"/api/pricing/tenders/{tender.id}/quote",
+                  headers=_hdr(auth, t.id)).json()
+        assert q["locked_version"]["id"] == v2["id"]
+
+
+class TestAuthoritativeLifecycle:
+    """Phase 34.8 FINAL AUTHORITY：权威报价 = 当前 LOCKED 版本（绝不取最新）。
+
+    派生修订期间 v1 LOCKED + v2 DRAFT 并存，权威仍为 v1；v2 锁定成功后原子
+    取代 v1；v2 锁定失败则 v1 始终 LOCKED（无权威空窗）。
+    """
+
+    def test_revision_lock_failure_keeps_source_locked(self, client):
+        c, db = client
+        auth, t, principal, tender = _setup(c, db)
+        v = _to_locked(c, db, auth, t, tender)
+        locked = _lock(c, auth, t, v["id"]).json()
+        v2 = c.post(f"/api/pricing/quote-versions/{locked['id']}/revision", json={},
+                    headers=_hdr(auth, t.id)).json()
+        assert v2["status"] == "DRAFT"
+        # 删空 v2 分项 → 锁定会因「至少需要一条分项」失败
+        for it in v2["items"]:
+            r = c.delete(f"/api/pricing/quote-items/{it['id']}",
+                         headers=_hdr(auth, t.id))
+            assert r.status_code == 200, r.text
+        r = _lock(c, auth, t, v2["id"])
+        assert r.status_code in (400, 409), r.text
+        # v1 仍为权威 LOCKED，v2 仍为 DRAFT（权威无空窗）
+        old = c.get(f"/api/pricing/quote-versions/{locked['id']}",
+                    headers=_hdr(auth, t.id)).json()
+        assert old["status"] == "LOCKED"
+        v2now = c.get(f"/api/pricing/quote-versions/{v2['id']}",
+                      headers=_hdr(auth, t.id)).json()
+        assert v2now["status"] == "DRAFT"
+        q = c.get(f"/api/pricing/tenders/{tender.id}/quote",
+                  headers=_hdr(auth, t.id)).json()
+        assert q["locked_version"]["id"] == locked["id"]
+
+    def test_snapshot_immutable_across_revision_and_relock(self, client):
+        """snapshot(v1) → 派生 v2（v1 仍 LOCKED）→ 锁定 v2（v1 SUPERSEDED）→
+        快照(v1) 仍可复算且 digest 不变（SUBMISSION_SNAPSHOT_MUTATION=0）。"""
+        c, db = client
+        auth, t, principal, tender = _setup(c, db)
+        _project(db, t.id)
+        v = _to_locked(c, db, auth, t, tender)
+        locked = _lock(c, auth, t, v["id"]).json()
+        snap = c.post(f"/api/pricing/quote-versions/{locked['id']}/snapshot", json={},
+                      headers=_hdr(auth, t.id)).json()
+        digest_before = snap["digest"]
+        sid = snap["snapshot_id"]
+        # 派生修订（v1 仍 LOCKED）
+        v2 = c.post(f"/api/pricing/quote-versions/{locked['id']}/revision", json={},
+                    headers=_hdr(auth, t.id)).json()
+        assert v2["status"] == "DRAFT"
+        vfy_mid = c.get(f"/api/pricing/quote-versions/{locked['id']}/snapshot/verify",
+                        params={"snapshot_id": sid}, headers=_hdr(auth, t.id)).json()
+        assert vfy_mid["reproducible"] is True
+        # 改价 + 锁定 v2 → v1 SUPERSEDED
+        c.patch(f"/api/pricing/quote-items/{v2['items'][0]['id']}",
+                json={"unit_bid_price": "99999"}, headers=_hdr(auth, t.id))
+        c.post(f"/api/pricing/quote-versions/{v2['id']}/calculate", json={},
+               headers=_hdr(auth, t.id))
+        c.post(f"/api/pricing/quote-versions/{v2['id']}/submit", json={},
+               headers=_hdr(auth, t.id))
+        _lock(c, auth, t, v2["id"])
+        vfy_after = c.get(f"/api/pricing/quote-versions/{locked['id']}/snapshot/verify",
+                          params={"snapshot_id": sid}, headers=_hdr(auth, t.id)).json()
+        assert vfy_after["reproducible"] is True
+        assert vfy_after["stored_digest"] == digest_before
 
 
 # ----------------------------------------------------------------------
@@ -564,8 +641,8 @@ class TestSubmissionSnapshot:
                       headers=_hdr(auth, t.id)).json()
         digest_before = snap["digest"]
 
-        # 修订出新版本并锁定（改价）
-        new_v = c.post(f"/api/pricing/quote-versions/{locked['id']}/supersede", json={},
+        # 修订出新版本（v1 仍 LOCKED）并锁定（改价）
+        new_v = c.post(f"/api/pricing/quote-versions/{locked['id']}/revision", json={},
                        headers=_hdr(auth, t.id)).json()
         item_id = new_v["items"][0]["id"]
         c.patch(f"/api/pricing/quote-items/{item_id}",

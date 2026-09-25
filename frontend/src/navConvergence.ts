@@ -139,13 +139,14 @@ export const LEGACY_TO_CANONICAL: readonly LegacyCanonicalEntry[] = [
   {
     legacyRoute: '/cost',
     legacyLabel: '成本与报价中心',
-    canonicalRoute: null,
-    canonicalLabel: null,
+    canonicalRoute: '/pricing',
+    canonicalLabel: '定价与报价工作区',
     domain: 'cost',
-    replacementStatus: 'NOT_YET_REPLACEABLE',
-    normalUserVisibility: 'visible',
+    replacementStatus: 'REPLACED',
+    normalUserVisibility: 'hidden',
     adminDeepLink: true,
-    note: 'CostQuote → ProductQuoteSnapshot 归 Phase 34',
+    note: 'CostQuote → Quote（Phase 34.8 FINAL AUTHORITY）：/pricing 为 canonical 报价域；' +
+          '/cost 保留路由/深链/legacy 代码/legacy API/legacy 表 + 管理员诊断入口',
   },
   {
     legacyRoute: '/analysis/business',

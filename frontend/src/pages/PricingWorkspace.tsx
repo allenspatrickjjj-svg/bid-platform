@@ -153,7 +153,12 @@ export default function PricingWorkspace() {
       const rows = hist.items ?? []
       setVersions(rows)
       const locked = detail.locked_version
-      const target = locked ?? (rows.length ? rows[rows.length - 1] : null)
+      // 工作版本优先取「最新可编辑草稿/评审中版本」（派生修订后 v1 仍 LOCKED 为权威，
+      // 但用户应编辑新生成的 v2 DRAFT）；无工作草稿时才回退到权威 LOCKED 版本。
+      const working = [...rows]
+        .reverse()
+        .find((r) => r.status === 'DRAFT' || r.status === 'PENDING_REVIEW')
+      const target = working ?? locked ?? (rows.length ? rows[rows.length - 1] : null)
       if (target) {
         const full = (await api.getQuoteVersion(target.id, TENANT)) as unknown as QuoteVersion
         setCurrent(full)
@@ -282,7 +287,7 @@ export default function PricingWorkspace() {
                   <button className="btn ghost" onClick={() => void guard(() => api.createQuoteSnapshot(v.id, TENANT), '提交价格快照已生成（不可变）')}>
                     生成快照
                   </button>
-                  <button className="btn ghost" onClick={() => void guard(() => api.supersedeQuoteVersion(v.id, TENANT), '已生成新版本，须重新锁定')}>
+                  <button className="btn ghost" onClick={() => void guard(() => api.createQuoteRevision(v.id, TENANT), '已生成新版本（原锁定版本仍保持权威，须重新锁定）')}>
                     改价（新版本）
                   </button>
                 </>
