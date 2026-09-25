@@ -117,13 +117,13 @@ export const LEGACY_TO_CANONICAL: readonly LegacyCanonicalEntry[] = [
   {
     legacyRoute: '/selection',
     legacyLabel: '产品选型中心',
-    canonicalRoute: null,
-    canonicalLabel: null,
+    canonicalRoute: '/selection-workspace',
+    canonicalLabel: '产品选型工作台',
     domain: 'product',
-    replacementStatus: 'NOT_YET_REPLACEABLE',
-    normalUserVisibility: 'visible',
+    replacementStatus: 'REPLACED',
+    normalUserVisibility: 'hidden',
     adminDeepLink: true,
-    note: '同上，Phase 35',
+    note: 'Phase 35：SelectionWorkspace 为 canonical 选型写权威；legacy 路由保留用于管理员诊断与兼容深链',
   },
   {
     legacyRoute: '/knowledge',
@@ -197,6 +197,12 @@ export const LEGACY_TO_CANONICAL: readonly LegacyCanonicalEntry[] = [
 // 普通用户侧边栏隐藏的 legacy 域（仅 REPLACED 域）。管理员可见（diagnostic/rollback）。
 export const HIDDEN_LEGACY_DOMAINS: ReadonlySet<string> = new Set(
   LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED').map((e) => e.domain),
+)
+
+// 路由级过滤是主导航收敛的权威集合。同一业务域可能同时包含已替代与未替代能力
+// （例如 product 域的 /selection 已被替代，而 /sourcing 仍须保留），因此不能仅按 domain 隐藏。
+export const HIDDEN_LEGACY_ROUTES: ReadonlySet<string> = new Set(
+  LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED').map((e) => e.legacyRoute),
 )
 
 // 安全校验：REPLACED 项必须绑定真实 canonicalRoute（防止映射到 '(none)' 仍被隐藏而丢失能力）。

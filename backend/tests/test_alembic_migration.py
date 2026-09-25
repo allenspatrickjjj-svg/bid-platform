@@ -121,6 +121,34 @@ class TestBaselineMigration:
                 drift.append(f"{tbl}: 缺列={sorted(missing)} 多列={sorted(extra)}")
         assert not drift, "列漂移：\n" + "\n".join(drift)
 
+    def test_phase_35_upgrade_downgrade_reupgrade(self, tmp_url, tmp_engine):
+        """Phase 35：135002 → 136001 → 135002 → 136001 可逆且对象完整。"""
+        cfg = _alembic_cfg_for(tmp_url)
+        phase35_tables = {
+            "product_selections", "product_selection_versions",
+            "selection_requirements", "selection_candidates",
+            "product_requirement_matches", "selection_decisions",
+            "selected_product_snapshots",
+        }
+
+        command.upgrade(cfg, "135002")
+        assert not (phase35_tables & _biz_table_names(tmp_engine))
+        assert "selected_product_snapshot_id" not in {
+            c["name"] for c in inspect(tmp_engine).get_columns("quote_items")
+        }
+
+        command.upgrade(cfg, "136001")
+        assert phase35_tables <= _biz_table_names(tmp_engine)
+        assert "selected_product_snapshot_id" in {
+            c["name"] for c in inspect(tmp_engine).get_columns("quote_items")
+        }
+
+        command.downgrade(cfg, "135002")
+        assert not (phase35_tables & _biz_table_names(tmp_engine))
+
+        command.upgrade(cfg, "136001")
+        assert phase35_tables <= _biz_table_names(tmp_engine)
+
     def test_phase_122_provenance_upgrade_and_downgrade(self, tmp_url, tmp_engine):
         """Phase 12.2：五表 provenance 三列 — 升级建列 / 存量行回填 human / 对称降级。"""
         from sqlalchemy import text

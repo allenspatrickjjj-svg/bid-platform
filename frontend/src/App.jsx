@@ -40,7 +40,7 @@ import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
 import { useAuthStore } from './store/authStore'
-import { HIDDEN_LEGACY_DOMAINS } from './navConvergence'
+import { HIDDEN_LEGACY_ROUTES } from './navConvergence'
 
 const MODULES = [
   { group: '作战驾驶舱', items: [
@@ -70,7 +70,7 @@ const MODULES = [
     { icon: '🧭', label: '投标策略中心', path: '/strategy', legacy: true, domain: 'strategy' },
     { icon: '📝', label: '模块化方案编制', path: '/schemes', legacy: true, domain: 'scheme_module' },
     { icon: '🔍', label: '产品寻源中心', path: '/sourcing' },
-    { icon: '✅', label: '产品选型中心', path: '/selection' },
+    { icon: '✅', label: '产品选型中心', path: '/selection', legacy: true, domain: 'product' },
     { icon: '🎯', label: '产品选型工作台', path: '/selection-workspace' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
     { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
@@ -114,7 +114,7 @@ export function Sidebar({ user, onLogout }) {
     .map((g) => ({
       ...g,
       items: g.items.filter(
-        (it) => !(it.legacy && !isAdmin && it.domain != null && HIDDEN_LEGACY_DOMAINS.has(it.domain)),
+        (it) => !(it.legacy && !isAdmin && HIDDEN_LEGACY_ROUTES.has(it.path)),
       ),
     }))
 

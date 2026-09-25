@@ -34,8 +34,8 @@ _NEW_TABLES = (
     "selection_requirements",
     "selection_candidates",
     "product_requirement_matches",
-    "selection_decisions",
     "selected_product_snapshots",
+    "selection_decisions",
 )
 
 _EXTEND_COLUMNS = (
@@ -199,23 +199,6 @@ def upgrade():
     )
 
     _create(
-        existing, "selection_decisions",
-        sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("tenant_id", sa.Integer, sa.ForeignKey("tenants.id"), nullable=False),
-        sa.Column("selection_version_id", sa.Integer,
-                  sa.ForeignKey("product_selection_versions.id"), nullable=False),
-        sa.Column("candidate_id", sa.Integer,
-                  sa.ForeignKey("selection_candidates.id"), nullable=False),
-        sa.Column("selected_by", sa.String, nullable=False),
-        sa.Column("selected_at", sa.String, nullable=True),
-        sa.Column("rationale", sa.Text, nullable=True),
-        sa.Column("snapshot_id", sa.Integer,
-                  sa.ForeignKey("selected_product_snapshots.id"), nullable=True),
-        sa.Column("created_at", sa.String, nullable=True),
-        sa.Index("ix_selection_decision_version", "tenant_id", "selection_version_id"),
-    )
-
-    _create(
         existing, "selected_product_snapshots",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("tenant_id", sa.Integer, sa.ForeignKey("tenants.id"), nullable=False),
@@ -240,6 +223,25 @@ def upgrade():
         sa.Column("snapshot_digest", sa.String, nullable=True),
         sa.Column("created_at", sa.String, nullable=True),
         sa.Index("ix_selected_snapshot_version", "tenant_id", "selection_version_id"),
+    )
+
+    # PostgreSQL requires the referenced relation to exist when creating an FK.
+    # SQLite tolerated the inverse order, which masked this dependency in local tests.
+    _create(
+        existing, "selection_decisions",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("tenant_id", sa.Integer, sa.ForeignKey("tenants.id"), nullable=False),
+        sa.Column("selection_version_id", sa.Integer,
+                  sa.ForeignKey("product_selection_versions.id"), nullable=False),
+        sa.Column("candidate_id", sa.Integer,
+                  sa.ForeignKey("selection_candidates.id"), nullable=False),
+        sa.Column("selected_by", sa.String, nullable=False),
+        sa.Column("selected_at", sa.String, nullable=True),
+        sa.Column("rationale", sa.Text, nullable=True),
+        sa.Column("snapshot_id", sa.Integer,
+                  sa.ForeignKey("selected_product_snapshots.id"), nullable=True),
+        sa.Column("created_at", sa.String, nullable=True),
+        sa.Index("ix_selection_decision_version", "tenant_id", "selection_version_id"),
     )
 
     _create_index_if_missing(bind, "ix_selection_requirement_analysis_item",

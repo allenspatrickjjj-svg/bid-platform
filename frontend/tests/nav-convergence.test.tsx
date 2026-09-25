@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Sidebar } from '../src/App'
-import { LEGACY_TO_CANONICAL, HIDDEN_LEGACY_DOMAINS } from '../src/navConvergence'
+import {
+  LEGACY_TO_CANONICAL,
+  HIDDEN_LEGACY_DOMAINS,
+  HIDDEN_LEGACY_ROUTES,
+} from '../src/navConvergence'
 
 vi.mock('react-router-dom', async (importOriginal) => {
   const original = await importOriginal<typeof import('react-router-dom')>()
@@ -15,10 +19,11 @@ vi.mock('react-router-dom', async (importOriginal) => {
 describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
   it('REPLACED 域 = 普通用户隐藏的 legacy 域，且均绑定真实 canonicalRoute', () => {
     const replaced = LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED')
-    expect(replaced.length).toBe(6)
+    expect(replaced.length).toBe(7)
     for (const e of replaced) {
       expect(e.canonicalRoute).toBeTruthy()
       expect(HIDDEN_LEGACY_DOMAINS.has(e.domain)).toBe(true)
+      expect(HIDDEN_LEGACY_ROUTES.has(e.legacyRoute)).toBe(true)
       expect(e.normalUserVisibility).toBe('hidden')
     }
     // /cost 已被 /pricing 取代
@@ -28,9 +33,14 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     const notYet = LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'NOT_YET_REPLACEABLE')
     expect(notYet.length).toBeGreaterThan(0)
     for (const e of notYet) {
-      expect(HIDDEN_LEGACY_DOMAINS.has(e.domain)).toBe(false)
+      expect(HIDDEN_LEGACY_ROUTES.has(e.legacyRoute)).toBe(false)
       expect(e.normalUserVisibility).toBe('visible')
     }
+    const selection = replaced.find((e) => e.legacyRoute === '/selection')
+    expect(selection?.canonicalRoute).toBe('/selection-workspace')
+    expect(
+      LEGACY_TO_CANONICAL.find((e) => e.legacyRoute === '/sourcing')?.replacementStatus,
+    ).toBe('NOT_YET_REPLACEABLE')
   })
 
   it('普通用户：legacy 入口隐藏，canonical 入口可达（主导航 0 重复入口）', () => {
@@ -51,6 +61,9 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     expect(html).not.toContain('模块化方案编制')
     expect(html).not.toContain('投标策略中心')
     expect(html).not.toContain('成本与报价中心')
+    expect(html).not.toContain('产品选型中心')
+    expect(html).toContain('产品选型工作台')
+    expect(html).toContain('产品寻源中心')
   })
 
   it('普通用户 /cost 侧边栏入口计数 = 0（被 /pricing 取代）', () => {
@@ -86,7 +99,8 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     )
     // 这些 legacy 域尚无 canonical 页面，必须保留为唯一入口
     expect(html).toContain('产品寻源中心')
-    expect(html).toContain('产品选型中心')
+    expect(html).not.toContain('产品选型中心')
+    expect(html).toContain('产品选型工作台')
     expect(html).toContain('产品/指标知识库')
     expect(html).toContain('项目结果中心')
     expect(html).toContain('商务分析中心')

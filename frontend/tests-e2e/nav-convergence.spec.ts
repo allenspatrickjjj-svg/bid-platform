@@ -72,4 +72,20 @@ test.describe('Phase 32 导航收敛', () => {
     await expect(navItem(page, '成本与报价中心')).toHaveCount(1)
     await expect(navItem(page, '定价与报价工作区')).toHaveCount(1)
   })
+
+  test('Phase 35.8：普通用户仅见 canonical 选型，寻源保留；管理员与深链保留 legacy', async ({ page }) => {
+    await loginViaUI(page, MEMBER)
+    await expect(navItem(page, '产品选型工作台')).toHaveCount(1)
+    await expect(navItem(page, '产品选型中心')).toHaveCount(0)
+    await expect(navItem(page, '产品寻源中心')).toHaveCount(1)
+
+    await page.goto('/selection')
+    await expect(page).toHaveURL(/\/selection$/)
+    await expect(page.locator('.content')).toBeVisible()
+
+    await reLogin(page, ADMIN)
+    await expect(navItem(page, '产品选型工作台')).toHaveCount(1)
+    await expect(navItem(page, '产品选型中心')).toHaveCount(1)
+    await expect(navItem(page, '产品寻源中心')).toHaveCount(1)
+  })
 })
