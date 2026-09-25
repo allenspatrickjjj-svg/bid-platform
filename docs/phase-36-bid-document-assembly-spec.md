@@ -10,13 +10,13 @@ This is a target architecture. It does not describe existing capability and does
 
 **A2 — Manifest.** Persist the document manifest independently. A configurable tree supports business, technical, price and attachment volumes without imposing exactly three volumes.
 
-**A3 — Source binding.** Persist typed bindings containing source type, entity ID, version/snapshot ID, source digest, artifact digest, provenance and validation time. Bindings point downstream only and never modify upstream aggregates.
+**A3 — Source binding.** Persist typed bindings resolved through a server-owned Source Resolver Registry. The client may request only an allowed `source_type` and `source_id`; the resolver derives tenant, authoritative state, version/snapshot ID, digest and provenance. Allowed types are `HUMAN_FINAL_SOLUTION`, `CONFIRMED_ANALYSIS`, `SCORECARD`, `TENDER_STRATEGY`, `SELECTED_PRODUCT_SNAPSHOT`, `LOCKED_QUOTE_VERSION`, `PRICE_SUBMISSION_SNAPSHOT`, `VERIFIED_ATTACHMENT`, and `MANUAL_REVIEWED_CONTENT`. Bindings point downstream only and never modify upstream aggregates. Client-supplied source tenant/version/digest/authority fields are ignored or rejected.
 
 **A4 — Frozen package.** Use an independent immutable `BidPackageSnapshot`. A frozen version remains the reviewed structure; the snapshot captures canonical manifest JSON, source pins/digests and generated artifact set so the package is reproducible without mutable live reads.
 
-**A5 — Artifact separation.** Business metadata lives in relational tables. Binary bytes live behind an `ArtifactStore` interface (local isolated store for development; object storage adapter later). The database stores stable ID, storage key, media type, filename, size and SHA-256—not a temporary absolute path.
+**A5 — Artifact separation.** Business metadata lives in relational tables. Binary bytes live behind an `ArtifactStore` interface. Phase 36 implements `LocalArtifactStore` using a centralized `BID_ARTIFACT_ROOT` configuration and a persistent Docker volume; object storage remains a later adapter. Storage keys are server-generated in tenant-safe namespaces. Writes are atomic, path traversal is denied, existing keys are never silently overwritten, and reads reverify SHA-256. The database stores stable ID, storage key, media type, filename, size and SHA-256—not a temporary absolute path.
 
-**A6 — output.** Phase 36 formal output is a deterministic DOCX plus a ZIP package containing the DOCX and verified attachments. PDF is optional/deferred until an approved deterministic renderer is introduced; parser libraries do not prove PDF generation capability.
+**A6 — output.** Phase 36 formal output is a real deterministic DOCX stored in ArtifactStore and available through authenticated download. The structured immutable package snapshot is also required. PDF generation is explicitly not implemented in Phase 36; parser libraries do not prove PDF generation capability and no Office/LibreOffice/browser/SaaS renderer is introduced. A ZIP container is optional and must not delay the required DOCX.
 
 **A7 — validation.** Completeness and consistency share one `BidValidationRun` / `BidValidationFinding` model with typed rule codes, severity and source references.
 
@@ -70,8 +70,8 @@ Creating v2 from frozen v1 leaves v1 authoritative. A failed v2 freeze leaves v1
 `bid_section_source_bindings`
 
 - `id`, `tenant_id`, `manifest_item_id`.
-- `source_type`: `ANALYSIS_VERSION | ANALYSIS_ITEM | SCORE_CARD | STRATEGY_VERSION | SOLUTION_CONTENT | SELECTED_PRODUCT_SNAPSHOT | QUOTE_VERSION | PRICE_SNAPSHOT | QUALIFICATION_ARTIFACT | ATTACHMENT | VERIFIED_CITATION`.
-- `source_entity_id`, `source_version_id`, `source_digest`, optional `artifact_id`.
+- `source_type`: the fixed Source Resolver Registry enum defined in A3.
+- `source_entity_id`; server-derived `source_version_id`, `source_digest`, `source_tenant_id`, `authoritative_state`; optional `artifact_id`.
 - `provenance_json`, `bound_by_principal_id`, `bound_at`, `validated_at`.
 - unique typed source per manifest item; same-tenant ownership verified by the service rather than trusting polymorphic IDs.
 
@@ -81,7 +81,7 @@ Manual content is allowed only in a working version. It must be human-reviewed a
 
 `bid_artifacts`
 
-- `id`, `tenant_id`, `stable_key`, `storage_backend`, `storage_key`.
+- `id`, `tenant_id`, `stable_key`, `storage_backend`, server-generated `storage_key`.
 - `filename`, `content_type`, `size_bytes`, `sha256_digest`.
 - `source_kind` (`UPLOADED | GENERATED`), `verification_status`.
 - `created_by_principal_id`, `created_at`, `verified_by_principal_id`, `verified_at`.
@@ -127,7 +127,7 @@ Completeness rules emit explicit findings for missing required section/attachmen
 
 Consistency rules compare requirement-to-solution mapping, requirement-to-selected-product match, selected product-to-quote-item snapshot, quote snapshot-to-price volume, score item-to-response section, brand/model across technical and price volumes, and quantity across selection/quote/package. The validator consumes upstream facts; it does not repair them.
 
-Freeze requires: latest validation run successful, `BLOCKER=0`, all required items complete, human review approval, and every source still same-tenant, authoritative and digest-matching. Warnings require explicit acknowledgement and reason.
+Freeze requires: latest validation run successful, `BLOCKER=0`, all required items complete, human review approval, and every source still same-tenant, authoritative and digest-matching. Warnings require explicit acknowledgement and reason. There is no blocker override endpoint, permission, hidden bypass, or admin force-freeze in Phase 36.
 
 ## 4. API and service contract
 
@@ -141,9 +141,9 @@ Proposed endpoints:
 - `POST /versions/{id}/validate`; list runs/findings; acknowledge WARNING.
 - `POST /versions/{id}/submit-review`; `POST /versions/{id}/review`.
 - `POST /versions/{id}/freeze`; `GET /bid-package-snapshots/{id}`.
-- `POST /snapshots/{id}/export` for deterministic DOCX/ZIP; protected download by stable artifact ID.
+- `POST /snapshots/{id}/export` for deterministic DOCX; protected download by stable artifact ID.
 
-All mutations derive actor and tenant from the authenticated session/identity bridge. Request bodies contain no trusted actor fields. Exports are generated from the immutable snapshot, never live upstream state.
+All mutations derive actor and tenant from the authenticated session/identity bridge. Request bodies contain no trusted actor fields. Exports are generated from the immutable snapshot, never live upstream state. Freeze is successful only after the DOCX bytes are generated, atomically stored, digested, and linked to the package snapshot; renderer/storage failure rolls back DB authority state so no formal-artifact success can be claimed.
 
 ## 5. RBAC, isolation and audit
 
@@ -157,7 +157,7 @@ AI may propose structure/bindings and advisory findings. AI output is stored as 
 
 ## 7. Migration, rollout and rollback
 
-Use one additive migration after explicit implementation authorization. Create the ten new tables and permissions; do not alter or delete legacy tables. Start with canonical APIs/UI dark-launched while legacy remains read/write compatible. Explicitly link/import selected legacy material references; do not dual-write. Cutover requires replacement coverage and a separate seal checkpoint. Rollback disables canonical writes/UI while preserving all new rows and artifacts; never destroy frozen evidence.
+Use additive migration `137001_bid_document_assembly` with `down_revision=136001_product_selection` after the corrective-spec CI is green. Create only the necessary new tables and permissions; do not alter or delete legacy tables or any Phase 33–35 authority. Start with canonical APIs/UI dark-launched while legacy remains read/write compatible. Explicitly link/import selected legacy material references; do not dual-write. Cutover requires replacement coverage and a separate seal checkpoint. Rollback disables canonical writes/UI while preserving formal artifacts operationally; destructive cleanup is never part of application rollback.
 
 ## 8. Test and Browser E2E gates
 
@@ -176,13 +176,18 @@ AI_DRAFT_AS_FINAL_SOLUTION_INPUT = 0
 ASSEMBLY_AS_PRICING_AUTHORITY = 0
 LIVE_PRODUCT_AS_FROZEN_PRODUCT_EVIDENCE = 0
 CLIENT_TRUSTED_FREEZE_ACTOR = 0
+CLIENT_TRUSTED_SOURCE_DIGEST = 0
 CROSS_TENANT_ASSEMBLY_ACCESS = 0
 CROSS_TENANT_SOURCE_BINDING = 0
+CROSS_TENANT_ARTIFACT_ACCESS = 0
 FROZEN_PACKAGE_IN_PLACE_MUTATION = 0
 AUTHORITATIVE_PACKAGE_GAP = 0
 BLOCKER_IGNORED_WITHOUT_GOVERNANCE = 0
+BLOCKER_OVERRIDE_IMPLEMENTED = 0
 FABRICATED_ARTIFACT_EVIDENCE = 0
 LEGACY_DOCUMENT_DUAL_WRITE = 0
+FORMAL_DOCX_ARTIFACT_FAKE_SUCCESS = 0
+EPHEMERAL_PATH_AS_ARTIFACT_AUTHORITY = 0
 ```
 
 ## 10. Explicitly out of scope
