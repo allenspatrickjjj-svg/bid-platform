@@ -32,6 +32,9 @@ DOMAINS = (
     # legacy 成本（cost_quotes / PUT /projects/{id}/cost）一律引用本域，
     # 不设独立的 cost 写开关（no independent cost/quote write flags）。
     "quote",
+    # Phase 35 — 选型：canonical 选型域直接 canonical 写（无 legacy selection 写可切），
+    # 保留 DOMAINS 登记以备未来 legacy 化（defense-in-depth）。
+    "selection",
 )
 
 # legacy crud entity → 所属 cutover 域（None = 不参与本 Phase 切换）

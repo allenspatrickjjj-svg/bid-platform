@@ -1925,6 +1925,10 @@ class QuoteItem(Base):
 
     # 成本基准（只读引用 legacy Product，不复制产品成本所有权）
     product_id = Column(Integer, ForeignKey("products.id"), nullable=True)
+    # Phase 35 — 历史产品选型依据：引用 SelectedProductSnapshot（可空 → 存量行有效）。
+    # 报价复现的正式产品证据 = 快照，而非 live CanonicalProduct（QUOTE_PRICING_AUTHORITY_DUPLICATED=0）。
+    selected_product_snapshot_id = Column(
+        Integer, ForeignKey("selected_product_snapshots.id"), nullable=True)
     cost_basis_source = Column(String, nullable=False, default="MANUAL")
     unit_cost = Column(Numeric(18, 6), nullable=False, default=0)   # 创建时刻捕获并冻结
     cost_basis_digest = Column(String)
@@ -1974,3 +1978,231 @@ class QuoteItemAnalysisLink(Base):
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
     item = relationship("QuoteItem", back_populates="analysis_links")
+
+
+# =====================================================================
+# Phase 35 — Product Selection & Indicator Matching（选型与指标匹配）
+# =====================================================================
+# 设计（与 docs/phase-35-product-selection-indicator-matching-spec.md FROZEN 一致）：
+# - 选型聚合所有权 = 新建 canonical ``Selection`` 域，全部租户拥有，不继承 legacy 写；
+# - 上游 AnalysisItem 不可变（Correction A）：SelectionRequirement 用
+#   ``source_analysis_item_id`` 引用，绝不反向修改 Phase 33 AnalysisItem；
+# - 匹配/合规只落在独立 ``ProductRequirementMatch``，绝不写回 Product master
+#   （Correction B / PRODUCT_MASTER_PROJECT_MATCH_COUPLING=0）；
+# - 权威选型 = 当前 CONFIRMED 版本（绝不取 latest，AUTHORITATIVE_SELECTION_GAP=0）；
+# - SelectedProductSnapshot 独立不可变（UPDATE/DELETE=deny，SELECTED_PRODUCT_SNAPSHOT_MUTATION=0）。
+
+SELECTION_VERSION_STATUSES = ("DRAFT", "REVIEWING", "CONFIRMED", "SUPERSEDED")
+SELECTION_COMPLIANCE_STATUSES = (
+    "UNKNOWN", "COMPLIANT", "PARTIAL", "DEVIATION", "NOT_COMPLIANT")
+SELECTION_ENFORCEMENT = ("HARD", "WARNING")
+SELECTION_CANDIDATE_SOURCES = ("sourcing", "manual", "ai_recommendation")
+
+
+class ProductSelection(Base):
+    """逻辑选型工作区：一个 (tenant_id, tender_id) 仅一个逻辑选型。"""
+
+    __tablename__ = "product_selections"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_id", name="uq_product_selection_scope"),
+        Index("ix_product_selection_tender", "tenant_id", "tender_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    name = Column(String, nullable=False)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    versions = relationship("ProductSelectionVersion", back_populates="selection",
+                            cascade="all, delete-orphan")
+
+
+class ProductSelectionVersion(Base):
+    """选型版本：append-only；CONFIRMED 不可原地修改，supersede 生成新版本。"""
+
+    __tablename__ = "product_selection_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "product_selection_id", "version_no",
+                         name="uq_selection_version_no"),
+        CheckConstraint("version_no > 0", name="ck_selection_version_no_pos"),
+        CheckConstraint(
+            "status IN ('DRAFT', 'REVIEWING', 'CONFIRMED', 'SUPERSEDED')",
+            name="ck_selection_version_status"),
+        Index("ix_selection_version_selection", "tenant_id", "product_selection_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    product_selection_id = Column(Integer, ForeignKey("product_selections.id"),
+                                 nullable=False)
+    version_no = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="DRAFT")
+    source_analysis_version_id = Column(
+        Integer, ForeignKey("tender_analysis_versions.id"), nullable=True)
+    created_by = Column(String, nullable=False)
+    confirmed_by = Column(String)                       # 服务端身份，绝不取请求体
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    confirmed_at = Column(String)
+    superseded_at = Column(String)
+    decision_rationale = Column(Text)
+    digest = Column(String)
+    note = Column(String)
+
+    selection = relationship("ProductSelection", back_populates="versions")
+
+
+class SelectionRequirement(Base):
+    """选型需求：引用上游 AnalysisItem（Correction A），不反向修改上游表。"""
+
+    __tablename__ = "selection_requirements"
+    __table_args__ = (
+        Index("ix_selection_requirement_version", "tenant_id", "selection_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    selection_version_id = Column(Integer,
+                                 ForeignKey("product_selection_versions.id"),
+                                 nullable=False)
+    source_analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"),
+                                    nullable=True)
+    tender_requirement_id = Column(Integer, ForeignKey("requirements.id"),
+                                  nullable=True)
+    normalized_requirement = Column(Text)
+    required_value = Column(String)
+    unit = Column(String)
+    operator = Column(String)
+    enforcement = Column(String)                        # HARD / WARNING
+    category = Column(String)
+    provenance = Column(Text)
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class SelectionCandidate(Base):
+    """候选产品：引用 canonical_products 并冻结品牌/型号/制造商快照。"""
+
+    __tablename__ = "selection_candidates"
+    __table_args__ = (
+        Index("ix_selection_candidate_version", "tenant_id", "selection_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    selection_version_id = Column(Integer,
+                                 ForeignKey("product_selection_versions.id"),
+                                 nullable=False)
+    canonical_product_id = Column(Integer, ForeignKey("canonical_products.id"),
+                                 nullable=False)
+    source = Column(String)                             # sourcing/manual/ai_recommendation
+    product_name = Column(String)
+    brand = Column(String)
+    model = Column(String)
+    manufacturer = Column(String)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class ProductRequirementMatch(Base):
+    """独立匹配/合规实体（N:M，不写回 Product master，Correction B）。"""
+
+    __tablename__ = "product_requirement_matches"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "requirement_id", "candidate_id",
+                         name="uq_selection_match_pair"),
+        CheckConstraint(
+            "compliance_status IN "
+            "('UNKNOWN', 'COMPLIANT', 'PARTIAL', 'DEVIATION', 'NOT_COMPLIANT')",
+            name="ck_selection_match_compliance"),
+        Index("ix_selection_match_version", "tenant_id", "selection_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    selection_version_id = Column(Integer,
+                                 ForeignKey("product_selection_versions.id"),
+                                 nullable=False)
+    requirement_id = Column(Integer, ForeignKey("selection_requirements.id"),
+                           nullable=False)
+    candidate_id = Column(Integer, ForeignKey("selection_candidates.id"),
+                          nullable=False)
+    product_spec_id = Column(Integer, ForeignKey("canonical_product_specs.id"),
+                            nullable=True)
+    source_analysis_item_id = Column(Integer, ForeignKey("analysis_items.id"),
+                                    nullable=True)
+    required_value = Column(String)
+    actual_value = Column(String)
+    unit = Column(String)
+    comparison_operator = Column(String)                # >=/<=/=/in/range
+    compliance_status = Column(String)
+    deviation = Column(Text)
+    risk = Column(Text)
+    evidence_ref = Column(Text)                          # source_digest/page/location
+    evaluation_method = Column(String)                  # deterministic/ai-assisted
+    ai_suggestion = Column(Text)                         # 建议（≠ 事实）
+    human_decision = Column(Text)                        # 人工判定（server-derived）
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class SelectionDecision(Base):
+    """正式选型决策（server-derived selected_by；AI 不等于 Human Selection）。"""
+
+    __tablename__ = "selection_decisions"
+    __table_args__ = (
+        Index("ix_selection_decision_version", "tenant_id", "selection_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    selection_version_id = Column(Integer,
+                                 ForeignKey("product_selection_versions.id"),
+                                 nullable=False)
+    candidate_id = Column(Integer, ForeignKey("selection_candidates.id"),
+                          nullable=False)
+    selected_by = Column(String, nullable=False)         # 服务端身份
+    selected_at = Column(String)
+    rationale = Column(Text)
+    snapshot_id = Column(Integer, ForeignKey("selected_product_snapshots.id"),
+                        nullable=True)
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class SelectedProductSnapshot(Base):
+    """独立不可变选型证据（UPDATE/DELETE=deny）。"""
+
+    __tablename__ = "selected_product_snapshots"
+    __table_args__ = (
+        Index("ix_selected_snapshot_version", "tenant_id", "selection_version_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    snapshot_no = Column(Integer, nullable=False)
+    selection_version_id = Column(Integer,
+                                 ForeignKey("product_selection_versions.id"),
+                                 nullable=False)
+    candidate_id = Column(Integer, ForeignKey("selection_candidates.id"),
+                          nullable=False)
+    canonical_product_id = Column(Integer, ForeignKey("canonical_products.id"),
+                                 nullable=True)
+    product_name = Column(String)
+    brand = Column(String)
+    model = Column(String)
+    manufacturer = Column(String)
+    relevant_specifications = Column(Text)
+    confirmed_matches = Column(Text)
+    compliance_state = Column(Text)
+    evidence_provenance = Column(Text)
+    source_digests = Column(Text)
+    selected_by = Column(String, nullable=False)         # 服务端身份
+    selected_at = Column(String)
+    snapshot_digest = Column(String)
+    created_at = Column(String,
+                       default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))

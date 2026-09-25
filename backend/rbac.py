@@ -88,6 +88,13 @@ SYSTEM_PERMISSIONS = {
     "quote.review": "报价评审通过 / 驳回",
     "quote.lock": "锁定报价版本（服务端身份，AI 不得直接锁定）",
     "quote.snapshot": "生成提交价格快照",
+    # Phase 35 — Product Selection & Indicator Matching：选型域五个独立权限点（最小授权）。
+    # platform_admin 为系统级、不自动获得租户 selection.confirm（同 quote.lock）。
+    "product.read": "查看 canonical 产品主数据（列表/规格）",
+    "selection.read": "查看选型工作区/版本/需求/候选/匹配/快照",
+    "selection.write": "建选型工作区/版本、加候选、建/更新匹配、提交评审",
+    "selection.review": "选型单条匹配人工复核（LEVEL1）",
+    "selection.confirm": "确认选型版本为正式选用（LEVEL2，服务端身份）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
