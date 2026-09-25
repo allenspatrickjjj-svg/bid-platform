@@ -284,14 +284,21 @@ def create_revision(db: Session, tenant_id: int, version_id: int, *, created_by:
             required_value=req.required_value, unit=req.unit,
             operator=req.operator, enforcement=req.enforcement,
             category=req.category, provenance=req.provenance, created_at=_now()))
+    cand_map: dict[int, SelectionCandidate] = {}
     for cand in (db.query(SelectionCandidate)
                 .filter(SelectionCandidate.tenant_id == tenant_id,
                         SelectionCandidate.selection_version_id == src.id).all()):
-        db.add(SelectionCandidate(
+        new_cand = SelectionCandidate(
             tenant_id=tenant_id, selection_version_id=new.id,
             canonical_product_id=cand.canonical_product_id, source=cand.source,
             product_name=cand.product_name, brand=cand.brand, model=cand.model,
-            manufacturer=cand.manufacturer, created_by=created_by, created_at=_now()))
+            manufacturer=cand.manufacturer, created_by=created_by, created_at=_now())
+        db.add(new_cand)
+        cand_map[cand.id] = new_cand
+    # SessionLocal 为 autoflush=False：新需求/新候选必须显式 flush，
+    # 否则下方按 selection_version_id 查询看不到 pending 行 → new_reqs 为空、
+    # cand_map 内新候选无 id → 匹配全部漏复制/引用悬空（E2E 实测暴露）。
+    db.flush()
     new_reqs = {r.source_analysis_item_id: r for r in
                 db.query(SelectionRequirement).filter(
                     SelectionRequirement.tenant_id == tenant_id,
@@ -299,17 +306,20 @@ def create_revision(db: Session, tenant_id: int, version_id: int, *, created_by:
     for m in (db.query(ProductRequirementMatch)
               .filter(ProductRequirementMatch.tenant_id == tenant_id,
                       ProductRequirementMatch.selection_version_id == src.id).all()):
-        new_req = new_reqs.get(m.requirement_id)  # 通过旧 requirement 的 source_analysis_item_id 对齐
         # 跨版本按 source_analysis_item_id 对齐（Correction A：上游引用稳定）
         matched = None
         if m.source_analysis_item_id is not None:
             matched = new_reqs.get(m.source_analysis_item_id)
         if matched is None:
-            # 兜底：按相同 requirement 文本顺序无法精确对齐时，跳过匹配复制（人工重评）
+            # 兜底：无法精确对齐时跳过匹配复制（人工重评）
+            continue
+        new_cand = cand_map.get(m.candidate_id)
+        if new_cand is None:
+            # 候选未复制成功 → 同样跳过（不得引用其他版本的候选行）
             continue
         db.add(ProductRequirementMatch(
             tenant_id=tenant_id, selection_version_id=new.id,
-            requirement_id=matched.id, candidate_id=m.candidate_id,
+            requirement_id=matched.id, candidate_id=new_cand.id,
             product_spec_id=m.product_spec_id,
             source_analysis_item_id=m.source_analysis_item_id,
             required_value=m.required_value, actual_value=m.actual_value,
@@ -921,6 +931,13 @@ def version_dict(db: Session, v: ProductSelectionVersion, *, include_children: b
                          .filter(ProductRequirementMatch.tenant_id == v.tenant_id,
                                  ProductRequirementMatch.selection_version_id == v.id)
                          .order_by(ProductRequirementMatch.id.asc()).all())]
+        # 暴露最近一次确认决策的快照 id，便于集成/E2E 校验不可变快照
+        # （SELECTED_PRODUCT_SNAPSHOT_MUTATION=0），不影响既有字段语义。
+        dec = (db.query(SelectionDecision)
+               .filter(SelectionDecision.tenant_id == v.tenant_id,
+                       SelectionDecision.selection_version_id == v.id)
+               .order_by(SelectionDecision.id.desc()).first())
+        d["snapshot_id"] = dec.snapshot_id if dec else None
     return d
 
 

@@ -297,6 +297,7 @@ export interface ApiClient {
   linkAnalysisScore(itemId: Id, scoreItemId: Id, tenantId?: Id): Promise<UnknownRecord>
   linkAnalysisStrategy(itemId: Id, strategyId: Id, tenantId?: Id): Promise<UnknownRecord>
   listCanonicalTenders(tenantId?: Id): Promise<UnknownRecord>
+  listCanonicalProducts(tenantId?: Id): Promise<any>
 
   /* Phase 34 — Pricing & Quote Engine */
   ensureQuote(tenderId: Id, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
@@ -316,6 +317,27 @@ export interface ApiClient {
   createQuoteRevision(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   createQuoteSnapshot(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   verifyQuoteSnapshot(versionId: Id, snapshotId: Id, tenantId?: Id): Promise<UnknownRecord>
+
+  /* Phase 35 — Product Selection & Indicator Matching（canonical 选型域） */
+  ensureSelection(tenderId: Id, tenantId?: Id): Promise<any>
+  getSelectionVersions(selectionId: Id, tenantId?: Id): Promise<any>
+  getAuthoritativeVersion(selectionId: Id, tenantId?: Id): Promise<any>
+  createSelectionVersion(selectionId: Id, data?: UnknownRecord, tenantId?: Id): Promise<any>
+  getSelectionVersion(versionId: Id, tenantId?: Id): Promise<any>
+  buildSelectionRequirements(versionId: Id, analysisVersionId: Id, tenantId?: Id): Promise<any>
+  addSelectionRequirement(versionId: Id, data: UnknownRecord, tenantId?: Id): Promise<any>
+  addSelectionCandidate(versionId: Id, canonicalProductId: Id, tenantId?: Id): Promise<any>
+  upsertSelectionMatch(versionId: Id, data: UnknownRecord, tenantId?: Id): Promise<any>
+  reviewSelectionMatch(matchId: Id, data: UnknownRecord, tenantId?: Id): Promise<any>
+  submitSelectionVersion(versionId: Id, tenantId?: Id): Promise<any>
+  confirmSelectionVersion(versionId: Id, candidateId: Id, rationale?: string, tenantId?: Id): Promise<any>
+  createSelectionRevision(versionId: Id, tenantId?: Id): Promise<any>
+  getSelectionSnapshot(snapshotId: Id, tenantId?: Id): Promise<any>
+  verifySelectionSnapshot(snapshotId: Id, tenantId?: Id): Promise<any>
+  linkQuoteItemSnapshot(quoteItemId: Id, snapshotId: Id, tenantId?: Id): Promise<any>
 }
 
 export const api: ApiClient
+
+/** 当前租户解析（运行时来自 tenant store）。Phase 35 选型工作台用于注入 tenant_id。 */
+export const defaultTenant: () => number

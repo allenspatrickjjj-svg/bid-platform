@@ -42,11 +42,18 @@ function backendMap(): Record<string, string> {
 export const test = base.extend<{ baseURL: string }>({
   baseURL: async ({}, use, testInfo) => {
     const key = path.resolve(testInfo.file)
-    const url = backendMap()[key]
+    const map = backendMap()
+    let url = map[key]
+    if (!url) {
+      // 回退：按 basename 匹配（隔离键唯一，兼容路径大小写/分隔符差异）
+      const base = path.basename(key)
+      const hit = Object.entries(map).find(([k]) => path.basename(k) === base)
+      if (hit) url = hit[1]
+    }
     if (!url) {
       throw new Error(
         `spec 未分配到独立 backend：${key}\n` +
-        `已知 spec：${Object.keys(backendMap()).join(', ')}\n` +
+        `已知 spec：${Object.keys(map).join(', ')}\n` +
         `（globalSetup 会为 tests-e2e 下每个 *.spec.ts 各起一个 backend）`
       )
     }

@@ -587,6 +587,51 @@ class TestConfirmAndLifecycle:
                       params={"tenant_id": t.id}, headers=_hdr(auth, t.id))
         assert auth2.json()["confirmed_version"]["id"] == v2["id"]
 
+    def test_revision_copies_matches_aligned_by_source_item(self, client):
+        """修订必须按 source_analysis_item_id 对齐复制既有 match（autoflush=False 回归）。
+
+        曾因 SessionLocal(autoflush=False) 在复制需求后未 flush 即查询，
+        new_reqs 为空 → 匹配全部漏复制（E2E 实测暴露）。
+        """
+        c, db = client
+        auth, t, principal, tender = _setup(c, db)
+        p = _canonical_product(db, t.id, "P1")
+        sel = _ensure_selection(c, auth, t, tender)
+        v1 = _make_version(c, auth, t, sel["id"])
+        cand = _add_candidate(c, auth, t, v1["id"], p.id)
+        # 真实上游 CONFIRMED+TECHNICAL 条目（对齐键必须非空且真实存在）
+        av = _analysis_confirmed_technical(db, t.id, tender.id, ["容量≥100"])
+        ai = (db.query(AnalysisItem).filter_by(tenant_id=t.id,
+              analysis_version_id=av.id).first())
+        req = _add_requirement(c, auth, t, v1["id"], source_analysis_item_id=ai.id,
+                               normalized_requirement="容量",
+                               required_value="100", operator=">=", unit=None,
+                               enforcement="HARD")
+        assert req["source_analysis_item_id"] == ai.id
+        m = _upsert_match(c, auth, t, v1["id"], requirement_id=req["id"],
+                          candidate_id=cand["id"], actual_value="120",
+                          comparison_operator=">=", unit=None)
+        _review_match(c, auth, t, m["id"], status="COMPLIANT", evidence_ref="ev")
+        _submit(c, auth, t, v1["id"])
+        _confirm(c, auth, t, v1["id"], cand["id"])
+        rev = c.post(f"/api/selection-versions/{v1['id']}/revision",
+                     json={"tenant_id": t.id}, headers=_hdr(auth, t.id))
+        assert rev.status_code == 200, rev.text
+        v2 = rev.json()
+        v2_detail = c.get(f"/api/selection-versions/{v2['id']}",
+                          params={"tenant_id": t.id}, headers=_hdr(auth, t.id)).json()
+        assert len(v2_detail["requirements"]) == 1
+        # 核心断言：match 已按 source_analysis_item_id 对齐复制
+        assert len(v2_detail["matches"]) == 1, v2_detail
+        rm = v2_detail["matches"][0]
+        assert rm["source_analysis_item_id"] == ai.id
+        assert rm["compliance_status"] == "COMPLIANT"
+        v2_req_id = v2_detail["requirements"][0]["id"]
+        assert rm["requirement_id"] == v2_req_id
+        # 候选必须重映射到 v2 自己的候选行（不得引用 v1 候选）
+        assert rm["candidate_id"] != cand["id"]
+        assert rm["candidate_id"] == v2_detail["candidates"][0]["id"]
+
 
 # ----------------------------------------------------------------------
 # 35.5 — Snapshot immutability + Quote provenance

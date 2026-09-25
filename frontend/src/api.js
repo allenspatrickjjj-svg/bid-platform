@@ -5,7 +5,7 @@ const BASE = ''
 // Phase 13.2：租户统一来源。默认 tenantId 从 tenantStore 读取（当前单租户=1），
 // 调用方显式传值不受影响；避免「1」在百余处重复且漂移。
 import { useTenantStore } from './store/tenantStore'
-const defaultTenant = () => useTenantStore.getState().currentTenantId
+export const defaultTenant = () => useTenantStore.getState().currentTenantId
 
 function getToken() {
   return localStorage.getItem('token')
@@ -359,6 +359,9 @@ export const api = {
   // canonical 招标（用于选择 tender）；带 X-Tenant-ID 头，区别于上方 legacy listTenders
   listCanonicalTenders: (tenantId = defaultTenant()) =>
     request('/api/canonical/tenders', { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  // canonical 产品主数据（C2）；带 X-Tenant-ID 头，区别于上方 legacy 产品 API
+  listCanonicalProducts: (tenantId = defaultTenant()) =>
+    request('/api/canonical/products', { headers: { 'X-Tenant-ID': String(tenantId) } }),
 
   // Phase 34 — Pricing & Quote Engine（定价/报价引擎）
   // 金额一律读服务端确定性计算结果（前端不做任何汇总/算术）。
@@ -396,4 +399,39 @@ export const api = {
     request(`/api/pricing/quote-versions/${versionId}/snapshot`, { ...body({}), headers: { 'X-Tenant-ID': String(tenantId) } }),
   verifyQuoteSnapshot: (versionId, snapshotId, tenantId = defaultTenant()) =>
     request(`/api/pricing/quote-versions/${versionId}/snapshot/verify?snapshot_id=${snapshotId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+
+  // ---- Phase 35 — Product Selection & Indicator Matching（canonical 选型域）----
+  // 租户一律经 请求体 tenant_id（POST）/ 查询参数 tenant_id（GET）传递；服务端 fail-closed 解析。
+  ensureSelection: (tenderId, tenantId = defaultTenant()) =>
+    request('/api/selections', { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), tender_id: Number(tenderId) }) }),
+  getSelectionVersions: (selectionId, tenantId = defaultTenant()) =>
+    request(`/api/selections/${selectionId}/versions?tenant_id=${tenantId}`),
+  getAuthoritativeVersion: (selectionId, tenantId = defaultTenant()) =>
+    request(`/api/selections/${selectionId}/confirmed?tenant_id=${tenantId}`),
+  createSelectionVersion: (selectionId, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/selections/${selectionId}/versions`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), ...data }) }),
+  getSelectionVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}?tenant_id=${tenantId}`),
+  buildSelectionRequirements: (versionId, analysisVersionId, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/build-requirements`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), analysis_version_id: Number(analysisVersionId) }) }),
+  addSelectionRequirement: (versionId, data, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/requirements`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), ...data }) }),
+  addSelectionCandidate: (versionId, canonicalProductId, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/candidates`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), canonical_product_id: Number(canonicalProductId) }) }),
+  upsertSelectionMatch: (versionId, data, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/matches`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), ...data }) }),
+  reviewSelectionMatch: (matchId, data, tenantId = defaultTenant()) =>
+    request(`/api/selection-matches/${matchId}/review`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), ...data }) }),
+  submitSelectionVersion: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/submit`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId) }) }),
+  confirmSelectionVersion: (versionId, candidateId, rationale = '', tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/confirm`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), candidate_id: Number(candidateId), rationale }) }),
+  createSelectionRevision: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/selection-versions/${versionId}/revision`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId) }) }),
+  getSelectionSnapshot: (snapshotId, tenantId = defaultTenant()) =>
+    request(`/api/selected-snapshots/${snapshotId}?tenant_id=${tenantId}`),
+  verifySelectionSnapshot: (snapshotId, tenantId = defaultTenant()) =>
+    request(`/api/selected-snapshots/${snapshotId}/verify?tenant_id=${tenantId}`),
+  linkQuoteItemSnapshot: (quoteItemId, snapshotId, tenantId = defaultTenant()) =>
+    request(`/api/quote-items/${quoteItemId}/link-snapshot`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), snapshot_id: Number(snapshotId) }) }),
 }

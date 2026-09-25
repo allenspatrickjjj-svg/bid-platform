@@ -27,6 +27,7 @@ import TenderCenter from './pages/TenderCenter'
 import ScoringWorkspace from './pages/ScoringWorkspace'
 import StrategyWorkspace from './pages/StrategyWorkspace'
 import SolutionWorkspace from './pages/SolutionWorkspace'
+import SelectionWorkspace from './pages/SelectionWorkspace'
 import AITaskCenter from './pages/AITaskCenter'
 import Observability from './pages/Observability'
 import PlatformConsole from './pages/PlatformConsole'
@@ -70,6 +71,7 @@ const MODULES = [
     { icon: '📝', label: '模块化方案编制', path: '/schemes', legacy: true, domain: 'scheme_module' },
     { icon: '🔍', label: '产品寻源中心', path: '/sourcing' },
     { icon: '✅', label: '产品选型中心', path: '/selection' },
+    { icon: '🎯', label: '产品选型工作台', path: '/selection-workspace' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
     { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
@@ -205,6 +207,7 @@ export default function App() {
             <Route path="/schemes" element={<SchemeCenter />} />
             <Route path="/sourcing" element={<SourcingCenter />} />
             <Route path="/selection" element={<SelectionCenter />} />
+            <Route path="/selection-workspace" element={<SelectionWorkspace />} />
             <Route path="/knowledge" element={<KnowledgeBase />} />
             <Route path="/pricing" element={<PricingWorkspace />} />
             <Route path="/cost" element={<CostCenter />} />
