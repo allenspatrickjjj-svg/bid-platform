@@ -155,3 +155,15 @@ External AI: Platform → AI Task Package → WorkBuddy → MCP → Authorized C
 - final 强制 source=human、未批准策略不进 AI 上下文、accept 需 digest+review+simulation 齐备：已落实。
 - 客户端 reviewer_id/accepted_by/tenant_id 均被服务端覆盖：已落实。
 - WorkBuddy 仅经 MCP、禁 direct DB：机制已落实（mcp_tools 工具层 + launcher 进程边界）。
+
+---
+
+## 8. PRODUCT DECISIONS（已裁决 — 见 SPEC §30，FROZEN）
+
+本 AUDIT 维持 ACCEPTED；以下三项 product decision 已由架构方裁决并冻结，正文见 SPEC：
+
+- **P37-P1 RBAC = FROZEN**：不建第二套 AI permission system，复用现有 RBAC；仅证明无法安全表达时增最小码；禁止 ai.superuser / ai.all。
+- **P37-P2 /assistant = FROZEN**：/assistant = GLOBAL AI EXECUTION CENTER（task-oriented）；chat 仅 secondary surface，不作正式 execution authority。
+- **P37-P3 Token/Cost = FROZEN**：TOKEN USAGE = ACTUAL DATA ONLY；无 authoritative pricing 则不显示金额成本；禁止 fake cost / fake saving。
+
+> AUDIT 的事实判定（§4 能力清单 / §5 A1-A18 / §6 Task Matrix / §7 红线）不因以上裁决改变；裁决仅冻结 SPEC 的目标态语义。

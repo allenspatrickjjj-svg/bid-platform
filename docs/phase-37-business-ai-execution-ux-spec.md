@@ -167,18 +167,27 @@ Phase 37 不因统一 AI UX 破坏 Phase33–36 Human Authority。
 
 ---
 
-## 16. Token / Cost（PROPOSED）
+## 16. Token / Cost（P37-P3 FROZEN）
 
 事实：无真实持久化 token/cost（usage 在 AIService 返回时被丢弃，AITrace 未接线，estimated_cost 恒 None）。
-SPEC：提出 actual token usage display——让 usage 从 Gateway 透传到持久层（改动面：AIService 返回值 + 落库点）。
-**没有真实数据前不得伪造**「预计成本 ¥0.23 / 节省 72%」。`FAKE_TOKEN_COST = 0`。
+冻结裁决（P37-P3）：
+
+- 真实 token telemetry 存在 → 可以显示真实 token usage（ACTUAL DATA ONLY；让 usage 从 Gateway 透传到持久层，改动面：AIService 返回值 + 落库点）。
+- 没有真实 telemetry → 不显示 fake token usage。
+- 没有 authoritative provider pricing / cost accounting → Phase 37 不显示金额成本（Cost accounting 不阻塞 Phase 37）。
+
+禁止显示：fake cost / estimated savings without authoritative basis / fake ¥·$ amount / fake percentage saving。`FAKE_TOKEN_COST = 0`。
 
 ---
 
-## 17. /assistant 定位（PROPOSED）
+## 17. /assistant 定位（P37-P2 FROZEN）
 
 事实：独立于 job/dispatch 体系的对话 agent 台（见 AUDIT §4-33）。
-建议：保留为 AI 工作台；复用其 ConfirmationPanel 两段式人工确认范式；execution/result 体验建在 Global Execution Center（基于 AITaskCenter assessment 面板）。**不未经审计删除/重写**（本 SPEC 已完成审计）。
+冻结裁决（P37-P2）：**/assistant = GLOBAL AI EXECUTION CENTER**，核心定位 = task-oriented AI execution workspace，至少承载未来：我的 AI 任务 / Platform AI tasks / WorkBuddy tasks / Running / Waiting external executor / Waiting human review / Completed / Failed / Retry lineage / Result workspace / Review / Simulation / Human decision。
+
+现有 chat/assistant 能力如真实存在且有价值，可作为辅助入口（secondary surface）保留；**free-form chat 不得成为正式 business execution authority**。
+
+实施要点：复用其 ConfirmationPanel 两段式人工确认范式；execution/result 体验建在 Global Execution Center（基于 AITaskCenter assessment 面板）。**不未经审计删除/重写**（本 SPEC 已完成审计）。
 
 ---
 
@@ -227,11 +236,16 @@ SPEC：Phase 37 新 UX action（launch、human accept/reject、retry）须接入
 
 ---
 
-## 24. RBAC（PROPOSED）
+## 24. RBAC（P37-P1 FROZEN）
 
-不机械新增权限。目标语义覆盖：AI task read / launch / result review / result accept / external execution。
+冻结裁决（P37-P1）：**Phase 37 不创建第二套 AI permission system**。优先复用现有 AIJob / AITaskPackage / External execution / review·accept / business-domain RBAC 已有权限。
+
+- 只有 implementation audit 证明某个动作无法安全表达时，才允许增加最小 permission code（复用 RBAC 机制）。
+- 不得建立 `ai.superuser` / `ai.all` 或其它绕过业务域权限的超级权限。
+
+目标语义覆盖：AI task read / launch / result review / result accept / external execution。
 现有可表达：tender.read / tender.write / review.accept / knowledge.deposit。
-**缺口**：launch 与 submit 同为 tender.write，粒度粗。建议新增细粒度码（如 `ai_task.read` / `ai_task.launch` / `ai_result.review` / `ai_result.accept`），复用 RBAC 机制。
+已知边界：launch 与 submit 同为 tender.write，粒度粗——按上规则，仅当证明无法安全表达时才补最小码，本 Phase 不预设新增。
 普通业务用户打开 AI Execution Center 不得获得 provider/model/tenant/executor admin 权限。
 
 ---
@@ -319,13 +333,13 @@ UNCONFIRMED_AI_RESULT_TO_KNOWLEDGE = 0
 
 ---
 
-## 30. 架构决策 / 产品决策
+## 30. 架构决策 / 产品决策（全部已裁决 — FROZEN）
 
-- **ARCHITECTURE DECISIONS REQUIRED**：无（A2 判定不需新 execution authority aggregate；A13 用 read projection endpoint 解决）。
-- **PRODUCT DECISIONS REQUIRED**：
-  - P1：细粒度 RBAC 码（`ai_task.*` / `ai_result.*`）是否在本 Phase 引入（建议引入，复用 RBAC 机制）。
-  - P2：/assistant 是否改造为 AI Execution Center（建议保留 + 新建 Global Execution Center，不破坏现有）。
-  - P3：token/cost 透传落库的实现范围（本 Phase 是否含，或仅 SPEC 预留）。
+- **ARCHITECTURE DECISIONS REQUIRED = NONE**（A2 判定不需新 execution authority aggregate；A13 用 read projection endpoint 解决）。
+- **PRODUCT DECISIONS REQUIRED = NONE**（三项全部裁决冻结）：
+  - **P37-P1 RBAC = FROZEN**：Phase 37 不创建第二套 AI permission system，优先复用现有 RBAC；仅当证明某动作无法安全表达时才增最小 permission code；禁止 ai.superuser / ai.all 超级权限（见 §24）。
+  - **P37-P2 /assistant = FROZEN**：/assistant = GLOBAL AI EXECUTION CENTER（task-oriented AI execution workspace）；chat 仅作 secondary surface；free-form chat 不得成为正式 business execution authority（见 §17）。
+  - **P37-P3 Token/Cost = FROZEN**：TOKEN USAGE = ACTUAL DATA ONLY；无 authoritative pricing/cost accounting 则 Phase 37 不显示金额成本；COST DISPLAY = DEFERRED UNLESS AUTHORITATIVE DATA EXISTS；禁止 fake cost / fake saving（见 §16）。
 
 ---
 
@@ -344,6 +358,6 @@ Model 选择默认由 Model Router 决定；可在高级选项显示 model profi
 
 ---
 
-# PHASE 37 SPEC READY FOR FREEZE
+# PHASE 37 SPEC READY FOR IMPLEMENTATION AUTHORIZATION
 
 （不开始 Phase 37 implementation，不进入 Phase 38。）
