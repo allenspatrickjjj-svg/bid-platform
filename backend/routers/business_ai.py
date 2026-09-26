@@ -15,11 +15,12 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 import ai_execution_view as view
 import ai_task_registry as registry
+import business_ai_context as ctx
 import rbac as rbac_service
 from auth import get_optional_current_user
 from database import get_db
@@ -137,3 +138,58 @@ def get_execution(
     if v is None:
         raise HTTPException(404, "execution 不存在或不属于当前租户")
     return v
+
+
+# ----------------------------------------------------------------------
+# Context Preview（Phase 37.2 — read-only，非 execution）
+# ----------------------------------------------------------------------
+
+@router.post("/context-preview")
+def context_preview(
+    payload: dict = Body(...),
+    tenant_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user),
+):
+    """Business Context Preview（只读）。
+
+    指令十九/二十：authenticated + tenant scoped + Identity Bridge + RBAC +
+    business target authorized。RBAC 复用 business-domain 权限 + 该 Task Type
+    的 required_permissions（不建第二套 AI permission system，无 ai.superuser/ai.all）。
+    指令十七：不产生 AIJob / AITaskPackage / ExternalDispatch（Preview ≠ Execution）。
+    指令十六：不回传 raw system prompt / secret / SQL / MCP path。
+    """
+    task_type = payload.get("task_type")
+    execution_mode = payload.get("execution_mode")
+    if not task_type or not execution_mode:
+        raise HTTPException(422, "task_type 与 execution_mode 必填")
+    # 先取 Task Type 以确定 required_permissions（未登记 → 404）。
+    try:
+        tt = registry.get_task_type(task_type)
+    except registry.UnknownTaskTypeError:
+        raise HTTPException(404, f"未登记的 task_type: {task_type}")
+    # 逐权限校验：target read + task 所需权限（复用 business-domain RBAC）。
+    tid, principal = _principal(db, user, tenant_id, "tender.read")
+    for perm in tt.required_permissions:
+        if not rbac_service.has_permission(db, tid, principal.id, perm):
+            raise HTTPException(403, f"缺少 {perm} 权限（task {task_type} 需要）")
+    try:
+        return ctx.build_context_preview(
+            db, tid, task_type, execution_mode,
+            business_refs=payload.get("business_refs"),
+            instruction=payload.get("instruction", "") or "",
+            allowed_document_ids=payload.get("allowed_document_ids"),
+        )
+    except registry.ExecutionModeNotAllowedError as e:
+        raise HTTPException(422, str(e))
+    except registry.ForbiddenClientFieldError as e:
+        raise HTTPException(422, str(e))
+    except registry.MissingAuthoritativeInputError as e:
+        raise HTTPException(422, str(e))
+    except ctx.ForbiddenInstructionError as e:
+        raise HTTPException(422, str(e))
+    except ctx.LegacyMappingUnresolvedError as e:
+        raise HTTPException(422, str(e))
+    except ctx.TargetNotFoundError:
+        # cross-tenant / 不存在 → 404，不泄露存在性（指令十九）。
+        raise HTTPException(404, "业务目标不存在或不属于当前租户")
