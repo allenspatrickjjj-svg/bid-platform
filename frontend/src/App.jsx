@@ -28,6 +28,7 @@ import ScoringWorkspace from './pages/ScoringWorkspace'
 import StrategyWorkspace from './pages/StrategyWorkspace'
 import SolutionWorkspace from './pages/SolutionWorkspace'
 import SelectionWorkspace from './pages/SelectionWorkspace'
+import BidAssemblyWorkspace from './pages/BidAssemblyWorkspace'
 import AITaskCenter from './pages/AITaskCenter'
 import Observability from './pages/Observability'
 import PlatformConsole from './pages/PlatformConsole'
@@ -75,7 +76,8 @@ const MODULES = [
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
     { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
-    { icon: '🗂️', label: '投标文件中心', path: '/documents' },
+    { icon: '🗂️', label: '投标文件中心', path: '/documents', legacy: true, domain: 'assembly_document' },
+    { icon: '📦', label: '投标文件组装', path: '/bid-assembly' },
     { icon: '✉️', label: '问题/问询函中心', path: '/inquiries', badge: '3' },
     { icon: '🏁', label: '项目结果中心', path: '/results' },
   ]},
@@ -212,6 +214,7 @@ export default function App() {
             <Route path="/pricing" element={<PricingWorkspace />} />
             <Route path="/cost" element={<CostCenter />} />
             <Route path="/documents" element={<DocumentsCenter />} />
+            <Route path="/bid-assembly" element={<BidAssemblyWorkspace />} />
             <Route path="/inquiries" element={<InquiryCenter />} />
             <Route path="/results" element={<ResultsCenter />} />
             <Route path="/templates" element={<TemplatesCenter />} />

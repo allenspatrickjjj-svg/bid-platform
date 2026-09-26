@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="", alias="REDIS_URL")
     worker_enabled: str = Field(default="false", alias="WORKER_ENABLED")
     object_storage_bucket: str = Field(default="", alias="OBJECT_STORAGE_BUCKET")
+    bid_artifact_root: str = Field(
+        default=str(_BACKEND_DIR / "data" / "bid-artifacts"),
+        alias="BID_ARTIFACT_ROOT")
     observability_enabled: str = Field(default="true", alias="OBSERVABILITY_ENABLED")
 
     @model_validator(mode="after")

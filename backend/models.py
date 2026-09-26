@@ -2206,3 +2206,136 @@ class SelectedProductSnapshot(Base):
     snapshot_digest = Column(String)
     created_at = Column(String,
                        default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
+# Phase 36 — Bid Document Assembly
+# =====================================================================
+
+class BidAssembly(Base):
+    __tablename__ = "bid_assemblies"
+    __table_args__ = (UniqueConstraint("tenant_id", "tender_id", name="uq_bid_assembly_scope"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    name = Column(String, nullable=False)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class BidAssemblyVersion(Base):
+    __tablename__ = "bid_assembly_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "bid_assembly_id", "version_no", name="uq_bid_assembly_version_no"),
+        CheckConstraint("status IN ('DRAFT','REVIEWING','FROZEN','SUPERSEDED')", name="ck_bid_assembly_version_status"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    bid_assembly_id = Column(Integer, ForeignKey("bid_assemblies.id"), nullable=False)
+    version_no = Column(Integer, nullable=False)
+    status = Column(String, nullable=False, default="DRAFT")
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+    frozen_by = Column(String)
+    frozen_at = Column(String)
+    superseded_at = Column(String)
+    note = Column(Text)
+
+
+class BidManifestItem(Base):
+    __tablename__ = "bid_manifest_items"
+    __table_args__ = (UniqueConstraint("tenant_id", "assembly_version_id", "item_key", name="uq_bid_manifest_item_key"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    assembly_version_id = Column(Integer, ForeignKey("bid_assembly_versions.id"), nullable=False)
+    item_key = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    category = Column(String, nullable=False)
+    sequence_no = Column(Integer, nullable=False)
+    required = Column(Boolean, nullable=False, default=True)
+    manual_content = Column(Text)
+    created_at = Column(String, nullable=False)
+
+
+class BidSectionSourceBinding(Base):
+    __tablename__ = "bid_section_source_bindings"
+    __table_args__ = (UniqueConstraint("tenant_id", "manifest_item_id", "source_type", "source_id", name="uq_bid_section_source"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    manifest_item_id = Column(Integer, ForeignKey("bid_manifest_items.id"), nullable=False)
+    source_type = Column(String, nullable=False)
+    source_id = Column(Integer, nullable=False)
+    source_version = Column(String, nullable=False)
+    source_digest = Column(String, nullable=False)
+    resolved_payload_json = Column(Text, nullable=False)
+    resolved_at = Column(String, nullable=False)
+
+
+class BidArtifact(Base):
+    __tablename__ = "bid_artifacts"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    assembly_version_id = Column(Integer, ForeignKey("bid_assembly_versions.id"), nullable=False)
+    artifact_type = Column(String, nullable=False)
+    file_name = Column(String, nullable=False)
+    storage_key = Column(String, nullable=False, unique=True)
+    media_type = Column(String, nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    sha256 = Column(String, nullable=False)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class BidPackageSnapshot(Base):
+    __tablename__ = "bid_package_snapshots"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    assembly_version_id = Column(Integer, ForeignKey("bid_assembly_versions.id"), nullable=False, unique=True)
+    manifest_json = Column(Text, nullable=False)
+    sources_json = Column(Text, nullable=False)
+    snapshot_digest = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class BidPackageArtifact(Base):
+    __tablename__ = "bid_package_artifacts"
+    __table_args__ = (UniqueConstraint("tenant_id", "package_snapshot_id", "artifact_id", name="uq_bid_package_artifact"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    package_snapshot_id = Column(Integer, ForeignKey("bid_package_snapshots.id"), nullable=False)
+    artifact_id = Column(Integer, ForeignKey("bid_artifacts.id"), nullable=False)
+
+
+class BidValidationRun(Base):
+    __tablename__ = "bid_validation_runs"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    assembly_version_id = Column(Integer, ForeignKey("bid_assembly_versions.id"), nullable=False)
+    status = Column(String, nullable=False)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False)
+
+
+class BidValidationFinding(Base):
+    __tablename__ = "bid_validation_findings"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    validation_run_id = Column(Integer, ForeignKey("bid_validation_runs.id"), nullable=False)
+    severity = Column(String, nullable=False)
+    code = Column(String, nullable=False)
+    message = Column(Text, nullable=False)
+    manifest_item_id = Column(Integer, ForeignKey("bid_manifest_items.id"))
+    acknowledged_by = Column(String)
+    acknowledged_reason = Column(Text)
+    acknowledged_at = Column(String)
+
+
+class BidAssemblyReview(Base):
+    __tablename__ = "bid_assembly_reviews"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    assembly_version_id = Column(Integer, ForeignKey("bid_assembly_versions.id"), nullable=False)
+    decision = Column(String, nullable=False)
+    reviewed_by = Column(String, nullable=False)
+    reason = Column(Text)
+    reviewed_at = Column(String, nullable=False)

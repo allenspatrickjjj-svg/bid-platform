@@ -73,12 +73,12 @@ class TestBaselineMigration:
 
         assert inspect(tmp_engine).has_table("alembic_version")
         biz = _biz_table_names(tmp_engine)
-        assert len(biz) == 91, f"基线 + Phase 32/33/34 + Phase 35 共 91 张业务表，实际 {len(biz)}"
+        assert len(biz) == 101, f"Phase 36 后应有 101 张业务表，实际 {len(biz)}"
 
     def test_downgrade_base_clears_then_reupgrade(self, tmp_url, tmp_engine):
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "head")
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
 
         # 回滚到 base：所有业务表都应消失。alembic_version 表由 Alembic 自管，
         # base 时保留但清空（标准行为），不作为业务表判定。
@@ -93,7 +93,7 @@ class TestBaselineMigration:
 
         # 再升级：回滚路径可逆
         command.upgrade(cfg, "head")
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
         assert inspect(tmp_engine).has_table("alembic_version")
 
     def test_migration_matches_metadata_zero_drift(self, tmp_url, tmp_engine):
@@ -148,6 +148,23 @@ class TestBaselineMigration:
 
         command.upgrade(cfg, "136001")
         assert phase35_tables <= _biz_table_names(tmp_engine)
+
+    def test_phase_36_upgrade_downgrade_reupgrade(self, tmp_url, tmp_engine):
+        cfg = _alembic_cfg_for(tmp_url)
+        tables = {
+            "bid_assemblies", "bid_assembly_versions", "bid_manifest_items",
+            "bid_section_source_bindings", "bid_artifacts", "bid_package_snapshots",
+            "bid_package_artifacts", "bid_validation_runs", "bid_validation_findings",
+            "bid_assembly_reviews",
+        }
+        command.upgrade(cfg, "136001")
+        assert not (tables & _biz_table_names(tmp_engine))
+        command.upgrade(cfg, "137001")
+        assert tables <= _biz_table_names(tmp_engine)
+        command.downgrade(cfg, "136001")
+        assert not (tables & _biz_table_names(tmp_engine))
+        command.upgrade(cfg, "137001")
+        assert tables <= _biz_table_names(tmp_engine)
 
     def test_phase_122_provenance_upgrade_and_downgrade(self, tmp_url, tmp_engine):
         """Phase 12.2：五表 provenance 三列 — 升级建列 / 存量行回填 human / 对称降级。"""
@@ -206,7 +223,7 @@ class TestBaselineMigration:
                                               "workflow_node_id"]
                    for ix in indexes), indexes
         # 表数仍为 58（仅加列，不新增表；133001 的 6 张表已在降级中移除）
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
         # 可空：新列允许 NULL（普通确认不受影响）
         nullable = {c["name"]: c["nullable"]
                     for c in inspect(tmp_engine).get_columns("agent_confirmations")}
@@ -274,13 +291,13 @@ class TestInitDbStateMachine:
         action = database.init_db(target_engine=tmp_engine)
         assert action == "created"
         assert inspect(tmp_engine).has_table("alembic_version")
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
 
     def test_managed_db_upgraded(self, tmp_url, tmp_engine):
         assert database.init_db(target_engine=tmp_engine) == "created"
         # 已受 Alembic 管理：再次初始化走 upgrade（幂等升到 head）
         assert database.init_db(target_engine=tmp_engine) == "upgraded"
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
 
     def test_legacy_db_stamped_without_data_loss(self, tmp_url, tmp_engine):
         # 模拟 Alembic 接管前的旧库：create_all 建表但无 alembic_version
@@ -291,7 +308,7 @@ class TestInitDbStateMachine:
         assert action == "stamped"
         # 旧库先 stamp 到兼容基线，再执行增量迁移；不重建/不删业务数据。
         assert inspect(tmp_engine).has_table("alembic_version")
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
         project_uniques = inspect(tmp_engine).get_unique_constraints("projects")
         assert any(set(item["column_names"]) == {"id", "tenant_id"}
                    for item in project_uniques)
@@ -305,7 +322,7 @@ class TestInitDbStateMachine:
         action = database.init_db(target_engine=tmp_engine)
         assert action == "skipped"
         # 回退行为是裸 create_all：有业务表但不受 Alembic 管理
-        assert len(_biz_table_names(tmp_engine)) == 91
+        assert len(_biz_table_names(tmp_engine)) == 101
         assert not inspect(tmp_engine).has_table("alembic_version")
 
 

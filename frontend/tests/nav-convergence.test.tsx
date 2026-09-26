@@ -19,7 +19,7 @@ vi.mock('react-router-dom', async (importOriginal) => {
 describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
   it('REPLACED 域 = 普通用户隐藏的 legacy 域，且均绑定真实 canonicalRoute', () => {
     const replaced = LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED')
-    expect(replaced.length).toBe(7)
+    expect(replaced.length).toBe(8)
     for (const e of replaced) {
       expect(e.canonicalRoute).toBeTruthy()
       expect(HIDDEN_LEGACY_DOMAINS.has(e.domain)).toBe(true)
@@ -63,6 +63,8 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     expect(html).not.toContain('成本与报价中心')
     expect(html).not.toContain('产品选型中心')
     expect(html).toContain('产品选型工作台')
+    expect(html).toContain('投标文件组装')
+    expect(html).not.toContain('投标文件中心')
     expect(html).toContain('产品寻源中心')
   })
 
@@ -91,6 +93,8 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     // 管理员仍可看到 legacy /cost（诊断/回滚入口），且与 /pricing 并存
     expect(html).toContain('成本与报价中心')
     expect(html).toContain('定价与报价工作区')
+    expect(html).toContain('投标文件中心')
+    expect(html).toContain('投标文件组装')
   })
 
   it('未取代的 legacy 能力对普通用户仍可见（不误伤 NOT_YET_REPLACEABLE）', () => {

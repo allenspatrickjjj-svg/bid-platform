@@ -95,6 +95,10 @@ SYSTEM_PERMISSIONS = {
     "selection.write": "建选型工作区/版本、加候选、建/更新匹配、提交评审",
     "selection.review": "选型单条匹配人工复核（LEVEL1）",
     "selection.confirm": "确认选型版本为正式选用（LEVEL2，服务端身份）",
+    "bid_assembly.read": "查看投标文件组装工作区与制品",
+    "bid_assembly.write": "编辑投标文件清单与权威来源绑定",
+    "bid_assembly.review": "复核投标文件包与确认警告",
+    "bid_assembly.freeze": "人工冻结投标文件包并生成正式制品",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，

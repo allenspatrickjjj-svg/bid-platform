@@ -21,6 +21,7 @@ export type LegacyDomain =
   | 'inquiry'
   | 'cost'
   | 'analysis'
+  | 'assembly_document'
 
 export interface LegacyCanonicalEntry {
   legacyRoute: string
@@ -37,6 +38,17 @@ export interface LegacyCanonicalEntry {
 // 完整映射表：审计与单测共用。REPLACED = 已有 canonical 页面 → 普通用户隐藏 legacy；
 // NOT_YET_REPLACEABLE = canonical 域尚无前端页面（Phase 33-39 才落地）→ 保留唯一入口。
 export const LEGACY_TO_CANONICAL: readonly LegacyCanonicalEntry[] = [
+  {
+    legacyRoute: '/documents',
+    legacyLabel: '投标文件中心',
+    canonicalRoute: '/bid-assembly',
+    canonicalLabel: '投标文件组装',
+    domain: 'assembly_document',
+    replacementStatus: 'REPLACED',
+    normalUserVisibility: 'hidden',
+    adminDeepLink: true,
+    note: 'Phase 36：canonical assembly 覆盖清单、来源解析、校验、冻结快照、DOCX 与下载；legacy 深链保留',
+  },
   {
     legacyRoute: '/projects',
     legacyLabel: '项目作战中心',

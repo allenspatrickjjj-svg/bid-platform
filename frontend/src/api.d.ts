@@ -335,6 +335,16 @@ export interface ApiClient {
   getSelectionSnapshot(snapshotId: Id, tenantId?: Id): Promise<any>
   verifySelectionSnapshot(snapshotId: Id, tenantId?: Id): Promise<any>
   linkQuoteItemSnapshot(quoteItemId: Id, snapshotId: Id, tenantId?: Id): Promise<any>
+  ensureBidAssembly(tenderId: Id, tenantId?: Id): Promise<any>
+  getBidAssembly(assemblyId: Id, tenantId?: Id): Promise<any>
+  createBidAssemblyVersion(assemblyId: Id, tenantId?: Id): Promise<any>
+  reviseBidAssembly(versionId: Id, tenantId?: Id): Promise<any>
+  addBidManifestItem(versionId: Id, data: UnknownRecord, tenantId?: Id): Promise<any>
+  bindBidAssemblySource(itemId: Id, sourceType: string, sourceId: Id, tenantId?: Id): Promise<any>
+  validateBidAssembly(versionId: Id, tenantId?: Id): Promise<any>
+  submitBidAssemblyReview(versionId: Id, tenantId?: Id): Promise<any>
+  freezeBidAssembly(versionId: Id, tenantId?: Id): Promise<any>
+  downloadBidArtifact(artifactId: Id, tenantId?: Id): Promise<Blob>
 }
 
 export const api: ApiClient

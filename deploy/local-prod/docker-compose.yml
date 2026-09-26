@@ -34,6 +34,7 @@ services:
       BID_SKIP_DEMO: "1"
       CORS_ORIGINS: ""
       OBSERVABILITY_ENABLED: "1"
+      BID_ARTIFACT_ROOT: /data/bid-artifacts
     depends_on:
       postgres:
         condition: service_healthy

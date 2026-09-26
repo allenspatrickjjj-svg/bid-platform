@@ -434,4 +434,31 @@ export const api = {
     request(`/api/selected-snapshots/${snapshotId}/verify?tenant_id=${tenantId}`),
   linkQuoteItemSnapshot: (quoteItemId, snapshotId, tenantId = defaultTenant()) =>
     request(`/api/quote-items/${quoteItemId}/link-snapshot`, { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), snapshot_id: Number(snapshotId) }) }),
+
+  // Phase 36 — canonical bid document assembly
+  ensureBidAssembly: (tenderId, tenantId = defaultTenant()) =>
+    request('/api/bid-assemblies', body({ tenant_id: Number(tenantId), tender_id: Number(tenderId) })),
+  getBidAssembly: (assemblyId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assemblies/${assemblyId}?tenant_id=${tenantId}`),
+  createBidAssemblyVersion: (assemblyId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assemblies/${assemblyId}/versions`, body({ tenant_id: Number(tenantId) })),
+  reviseBidAssembly: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assembly-versions/${versionId}/revision`, body({ tenant_id: Number(tenantId) })),
+  addBidManifestItem: (versionId, data, tenantId = defaultTenant()) =>
+    request(`/api/bid-assembly-versions/${versionId}/manifest`, body({ tenant_id: Number(tenantId), ...data })),
+  bindBidAssemblySource: (itemId, sourceType, sourceId, tenantId = defaultTenant()) =>
+    request(`/api/bid-manifest-items/${itemId}/sources`, body({ tenant_id: Number(tenantId), source_type: sourceType, source_id: Number(sourceId) })),
+  validateBidAssembly: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assembly-versions/${versionId}/validate`, body({ tenant_id: Number(tenantId) })),
+  submitBidAssemblyReview: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assembly-versions/${versionId}/submit-review`, body({ tenant_id: Number(tenantId) })),
+  freezeBidAssembly: (versionId, tenantId = defaultTenant()) =>
+    request(`/api/bid-assembly-versions/${versionId}/freeze`, body({ tenant_id: Number(tenantId) })),
+  downloadBidArtifact: async (artifactId, tenantId = defaultTenant()) => {
+    const headers = { 'X-Tenant-ID': String(tenantId) }
+    const token = getToken(); if (token) headers.Authorization = `Bearer ${token}`
+    const res = await fetch(`/api/bid-artifacts/${artifactId}/download?tenant_id=${tenantId}`, { headers })
+    if (!res.ok) throw new Error(`下载失败: ${res.status}`)
+    return res.blob()
+  },
 }

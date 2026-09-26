@@ -62,3 +62,6 @@ frontend/blob-report/
 
 # Migration backups (SQLite/PostgreSQL pre-cutover artifacts; local-only, never commit)
 backups/
+
+# Phase 36 runtime-generated formal bid artifacts (persistent volume in deployment)
+backend/data/bid-artifacts/
