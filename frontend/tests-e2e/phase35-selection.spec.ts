@@ -171,6 +171,13 @@ test.describe('Phase 35 产品选型闭环', () => {
       .waitFor({ state: 'attached', timeout: 20000 })
     await tenderSel.selectOption({ label: TENDER_TITLE })
     await page.locator('[data-testid="sel-ensure"]').click()
+    // 先确保 CONFIRMED 分析已可见（loadAnalysis 异步，闭包须捕获到非空 analysisVers），
+    // 否则点击「+ 新建版本」时 createVersion 会拿到 analysisVers=[] 传入 null。
+    await expect.poll(async () => {
+      const resp = await page.request.get(`/api/tenders/${tenderId}/analysis/versions?tenant_id=${ctx.tenantId}`, { headers: memAuth })
+      const list = (await resp.json()) as { items: { status: string }[] }
+      return list.items.some((a) => a.status === 'CONFIRMED') ? 'confirmed' : 'pending'
+    }, { timeout: 20000, intervals: [300] }).toBe('confirmed')
     // 新建版本按钮可见（AddButton）后点击 → 绑定 CONFIRMED 分析
     await page.locator('[data-testid="sel-version-list"]').getByRole('button', { name: /新建版本|\+ 新建版本/ }).click()
 

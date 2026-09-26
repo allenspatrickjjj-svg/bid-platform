@@ -61,7 +61,11 @@ class LocalArtifactStore(ArtifactStore):
         return digest, len(data)
 
     def read_verified(self, tenant_id: int, key: str, expected_sha256: str) -> bytes:
-        data = self._path(tenant_id, key).read_bytes()
+        try:
+            data = self._path(tenant_id, key).read_bytes()
+        except FileNotFoundError as exc:
+            # missing binary → fail closed as store error (no fabricated evidence)
+            raise ArtifactStoreError("artifact binary missing") from exc
         if hashlib.sha256(data).hexdigest() != expected_sha256:
             raise ArtifactStoreError("artifact digest mismatch")
         return data

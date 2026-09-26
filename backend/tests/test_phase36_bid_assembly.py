@@ -123,3 +123,42 @@ def test_missing_freeze_permission_denied(env):
     _, v = create_ready(client, tenant, tender, score, headers)
     client.post(f"/api/bid-assembly-versions/{v['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
     assert client.post(f"/api/bid-assembly-versions/{v['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers).status_code == 403
+
+
+def test_v2_artifact_generation_failure_keeps_v1_frozen(env, monkeypatch):
+    """§9: v1 FROZEN → v2 DRAFT; v2 freeze with artifact write failure → freeze not successful, v1 stays FROZEN."""
+    client, db, tmp, tenant, tender, score, headers = setup(env)
+    monkeypatch.setattr("artifact_store.get_settings", lambda: type("S", (), {"bid_artifact_root": str(tmp / "artifacts")})())
+    a, v = create_ready(client, tenant, tender, score, headers)
+    client.post(f"/api/bid-assembly-versions/{v['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
+    assert client.post(f"/api/bid-assembly-versions/{v['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers).status_code == 200
+    rev = client.post(f"/api/bid-assembly-versions/{v['id']}/revision", json={"tenant_id": tenant.id}, headers=headers).json()
+    assert rev["status"] == "DRAFT"
+    # bind source on v2 (revision copies bindings); submit-review then freeze with a failing store
+    client.post(f"/api/bid-assembly-versions/{rev['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
+    import artifact_store as astore
+    monkeypatch.setattr(astore.LocalArtifactStore, "put_once", lambda self, t, k, d: (_ for _ in ()).throw(ArtifactStoreError("disk full")))
+    failed = client.post(f"/api/bid-assembly-versions/{rev['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers)
+    assert failed.status_code in (400, 409, 500), failed.text  # freeze NOT reported successful
+    # v1 remains FROZEN (no authority gap)
+    cur = client.get(f"/api/bid-assemblies/{a['id']}?tenant_id={tenant.id}", headers=headers).json()
+    statuses = {x["version_no"]: x["status"] for x in cur["versions"]}
+    assert statuses[1] == "FROZEN"
+    assert statuses[2] != "FROZEN"
+
+
+def test_v2_successful_freeze_supersedes_v1(env, monkeypatch):
+    """§9: v2 successful freeze → v1 SUPERSEDED, v2 FROZEN (authoritative = current FROZEN)."""
+    client, db, tmp, tenant, tender, score, headers = setup(env)
+    monkeypatch.setattr("artifact_store.get_settings", lambda: type("S", (), {"bid_artifact_root": str(tmp / "artifacts")})())
+    a, v = create_ready(client, tenant, tender, score, headers)
+    client.post(f"/api/bid-assembly-versions/{v['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
+    assert client.post(f"/api/bid-assembly-versions/{v['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers).status_code == 200
+    rev = client.post(f"/api/bid-assembly-versions/{v['id']}/revision", json={"tenant_id": tenant.id}, headers=headers).json()
+    client.post(f"/api/bid-assembly-versions/{rev['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
+    ok = client.post(f"/api/bid-assembly-versions/{rev['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers)
+    assert ok.status_code == 200, ok.text
+    cur = client.get(f"/api/bid-assemblies/{a['id']}?tenant_id={tenant.id}", headers=headers).json()
+    statuses = {x["version_no"]: x["status"] for x in cur["versions"]}
+    assert statuses[1] == "SUPERSEDED"
+    assert statuses[2] == "FROZEN"
