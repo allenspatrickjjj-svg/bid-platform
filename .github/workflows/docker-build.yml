@@ -1,6 +1,11 @@
-# 投标作战管控大数据一张图平台 — Docker 镜像构建验证 CI
+# 投标作战管控大数据一张图平台 — Docker 镜像构建验证 CI（CI-OPT-001 分层门禁版）
 #
-# 触发：push 到 master、或任意 Pull Request。
+# 触发：push 到 master、任意 Pull Request、或 workflow_dispatch（Phase Seal）。
+# 分层门禁：与 ci.yml 共用同一个 deterministic classifier。镜像构建昂贵，
+# 只在 FULL GATE（migration/RBAC/identity/security/MCP/WorkBuddy/AI execution
+# authority/共享契约/Docker/infra/workflow、跨层、或显式 Phase Seal）时运行。
+# docs-only 变更不构建镜像（DOCS_ONLY_EXPENSIVE_CI=0）。
+#
 # 范围（V1.0-CI）：仅验证镜像【可构建】且【可启动】。
 #   - 不推送镜像到任何 Registry（push: false）；
 #   - 不部署、不发布；
@@ -16,15 +21,65 @@ on:
   push:
     branches: [ master ]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: "Force gate tier (escalate-only): DOCS / FAST / FULL. FULL = Phase Seal."
+        required: false
+        default: ""
+        type: string
 
 # 构建只读取源码且不推送镜像；GITHUB_TOKEN 不需要任何写权限。
 permissions:
   contents: read
 
+concurrency:
+  group: docker-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gate: ${{ steps.classify.outputs.gate }}
+      run_full_gate: ${{ steps.classify.outputs.run_full_gate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          DISPATCH_GATE: ${{ inputs.gate }}
+        run: |
+          set -euo pipefail
+          args=(--event "${EVENT_NAME}" --ref "${REF}")
+          if [ -n "${BASE_SHA}" ] && [ "${BASE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            args+=(--base-sha "${BASE_SHA}" --head-sha "${HEAD_SHA}")
+          fi
+          if [ -n "${DISPATCH_GATE}" ]; then
+            args+=(--dispatch-gate "${DISPATCH_GATE}")
+          fi
+          result=$(python3 scripts/ci_classify.py "${args[@]}")
+          echo "${result}"
+          gate=$(echo "${result}" | python3 -c "import sys,json;print(json.load(sys.stdin)['gate'])")
+          full=$(echo "${result}" | python3 -c "import sys,json;print(str(json.load(sys.stdin)['run_full_gate']).lower())")
+          echo "gate=${gate}" >> "${GITHUB_OUTPUT}"
+          echo "run_full_gate=${full}" >> "${GITHUB_OUTPUT}"
+          echo "change gate = ${gate}"
+
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: classify
+    if: needs.classify.outputs.run_full_gate == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

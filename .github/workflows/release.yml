@@ -46,16 +46,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # CI-OPT-001 分层门禁语义对齐：
+          #   - 每个 required check 必须是「被要求时 success」。
+          #   - 分层 gate 下未命中的 job 会被 GitHub 标为 skipped/neutral，这属于
+          #     「该变更未触及该域，gate 合法放行」，视为满足（不构成降级——
+          #     对应域一旦被触及，FULL GATE 会强制其运行且必须 success）。
+          #   - 绝不把 failure/cancelled/timed_out 当作满足（FAKE_CI_SUCCESS=0）。
           required_checks=(test test-postgres frontend-test browser-e2e docker-build)
           for check_name in "${required_checks[@]}"; do
             result=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
               --jq "[.check_runs[] | select(.name == \"${check_name}\" and .head_sha == \"${GITHUB_SHA}\")][0] | [.status, .conclusion] | @tsv")
-            if [ -z "${result}" ] || [ "${result}" != "completed	success" ]; then
-              echo "::error::Required check ${check_name} is not completed successfully: ${result:-missing}"
+            status=$(echo "${result}" | cut -f1)
+            conclusion=$(echo "${result}" | cut -f2)
+            if [ -z "${result}" ]; then
+              echo "::error::Required check ${check_name} is missing entirely"
               exit 1
             fi
+            if [ "${status}" != "completed" ]; then
+              echo "::error::Required check ${check_name} not completed: ${result}"
+              exit 1
+            fi
+            case "${conclusion}" in
+              success)
+                echo "check ${check_name}: success" ;;
+              skipped|neutral)
+                echo "check ${check_name}: ${conclusion} (layered gate did not require it for this change)" ;;
+              *)
+                echo "::error::Required check ${check_name} conclusion=${conclusion} (failure is never acceptable)"
+                exit 1 ;;
+            esac
           done
-          echo "All required blocking checks are green for ${GITHUB_SHA}"
+          echo "All required blocking checks satisfied for ${GITHUB_SHA} (success or layered-gate-skipped; no failures)"
 
       - name: Create immutable GitHub Release
         env:

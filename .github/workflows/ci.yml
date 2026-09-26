@@ -1,20 +1,114 @@
-# TASK-027 — Production / SaaS CI 模板
-# 每个提交/PR 执行：测试 → Strict → compile。
+# TASK-027 — Production / SaaS CI 模板（CI-OPT-001 分层门禁版）
+#
+# 分层结构（不降低任何质量门禁，只避免"不相关域跑昂贵 CI"）：
+#   classify -> DOCS GATE -> FAST GATE -> FULL GATE
+#   - classify     : deterministic changed-path classifier（scripts/ci_classify.py，
+#                    纯 stdlib，只看 git 变更路径 + event facts，不看 commit message）。
+#   - DOCS GATE    : docs-only 变更只跑本层轻量治理（DOCS_ONLY_EXPENSIVE_CI=0）。
+#   - FAST GATE    : 域内快速检查（backend pytest 全量 / frontend vitest+tsc）。
+#   - FULL GATE    : 高风险（migration/RBAC/identity/security/MCP/WorkBuddy/AI
+#                    execution authority/共享契约/Docker/infra/workflow）、跨层、
+#                    或 workflow_dispatch Phase Seal 时跑全部：backend + postgres +
+#                    frontend + browser-e2e（docker-build 见独立 workflow）。
+#
+# 质量红线：不删测试、不永久 skip、不改 assertion、不 continue-on-error 掩盖。
+#   QUALITY_GATE_REDUCTION=0  FAKE_CI_SUCCESS=0
+#   SECURITY_CHANGE_FULL_GATE=1  MIGRATION_CHANGE_FULL_GATE=1  PHASE_SEAL_FULL_GATE=1
 name: CI
 
 on:
   push:
     branches: [ master ]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: "Force gate tier (escalate-only): DOCS / FAST / FULL. FULL = Phase Seal."
+        required: false
+        default: ""
+        type: string
 
 # 所有 job 仅需读取仓库；显式最小化 GITHUB_TOKEN，避免继承仓库级宽权限。
 permissions:
   contents: read
 
+# 取消同一分支上过时的普通 CI（release/seal 不在本 workflow 的并发组里被误取消：
+# release.yml 是独立 workflow；workflow_dispatch Phase Seal 走同一组但由 gate 输入
+# 显式触发，旧的同分支普通 push 被取消不影响 seal 本身的正确性）。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # ------------------------------------------------------------------ classify
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      gate: ${{ steps.classify.outputs.gate }}
+      run_docs_gate: ${{ steps.classify.outputs.run_docs_gate }}
+      run_fast_backend: ${{ steps.classify.outputs.run_fast_backend }}
+      run_fast_frontend: ${{ steps.classify.outputs.run_fast_frontend }}
+      run_full_gate: ${{ steps.classify.outputs.run_full_gate }}
+      high_risk: ${{ steps.classify.outputs.high_risk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          DISPATCH_GATE: ${{ inputs.gate }}
+        run: |
+          set -euo pipefail
+          args=(--event "${EVENT_NAME}" --ref "${REF}")
+          if [ -n "${BASE_SHA}" ] && [ "${BASE_SHA}" != "0000000000000000000000000000000000000000" ]; then
+            args+=(--base-sha "${BASE_SHA}" --head-sha "${HEAD_SHA}")
+          fi
+          if [ -n "${DISPATCH_GATE}" ]; then
+            args+=(--dispatch-gate "${DISPATCH_GATE}")
+          fi
+          result=$(python3 scripts/ci_classify.py "${args[@]}")
+          echo "${result}"
+          gate=$(echo "${result}" | python3 -c "import sys,json;print(json.load(sys.stdin)['gate'])")
+          for k in run_docs_gate run_fast_backend run_fast_frontend run_full_gate high_risk; do
+            v=$(echo "${result}" | python3 -c "import sys,json;print(str(json.load(sys.stdin)['${k}']).lower())")
+            echo "${k}=${v}" >> "${GITHUB_OUTPUT}"
+          done
+          echo "gate=${gate}" >> "${GITHUB_OUTPUT}"
+          echo "change gate = ${gate}"
+
+  # ------------------------------------------------------------------ DOCS GATE
+  docs-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: classify
+    if: needs.classify.outputs.run_docs_gate == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Docs governance (whitespace / diff hygiene)
+        run: |
+          set -euo pipefail
+          git diff --check
+          echo "change gate = ${{ needs.classify.outputs.gate }}"
+          echo "DOCS_ONLY_EXPENSIVE_CI=0 (docs-only changes run no expensive CI)"
+
+  # ------------------------------------------------------------------ FAST GATE
+  # backend 域：全量 pytest + strict + compile（既有 test job 原样保留，仅加门禁条件）。
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: classify
+    if: needs.classify.outputs.run_fast_backend == 'true' || needs.classify.outputs.run_full_gate == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -24,6 +118,8 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
         working-directory: backend
@@ -47,11 +143,44 @@ jobs:
         working-directory: backend
         run: python -m compileall .
 
-  # V1.0-31 — PostgreSQL 迁移链路：在真实 Postgres 服务上验证
-  # alembic upgrade/downgrade + init_db 状态机 + 种子/演示数据重建（含 PG 强制外键）。
+  # frontend 域：tsc + vitest（既有 frontend-test job 原样保留，仅加门禁条件）。
+  frontend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: classify
+    if: needs.classify.outputs.run_fast_frontend == 'true' || needs.classify.outputs.run_full_gate == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type check (tsc --noEmit)
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Unit tests (vitest)
+        working-directory: frontend
+        run: npm test
+
+  # ------------------------------------------------------------------ FULL GATE
+  # V1.0-31 — PostgreSQL 迁移链路：真实 PG 上验证 alembic up/down + init_db +
+  # 种子/演示重建（含 PG 强制外键）。只在 FULL GATE 跑（migration/DB/跨层/高风险）。
   test-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    needs: classify
+    if: needs.classify.outputs.run_full_gate == 'true'
     services:
       postgres:
         image: postgres:16
@@ -80,6 +209,8 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
         working-directory: backend
@@ -89,43 +220,13 @@ jobs:
         working-directory: backend
         run: python pg_smoke.py
 
-  # V1.0-60 — 前端单测门禁（Phase 13.5）：vitest 覆盖 api 契约 / 展示组件 /
-  # 源码静态扫描（明文密钥、硬编码令牌、绝对本机地址）。
-  frontend-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Type check (tsc --noEmit)
-        working-directory: frontend
-        run: npm run typecheck
-
-      - name: Unit tests (vitest)
-        working-directory: frontend
-        run: npm test
-
   # Phase 14 — Browser E2E 阻塞门禁（真实浏览器，Playwright + Chromium）。
-  # 已完成 per-spec 隔离并连续 10 次 CI success；retries=0，不以重试掩盖 flake。
-  # 任一失败直接阻塞合并，同时保留 trace/screenshot/video 证据。
-  # 后端由 globalSetup 以真实 uvicorn 启动（临时 SQLite + BID_SKIP_DEMO=1，
-  # 真实 Alembic 建表 + admin/manager/member 种子，AI 走 simulated 降级，不绕过安全机制）。
+  # 最昂贵，只在 FULL GATE 跑。retries=0，不以重试掩盖 flake。任一失败阻塞合并。
   browser-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: classify
+    if: needs.classify.outputs.run_full_gate == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -135,6 +236,8 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install backend dependencies
         working-directory: backend
@@ -176,5 +279,5 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # 镜像构建 + 容器启动冒烟（/api/health=200）已拆到独立 workflow：
-  # .github/workflows/docker-build.yml（单一入口，避免重复触发）。
+  # 镜像构建 + 容器启动冒烟（/api/health=200）在独立 workflow：
+  # .github/workflows/docker-build.yml（单一入口，避免重复触发；同样分层门禁）。
