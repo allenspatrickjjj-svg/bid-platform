@@ -126,6 +126,49 @@ export interface AgentExecutionResponse extends UnknownRecord {
   final: false
 }
 
+// ---- Business AI Context Preview（Phase 37.2.1，只读契约）----
+export interface BusinessAITaskType extends UnknownRecord {
+  task_type: string
+  business_domain: string
+  allowed_execution_modes: string[]
+  required_permissions: string[]
+  required_authoritative_inputs: string[]
+  optional_inputs: string[]
+  context_builder: string
+  output_type?: string
+  review_type?: string
+  formal_target?: string | null
+  description?: string
+}
+
+export interface BusinessAIContextSource extends UnknownRecord {
+  category: string
+  included: boolean
+  required: boolean
+  authority_status: string
+  source_provenance?: string
+  source_version?: string | null
+  source_count?: number
+  note?: string
+}
+
+export interface BusinessAIContextPreview extends UnknownRecord {
+  task_type: string
+  business_domain: string
+  execution_mode: string
+  business_target?: UnknownRecord
+  context_readiness: string
+  included_categories: string[]
+  excluded_categories?: string[]
+  required_inputs_status?: UnknownRecord
+  authoritative_sources: BusinessAIContextSource[]
+  knowledge_scope?: UnknownRecord
+  missing_required: Array<{ input?: string; category?: string; reason?: string }>
+  warnings: string[]
+  formal_target?: string | null
+  preview_note?: string
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -198,6 +241,9 @@ export interface ApiClient {
   getBidProject(id: Id): Promise<UnknownRecord>
   listTenders(tenantId?: number): Promise<UnknownRecord[]>
   createTender(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
+  // Business AI Context Preview（Phase 37.2.1，只读）
+  listBusinessAITaskTypes(tenantId?: number): Promise<{ task_types: BusinessAITaskType[]; count: number }>
+  previewBusinessAIContext(payload: UnknownRecord, tenantId?: number): Promise<BusinessAIContextPreview>
   getTender(id: Id): Promise<UnknownRecord>
   listTenderSections(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderSection(id: Id, data: UnknownRecord): Promise<UnknownRecord>

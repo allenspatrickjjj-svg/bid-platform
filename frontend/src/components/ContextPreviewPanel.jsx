@@ -1,5 +1,5 @@
 import React from 'react'
-import { Panel, Tag, EmptyBlock } from './components'
+import { Panel, Tag, EmptyBlock } from '../components'
 
 /**
  * Phase 37.2 — Business AI Context Preview（只读预览面板）。

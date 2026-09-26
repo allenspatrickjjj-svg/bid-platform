@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
 import { api, type Id, type UnknownRecord } from '../api'
+import ContextPreviewSection from '../components/ContextPreviewSection'
 
 const TENANT = 1
 const STATUS_LABEL: Record<string, string> = {
@@ -185,6 +186,8 @@ export default function AITaskCenter() {
           </div>}
         </Panel>
       })()}
+
+      <ContextPreviewSection />
 
       <Panel title="External Dispatch 执行契约">
         <p className="ait-sub">显示平台发起的 dispatch 与 append-only attempts；External Result 仍须经过 AI Review、Score Simulation 与 Human Accept。</p>

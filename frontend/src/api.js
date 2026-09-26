@@ -179,6 +179,13 @@ export const api = {
 
   listTenders: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/tenders`),
   createTender: (tenantId, data) => request(`/api/tenants/${tenantId}/tenders`, body(data)),
+
+  // ---- Business AI Context Preview（Phase 37.2.1，只读，非 execution）----
+  // tenant_id 走 query（后端 business_ai router 用 Query 参数解析租户）。
+  listBusinessAITaskTypes: (tenantId = defaultTenant()) =>
+    request(`/api/business-ai/task-types?tenant_id=${tenantId}`),
+  previewBusinessAIContext: (payload, tenantId = defaultTenant()) =>
+    request(`/api/business-ai/context-preview?tenant_id=${tenantId}`, body(payload)),
   getTender: (id) => request(`/api/tenders/${id}`),
   listTenderSections: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/sections?tenant_id=${tenantId}`),
   createTenderSection: (id, data) => request(`/api/tenders/${id}/sections`, body({ tenant_id: 1, ...data })),
