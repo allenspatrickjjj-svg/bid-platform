@@ -123,19 +123,36 @@ def test_docker_build_concurrency():
     assert conc.get("cancel-in-progress") is True
 
 
-# --- release.yml 不降级 -------------------------------------------------------
+# --- release.yml 不降级 + exact-SHA FULL-Gate proof（CI-OPT-001.1）------------
 def test_release_not_downgraded():
     doc = _load("release.yml")
-    text = (_WF / "release.yml").read_text(encoding="utf-8")
-    # 仍校验全部 5 个 required check
-    for chk in ("test", "test-postgres", "frontend-test", "browser-e2e", "docker-build"):
-        assert chk in text, f"release.yml 缺少 required check {chk}"
-    # failure 永不放行
-    assert "failure is never acceptable" in text or "never acceptable" in text
     # release 只在 tag push 触发，且无 concurrency 取消（tag 不可被打断降级）
     on = _on(doc)
     assert "push" in on
     assert "tags" in (on.get("push") or {})
+
+
+def test_release_requires_exact_sha_full_gate_proof():
+    text = (_WF / "release.yml").read_text(encoding="utf-8")
+    # 必须调用 exact-SHA full-gate verifier
+    assert "release_full_gate_verify.py" in text, (
+        "release.yml 必须用 release_full_gate_verify.py 做 exact-SHA FULL-Gate proof")
+    # FULL evidence 必须绑定 workflow_dispatch（manual FULL provenance）
+    assert "workflow_dispatch" in text, (
+        "release proof 必须区分 manual FULL run（workflow_dispatch）与普通 push run")
+    # 必须校验 ci.yml 与 docker-build.yml 两个 workflow 的 full 证据
+    assert "ci.yml" in text and "docker-build.yml" in text
+
+
+def test_release_does_not_accept_skipped_neutral_as_proof():
+    text = (_WF / "release.yml").read_text(encoding="utf-8")
+    # 不得再把 skipped/neutral 直接当作 release 满足条件（旧漏洞已修）
+    assert "layered gate did not require it for this change" not in text, (
+        "release.yml 不得保留『skipped/neutral 视为满足』的旧逻辑")
+    assert "RELEASE_SKIPPED_AS_FULL_PROOF=0" in text
+    assert "RELEASE_NEUTRAL_AS_FULL_PROOF=0" in text
+    assert "RELEASE_EXACT_SHA_FULL_GATE=1" in text
+    assert "FULL_GATE_SHA_MISMATCH=0" in text
 
 
 # --- 所有 workflow 顶层不再是无条件全量触发 ----------------------------------

@@ -41,42 +41,63 @@ jobs:
             exit 1
           fi
 
-      - name: Require green blocking checks
+      - name: Set up Python (release proof verifier)
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Require exact-SHA FULL-Gate proof
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # CI-OPT-001 分层门禁语义对齐：
-          #   - 每个 required check 必须是「被要求时 success」。
-          #   - 分层 gate 下未命中的 job 会被 GitHub 标为 skipped/neutral，这属于
-          #     「该变更未触及该域，gate 合法放行」，视为满足（不构成降级——
-          #     对应域一旦被触及，FULL GATE 会强制其运行且必须 success）。
-          #   - 绝不把 failure/cancelled/timed_out 当作满足（FAKE_CI_SUCCESS=0）。
-          required_checks=(test test-postgres frontend-test browser-e2e docker-build)
-          for check_name in "${required_checks[@]}"; do
-            result=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
-              --jq "[.check_runs[] | select(.name == \"${check_name}\" and .head_sha == \"${GITHUB_SHA}\")][0] | [.status, .conclusion] | @tsv")
-            status=$(echo "${result}" | cut -f1)
-            conclusion=$(echo "${result}" | cut -f2)
-            if [ -z "${result}" ]; then
-              echo "::error::Required check ${check_name} is missing entirely"
-              exit 1
-            fi
-            if [ "${status}" != "completed" ]; then
-              echo "::error::Required check ${check_name} not completed: ${result}"
-              exit 1
-            fi
-            case "${conclusion}" in
-              success)
-                echo "check ${check_name}: success" ;;
-              skipped|neutral)
-                echo "check ${check_name}: ${conclusion} (layered gate did not require it for this change)" ;;
-              *)
-                echo "::error::Required check ${check_name} conclusion=${conclusion} (failure is never acceptable)"
-                exit 1 ;;
-            esac
-          done
-          echo "All required blocking checks satisfied for ${GITHUB_SHA} (success or layered-gate-skipped; no failures)"
+          # CI-OPT-001.1 — RELEASE FULL-GATE PROOF CORRECTION.
+          #
+          # A formal Release must prove the EXACT release SHA has real, successful
+          # FULL-Gate execution. skipped/neutral are legal layered-CI states but
+          # NEVER satisfy release full-gate proof. Ordinary DOCS/FAST push runs
+          # NEVER count. FULL evidence must bind to THIS sha (FULL_GATE_SHA_MISMATCH=0).
+          #
+          #   RELEASE_EXACT_SHA_FULL_GATE=1  RELEASE_SKIPPED_AS_FULL_PROOF=0
+          #   RELEASE_NEUTRAL_AS_FULL_PROOF=0  FULL_GATE_SHA_MISMATCH=0
+          #
+          # Provenance: a qualifying run must be event=workflow_dispatch (manual
+          # FULL / Phase Seal — the classifier forces FULL on manual dispatch),
+          # conclusion=success, with every required FULL job actually executed
+          # (test, test-postgres, frontend-test, browser-e2e, docker-build)
+          # at conclusion=success. Anything else => FAIL CLOSED.
+          SHA="${GITHUB_SHA}"
+
+          # Collect manual FULL runs for the exact SHA from ci.yml + docker-build.yml.
+          # gh api /actions/runs returns most-recent first; we project to the fields
+          # the verifier consumes and inline each run's jobs (name + conclusion).
+          collect_runs () {
+            local workflow_file="$1" out_key="$2"
+            local ids
+            ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?event=workflow_dispatch&per_page=50" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"${SHA}\") | .id] | .[]")
+            local runs_json="[]"
+            for run_id in ${ids}; do
+              local run_meta jobs_json
+              run_meta=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
+                --jq "{id: .id, head_sha: .head_sha, event: .event, conclusion: .conclusion}")
+              jobs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" \
+                --jq "[.jobs[] | {name: .name, conclusion: .conclusion}]")
+              runs_json=$(python3 -c \
+                "import json,sys; runs=json.loads(sys.argv[1]); m=json.loads(sys.argv[2]); m['jobs']=json.loads(sys.argv[3]); runs.append(m); print(json.dumps(runs))" \
+                "${runs_json}" "${run_meta}" "${jobs_json}")
+            done
+            echo "${runs_json}"
+          }
+
+          ci_runs=$(collect_runs "ci.yml" "ci_runs")
+          docker_runs=$(collect_runs "docker-build.yml" "docker_runs")
+
+          evidence=$(python3 -c \
+            "import json,sys; print(json.dumps({'sha': sys.argv[1], 'ci_runs': json.loads(sys.argv[2]), 'docker_runs': json.loads(sys.argv[3])}))" \
+            "${SHA}" "${ci_runs}" "${docker_runs}")
+
+          echo "${evidence}" | python3 scripts/release_full_gate_verify.py
 
       - name: Create immutable GitHub Release
         env:

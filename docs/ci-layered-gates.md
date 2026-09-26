@@ -1,7 +1,8 @@
 # CI 分层门禁（CI-OPT-001 — Layered GitHub Actions Gates）
 
 > 状态：FROZEN / ACCEPTED-LOCAL GATE（LOCAL-FIRST 模式，REMOTE CI DEFERRED）
-> 范围：`.github/workflows/{ci,docker-build,release}.yml` + `scripts/ci_classify.py`
+> 含 CI-OPT-001.1 — RELEASE FULL-GATE PROOF CORRECTION（exact-SHA proof，skipped/neutral 不作 release proof）
+> 范围：`.github/workflows/{ci,docker-build,release}.yml` + `scripts/ci_classify.py` + `scripts/release_full_gate_verify.py`
 > 目标：减少**不必要**的昂贵 CI，**不降低任何质量门禁**。
 
 ---
@@ -15,7 +16,11 @@
 | SECURITY_CHANGE_FULL_GATE | **1** | security/RBAC/identity/MCP/WorkBuddy/AI execution authority 变更 → 强制 FULL |
 | MIGRATION_CHANGE_FULL_GATE | **1** | alembic/pg_smoke/DB 运行时变更 → 强制 FULL |
 | PHASE_SEAL_FULL_GATE | **1** | workflow_dispatch 显式 FULL（Phase Seal），即使 docs-only 也跑全量 |
-| RELEASE_FULL_GATE | **1** | tag/release 不降级，5 个 required check 仍逐一校验，failure 永不放行 |
+| RELEASE_FULL_GATE | **1** | tag/release 不降级，仍逐一校验 required full 证据 |
+| RELEASE_EXACT_SHA_FULL_GATE | **1** | Release 必须证明 exact SHA 有 successful FULL 证据 |
+| RELEASE_SKIPPED_AS_FULL_PROOF | **0** | skipped 在 layered CI 合法，但不得作 release full-gate proof |
+| RELEASE_NEUTRAL_AS_FULL_PROOF | **0** | neutral 同上 |
+| FULL_GATE_SHA_MISMATCH | **0** | 别的 SHA 的 Full Gate 不得复用到本 release |
 
 ---
 
@@ -41,7 +46,41 @@
                                           * docker-build 在独立 workflow，同 classifier
 ```
 
-**RELEASE GATE**（`release.yml`，tag `v*.*.*`）独立于上述，永不分层降级。
+### RELEASE GATE — exact-SHA FULL-Gate proof（CI-OPT-001.1）
+
+正式 Release **必须证明** EXACT release SHA 已真实执行 FULL Gate 且全部成功。
+`release.yml` 在创建 immutable Release 之前调用
+`scripts/release_full_gate_verify.py`，fail closed。
+
+**Release 正式流程（不得绕过）：**
+```
+Release Candidate SHA
+  → manual FULL ci.yml        (workflow_dispatch, classifier 强制 FULL)
+  → manual FULL docker-build.yml
+  → 所有 full jobs 真实执行且 success
+  → 在 SAME SHA 上打 vX.Y.Z tag
+  → release.yml 校验 exact-SHA full-gate 证据
+  → immutable Release
+```
+
+**Proof 成立条件（缺一不可，否则 DENY）：**
+1. 存在 `head_sha == release SHA` 的 run（**FULL_GATE_SHA_MISMATCH=0**，别的 SHA 的 Full Gate 不能复用）。
+2. 该 run `event == workflow_dispatch`（manual FULL / Phase Seal provenance；**普通 DOCS/FAST push run 不得充当 proof**）。
+3. 该 run `conclusion == success`。
+4. 所有必需 full job **实际执行且 `conclusion == success`**：
+   `test` / `test-postgres` / `frontend-test` / `browser-e2e` / `docker-build`。
+
+**关键区分 — skipped / neutral：**
+- 在普通 layered CI 中，skipped/neutral 是**合法**状态（该变更未触及该域，gate 放行）。
+- 但 skipped/neutral **CANNOT SATISFY RELEASE FULL-Gate proof**：
+  `RELEASE_SKIPPED_AS_FULL_PROOF=0`、`RELEASE_NEUTRAL_AS_FULL_PROOF=0`。
+- 失败信息明确：`RELEASE FULL GATE NOT FOUND FOR SHA <sha>`，fail closed，**不自动降级、不自动接受 skipped、不把 DOCS Gate 重新解释为 Full Gate**。
+
+**与 Branch Protection 分离：** required status check（把 skipped/neutral 当 success）是 **merge governance**；Release Full Gate 是 **release governance**。二者语义分离，release 不依赖 branch protection 证明 full gate。
+
+**与 Phase Seal 区分：** Phase Seal（manual FULL）是阶段验收；Release 必须进一步要求 **exact release SHA** 有 successful FULL 证据。SHA A 的 Phase Seal 不能给 SHA B 的 Release 复用。
+
+`RELEASE_EXACT_SHA_FULL_GATE=1`。v1.1.0 既有 immutable release 语义不变（tag/version/master-HEAD 校验 + 拒覆写，均在 verifier 之外保持）。
 
 ---
 
@@ -116,9 +155,12 @@
 ## 8. 测试与校验
 
 - `backend/tests/test_ci_classifier.py`：**11 CASE** deterministic 分类矩阵（含 parametrize 展开为 25 用例）+ JSON 形状/严格布尔 + escalate-only + fail-closed。
-- `backend/tests/test_ci_workflow_structure.py`：**13 用例**静态校验三个 workflow 的分层结构（classify 存在、昂贵 job 仅 FULL、域 job FAST+FULL、needs classify、concurrency、无 continue-on-error 掩盖、release 不降级、支持 workflow_dispatch）。
+- `backend/tests/test_ci_workflow_structure.py`：**14 用例**静态校验三个 workflow 的分层结构（classify 存在、昂贵 job 仅 FULL、域 job FAST+FULL、needs classify、concurrency、无 continue-on-error 掩盖、支持 workflow_dispatch）+ release exact-SHA proof 结构（调用 verifier、区分 workflow_dispatch provenance、不接受 skipped/neutral 作 proof）。
+- `backend/tests/test_release_full_gate.py`：**15 用例**（指令十一 11 CASE + fail-closed 健壮性）：docs-only/FAST 无 full→DENY、docker/CI 缺→DENY、skipped/neutral/failure→DENY、SHA mismatch→DENY、exact-SHA 全 full success→ALLOW、v1.1.0 语义不变。
 - YAML 可解析性（PyYAML `safe_load`）。
 - `git diff --check` / `git diff --cached --check`。
+
+> 计数说明：CI-OPT-001 新增测试 collected = 25 (classifier) + 12 (workflow structure) = **37**，与 backend full-suite delta（1399 → 1436 = 37）**完全一致**，无漏收集。CI-OPT-001.1 再 +2 (structure 12→14) +15 (release) 。
 
 ---
 
@@ -136,7 +178,8 @@
 2. `test-postgres` / `browser-e2e` / `docker-build` 只在 `run_full_gate == 'true'` 跑。
 3. `test` / `frontend-test` 在 FAST 或 FULL 跑。
 4. 任何门禁 job 不得 `continue-on-error: true`。
-5. release.yml 永远校验全部 5 个 required check，failure 永不放行。
+5. release.yml 必须调用 `release_full_gate_verify.py` 做 **exact-SHA FULL-Gate proof**，fail closed。
 6. 高风险域（security/migration/AI execution authority/docker/workflow/infra/跨层）永远 FULL。
+7. Release proof 只接受 `event=workflow_dispatch` 且所有 required full job（`test`/`test-postgres`/`frontend-test`/`browser-e2e`/`docker-build`）实际 `conclusion=success` 的 run；skipped/neutral/failure/SHA-mismatch 一律 DENY。
 
-以上不变量由 `test_ci_workflow_structure.py` 强制，随 backend 测试套件在 CI 运行。
+以上不变量由 `test_ci_workflow_structure.py` 与 `test_release_full_gate.py` 强制，随 backend 测试套件在 CI 运行。
