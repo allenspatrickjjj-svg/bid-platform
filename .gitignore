@@ -60,6 +60,10 @@ frontend/test-results-*/
 frontend/playwright-report/
 frontend/blob-report/
 
+# pytest basetemp scratch dirs (sandbox-safe local runs)
+backend/.basetemp*/
+backend/.bt-*/
+
 # Migration backups (SQLite/PostgreSQL pre-cutover artifacts; local-only, never commit)
 backups/
 
