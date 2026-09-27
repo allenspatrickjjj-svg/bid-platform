@@ -26,16 +26,16 @@ services:
         condition: service_healthy
         required: false
     environment:
-      APP_ENV: prod
+      APP_ENV: dev
       # 默认 SQLite 落到持久化卷 /data；pg profile 下由调用方注入 PG 连接串覆盖。
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/bid_platform.db}
       # 安全配置（本地部署可留空 SECRET_KEY；session token 为不透明随机串、不依赖它签名）
-      SECRET_KEY: ${SECRET_KEY:-}
+      SECRET_KEY: ${SECRET_KEY:-development-secret-key-please-change-in-production}
       # 跨域白名单：同源前端（本服务 8000 端口）无需配置；仅在前后端分离部署时设置，
       # 逗号分隔，如 CORS_ORIGINS=http://localhost:5173,https://ops.example.com
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       # 管理员口令：注入后首次启动用它创建 admin；未注入则生成随机口令并在日志打印一次。
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_PASSWORD: "123456"
     volumes:
       # SQLite 数据库 + 本地上传/备份等持久化数据（容器重建不丢）
       - appdata:/data
