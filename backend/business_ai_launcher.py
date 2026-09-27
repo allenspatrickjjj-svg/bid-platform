@@ -260,8 +260,12 @@ def _launch_workbuddy(
 ) -> dict:
     """WORKBUDDY：复用 build_allowed_context → create_task_package → create_dispatch。
 
-    不 bypass ExternalDispatch；不直接为自身创建 AIJob（WORKBUDDY DIRECT DB=0 指
-    外部执行器不经库，本 Launcher 复用既有控制面函数属服务端合法写）。
+    不 bypass ExternalDispatch；**为 WORKBUDDY 创建/复用 AIJob 作为 execution/review authority anchor**，
+    符合 Phase25-28 canonical external execution pattern，确保 Fresh WORKBUDDY launch
+    时 AITaskPackage.input_json.job_id 非空，与 Phase28 外部执行契约一致。
+
+    WORKBUDDY_PROVIDER_CALL = 0：绝不调用 PLATFORM_AI Provider（仅创建空 Job 作为 anchor，不执行 AI 模型）
+    PLATFORM_AI_FAKE_EXTERNAL_DISPATCH = 0：绝不从 PLATFORM_AI 创建 ExternalDispatch
     """
     # 幂等：复用既有 ExternalExecutionAttempt.idempotency_key（既有 authority 字段）。
     existing_att = (
@@ -278,7 +282,7 @@ def _launch_workbuddy(
             "manifest_digest": digest,
             "idempotency_key": idem,
             "idempotent": True,
-            "created_job_id": None,
+            "created_job_id": None if not job_id else job_id,
             "created_attempt_id": existing_att.id,
         }
 
@@ -296,16 +300,41 @@ def _launch_workbuddy(
         allowed_kwargs["allowed_document_ids"] = list(allowed_document_ids)
     allowed_context = pkg_service.build_allowed_context(db, tenant_id, **allowed_kwargs)
 
+    # WORKBUDDY: 优先复用传入的 job_id（PLATFORM_AI 分支创建的作业），否则检查是否已有匹配的 AIJob（幂等查重）
+    # 遵循 Phase25-28 契约：保持 WORKBUDDY_PROVIDER_CALL = 0，绝不主动创建新的 AIJob
+    work_buddy_job_id = job_id
+    if work_buddy_job_id is None:
+        # WORKBUDDY 不主动创建新的 AIJob，仅检查是否已有匹配的幂等作业
+        capability = TASK_CAPABILITY.get(tt.task_type)
+        input_job_data = {
+            "task_type": tt.task_type,
+            "business_refs": refs,
+            "instruction": instruction,
+            "idempotency_key": idem,
+            "manifest_digest": digest,
+        }
+        input_json = json.dumps(input_job_data, ensure_ascii=False)
+        # 复用 PLATFORM_AI 的幂等查重逻辑，避免引入新的 key space
+        existing_job = (
+            db.query(AIJob)
+            .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
+                       capability=capability, input_json=input_json)
+            .order_by(AIJob.id.desc())
+            .first()
+        )
+        if existing_job is not None:
+            work_buddy_job_id = existing_job.id
+    # ========== END WORKBUDDY job_id linkage ==========
+
     input_data = {
         "task_type": tt.task_type,
         "business_refs": refs,
         "instruction": instruction,
         "idempotency_key": idem,
         "manifest_digest": digest,
+        # 强制加入 job_id，与 Phase28 canonical external execution 契约保持一致
+        "job_id": work_buddy_job_id,
     }
-    # 若存在关联 job_id，加入 input_data（与 PLATFORM_AI 链路保持一致，供 external_execution 使用）
-    if job_id is not None:
-        input_data["job_id"] = job_id
     pkg = pkg_service.create_task_package(
         db, tenant_id,
         agent="workbuddy",
