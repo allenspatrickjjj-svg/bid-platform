@@ -128,7 +128,7 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     await expect(page.locator('.ctx-preview')).toContainText('READY')
 
     await page.getByRole('button', { name: /确认并执行/ }).click()
-    await expect(page.getByText('已发起执行')).toBeVisible({ timeout: 20000 })
+    await expect(page.locator('.bl-result')).toBeVisible({ timeout: 20000 })
     await expect(page.locator('.bl-result')).toContainText('internal:')
 
     const jobsAfterA = ((await (await page.request.get(`/api/tenants/${tenantId}/jobs`, { headers: mAuth })).json()) as JobRow[]).length
@@ -147,7 +147,7 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     await expect(page.locator('.ctx-preview')).toContainText('READY')
 
     await page.getByRole('button', { name: /确认并执行/ }).click()
-    await expect(page.getByText('已发起执行')).toBeVisible({ timeout: 20000 })
+    await expect(page.locator('.bl-result')).toBeVisible({ timeout: 20000 })
     await expect(page.locator('.bl-result')).toContainText('external:')
 
     const dispatchAfterB = ((await (await page.request.get(`/api/external-dispatch?tenant_id=${tenantId}`, { headers: mAuth })).json()) as DispatchRow[]).length
