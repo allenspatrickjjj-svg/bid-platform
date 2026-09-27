@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 import ai_execution_view as view
 import ai_task_registry as registry
 import business_ai_context as ctx
+import business_ai_launcher as launcher
 import rbac as rbac_service
 from auth import get_optional_current_user
 from database import get_db
@@ -193,3 +194,76 @@ def context_preview(
     except ctx.TargetNotFoundError:
         # cross-tenant / 不存在 → 404，不泄露存在性（指令十九）。
         raise HTTPException(404, "业务目标不存在或不属于当前租户")
+
+
+# ----------------------------------------------------------------------
+# Launch（Phase 37.3 — 复用既有 execution authority，不建第二套）
+# ----------------------------------------------------------------------
+
+@router.post("/execute")
+def execute(
+    payload: dict = Body(...),
+    tenant_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user),
+):
+    """Business AI Launch（确认并执行）。
+
+    指令二十三/二十四：沿用 /api/business-ai namespace，不建 /api/ai-v2；
+    复用既有 execution authority（AIJob / AITaskPackage / ExternalDispatch）。
+    指令六/七/十五：Server 重算 Context（TOCTOU 防护）；digest 比对；
+    idempotency；跨租户 fail closed；注入拒绝；正式 authority 不自动写。
+    """
+    task_type = payload.get("task_type")
+    execution_mode = payload.get("execution_mode")
+    if not task_type or not execution_mode:
+        raise HTTPException(422, "task_type 与 execution_mode 必填")
+    # 先取 Task Type 以确定 required_permissions（未登记 → 404）。
+    try:
+        tt = registry.get_task_type(task_type)
+    except registry.UnknownTaskTypeError:
+        raise HTTPException(404, f"未登记的 task_type: {task_type}")
+    # 逐权限校验：target read + task 所需权限（复用 business-domain RBAC）。
+    tid, principal = _principal(db, user, tenant_id, "tender.read")
+    for perm in tt.required_permissions:
+        if not rbac_service.has_permission(db, tid, principal.id, perm):
+            raise HTTPException(403, f"缺少 {perm} 权限（task {task_type} 需要）")
+    requested_by = payload.get("requested_by") or (principal.username if principal else "")
+    try:
+        launch = launcher.launch_business_ai(
+            db, tid, principal.id,
+            task_type=task_type,
+            execution_mode=execution_mode,
+            business_refs=payload.get("business_refs"),
+            instruction=payload.get("instruction", "") or "",
+            allowed_document_ids=payload.get("allowed_document_ids"),
+            preview_manifest_digest=payload.get("preview_manifest_digest"),
+            idempotency_key=payload.get("idempotency_key"),
+            requested_by=requested_by,
+        )
+    except registry.ExecutionModeNotAllowedError as e:
+        raise HTTPException(422, str(e))
+    except registry.ForbiddenClientFieldError as e:
+        raise HTTPException(422, str(e))
+    except registry.MissingAuthoritativeInputError as e:
+        raise HTTPException(422, str(e))
+    except ctx.ForbiddenInstructionError as e:
+        raise HTTPException(422, str(e))
+    except ctx.TargetNotFoundError:
+        raise HTTPException(404, "业务目标不存在或不属于当前租户")
+    except launcher.ContextBlockedError as e:
+        raise HTTPException(422, str(e))
+    except launcher.AIUnavailableError as e:
+        raise HTTPException(422, str(e))
+    except launcher.ContextChangedError as e:
+        raise HTTPException(409, str(e))
+    except launcher.ExecutionError as e:
+        raise HTTPException(502, str(e))
+    # 投影：复用 Phase37.1 read-only projection（单一真相源），合并 launcher 元数据。
+    projection = view.get_execution(db, tid, launch["execution_id"])
+    if projection is None:
+        raise HTTPException(502, "执行已创建但投影失败")
+    projection["manifest_digest"] = launch["manifest_digest"]
+    projection["idempotency_key"] = launch["idempotency_key"]
+    projection["idempotent"] = launch["idempotent"]
+    return projection

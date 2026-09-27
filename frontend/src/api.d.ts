@@ -169,6 +169,32 @@ export interface BusinessAIContextPreview extends UnknownRecord {
   preview_note?: string
 }
 
+// ---- Business AI Execution Projection（Phase 37.1，只读投影，非新 authority）----
+export interface BusinessAIExecutionView extends UnknownRecord {
+  execution_id: string
+  mode: string
+  job_id?: number | null
+  task_type?: string | null
+  business_target?: string | null
+  status?: string | null
+  ux_state?: string
+  created_by?: string | null
+  created_at?: string | null
+  has_result?: boolean
+  result_ref?: string | null
+  review_status?: string | null
+  human_decision?: string | null
+  error?: string | null
+  attempt_lineage?: UnknownRecord | null
+}
+
+// ---- Business AI Launch 响应（Projection + Launcher 元数据）----
+export interface BusinessAILaunchResponse extends BusinessAIExecutionView {
+  manifest_digest: string
+  idempotency_key: string
+  idempotent: boolean
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -244,6 +270,8 @@ export interface ApiClient {
   // Business AI Context Preview（Phase 37.2.1，只读）
   listBusinessAITaskTypes(tenantId?: number): Promise<{ task_types: BusinessAITaskType[]; count: number }>
   previewBusinessAIContext(payload: UnknownRecord, tenantId?: number): Promise<BusinessAIContextPreview>
+  // Business AI Execution Launcher（Phase 37.3）
+  executeBusinessAI(payload: UnknownRecord, tenantId?: number): Promise<BusinessAILaunchResponse>
   getTender(id: Id): Promise<UnknownRecord>
   listTenderSections(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderSection(id: Id, data: UnknownRecord): Promise<UnknownRecord>

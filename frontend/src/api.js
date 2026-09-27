@@ -186,6 +186,9 @@ export const api = {
     request(`/api/business-ai/task-types?tenant_id=${tenantId}`),
   previewBusinessAIContext: (payload, tenantId = defaultTenant()) =>
     request(`/api/business-ai/context-preview?tenant_id=${tenantId}`, body(payload)),
+  // ---- Business AI Execution Launcher（Phase 37.3，复用既有 execution authority）----
+  executeBusinessAI: (payload, tenantId = defaultTenant()) =>
+    request(`/api/business-ai/execute?tenant_id=${tenantId}`, body(payload)),
   getTender: (id) => request(`/api/tenders/${id}`),
   listTenderSections: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/sections?tenant_id=${tenantId}`),
   createTenderSection: (id, data) => request(`/api/tenders/${id}/sections`, body({ tenant_id: 1, ...data })),

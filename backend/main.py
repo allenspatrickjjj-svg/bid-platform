@@ -82,6 +82,21 @@ async def lifespan(_app: FastAPI):
         finally:
             gov_db.close()
 
+    # E2E 隔离后端：仅在显式开启且 dev 环境时，注入离线 echo AI service，
+    # 使 PLATFORM_AI 执行闭环可在无真实密钥 / 无网络下离线验证（BID_AI_E2E_ECHO=1）。
+    # 生产绝不启用；仅替换 AIService 单例的 transport（不改变 execution authority）。
+    if os.environ.get("BID_AI_E2E_ECHO") == "1" and not get_settings().is_production:
+        try:
+            import ai.service as _ai_svc
+            from ai_e2e_echo import build_e2e_echo_service
+            _ai_svc._service = build_e2e_echo_service()
+            logger.info("e2e echo AI service injected", extra={
+                "event": "startup.e2e_echo_ai"})
+        except Exception as _e2e_err:  # noqa: BLE001
+            logger.warning("e2e echo AI injection skipped", extra={
+                "event": "startup.e2e_echo_skipped",
+                "error_code": type(_e2e_err).__name__})
+
     if get_settings().bid_skip_demo not in ("1", "true", "True"):
         try:
             from demo_flywheel import ensure_flywheel_demo

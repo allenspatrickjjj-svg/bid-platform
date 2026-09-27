@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, type BusinessAIContextPreview, type BusinessAITaskType } from '../api'
+import { api, type BusinessAIContextPreview, type BusinessAILaunchResponse, type BusinessAITaskType } from '../api'
 import { EmptyBlock, LoadingBlock, Panel, Tag, notify } from '../components'
 import ContextPreviewPanel from '../components/ContextPreviewPanel'
 
@@ -52,6 +52,11 @@ export default function ContextPreviewSection() {
   const [requesting, setRequesting] = useState(false)
   const [preview, setPreview] = useState<BusinessAIContextPreview | null>(null)
   const [previewError, setPreviewError] = useState('')
+  // Phase 37.3 — Launch 状态（仅在 Preview READY 后可执行）
+  const [launchIdem, setLaunchIdem] = useState('')
+  const [launching, setLaunching] = useState(false)
+  const [launched, setLaunched] = useState<BusinessAILaunchResponse | null>(null)
+  const [launchError, setLaunchError] = useState('')
 
   // 指令十二/九：加载服务端 Registry projection（只读）。
   useEffect(() => {
@@ -127,6 +132,8 @@ export default function ContextPreviewSection() {
     setRequesting(true)
     setPreview(null)
     setPreviewError('')
+    // 每次成功预览生成一个幂等键，供「确认并执行」复用（双击/重发 → 一次执行）。
+    const idem = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`)
     try {
       const result = await api.previewBusinessAIContext({
         task_type: current.task_type,
@@ -135,10 +142,48 @@ export default function ContextPreviewSection() {
         instruction: (inputs.instruction ?? '').trim(),
       })
       setPreview(result)
+      setLaunchIdem(idem)
+      setLaunched(null)
+      setLaunchError('')
     } catch (e: unknown) {
       setPreviewError(e instanceof Error ? e.message : '上下文预览请求失败')
     } finally {
       setRequesting(false)
+    }
+  }
+
+  // Phase 37.3 — 确认并执行：复用既有 execution authority（PLATFORM_AI=AIJob /
+  // WORKBUDDY=ExternalDispatch），不建第二套；服务端重算 context 防 TOCTOU。
+  const previewReady = !!preview && preview.context_readiness === 'READY'
+  const doLaunch = async () => {
+    if (!current || !execMode || !previewReady || launching || !launchIdem) return
+    let refs: Record<string, unknown>
+    try {
+      refs = buildRefs()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '输入不合法', 'err')
+      return
+    }
+    setLaunching(true)
+    setLaunchError('')
+    try {
+      const result = await api.executeBusinessAI({
+        task_type: current.task_type,
+        execution_mode: execMode,
+        business_refs: refs,
+        instruction: (inputs.instruction ?? '').trim(),
+        preview_manifest_digest: preview!.manifest_digest,
+        idempotency_key: launchIdem,
+      })
+      setLaunched(result)
+      notify(
+        result.idempotent ? '执行已存在（幂等复用）' : '已发起执行',
+        'ok',
+      )
+    } catch (e: unknown) {
+      setLaunchError(e instanceof Error ? e.message : '执行请求失败')
+    } finally {
+      setLaunching(false)
     }
   }
 
@@ -229,6 +274,63 @@ export default function ContextPreviewSection() {
 
       {previewError && <EmptyBlock>{previewError}</EmptyBlock>}
       {preview && <ContextPreviewPanel preview={preview} />}
+
+      {preview && (
+        <div className="ait-btn-row">
+          <button
+            className="btn ait-btn-sm ait-launch-btn"
+            type="button"
+            disabled={!previewReady || launching}
+            onClick={() => void doLaunch()}
+            title={
+              previewReady
+                ? '确认已预览的上下文并发起执行（服务端将重算校验）'
+                : '上下文未就绪（BLOCKED）时不可执行'
+            }
+          >
+            {launching ? '执行中…' : `确认并执行（${execMode === 'PLATFORM_AI' ? '平台 AI' : 'WorkBuddy'}）`}
+          </button>
+          {!previewReady && (
+            <span className="ait-warning">上下文未就绪（BLOCKED），无法发起执行</span>
+          )}
+        </div>
+      )}
+
+      {launchError && <EmptyBlock>{launchError}</EmptyBlock>}
+
+      {launched && (
+        <Panel
+          title="已发起执行"
+          extra={<Tag tone={launched.idempotent ? 'amber' : 'green'}>
+            {launched.idempotent ? '幂等复用' : '新建'}
+          </Tag>}
+        >
+          <div className="bl-result">
+            <div className="bl-result-row">
+              <span className="bl-k">执行模式</span>
+              <span className="bl-v">{launched.mode === 'PLATFORM_AI' ? '平台 AI' : 'WorkBuddy'}</span>
+            </div>
+            <div className="bl-result-row">
+              <span className="bl-k">Execution ID</span>
+              <span className="bl-v">{launched.execution_id}</span>
+            </div>
+            <div className="bl-result-row">
+              <span className="bl-k">状态</span>
+              <span className="bl-v">{launched.ux_state || launched.status}</span>
+            </div>
+            {launched.manifest_digest && (
+              <div className="bl-result-row">
+                <span className="bl-k">Context Digest</span>
+                <span className="bl-v bl-mono">{launched.manifest_digest.slice(0, 16)}…</span>
+              </div>
+            )}
+            <p className="bl-note">
+              已在「业务 AI 执行」列表中按 Execution ID 投影（Phase 37.1 只读投影，
+              统一 UX，不反向修改底层执行 authority）。
+            </p>
+          </div>
+        </Panel>
+      )}
     </Panel>
   )
 }

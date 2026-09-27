@@ -120,6 +120,9 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
         // 治理 E2E：为默认租户种一个测试治理主体（manager），使正常租户治理端点可用。
         // 仅 dev + 显式开启才生效（main.py 门控），生产绝不注入。
         BID_E2E_SEED_GOVERNOR: '1',
+        // E2E 隔离后端：注入离线 echo AI service（零网络、确定性），使 PLATFORM_AI
+        // 执行闭环可在无真实密钥下离线验证。仅 dev + 显式开启才生效（main.py 门控）。
+        BID_AI_E2E_ECHO: '1',
       },
       // 写文件而非 pipe：pipe 写满会让 uvicorn block 在 write() 上无法响应 kill。
       stdio: ['ignore', logFd, logFd],
