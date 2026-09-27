@@ -166,13 +166,31 @@ def launch_business_ai(
     # 4) 幂等键（client 提供则复用，否则服务端按自然键派生）。
     idem = idempotency_key or f"bai-{tenant_id}-{task_type}-{server_digest}"
 
+    # 收集可能关联的 AIJob.id（PLATFORM_AI 分支中若已创建/复用 job，将其 id 传入 WORKBUDDY 分支）
+    job_id_for_workbuddy = None
+    # PLATFORM_AI 模式：先计算 capability 并进行幂等查重，准备 job_id_for_workbuddy
+    if execution_mode == "PLATFORM_AI":
+        # capability 映射（与 _launch_platform_ai 中的映射保持一致）
+        capability = TASK_CAPABILITY.get(tt.task_type)
+        # 幂等查重（免迁移）：同 (tenant, job_type, capability, input_json) 且近期 → 复用已有 job
+        existing = (
+            db.query(AIJob)
+            .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
+                       capability=capability, input_json=input_json)
+            .order_by(AIJob.id.desc())
+            .first()
+        )
+        if existing is not None:
+            job_id_for_workbuddy = existing.id
+
     if execution_mode == "PLATFORM_AI":
         return _launch_platform_ai(
             db, tenant_id, tt, refs, instruction, manifest, server_digest, idem, ai_service)
     if execution_mode == "WORKBUDDY":
         return _launch_workbuddy(
             db, tenant_id, principal_id, tt, refs, instruction,
-            allowed_document_ids, server_digest, idem, requested_by)
+            allowed_document_ids, server_digest, idem, requested_by,
+            job_id=job_id_for_workbuddy)
     raise LaunchError(f"未知 execution_mode: {execution_mode}")
 
 
@@ -238,6 +256,7 @@ def _launch_platform_ai(
 def _launch_workbuddy(
     db: Session, tenant_id: int, principal_id: int, tt, refs: dict, instruction: str,
     allowed_document_ids, digest: str, idem: str, requested_by: str,
+    job_id: int = None,
 ) -> dict:
     """WORKBUDDY：复用 build_allowed_context → create_task_package → create_dispatch。
 
@@ -284,6 +303,9 @@ def _launch_workbuddy(
         "idempotency_key": idem,
         "manifest_digest": digest,
     }
+    # 若存在关联 job_id，加入 input_data（与 PLATFORM_AI 链路保持一致，供 external_execution 使用）
+    if job_id is not None:
+        input_data["job_id"] = job_id
     pkg = pkg_service.create_task_package(
         db, tenant_id,
         agent="workbuddy",
