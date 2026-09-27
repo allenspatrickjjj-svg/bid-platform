@@ -168,6 +168,15 @@ def launch_business_ai(
 
     # 收集可能关联的 AIJob.id（PLATFORM_AI 分支中若已创建/复用 job，将其 id 传入 WORKBUDDY 分支）
     job_id_for_workbuddy = None
+    # 预先计算输入数据的 JSON 用于幂等查重，与 _launch_platform_ai 保持一致
+    input_data = {
+        "task_type": tt.task_type,
+        "business_refs": refs,
+        "instruction": instruction,
+        "idempotency_key": idem,
+        "manifest_digest": server_digest,
+    }
+    input_json = json.dumps(input_data, ensure_ascii=False)
     # PLATFORM_AI 模式：先计算 capability 并进行幂等查重，准备 job_id_for_workbuddy
     if execution_mode == "PLATFORM_AI":
         # capability 映射（与 _launch_platform_ai 中的映射保持一致）
