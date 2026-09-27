@@ -273,8 +273,11 @@ def _launch_workbuddy(
     符合 Phase25-28 canonical external execution pattern，确保 Fresh WORKBUDDY launch
     时 AITaskPackage.input_json.job_id 非空，与 Phase28 外部执行契约一致。
 
-    WORKBUDDY_PROVIDER_CALL = 0：绝不调用 PLATFORM_AI Provider（仅创建空 Job 作为 anchor，不执行 AI 模型）
+    WORKBUDDY_PROVIDER_CALL = 0：绝不调用 PLATFORM_AI Provider（仅创建/复用 Job 作为 anchor，不执行 AI 模型）
     PLATFORM_AI_FAKE_EXTERNAL_DISPATCH = 0：绝不从 PLATFORM_AI 创建 ExternalDispatch
+    
+    注：当不存在匹配的幂等 AIJob 时，通过既有 job_service.create_job 创建 canonical anchor，
+    但保持 WORKBUDDY_PROVIDER_CALL = 0（不调用 AIService.generate，仅创建空作业作为权威锚点）
     """
     # 幂等：复用既有 ExternalExecutionAttempt.idempotency_key（既有 authority 字段）。
     existing_att = (
@@ -310,10 +313,9 @@ def _launch_workbuddy(
     allowed_context = pkg_service.build_allowed_context(db, tenant_id, **allowed_kwargs)
 
     # WORKBUDDY: 优先复用传入的 job_id（PLATFORM_AI 分支创建的作业），否则检查是否已有匹配的 AIJob（幂等查重）
-    # 遵循 Phase25-28 契约：保持 WORKBUDDY_PROVIDER_CALL = 0，绝不主动创建新的 AIJob
+    # 遵循 Phase25-28 契约：创建 canonical AIJob anchor，WORKBUDDY_PROVIDER_CALL = 0（不调用 AIService.generate）
     work_buddy_job_id = job_id
     if work_buddy_job_id is None:
-        # WORKBUDDY 不主动创建新的 AIJob，仅检查是否已有匹配的幂等作业
         capability = TASK_CAPABILITY.get(tt.task_type)
         input_job_data = {
             "task_type": tt.task_type,
@@ -323,7 +325,8 @@ def _launch_workbuddy(
             "manifest_digest": digest,
         }
         input_json = json.dumps(input_job_data, ensure_ascii=False)
-        # 复用 PLATFORM_AI 的幂等查重逻辑，避免引入新的 key space
+        
+        # 先检查是否已有匹配的幂等作业
         existing_job = (
             db.query(AIJob)
             .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
@@ -333,6 +336,15 @@ def _launch_workbuddy(
         )
         if existing_job is not None:
             work_buddy_job_id = existing_job.id
+        else:
+            # 若不存在，通过既有 AIJob service 创建 canonical anchor（不调用 PLATFORM_AI Provider）
+            # 遵循 Phase25-28 外部执行契约，创建 anchor 但不执行 AI 模型
+            job = job_service.create_job(
+                db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_job_data)
+            # 先置为 running，再转为 awaiting_review（遵循合法状态迁移规则）
+            job_service.transition_job(db, job.id, job_service.RUNNING)
+            job_service.transition_job(db, job.id, job_service.AWAITING_REVIEW)
+            work_buddy_job_id = job.id
     # ========== END WORKBUDDY job_id linkage ==========
 
     input_data = {
@@ -372,6 +384,6 @@ def _launch_workbuddy(
         "manifest_digest": digest,
         "idempotency_key": idem,
         "idempotent": False,
-        "created_job_id": None,
+        "created_job_id": work_buddy_job_id if work_buddy_job_id is not None else None,
         "created_attempt_id": att.id,
     }

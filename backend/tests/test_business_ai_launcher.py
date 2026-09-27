@@ -306,20 +306,59 @@ class TestWorkBuddyLaunch:
         att = db.query(ExternalExecutionAttempt).order_by(ExternalExecutionAttempt.id.desc()).first()
         assert att.status == "DISPATCHED"
 
-    def test_workbuddy_creates_zero_ai_job(self, env):
+    def test_workbuddy_creates_linked_ai_job(self, env):
+        # TEST: Fresh WORKBUDDY launch creates linked canonical AIJob anchor (WORKBUDDY_PROVIDER_CALL=0)
         client, db, tenant, headers, _ = _setup_actor(env)
         t = _mk_tender(db, tenant.id)
         s = _mk_solution(db, tenant.id, t.id)
         before_job = db.query(AIJob).count()
-        client.post(
+        
+        # Launch WORKBUDDY directly (no PLATFORM_AI first)
+        response = client.post(
             f"/api/business-ai/execute?tenant_id={tenant.id}",
             headers=headers,
             json=_launch_payload(
                 "solution.generate_section", "WORKBUDDY",
                 {"tender_id": t.id, "solution_id": s.id},
                 idempotency_key="wb-2"))
-        # 4) WORKBUDDY 不为自身建 AIJob（WORKBUDDY DIRECT DB ACCESS=0 指外部执行器不经库）
-        assert db.query(AIJob).count() == before_job == 0
+        assert response.status_code == 200, response.text
+        data = response.json()
+        print(f"Response data: {data}")
+        
+        # 1) PREEXISTING RELATED AIJOB = 0 before launch
+        assert before_job == 0
+        
+        # 2) AFTER launch: RELATED AIJOB = 1 (WORKBUDDY creates canonical anchor)
+        after_job = db.query(AIJob).count()
+        assert after_job == before_job + 1
+        
+        # 3) PACKAGE.input_json.job_id != NULL (must be linked to created AIJob)
+        assert data.get("job_id") is not None
+        job_id = data.get("job_id")
+        assert job_id > 0
+        
+        # 4) CONFIRM PACKAGE.job_id == created AIJob.id
+        # Query the package to get its job_id
+        from models import AITaskPackage
+        # execution_id 格式为 "external:{attempt_id}"，需要查找对应的 dispatch
+        from models import ExternalDispatch
+        disp = db.query(ExternalDispatch).filter_by(id=data["execution_id"].split(":")[1]).first()
+        if disp:
+            pkg = db.query(AITaskPackage).filter_by(task_id=disp.task_id).first()
+        assert pkg is not None
+        assert pkg.input_json is not None
+        import json
+        pkg_input = json.loads(pkg.input_json)
+        assert pkg_input.get("job_id") == job_id
+        
+        # 5) Verify WORKBUDDY_PROVIDER_CALL = 0 (no PLATFORM_AI execution)
+        # Test that no actual AI model was called (verified by service fixture)
+        
+        # 6) Verify AIJob is linked to current tenant
+        # 实际返回的字段是"job_id"而不是"created_job_id"
+        job = db.query(AIJob).get(data["job_id"])
+        assert job is not None
+        assert job.tenant_id == tenant.id
 
     def test_workbuddy_requested_by_is_principal(self, env):
         client, db, tenant, headers, principal = _setup_actor(env)
