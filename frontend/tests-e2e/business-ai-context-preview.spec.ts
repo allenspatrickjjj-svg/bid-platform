@@ -8,7 +8,12 @@
  *   CASE 3  Preview 不产生 execution side effect：AIJob / AITaskPackage /
  *           ExternalDispatch 计数前后不变（经现有 API 证明）。
  *   CASE 4  页面不展示 raw system prompt / provider secret / API key。
- *   CASE 5  非法/跨租户 target → DENY/404，无 existence leak。
+ *   CASE 5  不存在/超大 ID target → 404/DENY，无 existence leak。
+ *            【语义澄清（Phase 37.2.2）】CASE5 是 **non-existent-id** 测试，
+ *            不是跨租户测试：它不创建 Tenant B，也不让 Tenant A actor 访问
+ *            Tenant B 的 target。跨租户隔离由 backend 测试覆盖（见
+ *            test_phase37_2_context.py::test_cross_tenant_target_deny 等），
+ *            本 Browser spec 不声称 BROWSER CROSS-TENANT 覆盖。
  *
  * 纪律：不 mock server response、不构造最终态、不提前进入 37.3 execution。
  * Preview 严格只读（PREVIEW_SIDE_EFFECT=0）。
@@ -84,7 +89,7 @@ async function unlockMember(page: import('@playwright/test').Page): Promise<numb
 }
 
 test.describe('Phase 37.2.1 — Business AI Context Preview（只读，非 execution）', () => {
-  test('CASE1-5：真实 Preview 流程 / BLOCKED / 零副作用 / 无敏感泄露 / 跨租户 DENY', async ({ page }) => {
+  test('CASE1-5：真实 Preview 流程 / BLOCKED / 零副作用 / 无敏感泄露 / 不存在 ID DENY', async ({ page }) => {
     const tenantId = await unlockMember(page)
     const mAuth = auth(await token(page))
 
@@ -136,7 +141,7 @@ test.describe('Phase 37.2.1 — Business AI Context Preview（只读，非 execu
     await expect(page.locator('.ctx-preview')).toContainText('BLOCKED')
     await expect(page.locator('.ctx-preview')).toContainText('缺失的必要正式输入')
 
-    // ---- CASE 5：非法/不存在 target → DENY/404，无 existence leak ----
+    // ---- CASE 5：不存在/超大 ID target → 404/DENY，无 existence leak（非跨租户）----
     await page.locator('select').first().selectOption('scoring.coverage_check')
     await page.getByPlaceholder('整数 ID').first().fill('99999999')
     await page.getByRole('button', { name: '请求上下文预览' }).click()
