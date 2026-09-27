@@ -28,11 +28,10 @@ def upgrade():
 
 
 def downgrade():
-    # ### Step 1: Drop ExternalExecutionAttempt unique constraint ###
-    op.drop_constraint("uq_external_execution_attempts_tenant_idem_attempt", "external_execution_attempts", type_="unique")
-
-    # ### Step 2: Drop AIJob unique constraint ###
-    op.drop_constraint("uq_ai_jobs_tenant_idempotency_key", "ai_jobs", type_="unique")
-
-    # ### Step 3: Remove idempotency_key from AIJob ###
+    # ### Step 1: Drop partial unique indexes (created via CREATE UNIQUE INDEX) ###
+    # In upgrade, we created these indexes using op.execute, so drop them with drop_index
+    op.drop_index("uq_external_execution_attempts_tenant_idem_attempt", table_name="external_execution_attempts")
+    op.drop_index("uq_ai_jobs_tenant_idempotency_key", table_name="ai_jobs")
+    
+    # ### Step 2: Remove idempotency_key from AIJob ###
     op.drop_column("ai_jobs", "idempotency_key")
