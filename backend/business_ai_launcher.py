@@ -181,16 +181,27 @@ def launch_business_ai(
     if execution_mode == "PLATFORM_AI":
         # capability 映射（与 _launch_platform_ai 中的映射保持一致）
         capability = TASK_CAPABILITY.get(tt.task_type)
-        # 幂等查重（免迁移）：同 (tenant, job_type, capability, input_json) 且近期 → 复用已有 job
+        # 幂等查重：优先使用 idempotency_key（数据库层面幂等约束），兼容旧逻辑
         existing = (
             db.query(AIJob)
             .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
-                       capability=capability, input_json=input_json)
+                       capability=capability, idempotency_key=idem)
             .order_by(AIJob.id.desc())
             .first()
         )
         if existing is not None:
             job_id_for_workbuddy = existing.id
+        else:
+            # 备选：旧逻辑查重（仅当 idempotency_key 不存在或未匹配到时）
+            existing_old = (
+                db.query(AIJob)
+                .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
+                           capability=capability, input_json=input_json)
+                .order_by(AIJob.id.desc())
+                .first()
+            )
+            if existing_old is not None:
+                job_id_for_workbuddy = existing_old.id
 
     if execution_mode == "PLATFORM_AI":
         return _launch_platform_ai(
@@ -238,7 +249,7 @@ def _launch_platform_ai(
         return _platform_response(existing, digest, idem, idempotent=True)
 
     job = job_service.create_job(
-        db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_data)
+        db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_data, idempotency_key=idem)
     # pending → running →（执行）→ awaiting_review（advisory，需人工复核）。
     job_service.transition_job(db, job.id, job_service.RUNNING)
     try:
@@ -326,25 +337,36 @@ def _launch_workbuddy(
         }
         input_json = json.dumps(input_job_data, ensure_ascii=False)
         
-        # 先检查是否已有匹配的幂等作业
+        # 先检查是否已有匹配的幂等作业（使用显式idempotency_key作为权威字段）
         existing_job = (
             db.query(AIJob)
             .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
-                       capability=capability, input_json=input_json)
+                       capability=capability, idempotency_key=idem)
             .order_by(AIJob.id.desc())
             .first()
         )
         if existing_job is not None:
             work_buddy_job_id = existing_job.id
         else:
-            # 若不存在，通过既有 AIJob service 创建 canonical anchor（不调用 PLATFORM_AI Provider）
-            # 遵循 Phase25-28 外部执行契约，创建 anchor 但不执行 AI 模型
-            job = job_service.create_job(
-                db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_job_data)
-            # 先置为 running，再转为 awaiting_review（遵循合法状态迁移规则）
-            job_service.transition_job(db, job.id, job_service.RUNNING)
-            job_service.transition_job(db, job.id, job_service.AWAITING_REVIEW)
-            work_buddy_job_id = job.id
+            # 备选：兼容旧逻辑，当幂等键未匹配时，检查input_json（仅用于兼容，未来可移除）
+            existing_job_old = (
+                db.query(AIJob)
+                .filter_by(tenant_id=tenant_id, job_type=tt.task_type,
+                           capability=capability, input_json=input_json)
+                .order_by(AIJob.id.desc())
+                .first()
+            )
+            if existing_job_old is not None:
+                work_buddy_job_id = existing_job_old.id
+            else:
+                # 若不存在，通过既有 AIJob service 创建 canonical anchor（不调用 PLATFORM_AI Provider）
+                # 遵循 Phase25-28 外部执行契约，创建 anchor 但不执行 AI 模型
+                job = job_service.create_job(
+                    db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_job_data, idempotency_key=idem)
+                # 先置为 running，再转为 awaiting_review（遵循合法状态迁移规则）
+                job_service.transition_job(db, job.id, job_service.RUNNING)
+                job_service.transition_job(db, job.id, job_service.AWAITING_REVIEW)
+                work_buddy_job_id = job.id
     # ========== END WORKBUDDY job_id linkage ==========
 
     input_data = {

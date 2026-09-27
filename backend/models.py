@@ -638,6 +638,7 @@ class AIJob(Base):
     input_json = Column(Text)                      # 任务输入（结构化）
     result_json = Column(Text)                     # AI 结果（Recommendation，非最终版本）
     error_message = Column(Text)                   # 失败原因（白名单化，不含敏感信息）
+    idempotency_key = Column(String)                # 幂等键（由 launcher 提供，用于 database-level 唯一约束）
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     started_at = Column(String)
     finished_at = Column(String)

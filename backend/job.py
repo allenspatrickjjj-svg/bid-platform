@@ -100,7 +100,8 @@ def _now() -> str:
 def create_job(db: Session, tenant_id: int, job_type: str,
                capability: str = "",
                input_data: Optional[dict] = None,
-               priority: int = 0) -> AIJob:
+               priority: int = 0,
+               idempotency_key: Optional[str] = None) -> AIJob:
     """创建 Job（初始 pending）。"""
     job_type = (job_type or "").strip()
     if not job_type:
@@ -113,6 +114,7 @@ def create_job(db: Session, tenant_id: int, job_type: str,
         status=PENDING,
         priority=priority,
         input_json=json.dumps(input_data, ensure_ascii=False) if input_data else "{}",
+        idempotency_key=idempotency_key,
     )
     db.add(job)
     db.commit()
