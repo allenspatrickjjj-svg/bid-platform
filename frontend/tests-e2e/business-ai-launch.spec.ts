@@ -4,8 +4,10 @@
  * 证据矩阵（指令三十三）：
  *   CASE A  平台 AI（PLATFORM_AI）→ 真实建 AIJob → running → awaiting_review → 写结果；
  *           UI 点击「确认并执行（平台 AI）」→ 已发起执行面板（internal: 执行 ID）。
- *   CASE B  WorkBuddy（WORKBUDDY）→ 真实建 AITaskPackage + ExternalDispatch +
- *           ExternalExecutionAttempt；UI 点击「确认并执行（WorkBuddy）」→ external: 执行 ID。
+ *   CASE B  WorkBuddy（WORKBUDDY）→ 真实建 canonical AIJob authority anchor +
+ *           AITaskPackage + ExternalDispatch + ExternalExecutionAttempt（1:1:1）；
+ *           UI 点击「确认并执行（WorkBuddy）」→ external: 执行 ID；
+ *           AITaskPackage.input_json.job_id 锚定 canonical AIJob（WORKBUDDY_PROVIDER_CALL=0）。
  *   CASE C  BLOCKED → 预览 READY=否 + 执行按钮 disabled；直接 API 提交 → 422 fail closed。
  *   CASE D  上下文自预览以来变化（stale digest）→ API 提交 → 409 CONTEXT_CHANGED（TOCTOU）。
  *   CASE E  重复提交（同 idempotency_key）→ 第二次幂等复用，不新建执行记录。
@@ -137,7 +139,17 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     expect(dispatchAfterA, 'CASE A：PLATFORM_AI 不应创建 ExternalDispatch（不第二套 authority）').toBe(dispatchBefore)
 
     // ====================================================================
-    // CASE B — WorkBuddy 成功（WORKBUDDY → AITaskPackage + ExternalDispatch + Attempt）
+    // CASE B — WorkBuddy 成功（WORKBUDDY → canonical AIJob anchor +
+    //          AITaskPackage + ExternalDispatch + InitialAttempt）
+    //
+    // 冻结架构（Phase37.3 FINAL）：Fresh WorkBuddy launch 必须恰好创建
+    //   1 个 canonical AIJob authority anchor（job_id 锚点，不执行 AI 模型）
+    //   1 个 AITaskPackage（input_json.job_id 指向该 canonical AIJob）
+    //   1 个 ExternalDispatch + 1 个 InitialAttempt（attempt_no=1）
+    // mode = WORKBUDDY；WORKBUDDY_PROVIDER_CALL=0 / GATEWAY=0 / ROUTER=0
+    //   （_launch_workbuddy 不调用 AIService.generate，仅建锚点）。
+    // 统一投影：/api/business-ai/executions
+    //   internal:* = AIJob 计数；external:* = package/dispatch/attempt 计数（1:1:1）。
     // ====================================================================
     await page.locator('select').nth(1).selectOption('WORKBUDDY')
     await expect(page.locator('select').nth(1)).toHaveValue('WORKBUDDY')
@@ -146,14 +158,76 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
     await expect(page.locator('.ctx-preview')).toContainText('READY')
 
+    const execBeforeB = (await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string; mode: string; job_id: number | null }> }
+    const jobsBeforeB = execBeforeB.executions.filter(e => e.execution_id.startsWith('internal:')).length
+    const extBeforeB = execBeforeB.executions.filter(e => e.execution_id.startsWith('external:')).length
+
     await page.getByRole('button', { name: /确认并执行/ }).click()
     await expect(page.locator('.bl-result')).toBeVisible({ timeout: 20000 })
     await expect(page.locator('.bl-result')).toContainText('external:')
 
-    const dispatchAfterB = ((await (await page.request.get(`/api/external-dispatch?tenant_id=${tenantId}`, { headers: mAuth })).json()) as DispatchRow[]).length
-    expect(dispatchAfterB, 'CASE B：WORKBUDDY 应创建 1 个 ExternalDispatch').toBe(dispatchAfterA + 1)
-    const jobsAfterB = ((await (await page.request.get(`/api/tenants/${tenantId}/jobs`, { headers: mAuth })).json()) as JobRow[]).length
-    expect(jobsAfterB, 'CASE B：WORKBUDDY 不应创建 AIJob（不 bypass ExternalDispatch）').toBe(jobsAfterA)
+    const execAfterB = (await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string; mode: string; job_id: number | null }> }
+    const jobsAfterB = execAfterB.executions.filter(e => e.execution_id.startsWith('internal:')).length
+    const extAfterB = execAfterB.executions.filter(e => e.execution_id.startsWith('external:')).length
+
+    // 冻结不变量：Fresh WorkBuddy launch 恰好 +1 canonical AIJob anchor 且 +1 external 执行
+    // （external 1:1:1 蕴含 AITaskPackage + ExternalDispatch + InitialAttempt 各 +1）。
+    expect(jobsAfterB, 'CASE B：WORKBUDDY 应创建 1 个 canonical AIJob anchor').toBe(jobsBeforeB + 1)
+    expect(extAfterB, 'CASE B：WORKBUDDY 应创建 1 个 AITaskPackage/Dispatch/Attempt').toBe(extBeforeB + 1)
+
+    // 新 external 执行必须 mode=WORKBUDDY 且其 job_id 锚定到 canonical AIJob。
+    // 按 execution_id 的数值 id 排序（避免 "internal:9" vs "internal:10" 的字符串误序）。
+    const idNum = (e: { execution_id: string }) => parseInt(e.execution_id.split(':')[1] || '0', 10)
+    const sortById = (a: { execution_id: string }, b: { execution_id: string }) => idNum(b) - idNum(a)
+    const newExt = [...execAfterB.executions].filter(e => e.execution_id.startsWith('external:')).sort(sortById)[0]
+    const newJob = [...execAfterB.executions].filter(e => e.execution_id.startsWith('internal:')).sort(sortById)[0]
+    expect(newExt.mode, 'CASE B：external 执行 mode 应为 WORKBUDDY').toBe('WORKBUDDY')
+    expect(newExt.job_id, 'CASE B：AITaskPackage.input_json.job_id 必须指向 canonical AIJob.id')
+      .toBe(newJob.job_id)
+
+    // 幂等：同 idempotency_key（无论 payload 是否相同）→ 第二次复用，不新建执行记录
+    // （冻结 launcher 以 idempotency_key 为权威键，fail-closed 复用既有 canonical 执行）。
+    const wbIdem = `e2e-wb-idem-${TS}`
+    const wbPayload = {
+      task_type: 'solution.consistency_review',
+      execution_mode: 'WORKBUDDY',
+      business_refs: { solution_id: solution.id },
+      idempotency_key: wbIdem,
+    }
+    const wb1 = await page.request.post(`/api/business-ai/execute?tenant_id=${tenantId}`, { headers: mAuth, data: wbPayload })
+    expect(wb1.status(), 'CASE B：WORKBUDDY 首次提交应 200').toBe(200)
+    const wb1Body = (await wb1.json()) as { idempotent: boolean; mode: string }
+    expect(wb1Body.idempotent, 'CASE B：WORKBUDDY 首次不应幂等复用').toBe(false)
+    expect(wb1Body.mode, 'CASE B：首次执行 mode 应为 WORKBUDDY').toBe('WORKBUDDY')
+    const extAfterWb1 = ((await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string }> }).executions
+      .filter(e => e.execution_id.startsWith('external:')).length
+    const jobsAfterWb1 = ((await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string }> }).executions
+      .filter(e => e.execution_id.startsWith('internal:')).length
+
+    const wb2 = await page.request.post(`/api/business-ai/execute?tenant_id=${tenantId}`, {
+      headers: mAuth, data: { ...wbPayload, instruction: 'different payload' },
+    })
+    expect(wb2.status(), 'CASE B：WORKBUDDY 二次（同 idempotency_key）应 200').toBe(200)
+    const wb2Body = (await wb2.json()) as { idempotent: boolean }
+    expect(wb2Body.idempotent, 'CASE B：同 idempotency_key 应幂等复用（one logical execution）').toBe(true)
+    const extAfterWb2 = ((await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string }> }).executions
+      .filter(e => e.execution_id.startsWith('external:')).length
+    const jobsAfterWb2 = ((await (await page.request.get(
+      `/api/business-ai/executions?tenant_id=${tenantId}`, { headers: mAuth })).json()) as {
+      executions: Array<{ execution_id: string }> }).executions
+      .filter(e => e.execution_id.startsWith('internal:')).length
+    expect(extAfterWb2, 'CASE B：同 idempotency_key 不新建 external 执行').toBe(extAfterWb1)
+    expect(jobsAfterWb2, 'CASE B：同 idempotency_key 不新建 AIJob').toBe(jobsAfterWb1)
 
     // ====================================================================
     // CASE C — BLOCKED：预览未就绪 + 执行按钮 disabled；直接 API 提交 → 422
@@ -200,6 +274,9 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
       business_refs: { solution_id: solution.id },
       idempotency_key: `e2e-fixed-idem-${TS}`,
     }
+    // 基线须在 E 动作前即时量取：CASE B 幂等子测试（wb1 直连 WORKBUDDY 真实建
+    // canonical AIJob anchor）已合法新增 1 个 AIJob，jobsAfterB 已过期，不可复用。
+    const jobsBeforeE1 = ((await (await page.request.get(`/api/tenants/${tenantId}/jobs`, { headers: mAuth })).json()) as JobRow[]).length
     const e1 = await page.request.post(`/api/business-ai/execute?tenant_id=${tenantId}`, {
       headers: mAuth, data: ePayload,
     })
@@ -207,7 +284,7 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     const e1Body = (await e1.json()) as { idempotent: boolean }
     expect(e1Body.idempotent, 'CASE E：首次提交不应幂等复用').toBe(false)
     const jobsAfterE1 = ((await (await page.request.get(`/api/tenants/${tenantId}/jobs`, { headers: mAuth })).json()) as JobRow[]).length
-    expect(jobsAfterE1, 'CASE E：首次提交应新建 1 个 AIJob').toBe(jobsAfterB + 1)
+    expect(jobsAfterE1, 'CASE E：首次提交应新建 1 个 AIJob').toBe(jobsBeforeE1 + 1)
 
     const e2 = await page.request.post(`/api/business-ai/execute?tenant_id=${tenantId}`, {
       headers: mAuth, data: ePayload,
