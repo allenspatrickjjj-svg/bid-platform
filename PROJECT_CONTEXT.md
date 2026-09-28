@@ -593,3 +593,15 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
   通道 initialize → tools/list(9) → get_task_package → submit_result(真实回写)
   全链路 OK，负向（无 token / token 通道）均 -32001。
 - 提交：`99d805d fix: prevent tests from wiping the real bid_platform.db (V1.0-05)`
+
+### TASK-AI-CORE-006A-R — Bid Commander 架构规范恢复（2026-09-28）
+
+- canonical recovery baseline = 85d42d4f68a7636ea775832cb7c80079644d654f
+- lost 006A-006E implementation line = not present in canonical Git（历史 commit dd0232f1 / a89151dd / 59cc8e4 均 NOT current Git truth，不声称其真实）
+- 006A-R = spec restoration（仅规范，不实现）：docs/architecture/TASK-AI-CORE-006A-R-SPEC.md
+- Commander = NON-AUTHORITATIVE ORCHESTRATION；project placement = /projects/[projectId]/commander
+- 006B-R = 13 命令应用基础（无 public API / 无前端 / 无表 / 无迁移）；006C-R = 3 API；006D-R = workspace；006E-R = project-scoped home
+- NEW TABLES = 0 / MIGRATIONS = 0 / NEW AI AUTHORITY = 0
+- DEP-001 = CANCELLED for current baseline（GREENLET DECLARED = NO）
+- next authorized implementation = 006B-R only after Architecture Controller accepts 006A-R
+- V1.2.0 RC = FROZEN（VERSION = 1.1.0，不 tag / 不 push / 不 CI / 不 Release）
