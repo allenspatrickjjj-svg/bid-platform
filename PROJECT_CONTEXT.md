@@ -605,3 +605,18 @@ TASK-007 ~ TASK-027 = IMPLEMENTED（本阶段交付，已全部完成）
 - DEP-001 = CANCELLED for current baseline（GREENLET DECLARED = NO）
 - next authorized implementation = 006B-R only after Architecture Controller accepts 006A-R
 - V1.2.0 RC = FROZEN（VERSION = 1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+
+---
+
+## TASK-AI-CORE-006B-R1C — Bid Commander 精确 13 命令契约恢复（2026-09-29）
+
+- canonical baseline = ca076317f5cc9f2e2d633fb494ad540c97289401（006A-R commit）
+- 006A-R = SEALED；006B-R1 = AUDIT COMPLETE / PROPOSED NEW REGISTRY NOT FROZEN
+- 006B-R1C = EXACT HISTORICAL CONTRACT RESTORATION（恢复历史精确 13 命令 ID，非 006B-R1 候选 ID）
+- 契约文件：docs/architecture/TASK-AI-CORE-006B-R-CONTRACT.md
+- CMD-01..CMD-13 精确冻结；AVAILABLE=YES(9) / PARTIAL(1:06) / UNAVAILABLE(3:07,08,10)
+- PERMISSION CATALOG VERIFIED=YES / PERMISSION GAPS=NONE
+- WEAK ROUTER SECURITY DEBT = RECORDED（projects.py / scorestrategy.py，V1.2.0 RC 前发布阻塞）
+- solution.generate_section 不在注册表；006C-R = 3 API；NEW TABLES=0 / MIGRATIONS=0 / DEP-001=CANCELLED
+- next = 006B-R2 IMPLEMENTATION（仅 Architecture Controller 接受 006B-R1C 之后）
+- V1.2.0 RC = FROZEN（VERSION=1.1.0）

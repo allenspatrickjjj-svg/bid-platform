@@ -1335,3 +1335,23 @@ Gates 见最终 RC 报告。写入锁：workbuddy / ACTIVE。
 - DEP-001 = CANCELLED for current baseline（GREENLET DECLARED = NO）
 - next authorized implementation = 006B-R only after Architecture Controller accepts 006A-R
 - V1.2.0 RC = FROZEN（VERSION = 1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+
+---
+
+## TASK-AI-CORE-006B-R1C — Bid Commander 精确 13 命令契约恢复（2026-09-29）
+
+- canonical baseline = ca076317f5cc9f2e2d633fb494ad540c97289401（006A-R commit）
+- 006A-R = SEALED（不修改 docs/architecture/TASK-AI-CORE-006A-R-SPEC.md）
+- 006B-R1 = AUDIT COMPLETE / PROPOSED NEW REGISTRY NOT FROZEN
+- 006B-R1C = EXACT HISTORICAL CONTRACT RESTORATION（恢复历史精确 13 命令 ID，非 006B-R1 候选 ID）
+- 契约文件：docs/architecture/TASK-AI-CORE-006B-R-CONTRACT.md
+- 精确命令：CMD-01..CMD-13（commander.situation.inspect / attention.list / next-actions.plan / advisory.reanalyze / advisory.human-review.request / inquiry.candidate.materialize.request / automated-bid.observe / automated-bid.retry.request / workflow.observe / reminder.create.request / external-execution.prepare / proposal.external-result-apply.request / commercial.external-result-apply.request）
+- AVAILABLE=YES(9): 01,02,03,04,05,09,11,12,13；PARTIAL(1): 06（Inquiry 权威存在但 candidate-materialize 缺失 → AVAILABLE=FALSE）；UNAVAILABLE(3): 07,08,10（automated-bid 无运行时 / reminder 无权威）
+- PERMISSION CATALOG VERIFIED=YES；PERMISSION GAPS=NONE（project.read/tender.read/analysis.read/selection.read/quote.read/quote.write/bid_assembly.read/bid_assembly.review 均存在于 backend/rbac.py SYSTEM_PERMISSIONS）
+- WEAK ROUTER SECURITY DEBT = RECORDED（projects.py / scorestrategy.py 弱授权面，PRE-EXISTING，V1.2.0 RC 前发布阻塞；本任务不修复）
+- solution.generate_section = 不在注册表（COMMAND COUNT=13）
+- 006C-R = 3 API（GET situation / GET actions / POST advisory-runs；无第 4 端点，无通用 /commands/{id}/execute）
+- NEW TABLES=0 / MIGRATIONS=0 / NEW AI AUTHORITY=0 / DEP-001=CANCELLED
+- HARD STOP：提交契约后不实现 006B-R2 / 不创建 006C API / 不修弱路由 / 不启动前端或 RC
+- next = 006B-R2 IMPLEMENTATION（仅 Architecture Controller 接受 006B-R1C 之后）
+- V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
