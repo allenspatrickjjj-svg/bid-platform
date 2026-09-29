@@ -1355,3 +1355,19 @@ Gates 见最终 RC 报告。写入锁：workbuddy / ACTIVE。
 - HARD STOP：提交契约后不实现 006B-R2 / 不创建 006C API / 不修弱路由 / 不启动前端或 RC
 - next = 006B-R2 IMPLEMENTATION（仅 Architecture Controller 接受 006B-R1C 之后）
 - V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+
+---
+
+## TASK-AI-CORE-006B-R1C-GOV — 治理封印纠正（2026-09-29）
+
+- 006B-R1C candidate = 7370e144186335ddb18e0e01554ef41cb76a1ff7
+- 006B-R1C candidate parent = ca076317f5cc9f2e2d633fb494ad540c97289401
+- 006B-R1C technical contract = ACCEPTED CANDIDATE（精确 13 命令契约技术验收通过：恰好 13 ID / 无重命名 / 无重复 / 无额外命令 / Deadline+Milestone 显式为 Situation 维度 / solution.generate_section 不在注册表 / 3 个 006C API / 零新表零迁移零新权威 / 权限目录校验 PERMISSION GAPS=NONE / 弱路由安全债务 RECORDED）
+- 候选提交范围校验 = 5 tracked 文件（contract + WORK_HANDOFF + PROJECT_CONTEXT + roadmap + PROJECT_STATUS）；受保护 untracked（docs/V1.2.0-RC-REPORT.md / rc-head.tar）未入提交
+- **Governance deviation** = 执行者在 006B-R1C 执行中写入外部 WorkBuddy 日记忆 **2026-09-29.md**（非修改受保护的 2026-09-28.md；006B-R1C 字面禁令仅针对 2026-09-28.md，Controller 将此类外部记忆写入视为偏离「无记忆写入」精神）
+  - 证据：2026-09-28.md 经 grep 无 006B-R1C / 7370e144 / 13-command / contract restoration 任何引用 → 该受保护文件未被修改；2026-09-29.md 含 006B-R1C 小节
+- Impact = 无 canonical 源码或契约污染（Git 校验确认精确候选范围）
+- External WorkBuddy memory = **NON-AUTHORITATIVE**（非权威工程真相）
+- Correction = 偏差已记录；未来任务除非显式授权，不得修改外部记忆
+- 006B-R2 = NOT YET AUTHORIZED（pending Architecture Controller 最终封印）
+- RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
