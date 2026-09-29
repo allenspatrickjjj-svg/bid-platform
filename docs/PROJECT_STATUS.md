@@ -97,7 +97,7 @@ PostgreSQL does not contain it — environment unification is a separate task.
 
 - canonical baseline = ca076317f5cc9f2e2d633fb494ad540c97289401（006A-R commit）
 - 006A-R = SEALED；006B-R1 = AUDIT COMPLETE / PROPOSED NEW REGISTRY NOT FROZEN
-- 006B-R1C = EXACT HISTORICAL CONTRACT RESTORATION（恢复历史精确 13 命令 ID，非 006B-R1 候选 ID）
+- 006B-R1C = EXACT CONTRACT RESTORATION（Controller 受控重建采用并冻结精确 13 命令 ID，非 bid-platform 先前 Git 历史，非 006B-R1 候选 ID）
 - 契约文件：docs/architecture/TASK-AI-CORE-006B-R-CONTRACT.md
 - CMD-01..CMD-13 精确冻结；AVAILABLE=YES(9): 01,02,03,04,05,09,11,12,13；PARTIAL(1): 06（Inquiry 权威存在但 candidate-materialize 缺失）；UNAVAILABLE(3): 07,08,10
 - PERMISSION CATALOG VERIFIED=YES / PERMISSION GAPS=NONE（project.read/tender.read/analysis.read/selection.read/quote.read/quote.write/bid_assembly.read/bid_assembly.review 均存在于 backend/rbac.py SYSTEM_PERMISSIONS）

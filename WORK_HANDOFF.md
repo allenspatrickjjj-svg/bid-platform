@@ -1343,7 +1343,7 @@ Gates 见最终 RC 报告。写入锁：workbuddy / ACTIVE。
 - canonical baseline = ca076317f5cc9f2e2d633fb494ad540c97289401（006A-R commit）
 - 006A-R = SEALED（不修改 docs/architecture/TASK-AI-CORE-006A-R-SPEC.md）
 - 006B-R1 = AUDIT COMPLETE / PROPOSED NEW REGISTRY NOT FROZEN
-- 006B-R1C = EXACT HISTORICAL CONTRACT RESTORATION（恢复历史精确 13 命令 ID，非 006B-R1 候选 ID）
+- 006B-R1C = EXACT CONTRACT RESTORATION（Controller 受控重建采用并冻结精确 13 命令 ID，非 bid-platform 先前 Git 历史，非 006B-R1 候选 ID）
 - 契约文件：docs/architecture/TASK-AI-CORE-006B-R-CONTRACT.md
 - 精确命令：CMD-01..CMD-13（commander.situation.inspect / attention.list / next-actions.plan / advisory.reanalyze / advisory.human-review.request / inquiry.candidate.materialize.request / automated-bid.observe / automated-bid.retry.request / workflow.observe / reminder.create.request / external-execution.prepare / proposal.external-result-apply.request / commercial.external-result-apply.request）
 - AVAILABLE=YES(9): 01,02,03,04,05,09,11,12,13；PARTIAL(1): 06（Inquiry 权威存在但 candidate-materialize 缺失 → AVAILABLE=FALSE）；UNAVAILABLE(3): 07,08,10（automated-bid 无运行时 / reminder 无权威）

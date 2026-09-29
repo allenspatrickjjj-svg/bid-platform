@@ -19,8 +19,9 @@
 
 - TASK-AI-CORE-006B-R1 = AUDIT COMPLETE（审计完成）。
 - 006B-R1 从现有业务权威重建的 **NEW 13-command registry = NOT ACCEPTED / NOT FROZEN**。
-- 理由：丢失的 Git/源码 **不授权** 对已冻结架构决策的重新设计。Architecture Controller 已恢复历史上已被接受的 **006B 精确命令契约**。
-- 因此：恢复历史精确命令 ID，006B-R1 候选 ID 仅作为 **source capabilities / projection inputs / execution-owner mappings / navigation targets**，而 **不是** 替换命令 ID。
+- 理由：丢失的 Git/源码 **不授权** 对已冻结架构决策的重新设计。Architecture Controller 在 bid-platform 受控重建（丢失开发线审计之后）**采用并冻结**了精确 13 命令契约。
+- **溯源更正（PROVENANCE）**：该精确 13 命令契约由 Architecture Controller 在 bid-platform 受控重建期间**采用并冻结**，对当前实现具有权威性；但**不构成**其曾作为 bid-platform Git 历史（源码/提交）存在的证据。历史上关联的另一开发上下文（`D:\AI-Platform\projects\ai-platform`）的 006B 实现**不得**被表述为 bid-platform Git 的先前历史。
+- 因此：恢复（Controller 采用并冻结的）精确命令 ID，006B-R1 候选 ID 仅作为 **source capabilities / projection inputs / execution-owner mappings / navigation targets**，而 **不是** 替换命令 ID。
 
 ---
 
