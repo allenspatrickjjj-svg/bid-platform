@@ -481,3 +481,56 @@ WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/pro
 V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006C-R / 不加 API / 不启动 006D-R / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
+
+## TASK-AI-CORE-006C-R — Bid Commander 专用 project-scoped API 恢复（2026-09-30）
+
+- authorization baseline = 893b0f9ef60d6aab594f5a4a1dd9e24dd0c397a3
+- 006B-R2 = SEALED（13 命令应用基础；精确契约 docs/architecture/TASK-AI-CORE-006B-R-CONTRACT.md）
+- 006C-R candidate = 164895f751369b0e95373cf428df195d5731db63（feat(commander): restore dedicated commander api）
+- 006C-R candidate parent = 893b0f9ef60d6aab594f5a4a1dd9e24dd0c397a3
+
+实现位置 = backend/routers/bid_commander.py（3 端点）+ backend/main.py（PROTECTED 接线）+ backend/tests/test_bid_commander_api.py（33 例）
+
+COMMANDER API COUNT = 3（恰好）：
+- API-01 = GET /api/projects/{project_id}/bid-commander/situation（CMD-01）
+- API-02 = GET /api/projects/{project_id}/bid-commander/actions（CMD-02 + CMD-03）
+- API-03 = POST /api/projects/{project_id}/bid-commander/advisory-runs（CMD-04）
+- 无第 4 端点；无通用 /commands/{id}/execute；无通用任务启动端点
+
+抽象层分离（006C-R-C1 纠正核心）：
+- Commander 命令 ID = advisory.reanalyze.v1（CMD-04，006B 冻结 13 命令之一，未重命名）
+- 服务端映射的既有 Business AI 任务 = analysis.suggest（既有 8 个内置任务类型之一）
+- advisory.reanalyze.v1 **未**注册为 Business AI 任务类型；命令与任务是不同抽象层
+- BUSINESS AI BUILTIN TASK COUNT = 8（未新增第 9 个）；COMMANDER COMMAND COUNT = 13（未改 006B 注册表）
+- COMMANDER-SPECIFIC BUSINESS AI TASK TYPES = 0
+
+服务端认证与作用域 = Fail Closed 401（PROTECTED 自动挂 require_password_current）；Identity Bridge（User.id≠TenantUser.id 显式绑定）；项目优先租户解析（跨租户 DENY/404 不泄露）；独立强制 RBAC/租户/项目作用域（不复用弱路由授权）；服务端构造 006B AccessContext，客户端不得上送 tenant/role/actor
+
+权限强制 = Commander 命令权限（analysis.read，006B 冻结）+ 映射任务权限（analysis.suggest 的 tender.read）一并强制，避免 Commander 成为绕过既有能力权限的后门
+
+客户端权威字段 fail closed = task_type / business_refs / requested_by / tenant_id / actor / formal_target / provider / model / context_builder 出现即 422，绝不静默采信
+
+权威输入推导 = tender 由服务端从项目状态推导（Tender.biz_project_id + 租户双作用域），不信任客户端 tender 归属；无权威招标 → 404 fail closed（不推导、不伪造分析上下文）
+
+Advisory 委派既有权威 = 仅委托 business_ai_launcher：
+- WORKBUDDY → 复用 AITaskPackage + ExternalDispatch + Attempt（analysis.suggest 在既有注册表中已声明支持 WORKBUDDY，非 Commander 新增）
+- PLATFORM_AI → 走既有受治理 Platform AI 路径（analysis.suggest 的 PLATFORM_AI capability 未配置 → 诚实拒绝 422，绝不伪造 ExternalDispatch）
+- 无 Commander AI Gateway / Model Router / 第二 AIJob authority / 直接 Provider 或 WorkBuddy 调用
+
+静态架构复核（§16）= PASS：COMMANDER COMMAND COUNT=13 / BUSINESS AI BUILTIN TASK COUNT=8 / COMMANDER-SPECIFIC BUSINESS AI TASK TYPE=0 / COMMANDER API COUNT=3 / GENERIC COMMAND EXECUTION API=0 / NEW AI GATEWAY=0 / NEW MODEL ROUTER=0 / NEW AIJOB AUTHORITY=0 / NEW EXTERNAL EXECUTION AUTHORITY=0 / DIRECT PROVIDER CALL=0 / DIRECT WORKBUDDY CALL=0 / NEW TABLES=0 / MIGRATIONS=0 / CLIENT TRUSTED TENANT=0 / CLIENT TRUSTED TASK TYPE=0 / CLIENT TRUSTED ACCEPT ACTOR=0 / HUMAN ACCEPT BYPASS=0 / KNOWLEDGE AUTO-DEPOSIT=0
+
+CORRECTED FOCUSED TESTS（§15）= 150 passed / 0 failed / 0 errors / exit 0（test_bid_commander.py + test_bid_commander_api.py + test_phase37_business_ai.py + test_phase37_2_context.py + test_business_ai_launcher.py）
+
+FINAL BACKEND FULL（§17）= 仓库外新建专用空临时目录（D:/pytest-006C-R-C1-FINAL；TEMP/TMP/TMPDIR 指向它，tempfile.gettempdir() 已验证解析到该目录；未用 -p no:logging；未排除测试；未关闭 safe-delete；未删旧 pytest 垃圾）：**collected=1581 / passed=1581 / failed=0 / errors=0 / skipped=0 / pytest exit=0**（006B-R2 baseline=1548；+33 全为 006C 新增测试，未移除无关测试）
+- 证据日志 = D:/pytest-006C-R-C1-FINAL/backend-full.log + junit.xml
+- BACKEND FULL GREEN = YES（FAILED=0 / ERRORS=0 / EXIT=0；以进程退出码为准）
+
+PRE-CORRECTION BACKEND FULL = DIAGNOSTIC ONLY（纠正前实现含未授权的 advisory.reanalyze.v1 第 9 个任务类型；exit=0，不作最终验收证据）
+
+006C-R = IMPLEMENTED CANDIDATE（pending Architecture Controller 最终封印）
+
+WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/projects.py、backend/routers/scorestrategy.py 既有弱路由，本任务不修）
+
+V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+
+HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不创建第 9 个 Business AI 任务类型 / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
