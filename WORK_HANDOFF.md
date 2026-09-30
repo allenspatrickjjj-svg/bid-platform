@@ -1476,7 +1476,9 @@ HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不�
 - ROLE = ACTIVE_WRITER；MODE = 前端实现 + 测试 + 本地门禁 + 提交（后端零改动）
 
 前端交付（消费 006C 冻结 3 API，不新建后端权威）：
-- 规范路由 = /project/:id/commander（遵循仓库真实约定：单数为 project 路由，列表页为 /projects）
+- 规范路由 = /projects/:projectId/commander（canonical：006D-R-C1 纠正，原 /project/:id/commander 为 frozen-contract deviation，已修正）
+- legacy Commander 单数路由 = 0（不保留 /project/:id/commander 作为第二公开 Commander 路由）
+- projectId = 动态（从 canonical 路由参数读取，杜绝硬编码 /project/1）
 - 修复硬编码 /project/1 导航 → 动态当前项目；新增「作战指挥台」入口
 - 新增恰好 3 个 Commander client 函数（GET situation / GET actions / POST advisory-runs）；无通用 /commands/{id}/execute
 - 新增 commanderContract.ts：只读消费契约 + 纯视图助手；无前端权威、不复制 13 命令注册表
@@ -1504,3 +1506,16 @@ HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不�
 V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006E-R / 不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
+
+## TASK-AI-CORE-006D-R-C1 — Canonical Route Correction（2026-09-30）
+
+- 006D-R-C1 candidate = 1ddfd3ea75b585aeceb1c80d9a3b84b3197d1b61（fix(commander): restore canonical project commander route）
+- 纠正项：Commander canonical 浏览器路由由 /project/:id/commander 修正为 /projects/:projectId/commander（006D-R frozen-contract deviation）
+- legacy Commander 单数路由 = 0；projectId = 动态（从 canonical 路由参数读取，杜绝硬编码 /project/1）
+- 后端改动 = 0（backend/ 未触碰）；Commander API 数 = 3（不变）
+- 前端测试 = 18 files / 225 passed（EXIT=0）；tsc --noEmit = 0；vite build = exit 0
+- 静态路由门禁（§15）= PASS：canonical 路由 / 无 legacy singular / 无硬编码 /project/1 / API 数=3 / 无通用命令执行
+- BROWSER E2E = NOT EXECUTED（Windows Playwright 同前 blocker；spec URL 已更新为 /projects/{projectId}/commander，供 Linux CI）
+- weak legacy router security debt（/project/:id 弱路由） = OPEN / RELEASE-BLOCKING
+- V1.2.0 RC = FROZEN
+- 006D-R = IMPLEMENTED CANDIDATE — CORRECTED
