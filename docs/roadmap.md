@@ -422,7 +422,7 @@ Phase 32 SPEC 冻结前不实施 migration；无法安全映射的 legacy entity
 - NEW TABLES = 0 / MIGRATIONS = 0 / NEW AI AUTHORITY = 0
 - DEP-001 = CANCELLED for current baseline（GREENLET DECLARED = NO）
 - next authorized implementation = 006B-R only after Architecture Controller accepts 006A-R
-- V1.2.0 RC = FROZEN（VERSION = 1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+- V1.2.0 RC = FROZEN-BLOCKED（VERSION = 1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 ---
 
@@ -437,7 +437,7 @@ Phase 32 SPEC 冻结前不实施 migration；无法安全映射的 legacy entity
 - WEAK ROUTER SECURITY DEBT = RECORDED（projects.py / scorestrategy.py，V1.2.0 RC 前发布阻塞）
 - solution.generate_section 不在注册表；006C-R = 3 API；NEW TABLES=0 / MIGRATIONS=0 / DEP-001=CANCELLED
 - next = 006B-R2 IMPLEMENTATION（仅 Architecture Controller 接受 006B-R1C 之后）
-- V1.2.0 RC = FROZEN（VERSION=1.1.0）
+- V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0）
 ---
 
 ## TASK-AI-CORE-006B-R2 — Bid Commander 13 命令应用基础实现（2026-09-29）
@@ -478,7 +478,7 @@ COMMANDER FOCUSED = backend/tests/test_bid_commander.py（A-AJ，34 passed / 0 f
 
 WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/projects.py、backend/routers/scorestrategy.py 既有弱路由，本任务不修）
 
-V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006C-R / 不加 API / 不启动 006D-R / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
 
@@ -531,7 +531,7 @@ PRE-CORRECTION BACKEND FULL = DIAGNOSTIC ONLY（纠正前实现含未授权的 a
 
 WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/projects.py、backend/routers/scorestrategy.py 既有弱路由，本任务不修）
 
-V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不创建第 9 个 Business AI 任务类型 / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
 
@@ -570,7 +570,7 @@ HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不�
 
 006D-R = IMPLEMENTED CANDIDATE（pending Architecture Controller 最终封印）
 
-V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller 授权并实现（见下）。其余硬约束仍生效：不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 006E-R 最终验收与 V1.2.0 RC baseline 决策。
 
@@ -583,15 +583,15 @@ HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller
 - 前端测试 = 18 files / 225 passed（EXIT=0）；tsc --noEmit = 0；vite build = exit 0
 - 静态路由门禁（§15）= PASS：canonical 路由 / 无 legacy singular / 无硬编码 /project/1 / API 数=3 / 无通用命令执行
 - BROWSER E2E = NOT EXECUTED（Windows Playwright 同前 blocker；spec URL 已更新为 /projects/{projectId}/commander，供 Linux CI）
-- weak legacy router security debt（/project/:id 弱路由） = OPEN / RELEASE-BLOCKING
-- V1.2.0 RC = FROZEN
+- weak legacy router security debt = OPEN / RELEASE-BLOCKING（/api/projects/{project_id} 路由无 tenant 隔离）
+- V1.2.0 RC = FROZEN-BLOCKED
 - 006D-R = IMPLEMENTED CANDIDATE — CORRECTED
 
 - 006D-R = SEALED / ACCEPTED — LOCAL GATE（经 006D-R-C1 纠正，canonical 路由 = /projects/{projectId}/commander）
 
 ## TASK-AI-CORE-006E-R — Project Commander HOME / INTAKE / ANALYSIS（2026-09-30）
 
-- 006E-R = IMPLEMENTED CANDIDATE（AUTHORIZED；起始 HEAD = eec7c001a6a0f6753205b2f6d2de2900c43c150c）
+ - 006E-R = SEALED / ACCEPTED — LOCAL GATE CANDIDATE（AUTHORIZED；起始 HEAD = eec7c001a6a0f6753205b2f6d2de2900c43c150c）
 - implementation commit = 0df77d297b25a30ca9375cb87acb17e6eb51f5da（feat(commander): restore project home intake analysis）
 - 006E 在 sealed canonical 路由 /projects/:projectId/commander 内新增三种前端体验模式：HOME（默认）/ INTAKE（资料入口）/ ANALYSIS（分析中心）；均为前端编排/导航视图，不新增全局 Commander 路由。
 - 006E modes = HOME / INTAKE / ANALYSIS；Home scope = project-scoped（动态 projectId）
@@ -604,8 +604,8 @@ HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller
 - typecheck = tsc --noEmit EXIT=0；production build = vite build EXIT=0（仅非阻塞 chunk-size 提示）
 - BROWSER E2E = NOT EXECUTED（Windows Playwright 同前 blocker；spec 已更新覆盖 HOME→INTAKE→ANALYSIS，供 Linux CI）
 - static architecture gate（§38）= PASS：无全局/legacy Commander 路由、无硬编码 /project/1、API 数=3、无通用命令执行、无前端 provider/WorkBuddy 直连、无客户端 tenant/task/actor、无浏览器分析/项目权威、无伪造进度/在线/成本/评分
-- weak legacy router security debt（/project/:id 弱路由） = OPEN / RELEASE-BLOCKING
-- V1.2.0 RC = FROZEN
+- weak legacy router security debt = OPEN / RELEASE-BLOCKING（/api/projects/{project_id} 路由无 tenant 隔离）
+- V1.2.0 RC = FROZEN-BLOCKED
 - next = ARCHITECTURE CONTROLLER 006E-R FINAL ACCEPTANCE AND V1.2.0 RC BASELINE DECISION
 
 HARD STOP：006E-R 实现提交后不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决（006E-R 验收 + V1.2.0 RC baseline 决策）。
