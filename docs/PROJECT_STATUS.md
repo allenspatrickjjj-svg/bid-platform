@@ -240,7 +240,7 @@ HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不�
 
 V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
-HARD STOP：治理提交后不实现 006E-R / 不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
+HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller 授权并实现（见下）。其余硬约束仍生效：不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 006E-R 最终验收与 V1.2.0 RC baseline 决策。
 
 ## TASK-AI-CORE-006D-R-C1 — Canonical Route Correction（2026-09-30）
 
@@ -254,3 +254,26 @@ HARD STOP：治理提交后不实现 006E-R / 不加后端 API / 不修弱路由
 - weak legacy router security debt（/project/:id 弱路由） = OPEN / RELEASE-BLOCKING
 - V1.2.0 RC = FROZEN
 - 006D-R = IMPLEMENTED CANDIDATE — CORRECTED
+
+- 006D-R = SEALED / ACCEPTED — LOCAL GATE（经 006D-R-C1 纠正，canonical 路由 = /projects/{projectId}/commander）
+
+## TASK-AI-CORE-006E-R — Project Commander HOME / INTAKE / ANALYSIS（2026-09-30）
+
+- 006E-R = IMPLEMENTED CANDIDATE（AUTHORIZED；起始 HEAD = eec7c001a6a0f6753205b2f6d2de2900c43c150c）
+- implementation commit = 0df77d297b25a30ca9375cb87acb17e6eb51f5da（feat(commander): restore project home intake analysis）
+- 006E 在 sealed canonical 路由 /projects/:projectId/commander 内新增三种前端体验模式：HOME（默认）/ INTAKE（资料入口）/ ANALYSIS（分析中心）；均为前端编排/导航视图，不新增全局 Commander 路由。
+- 006E modes = HOME / INTAKE / ANALYSIS；Home scope = project-scoped（动态 projectId）
+- Commander canonical route = /projects/{projectId}/commander（不变）
+- Intake authority = 既有 Tender/Documents/BidDoc 权威（TenderCenter / DocumentsCenter / BidDocAnalysis），仅 SUMMARY+STATUS+NAVIGATION，不判定资料完整度、不建第二资料权威
+- Analysis authority = 既有 Tender Analysis 权威（AnalysisCenter 商务/技术/价格），Commander 不持有分析确认/评分/版本权威；draft≠confirmed，AI 建议≠正式分析
+- Advisory 仍仅经 advisory-runs（advisory.reanalyze.v1 → analysis.suggest），禁上送 task_type 等 9 个服务端权威键；ANALYSIS 仅「呈现」该能力
+- Commander APIs = 3（不变）；new backend APIs = 0；backend source changes = 0；new tables = 0；migrations = 0；new AI authority = 0
+- targeted tests = 5 files / 56 passed（EXIT=0）；006D regression = PASS；frontend full = 19 files / 243 passed（EXIT=0）
+- typecheck = tsc --noEmit EXIT=0；production build = vite build EXIT=0（仅非阻塞 chunk-size 提示）
+- BROWSER E2E = NOT EXECUTED（Windows Playwright 同前 blocker；spec 已更新覆盖 HOME→INTAKE→ANALYSIS，供 Linux CI）
+- static architecture gate（§38）= PASS：无全局/legacy Commander 路由、无硬编码 /project/1、API 数=3、无通用命令执行、无前端 provider/WorkBuddy 直连、无客户端 tenant/task/actor、无浏览器分析/项目权威、无伪造进度/在线/成本/评分
+- weak legacy router security debt（/project/:id 弱路由） = OPEN / RELEASE-BLOCKING
+- V1.2.0 RC = FROZEN
+- next = ARCHITECTURE CONTROLLER 006E-R FINAL ACCEPTANCE AND V1.2.0 RC BASELINE DECISION
+
+HARD STOP：006E-R 实现提交后不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决（006E-R 验收 + V1.2.0 RC baseline 决策）。
