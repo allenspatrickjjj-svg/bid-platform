@@ -534,3 +534,40 @@ WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/pro
 V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不创建第 9 个 Business AI 任务类型 / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
+
+## TASK-AI-CORE-006D-R — Project Commander Workspace 重建（前端聚焦，2026-09-30）
+
+- 006C-R = SEALED（3 端点冻结；GOVERNANCE = 1dda66e39823f3d43dfdddbc4605715607c0e07f）
+- 006D-R candidate = fcbf455d67052897a82e76a86dfbbf2e4c3f8f21（feat(commander): restore project commander workspace）
+- 006D-R candidate parent = 1dda66e39823f3d43dfdddbc4605715607c0e07f
+- ROLE = ACTIVE_WRITER；MODE = 前端实现 + 测试 + 本地门禁 + 提交（后端零改动）
+
+前端交付（消费 006C 冻结 3 API，不新建后端权威）：
+- 规范路由 = /project/:id/commander（遵循仓库真实约定：单数为 project 路由，列表页为 /projects）
+- 修复硬编码 /project/1 导航 → 动态当前项目；新增「作战指挥台」入口
+- 新增恰好 3 个 Commander client 函数（GET situation / GET actions / POST advisory-runs）；无通用 /commands/{id}/execute
+- 新增 commanderContract.ts：只读消费契约 + 纯视图助手；无前端权威、不复制 13 命令注册表
+- 新增 CommanderWorkspace 页：SITUATION / ATTENTION / NEXT ACTIONS / ADVISORY 四板块
+  - 源状态语义 AVAILABLE / EMPTY / DEGRADED / UNAVAILABLE 诚实透传，不伪造成 ready
+  - 仅 advisory.reanalyze.v1 经 advisory-runs 提交（request-only + human-gated）；其余命令 display-only
+  - 无 fake AI 进度 / 伪造在线指示 / Token 成本；PLATFORM_AI 当前诚实 fail-closed（analysis.suggest capability 未配置），WORKBUDDY 已支持
+  - readOnly 属性支持归档项目（不开放提交）
+
+永久不变量（前端侧同样适用）：
+- CLIENT_TRUSTED_TENANT / TASK_TYPE / ACCEPT_ACTOR = 0
+- FAKE_AI_PROGRESS / FAKE_WORKBUDDY_ONLINE / FAKE_TOKEN_COST = 0
+- GENERIC_COMMAND_EXECUTION / DIRECT_PROVIDER / WORKBUDDY_CALL / NEW_AI_AUTHORITY = 0
+
+门禁（本地）：
+- BACKEND CHANGES = 0（backend/ 未触碰；无新表 / 迁移 / 新 AI 权威）
+- tsc --noEmit = 0
+- vitest run = 17 files / 219 tests passed（含 006D 新增 3 个 src 套件 + 1 个 e2e spec）
+- vite build = exit 0
+- 静态架构门禁（§31）= PASS：规范路由 / 无硬编码 /project/1 用于 Commander / API 数=3 / 无通用 execute UI / 无直连 provider 或 WorkBuddy / client-trusted=0 / fake=0 / 后端=0
+- BROWSER E2E = NOT EXECUTED（Windows Playwright worker 内 spawn 子进程/HTTP 导致 300s 强杀 exit 1；spec 已提交供 Linux CI；以 CI 真实 runner 为最终门禁）
+
+006D-R = IMPLEMENTED CANDIDATE（pending Architecture Controller 最终封印）
+
+V1.2.0 RC = FROZEN（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+
+HARD STOP：治理提交后不实现 006E-R / 不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
