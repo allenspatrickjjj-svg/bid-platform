@@ -1,5 +1,12 @@
 /** Phase 13.1 — API runtime 的渐进式 TypeScript 契约。 */
 
+import type {
+  SituationResponse,
+  ActionsResponse,
+  AdvisoryRequestInput,
+  AdvisoryResponse,
+} from './commanderContract'
+
 export type Id = number | string
 export type UnknownRecord = Record<string, unknown>
 export type QueryValue = string | number | boolean | null | undefined
@@ -419,6 +426,11 @@ export interface ApiClient {
   submitBidAssemblyReview(versionId: Id, tenantId?: Id): Promise<any>
   freezeBidAssembly(versionId: Id, tenantId?: Id): Promise<any>
   downloadBidArtifact(artifactId: Id, tenantId?: Id): Promise<Blob>
+
+  /* 006D-R — Project Commander Workspace（恰好 3 个 project-scoped 端点） */
+  getCommanderSituation(projectId: Id): Promise<SituationResponse>
+  getCommanderActions(projectId: Id): Promise<ActionsResponse>
+  createCommanderAdvisory(projectId: Id, payload: Record<string, unknown>): Promise<AdvisoryResponse>
 }
 
 export const api: ApiClient

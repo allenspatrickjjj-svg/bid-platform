@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.{js,jsx,ts,tsx}'],
+    include: ['tests/**/*.test.{js,jsx,ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     setupFiles: ['./tests/setup.js'],
     globals: false,
     reporters: 'default',

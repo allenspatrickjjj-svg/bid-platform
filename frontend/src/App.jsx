@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Routes, Route } from 'react-router-dom'
 import Home from './pages/Home'
 import ProjectDashboard from './pages/ProjectDashboard'
+import CommanderWorkspace from './pages/CommanderWorkspace'
 import BidDocAnalysis from './pages/BidDocAnalysis'
 import ProjectCenter from './pages/ProjectCenter'
 import ScoreCenter from './pages/ScoreCenter'
@@ -47,6 +48,7 @@ const MODULES = [
   { group: '作战驾驶舱', items: [
     { icon: '🏠', label: '首页总指挥台', path: '/' },
     { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
+    { icon: '🛰️', label: '作战指挥台', path: '/project/1/commander' },
     { icon: '🧩', label: '流程编排工作台', path: '/workflow' },
     { icon: '✦', label: '投标智能助手', path: '/assistant' },
   ]},
@@ -101,10 +103,18 @@ export function Sidebar({ user, onLogout }) {
   const location = useLocation()
   const isAdmin = user?.role === 'admin'
 
+  // 006D-R §4：项目驾驶舱 / 作战指挥台以「当前项目」动态解析，杜绝硬编码 /project/1。
+  // MODULES 中以 '/project/1' 作为「当前项目根」占位符；此处按当前路由推导真实 projectId。
+  const projMatch = location.pathname.match(/^\/project\/(\d+)/)
+  const currentProjectId = projMatch ? projMatch[1] : '1'
+  const resolvePath = (p) => p.replace('/project/1', `/project/${currentProjectId}`)
+
   const isActive = (it) => {
+    const rp = resolvePath(it.path)
     if (it.path === '/') return location.pathname === '/'
-    if (it.path === '/project/1') return location.pathname.startsWith('/project/')
-    return location.pathname.startsWith(it.path)
+    if (rp.endsWith('/commander')) return location.pathname === rp
+    if (rp.startsWith('/project/')) return location.pathname === rp
+    return location.pathname.startsWith(rp)
   }
 
   // 不可变过滤（原实现 push 到浅拷贝的嵌套数组，会污染常量 MODULES，
@@ -131,7 +141,7 @@ export function Sidebar({ user, onLogout }) {
           <div className="nav-group" key={g.group}>
             <div className="nav-label">{g.group}</div>
             {g.items.map((it) => (
-              <button key={it.label} className={`nav-item ${isActive(it) ? 'active' : ''}`} onClick={() => navigate(it.path)}>
+              <button key={it.label} className={`nav-item ${isActive(it) ? 'active' : ''}`} onClick={() => navigate(resolvePath(it.path))}>
                 <span className="ic">{it.icon}</span>{it.label}
                 {it.badge && <span className="badge">{it.badge}</span>}
               </button>
@@ -187,6 +197,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/project/:id" element={<ProjectDashboard />} />
+            <Route path="/project/:id/commander" element={<CommanderWorkspace />} />
             <Route path="/projects" element={<ProjectCenter />} />
             <Route path="/enterprises" element={<EnterpriseCenter />} />
             <Route path="/bid-projects" element={<BidProjectCenter />} />

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -12,5 +13,11 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:18080',
     },
+  },
+  // 006D-R §25/§27：前端定向测试（node 环境，无需 jsdom）。
+  // 渲染用 react-dom/server 的 renderToStaticMarkup（effect 不触发，聚焦 loading/section 结构）。
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.{ts,tsx}'],
   },
 })

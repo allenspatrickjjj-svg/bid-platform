@@ -471,4 +471,13 @@ export const api = {
     if (!res.ok) throw new Error(`下载失败: ${res.status}`)
     return res.blob()
   },
+
+  // ---- 006D-R — Project Commander Workspace（恰好 3 个 project-scoped 端点，消费 sealed API）----
+  // 仅消费 006C 冻结契约：GET situation / GET actions / POST advisory-runs。
+  // 不新增任何 Commander API、不直连 Provider/WorkBuddy、无 /commands/{id}/execute 通用执行端点。
+  // payload 须由 commanderContract.buildAdvisoryPayload 白名单构造（绝不含服务端权威键）。
+  getCommanderSituation: (projectId) => request(`/api/projects/${projectId}/bid-commander/situation`),
+  getCommanderActions: (projectId) => request(`/api/projects/${projectId}/bid-commander/actions`),
+  createCommanderAdvisory: (projectId, payload) =>
+    request(`/api/projects/${projectId}/bid-commander/advisory-runs`, body(payload)),
 }
