@@ -186,6 +186,8 @@ app.include_router(auth_router.router)
 PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, selection_router, bid_assembly_router, business_ai_router]
 from routers import governance as governance_router
 PROTECTED.append(governance_router)
+from routers import bid_commander as bid_commander_router
+PROTECTED.append(bid_commander_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 
