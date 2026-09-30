@@ -5,12 +5,16 @@ TASK-015（Scoring）/ TASK-016（Tender Strategy）此前的服务层能力
 工具暴露，无 HTTP 面。本文件补上 REST，供前端「评分拆解 / 投标策略」
 闭环对接。
 
-设计（对齐 V1.0-07 bidops 约定）：
-- 挂在 main.py 认证保护之下（全部要求登录）。
-- 租户隔离沿用服务层 CrossTenantError / NotFoundError：跨租户读资源一律
-  404 不暴露存在性；list 按 tenant_id 路径过滤。
-- 纯新增 router，不触碰 MCP 安全边界 / 现有业务 Router。
-- 评分结果为 AI 推荐口径（≠ 人工最终确认，最终确认在 Result Pipeline）。
+安全模型（TASK-SECURITY-001-C1 修正）
+------------------------------------
+- 全路由仅经 main.py 全局 ``require_password_current``（认证）。
+- 在每条路由内部，**客户端 tenant_id 仅为「选择项」**，绝不授权：
+  已认证 User → 服务端成员关系校验 ``resolve_tenant_for_user``
+  → 身份桥 ``resolve_principal``（TenantUser）
+  → 既有 RBAC ``has_permission`` → 资源 scope。
+- 权限点全部取自既有权限目录（``rbac.SYSTEM_PERMISSIONS``），不发明新字符串：
+  读 → ``tender.read``；评分写 → ``tender.write``；策略写 → ``strategy.write``。
+- 服务层 ``CrossTenantError`` / 资源 mismatched 仍作为纵深防御（→ 404 不暴露存在性）。
 
 端点：
   ScoreCard
@@ -33,19 +37,22 @@ TASK-015（Scoring）/ TASK-016（Tender Strategy）此前的服务层能力
     POST   /api/strategies/{sid}/strengths           新增优势
     POST   /api/strategies/{sid}/weaknesses          新增劣势
     POST   /api/strategies/{sid}/swot/from-score-card Phase 12.3：由评分卡确定性生成 SWOT
-                                                     （评分驱动策略，provenance=score_item）
-    POST   /api/strategies/{sid}/submit               Phase 12.5a：提交评审（落 submitted 快照）
-    POST   /api/strategies/{sid}/approve              人工批准（仅此路径可 approved，须带 created_by）
-    POST   /api/strategies/{sid}/reject               驳回（须说明理由，可修订后重提）
+    POST   /api/strategies/{sid}/submit               Phase 12.5a：提交评审
+    POST   /api/strategies/{sid}/approve              人工批准（须带 created_by）
+    POST   /api/strategies/{sid}/reject               驳回
     GET    /api/strategies/{sid}/versions             策略版本快照列表（?tenant_id=）
     GET    /api/strategies/{sid}/approved-version     最近已批准版本（无则 null）
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from auth import require_password_current
 from database import get_db, serialize
 from enterprise import CrossTenantError
+from identity_bridge import resolve_principal
+from legacy_tenant_http import resolve_tenant_for_user
 from tender import TenderNotFoundError
+import rbac as rbac_service
 from scoring import (
     ScoringError,
     ScoreCardNotFoundError,
@@ -89,7 +96,13 @@ _NOT_FOUND = (ScoreCardNotFoundError, ScoreItemNotFoundError,
 
 
 def _err(e: Exception) -> HTTPException:
-    """评分/策略域错误 → HTTP 映射（跨租户/不存在 → 404 不暴露存在性）。"""
+    """评分/策略域错误 → HTTP 映射（跨租户/不存在 → 404 不暴露存在性）。
+
+    注意：授权阶段抛出的 HTTPException（403/404）已是最终语义，必须原样透传，
+    不得被此处兜底包装成 500。
+    """
+    if isinstance(e, HTTPException):
+        return e
     if isinstance(e, CrossTenantError):
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
     if isinstance(e, _NOT_FOUND):
@@ -99,22 +112,47 @@ def _err(e: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=str(e))
 
 
+def _authorize(db: Session, user, requested, permission: str) -> int:
+    """Canonical 授权链（fail closed）。
+
+    已认证 User
+    → ``resolve_tenant_for_user`` 校验该用户**确实所属**的租户（客户端 tenant_id
+      仅为选择项，非成员 → 404）
+    → ``resolve_principal`` 经身份桥解析 TenantUser（未绑定 → None）
+    → ``rbac.has_permission`` 判定业务权限点
+    → 返回已授权的租户 ID（== requested 当且仅当该用户确属该租户）。
+
+    任一环节失败即拒绝：非成员 404、未绑定 403、无权限 403。
+    """
+    tenant_id = resolve_tenant_for_user(db, user.id, requested)
+    principal = resolve_principal(db, user.id, tenant_id)
+    if principal is None:
+        raise HTTPException(status_code=403, detail="未绑定身份主体")
+    if not rbac_service.has_permission(db, tenant_id, principal.id, permission):
+        raise HTTPException(status_code=403, detail=f"缺少 {permission} 权限")
+    return tenant_id
+
+
 # ---------------------------------------------------------------- ScoreCard
 
 @router.get("/tenants/{tenant_id}/score-cards")
-def list_score_card_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_score_card_api(tenant_id: int, db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
     try:
-        return [serialize(c) for c in list_score_cards(db, tenant_id)]
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        return [serialize(c) for c in list_score_cards(db, authorized)]
     except Exception as e:
         raise _err(e)
 
 
 @router.post("/tenants/{tenant_id}/score-cards")
 def create_score_card_api(tenant_id: int, payload: dict = Body(...),
-                          db: Session = Depends(get_db)):
+                          db: Session = Depends(get_db),
+                          user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "tender.write")
         c = create_score_card(
-            db, tenant_id,
+            db, authorized,
             tender_id=payload.get("tender_id"),
             name=payload.get("name", ""),
             description=payload.get("description", ""),
@@ -127,10 +165,12 @@ def create_score_card_api(tenant_id: int, payload: dict = Body(...),
 
 @router.get("/score-cards/{card_id}")
 def get_score_card_api(card_id: int, tenant_id: int = Query(...),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db),
+                       user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "tender.read")
         c = get_score_card(db, card_id)
-        if c.tenant_id != tenant_id:
+        if c.tenant_id != authorized:
             raise CrossTenantError("评分卡不属于该租户")
         return serialize(c)
     except Exception as e:
@@ -139,19 +179,23 @@ def get_score_card_api(card_id: int, tenant_id: int = Query(...),
 
 @router.get("/score-cards/{card_id}/items")
 def list_score_items_api(card_id: int, tenant_id: int = Query(...),
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
     try:
-        return [serialize(i) for i in list_score_items(db, tenant_id, card_id)]
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        return [serialize(i) for i in list_score_items(db, authorized, card_id)]
     except Exception as e:
         raise _err(e)
 
 
 @router.post("/score-cards/{card_id}/items")
 def add_score_item_api(card_id: int, payload: dict = Body(...),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db),
+                       user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "tender.write")
         it = add_score_item(
-            db, payload.get("tenant_id"), card_id,
+            db, authorized, card_id,
             name=payload.get("name", ""),
             category=payload.get("category", "technical"),
             weight=payload.get("weight", 0.0),
@@ -166,10 +210,12 @@ def add_score_item_api(card_id: int, payload: dict = Body(...),
 
 @router.patch("/score-items/{item_id}")
 def update_score_item_api(item_id: int, payload: dict = Body(...),
-                          db: Session = Depends(get_db)):
+                          db: Session = Depends(get_db),
+                          user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "tender.write")
         it = get_score_item(db, item_id)
-        if it.tenant_id != payload.get("tenant_id"):
+        if it.tenant_id != authorized:
             raise CrossTenantError("评分项不属于该租户")
         body = {}
         if "current_score" in payload and payload["current_score"] is not None:
@@ -186,10 +232,12 @@ def update_score_item_api(item_id: int, payload: dict = Body(...),
 
 @router.get("/score-cards/{card_id}/weighted")
 def weighted_total_api(card_id: int, tenant_id: int = Query(...),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db),
+                       user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "tender.read")
         c = get_score_card(db, card_id)
-        if c.tenant_id != tenant_id:
+        if c.tenant_id != authorized:
             raise CrossTenantError("评分卡不属于该租户")
         return card_weighted_total(db, card_id)
     except Exception as e:
@@ -198,19 +246,23 @@ def weighted_total_api(card_id: int, tenant_id: int = Query(...),
 
 @router.get("/score-items/{item_id}/evidences")
 def list_evidences_api(item_id: int, tenant_id: int = Query(...),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db),
+                       user=Depends(require_password_current)):
     try:
-        return [serialize(e) for e in list_evidences(db, tenant_id, item_id)]
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        return [serialize(e) for e in list_evidences(db, authorized, item_id)]
     except Exception as e:
         raise _err(e)
 
 
 @router.post("/score-items/{item_id}/evidences")
 def add_evidence_api(item_id: int, payload: dict = Body(...),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "tender.write")
         e = add_evidence(
-            db, payload.get("tenant_id"), item_id,
+            db, authorized, item_id,
             title=payload.get("title", ""),
             content=payload.get("content", ""),
             source=payload.get("source", ""),
@@ -224,19 +276,23 @@ def add_evidence_api(item_id: int, payload: dict = Body(...),
 
 @router.get("/tenants/{tenant_id}/strategies")
 def list_strategy_api(tenant_id: int, status: str | None = Query(None),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
     try:
-        return [serialize(s) for s in list_strategies(db, tenant_id, status=status)]
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        return [serialize(s) for s in list_strategies(db, authorized, status=status)]
     except Exception as e:
         raise _err(e)
 
 
 @router.post("/tenants/{tenant_id}/strategies")
 def create_strategy_api(tenant_id: int, payload: dict = Body(...),
-                        db: Session = Depends(get_db)):
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "strategy.write")
         s = create_strategy(
-            db, tenant_id,
+            db, authorized,
             tender_id=payload.get("tender_id"),
             name=payload.get("name", ""),
             summary=payload.get("summary", ""),
@@ -252,10 +308,12 @@ def create_strategy_api(tenant_id: int, payload: dict = Body(...),
 
 @router.get("/strategies/{strategy_id}")
 def get_strategy_api(strategy_id: int, tenant_id: int = Query(...),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "tender.read")
         s = get_strategy(db, strategy_id)
-        if s.tenant_id != tenant_id:
+        if s.tenant_id != authorized:
             raise CrossTenantError("策略不属于该租户")
         return serialize(s)
     except Exception as e:
@@ -264,11 +322,13 @@ def get_strategy_api(strategy_id: int, tenant_id: int = Query(...),
 
 @router.post("/strategies/{strategy_id}/submit")
 def submit_strategy_api(strategy_id: int, payload: dict = Body(...),
-                        db: Session = Depends(get_db)):
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
     """Phase 12.5a — 提交评审（draft/rejected → submitted，落快照）。"""
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         return serialize(submit_strategy(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             note=payload.get("note", ""), created_by=payload.get("created_by", "")))
     except Exception as e:
         raise _err(e)
@@ -276,11 +336,13 @@ def submit_strategy_api(strategy_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/approve")
 def approve_strategy_api(strategy_id: int, payload: dict = Body(...),
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
     """Phase 12.5a — 人工批准（submitted → approved，必须携带 created_by）。"""
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         return serialize(approve_strategy(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             note=payload.get("note", ""), created_by=payload.get("created_by", "")))
     except Exception as e:
         raise _err(e)
@@ -288,11 +350,13 @@ def approve_strategy_api(strategy_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/reject")
 def reject_strategy_api(strategy_id: int, payload: dict = Body(...),
-                        db: Session = Depends(get_db)):
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
     """Phase 12.5a — 驳回（submitted → rejected，需说明理由）。"""
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         return serialize(reject_strategy(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             reason=payload.get("reason", ""), created_by=payload.get("created_by", "")))
     except Exception as e:
         raise _err(e)
@@ -300,20 +364,24 @@ def reject_strategy_api(strategy_id: int, payload: dict = Body(...),
 
 @router.get("/strategies/{strategy_id}/versions")
 def list_strategy_versions_api(strategy_id: int, tenant_id: int = Query(...),
-                               db: Session = Depends(get_db)):
+                               db: Session = Depends(get_db),
+                               user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, tenant_id, "tender.read")
         return [serialize(v) for v in
-                list_strategy_versions(db, tenant_id, strategy_id)]
+                list_strategy_versions(db, authorized, strategy_id)]
     except Exception as e:
         raise _err(e)
 
 
 @router.get("/strategies/{strategy_id}/approved-version")
 def approved_version_api(strategy_id: int, tenant_id: int = Query(...),
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
     """最近一个**已批准**版本；不存在返回 null（下游据此 fail closed）。"""
     try:
-        v = latest_approved_version(db, tenant_id, strategy_id)
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        v = latest_approved_version(db, authorized, strategy_id)
         return serialize(v) if v else None
     except Exception as e:
         raise _err(e)
@@ -321,11 +389,13 @@ def approved_version_api(strategy_id: int, tenant_id: int = Query(...),
 
 @router.post("/strategies/{strategy_id}/swot/from-score-card")
 def generate_swot_api(strategy_id: int, payload: dict = Body(...),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
     """Phase 12.3 — 由评分卡确定性生成 SWOT（评分驱动策略，provenance=score_item）。"""
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         return generate_swot_from_score_card(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             card_id=payload.get("card_id"),
             weight_threshold=payload.get("weight_threshold", HIGH_WEIGHT_THRESHOLD),
             created_by=payload.get("created_by", ""),
@@ -336,19 +406,23 @@ def generate_swot_api(strategy_id: int, payload: dict = Body(...),
 
 @router.get("/strategies/{strategy_id}/swot")
 def swot_api(strategy_id: int, tenant_id: int = Query(...),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db),
+             user=Depends(require_password_current)):
     try:
-        return get_strategy_swot(db, tenant_id, strategy_id)
+        authorized = _authorize(db, user, tenant_id, "tender.read")
+        return get_strategy_swot(db, authorized, strategy_id)
     except Exception as e:
         raise _err(e)
 
 
 @router.post("/strategies/{strategy_id}/opportunities")
 def add_opportunity_api(strategy_id: int, payload: dict = Body(...),
-                        db: Session = Depends(get_db)):
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         o = add_opportunity(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             content=payload.get("content", ""),
             source=payload.get("source", ""),
             score_item_id=payload.get("score_item_id"),
@@ -363,10 +437,12 @@ def add_opportunity_api(strategy_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/risks")
 def add_risk_api(strategy_id: int, payload: dict = Body(...),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_db),
+                 user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         r = add_risk(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             content=payload.get("content", ""),
             level=payload.get("level", "medium"),
             mitigation=payload.get("mitigation", ""),
@@ -382,10 +458,12 @@ def add_risk_api(strategy_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/strengths")
 def add_strength_api(strategy_id: int, payload: dict = Body(...),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         s = add_strength(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             content=payload.get("content", ""),
             score_item_id=payload.get("score_item_id"),
             source_type=payload.get("source_type", "human"),
@@ -399,10 +477,12 @@ def add_strength_api(strategy_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/weaknesses")
 def add_weakness_api(strategy_id: int, payload: dict = Body(...),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
     try:
+        authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
         w = add_weakness(
-            db, payload.get("tenant_id"), strategy_id,
+            db, authorized, strategy_id,
             content=payload.get("content", ""),
             score_item_id=payload.get("score_item_id"),
             source_type=payload.get("source_type", "human"),

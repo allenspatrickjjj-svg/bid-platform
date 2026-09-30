@@ -16,11 +16,57 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
+from auth import hash_password
 from database import Base, get_db
+from models import (
+    LegacyUserMembership,
+    Membership,
+    Organization,
+    Role,
+    TenantUser,
+    User,
+)
+import rbac as rbac_service
 import tenant as tenant_service
 import tender as tender_service
 import scoring as scoring_service
 import main as app_main
+
+
+# 历史功能测试在「已授权 actor 操作其所属租户」的语义下进行；本 helper 仅把
+# 演示账号 admin 绑定到该测试实际创建的租户，并授予该测试族所需的最小权限
+# （tender.read / tender.write / strategy.write），不扩大授权范围。
+_SCORESTRATEGY_PERMS = ("tender.read", "tender.write", "strategy.write")
+
+
+def _bind_admin_to_tenant(db, tenant):
+    rbac_service.ensure_system_rbac(db)
+    user = db.query(User).filter_by(username="admin").first()
+    principal = TenantUser(
+        tenant_id=tenant.id, username=f"admin#{tenant.id}",
+        name="admin", password_hash=hash_password("x"), status="active",
+    )
+    db.add(principal)
+    db.commit()
+    db.refresh(principal)
+    db.add(LegacyUserMembership(
+        user_id=user.id, tenant_id=tenant.id,
+        tenant_user_id=principal.id, role_code="member"))
+    role = Role(tenant_id=tenant.id, code=f"ops-{tenant.id}",
+                name="ops", is_system=False)
+    db.add(role)
+    db.commit()
+    db.refresh(role)
+    for code in _SCORESTRATEGY_PERMS:
+        rbac_service.assign_permission_to_role(db, role.id, code)
+    org = Organization(tenant_id=tenant.id, code=f"org-{tenant.id}", name="org")
+    db.add(org)
+    db.commit()
+    db.refresh(org)
+    db.add(Membership(
+        tenant_id=tenant.id, organization_id=org.id,
+        user_id=principal.id, role_code=role.code))
+    db.commit()
 
 
 @pytest.fixture()
@@ -53,6 +99,7 @@ def _login(client):
 def _make_tenant(db, code="t1"):
     t = tenant_service.create_tenant(db, code, f"租户{code}")
     db.commit()
+    _bind_admin_to_tenant(db, t)
     return t
 
 
