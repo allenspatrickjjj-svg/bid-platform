@@ -36,8 +36,7 @@ function toneOf(state: 'available' | 'partial' | 'unavailable'): 'ok' | 'warn' |
 }
 
 export default function CommanderWorkspace({ readOnly = false }: { readOnly?: boolean }) {
-  const { id } = useParams()
-  const projectId = id as string
+  const { projectId } = useParams()
 
   const [situation, setSituation] = useState<SituationResponse | null>(null)
   const [actions, setActions] = useState<ActionsResponse | null>(null)
@@ -78,6 +77,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
   }, [projectId])
 
   const submitAdvisory = async () => {
+    if (!projectId) return
     setSubmitting(true)
     setAdvisoryError('')
     setAdvisoryResult(null)
@@ -209,7 +209,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                 {na.interactive && !readOnly && advisoryRow && (
                   <div style={{ marginTop: 8 }}>
                     <a
-                      href={`#/project/${projectId}/commander#advisory`}
+                      href={`#/projects/${projectId}/commander#advisory`}
                       onClick={(e) => { e.preventDefault(); document.getElementById('commander-advisory')?.scrollIntoView({ behavior: 'smooth' }) }}
                       style={{ color: 'var(--accent, #2f7cf6)', fontSize: 13 }}
                     >

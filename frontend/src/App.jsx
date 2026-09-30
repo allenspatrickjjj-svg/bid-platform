@@ -43,12 +43,13 @@ import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
 import { useAuthStore } from './store/authStore'
 import { HIDDEN_LEGACY_ROUTES } from './navConvergence'
+import { currentProjectIdFrom, resolveModulePath } from './commanderNav'
 
 const MODULES = [
   { group: '作战驾驶舱', items: [
     { icon: '🏠', label: '首页总指挥台', path: '/' },
     { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
-    { icon: '🛰️', label: '作战指挥台', path: '/project/1/commander' },
+    { icon: '🛰️', label: '作战指挥台', path: '/projects/1/commander' },
     { icon: '🧩', label: '流程编排工作台', path: '/workflow' },
     { icon: '✦', label: '投标智能助手', path: '/assistant' },
   ]},
@@ -103,11 +104,11 @@ export function Sidebar({ user, onLogout }) {
   const location = useLocation()
   const isAdmin = user?.role === 'admin'
 
-  // 006D-R §4：项目驾驶舱 / 作战指挥台以「当前项目」动态解析，杜绝硬编码 /project/1。
-  // MODULES 中以 '/project/1' 作为「当前项目根」占位符；此处按当前路由推导真实 projectId。
-  const projMatch = location.pathname.match(/^\/project\/(\d+)/)
-  const currentProjectId = projMatch ? projMatch[1] : '1'
-  const resolvePath = (p) => p.replace('/project/1', `/project/${currentProjectId}`)
+  // 006D-R-C1 §4/§5：项目驾驶舱（legacy /project/:id）与作战指挥台（canonical /projects/:projectId/commander）
+  // 均以「当前项目」动态解析，杜绝硬编码 /project/1。MODULES 中以 '/project/1'（驾驶舱）与
+  // '/projects/1'（指挥台）作为「当前项目根」占位符；此处按当前路由推导真实 projectId。
+  const currentProjectId = currentProjectIdFrom(location.pathname)
+  const resolvePath = (p) => resolveModulePath(p, currentProjectId)
 
   const isActive = (it) => {
     const rp = resolvePath(it.path)
@@ -197,7 +198,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/project/:id" element={<ProjectDashboard />} />
-            <Route path="/project/:id/commander" element={<CommanderWorkspace />} />
+            <Route path="/projects/:projectId/commander" element={<CommanderWorkspace />} />
             <Route path="/projects" element={<ProjectCenter />} />
             <Route path="/enterprises" element={<EnterpriseCenter />} />
             <Route path="/bid-projects" element={<BidProjectCenter />} />

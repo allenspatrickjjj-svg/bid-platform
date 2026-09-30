@@ -14,10 +14,10 @@ test.describe('006D-R 项目作战指挥台', () => {
   test('侧边栏「作战指挥台」入口可达，四板块 + 诚实披露渲染', async ({ page }) => {
     await loginViaUI(page, ADMIN)
 
-    // 006D-R §4：导航为动态当前项目，不再硬编码 /project/1。
+    // 006D-R-C1 §4/§5：导航为 canonical /projects/:projectId/commander（动态当前项目），不再用 legacy /project/:id/commander。
     await expect(navItem(page, '作战指挥台')).toBeVisible()
     await navItem(page, '作战指挥台').click()
-    await expect(page).toHaveURL(/\/project\/\d+\/commander/)
+    await expect(page).toHaveURL(/\/projects\/\d+\/commander/)
 
     // §7：四板块齐全。
     await expect(page.getByText('作战态势（SITUATION）')).toBeVisible()

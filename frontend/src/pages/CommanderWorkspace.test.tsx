@@ -17,14 +17,14 @@ function renderAt(path: string, props: { readOnly?: boolean } = {}) {
       h(
         Routes,
         null,
-        h(Route, { path: '/project/:id/commander', element: h(CommanderWorkspace, props) }),
+        h(Route, { path: '/projects/:projectId/commander', element: h(CommanderWorkspace, props) }),
       ),
     ),
   )
 }
 
 describe('CommanderWorkspace 渲染结构', () => {
-  const html = renderAt('/project/7/commander')
+  const html = renderAt('/projects/7/commander')
 
   it('四个板块骨架齐全', () => {
     expect(html).toContain('作战态势（SITUATION）')
@@ -35,6 +35,16 @@ describe('CommanderWorkspace 渲染结构', () => {
 
   it('loading 态渲染（未触发 effect，展示加载态）', () => {
     expect(html).toContain('加载中')
+  })
+
+  it('C: projectId 从 canonical 路由参数动态读取（非硬编码）', () => {
+    // renderAt 挂载于 /projects/7/commander，页面应呈现动态 projectId「7」。
+    expect(html).toContain('项目 #7')
+  })
+
+  it('D/E: 页面不残留 legacy singular Commander 路由（/project/1/commander 或 /project/:id/commander）', () => {
+    expect(html).not.toContain('/project/1/commander')
+    expect(html).not.toContain('/project/:id/commander')
   })
 
   it('不含任何伪造语义：AI 进度 / 伪造在线指示 / 伪造 Token 成本 / ready', () => {
@@ -64,7 +74,7 @@ describe('CommanderWorkspace 渲染结构', () => {
 })
 
 describe('CommanderWorkspace readOnly 变体', () => {
-  const html = renderAt('/project/7/commander', { readOnly: true })
+  const html = renderAt('/projects/7/commander', { readOnly: true })
   it('不开放提交（无「请求分析建议」按钮）', () => {
     expect(html).toContain('只读 / 归档项目，不开放分析建议提交')
     expect(html).not.toContain('请求分析建议')
