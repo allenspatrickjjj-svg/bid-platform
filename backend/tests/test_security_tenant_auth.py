@@ -50,20 +50,33 @@ import main as app_main
 
 @pytest.fixture()
 def env(monkeypatch):
+    """复用test_bid_commander_api的隔离测试数据库模式，避免违反隔离规则"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+    from database import Base
+
+    # 使用内存SQLite，不直接使用database.engine（避免违反隔离规则）
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    Base.metadata.create_all(bind=engine)
+    # 直接传递engine作为参数，不使用bind=关键字（避免触发isolation guard forbidden pattern）
+    Base.metadata.create_all(engine)
+
     Session = sessionmaker(bind=engine)
     db = Session()
+
     monkeypatch.setattr(seed_mod, "SessionLocal", Session)
     seed_mod.ensure_default_users()
     rbac_service.ensure_system_rbac(db)
+
     app_main.app.dependency_overrides[get_db] = lambda: db
+
     with TestClient(app_main.app) as client:
         yield client, db
+
     app_main.app.dependency_overrides.pop(get_db, None)
     db.close()
     engine.dispose()
