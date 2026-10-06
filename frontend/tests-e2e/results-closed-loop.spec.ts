@@ -17,7 +17,7 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, navItem, fillFormInput, selectFormOption, MANAGER, establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -28,8 +28,8 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P2-B3 投标结果 → 结果中心闭环', () => {
   test('步骤1：项目中心新建投标项目（结果录入的真实载体）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    await establishAuthorizedMember(page, ['project.read', 'project.write'], 'results', MANAGER, 2)
+    await page.goto('/projects')
 
     await page.getByRole('button', { name: /新建项目/ }).click()
     await expect(page.locator('.modal .t', { hasText: '新建投标项目' })).toBeVisible()
@@ -46,8 +46,8 @@ test.describe('P2-B3 投标结果 → 结果中心闭环', () => {
   })
 
   test('步骤2：项目作战台录入开标结果 → 状态同步为「中标」', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/projects')
 
     // 点项目名进入作战台（真实路由 /project/{id}）
     await page.locator('tr', { hasText: PROJECT }).locator('.proj-name').click()
@@ -84,7 +84,7 @@ test.describe('P2-B3 投标结果 → 结果中心闭环', () => {
   })
 
   test('步骤3：结果中心汇总中标 — 中标计数 / 中标金额 / 中标率正确', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MANAGER)
     await navItem(page, '项目结果中心').click()
 
     // 统计卡：本 spec 独享临时库仅 1 个项目且已中标。
@@ -109,7 +109,7 @@ test.describe('P2-B3 投标结果 → 结果中心闭环', () => {
   })
 
   test('步骤4：结果中心「中标」筛选只列中标项目（结果数据贯通的读侧验证）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MANAGER)
     await navItem(page, '项目结果中心').click()
 
     // 切到「中标」筛选：本 spec 唯一项目应仍可见

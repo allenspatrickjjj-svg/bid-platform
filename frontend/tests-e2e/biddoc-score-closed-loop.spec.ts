@@ -18,7 +18,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, ADMIN } from './helpers'
+import { loginViaUI, navItem, MANAGER, establishAuthorizedMember } from './helpers'
 
 const PROJECT = '某市智慧城市政务云平台建设项目'   // 规则模拟解析的固定项目名
 
@@ -32,8 +32,8 @@ async function selectProject(page: import('@playwright/test').Page) {
 
 test.describe('P2-B4 招标解析 → 评分闭环', () => {
   test('步骤1：招标文件中心一键解析 — 项目信息 + 9 评分项/100 分真实返回', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '招标文件中心').click()
+    await establishAuthorizedMember(page, ['project.read', 'project.write'], 'biddoc-score', MANAGER, 2)
+    await page.goto('/biddoc')
 
     // 上传区 + 一键解析（无文件 → 规则引擎确定性示例解析）
     await page.getByRole('button', { name: /使用示例一键解析/ }).click()
@@ -56,8 +56,8 @@ test.describe('P2-B4 招标解析 → 评分闭环', () => {
   })
 
   test('步骤2：用解析结果新建项目 → 评分点+任务落库并跳转作战台', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '招标文件中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/biddoc')
     await page.getByRole('button', { name: /使用示例一键解析/ }).click()
     await expect(page.getByText(/共 9 项 · 合计 100 分/)).toBeVisible()
 
@@ -72,8 +72,8 @@ test.describe('P2-B4 招标解析 → 评分闭环', () => {
   })
 
   test('步骤3：评审与评分中心贯通 — 9 评分点真实落库、合计 100 分', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '评审与评分中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/scores')
     await selectProject(page)
 
     // 预计总分 0.0 / 100（9 项 current=0、max 合计 100）。
@@ -98,8 +98,8 @@ test.describe('P2-B4 招标解析 → 评分闭环', () => {
   })
 
   test('步骤4：类别过滤 + 标记达标 → 预计总分真实重算', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '评审与评分中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/scores')
     await selectProject(page)
 
     // 「价格」类别过滤：只剩投标报价一行（1 项价格类）

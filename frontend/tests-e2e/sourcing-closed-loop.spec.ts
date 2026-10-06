@@ -17,7 +17,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, fillFormInput, selectFormOption, ADMIN } from './helpers'
+import { loginViaUI, navItem, fillFormInput, selectFormOption, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B5 寻源项目 ${STAMP}`
@@ -34,9 +34,9 @@ async function selectProject(page: import('@playwright/test').Page) {
 
 test.describe('P2-B5 产品寻源 → 选型闭环', () => {
   test('步骤1：建项目 + 建产品（寻源/选型的共同前置，初始待寻源）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(page, ['project.read', 'project.write'], 'sourcing', MANAGER, 2)
     // 建项目
-    await navItem(page, '项目作战中心').click()
+    await page.goto('/projects')
     await page.getByRole('button', { name: /新建项目/ }).click()
     await expect(page.getByText('新建投标项目')).toBeVisible()
     await page.getByPlaceholder('如：某市智慧城市政务云平台建设项目').fill(PROJECT)
@@ -44,7 +44,7 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
     await expect(page.getByText(PROJECT)).toBeVisible()
 
     // 成本与报价中心建产品（默认 sourcing_status=待寻源）
-    await navItem(page, '成本与报价中心').click()
+    await page.goto('/cost')
     await selectProject(page)
     await page.getByRole('button', { name: /新增产品/ }).click()
     await expect(page.locator('.modal .t', { hasText: '新增产品' })).toBeVisible()
@@ -57,7 +57,7 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
   })
 
   test('步骤2：寻源中心渲染 — 产品初始「待寻源」、无指标核对记录', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MANAGER)
     await navItem(page, '产品寻源中心').click()
     await selectProject(page)
 
@@ -72,7 +72,7 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
   })
 
   test('步骤3：新增指标核对「满足」→ 进度条真实重算', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MANAGER)
     await navItem(page, '产品寻源中心').click()
     await selectProject(page)
 
@@ -94,7 +94,7 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
   })
 
   test('步骤4：寻源状态推进 待寻源→寻源中→已选型（点击状态 Tag 真实循环）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MANAGER)
     await navItem(page, '产品寻源中心').click()
     await selectProject(page)
 
@@ -112,8 +112,8 @@ test.describe('P2-B5 产品寻源 → 选型闭环', () => {
   })
 
   test('步骤5：选型中心贯通 — 已选型 + 评分待接入占位 + 选择理由（跨域读侧验证）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '产品选型中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/selection')
     await selectProject(page)
 
     // 已选型 1 / 1

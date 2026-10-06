@@ -170,7 +170,11 @@ test.describe('Phase 35 产品选型闭环', () => {
     await tenderSel.locator('option', { hasText: TENDER_TITLE }).first()
       .waitFor({ state: 'attached', timeout: 20000 })
     await tenderSel.selectOption({ label: TENDER_TITLE })
+    const analysisLoaded = page.waitForResponse((resp) =>
+      resp.url().includes(`/api/tenders/${tenderId}/analysis/versions`) && resp.status() === 200,
+    )
     await page.locator('[data-testid="sel-ensure"]').click()
+    await analysisLoaded
     // 先确保 CONFIRMED 分析已可见（loadAnalysis 异步，闭包须捕获到非空 analysisVers），
     // 否则点击「+ 新建版本」时 createVersion 会拿到 analysisVers=[] 传入 null。
     await expect.poll(async () => {

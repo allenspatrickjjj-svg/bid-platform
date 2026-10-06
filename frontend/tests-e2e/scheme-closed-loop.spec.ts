@@ -16,7 +16,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, fillFormInput, selectFormOption, ADMIN } from './helpers'
+import { loginViaUI, navItem, fillFormInput, selectFormOption, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B9 方案项目 ${STAMP}`
@@ -32,8 +32,8 @@ async function selectProject(page: import('@playwright/test').Page) {
 
 test.describe('P2-B9 模块化方案编制闭环', () => {
   test('步骤1：建项目（方案模块归属载体）+ 编制中心初始空态', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    await establishAuthorizedMember(page, ['project.read', 'project.write'], 'scheme', MANAGER, 2)
+    await page.goto('/projects')
     await page.getByRole('button', { name: /新建项目/ }).click()
     await expect(page.getByText('新建投标项目')).toBeVisible()
     await page.getByPlaceholder('如：某市智慧城市政务云平台建设项目').fill(PROJECT)
@@ -41,7 +41,7 @@ test.describe('P2-B9 模块化方案编制闭环', () => {
     await expect(page.getByText(PROJECT)).toBeVisible()
 
     // 编制中心：切到本项目，初始「暂无方案模块」
-    await navItem(page, '模块化方案编制').click()
+    await page.goto('/schemes')
     await selectProject(page)
     await expect(page.getByText('暂无方案模块')).toBeVisible()
     // 平均进度 0%
@@ -49,8 +49,8 @@ test.describe('P2-B9 模块化方案编制闭环', () => {
   })
 
   test('步骤2：新增方案模块（技术类，初始 0% 未开始）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '模块化方案编制').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/schemes')
     await selectProject(page)
 
     await page.getByRole('button', { name: /新增模块/ }).click()
@@ -69,8 +69,8 @@ test.describe('P2-B9 模块化方案编制闭环', () => {
   })
 
   test('步骤3：套用模板重写 → 真实返回大纲/内容/引擎标注（非硬编码）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '模块化方案编制').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/schemes')
     await selectProject(page)
 
     const panel = page.locator('.panel', { hasText: MODULE })
@@ -90,8 +90,8 @@ test.describe('P2-B9 模块化方案编制闭环', () => {
   })
 
   test('步骤4：重写弹窗「标记为已完成」→ 进度 100% + 平均进度重算', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '模块化方案编制').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/schemes')
     await selectProject(page)
 
     const panel = page.locator('.panel', { hasText: MODULE })
@@ -109,8 +109,8 @@ test.describe('P2-B9 模块化方案编制闭环', () => {
   })
 
   test('步骤5：新增第二模块 +25% → 平均进度按真实写库重算（50→…）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '模块化方案编制').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/schemes')
     await selectProject(page)
 
     // 新增商务类第二模块（0%）

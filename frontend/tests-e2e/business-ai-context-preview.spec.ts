@@ -44,7 +44,7 @@ function auth(t: string) {
   return { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }
 }
 
-/** 完整治理链：member 获得 tender.read + 身份桥绑定，返回 { tenantId }。 */
+/** 完整治理链：member 获得预览造数所需 tender.read/write + 身份桥绑定。 */
 async function unlockMember(page: import('@playwright/test').Page): Promise<number> {
   await loginViaUI(page, ADMIN)
   const tenantsResp = await page.request.get('/api/tenants', { headers: auth(await token(page)) })
@@ -70,6 +70,12 @@ async function unlockMember(page: import('@playwright/test').Page): Promise<numb
     data: { permission_code: 'tender.read', actor_password: MANAGER.password },
   })
   expect(permResp.status(), `授权失败：${await permResp.text()}`).toBe(200)
+
+  const writePermResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`, {
+    headers: mgrAuth,
+    data: { permission_code: 'tender.write', actor_password: MANAGER.password },
+  })
+  expect(writePermResp.status(), `授权失败：${await writePermResp.text()}`).toBe(200)
 
   const grantResp = await page.request.post(`/api/governance/tenants/${tenantId}/principals/${tuId}/roles`, {
     headers: mgrAuth,

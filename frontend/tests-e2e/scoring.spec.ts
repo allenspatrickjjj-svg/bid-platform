@@ -8,7 +8,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, MEMBER,
+  establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -22,12 +23,12 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-A Scoring', () => {
   test('前置：UI 建招标供评分卡关联', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(page, ['tender.read', 'tender.write'], 'scoring')
     await createTenderViaUI(page, TENDER)
   })
 
   test('评分拆解中心渲染：标题 + 新建评分卡 + 列表表头', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '评分拆解中心').click()
     await expect(page.getByText('📊 评分拆解中心')).toBeVisible()
     await expect(page.getByRole('button', { name: /新建评分卡/ })).toBeVisible()
@@ -35,7 +36,7 @@ test.describe('P1-A Scoring', () => {
   })
 
   test('新建评分卡 → 真实写库并在列表回显', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '评分拆解中心').click()
 
     await page.getByRole('button', { name: /新建评分卡/ }).click()
@@ -51,7 +52,7 @@ test.describe('P1-A Scoring', () => {
   })
 
   test('评分卡展开评分项 → 新增评分项 → 加权分统计出现', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '评分拆解中心').click()
 
     // 新 page：先等评分卡列表加载出目标卡行（真实写库数据），再展开

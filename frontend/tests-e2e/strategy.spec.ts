@@ -9,7 +9,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, createTenderViaUI, fillFormInput, selectFormOption, MEMBER,
+  establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -24,12 +25,12 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-B Strategy', () => {
   test('前置：UI 建招标供策略关联', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(page, ['tender.read', 'strategy.write'], 'strategy')
     await createTenderViaUI(page, TENDER)
   })
 
   test('投标策略中心渲染：标题 + 新建策略 + 列表表头', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     // 侧边栏有「投标策略」（/tender-strategies）与「投标策略中心」（/strategy）两个相似项，精确匹配前者
     await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
     await expect(page.getByText('🧭 投标策略中心')).toBeVisible()
@@ -38,7 +39,7 @@ test.describe('P1-B Strategy', () => {
   })
 
   test('新建策略 → 真实写库并在列表回显（初始 draft）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
 
     await page.getByRole('button', { name: /新建策略/ }).click()
@@ -54,7 +55,7 @@ test.describe('P1-B Strategy', () => {
   })
 
   test('展开 SWOT → 新增优势条目 → 面板计数更新', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
 
     // 展开目标策略 SWOT
@@ -72,7 +73,7 @@ test.describe('P1-B Strategy', () => {
   })
 
   test('状态机：submit 提交评审 → approve 人工批准（真实 prompt 操作者）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
     // 展开目标策略 SWOT（按钮文本：未展开=SWOT，展开=收起）
     await page.locator('tr', { hasText: STRATEGY }).getByRole('button', { name: 'SWOT' }).click()
@@ -98,7 +99,7 @@ test.describe('P1-B Strategy', () => {
   // 「从企业能力生成优势」按钮可见（真实消费入口）。不构造能力数据（创建属管理入口，
   // 已由后端 test_capability_api 覆盖）；红线：AI 推断不作为企业事实被采纳。
   test('能力匹配：SWOT 面板加载企业能力计数 + 生成优势入口可见', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await page.locator('.sidebar').getByRole('button', { name: '🧭 投标策略', exact: true }).click()
     await page.locator('tr', { hasText: STRATEGY }).getByRole('button', { name: 'SWOT' }).click()
     await expect(page.getByText('SWOT 分析')).toBeVisible()

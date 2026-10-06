@@ -156,3 +156,81 @@ export async function reLogin(page: Page, account: Account): Promise<void> {
   await page.context().clearCookies()
   await loginViaUI(page, account)
 }
+
+/**
+ * 为旧业务闭环 spec 建立一个真实、最小授权的租户业务主体。
+ *
+ * 治理链严格走现有端点：manager(治理主体) → member TenantUser → role/permissions
+ * → admin 签发 Identity Bridge → member 登录。调用方须按本 spec 的真实业务动作传入
+ * 最小权限集合；本辅助不赋 platform_admin，也不绕过 tenant/RBAC/identity 门禁。
+ */
+export async function establishAuthorizedMember(
+  page: Page,
+  permissions: string[],
+  roleSuffix: string,
+  targetAccount: Account = MEMBER,
+  targetUserId = 3,
+): Promise<number> {
+  await loginViaUI(page, ADMIN)
+  const adminToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
+  const tenantsResp = await page.request.get('/api/tenants', { headers: adminAuth })
+  expect(tenantsResp.ok(), `读取租户失败：${await tenantsResp.text()}`).toBe(true)
+  const tenants = (await tenantsResp.json()) as { id: number }[]
+  expect(tenants.length).toBeGreaterThan(0)
+  const tenantId = tenants[0].id
+
+  await reLogin(page, MANAGER)
+  await assertSeedGovernorReady(page, tenantId)
+  const tenantUserId = await provisionTenantUserViaGovernance(
+    page, tenantId, targetUserId, MANAGER.password,
+  )
+  const managerToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const managerAuth = { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }
+  const roleResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles`, {
+    headers: managerAuth,
+    data: {
+      code: `e2e_${roleSuffix}_${Date.now()}`,
+      name: `E2E ${roleSuffix}`,
+      actor_password: MANAGER.password,
+    },
+  })
+  expect(roleResp.status(), `创建 E2E 角色失败：${await roleResp.text()}`).toBe(200)
+  const roleId = ((await roleResp.json()) as { role_id: number }).role_id
+  for (const permissionCode of permissions) {
+    const permissionResp = await page.request.post(
+      `/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`,
+      {
+        headers: managerAuth,
+        data: { permission_code: permissionCode, actor_password: MANAGER.password },
+      },
+    )
+    expect(
+      permissionResp.status(),
+      `授予 ${permissionCode} 失败：${await permissionResp.text()}`,
+    ).toBe(200)
+  }
+  const grantResp = await page.request.post(
+    `/api/governance/tenants/${tenantId}/principals/${tenantUserId}/roles`,
+    {
+      headers: managerAuth,
+      data: { role_id: roleId, actor_password: MANAGER.password },
+    },
+  )
+  expect(grantResp.status(), `授予 E2E 角色失败：${await grantResp.text()}`).toBe(200)
+
+  await reLogin(page, ADMIN)
+  const signerToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
+    headers: { Authorization: `Bearer ${signerToken}`, 'Content-Type': 'application/json' },
+    data: {
+      user_id: targetUserId,
+      tenant_user_id: tenantUserId,
+      actor_password: ADMIN.password,
+      reason: `e2e-${roleSuffix}`,
+    },
+  })
+  expect(bindResp.status(), `签发 E2E 身份桥失败：${await bindResp.text()}`).toBe(200)
+  await reLogin(page, targetAccount)
+  return tenantId
+}

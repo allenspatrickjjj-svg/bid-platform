@@ -18,7 +18,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, navItemExact, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, navItem, navItemExact, createTenderViaUI, fillFormInput, selectFormOption, MEMBER,
+  establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -38,12 +39,16 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P2-A 业务闭环', () => {
   test('步骤1：建招标（全链路的共同前置）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(
+      page,
+      ['project.read', 'tender.read', 'tender.write', 'strategy.write', 'review.accept'],
+      'closedloop',
+    )
     await createTenderViaUI(page, TENDER)
   })
 
   test('步骤2：评分卡 + 评分项（Scoring 域落库）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '评分拆解中心').click()
 
     await page.getByRole('button', { name: /新建评分卡/ }).click()
@@ -70,7 +75,7 @@ test.describe('P2-A 业务闭环', () => {
   })
 
   test('步骤3：策略「从评分项生成 SWOT」→ 跨 Scoring/Strategy 契约生效', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItemExact(page, '🧭 投标策略').click()
 
     await page.getByRole('button', { name: /新建策略/ }).click()
@@ -95,7 +100,7 @@ test.describe('P2-A 业务闭环', () => {
   })
 
   test('步骤4：状态机 submit → approve（人工批准，AI 推荐 ≠ 已批准）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItemExact(page, '🧭 投标策略').click()
     await page.locator('tr', { hasText: STRATEGY }).getByRole('button', { name: 'SWOT' }).click()
     await expect(page.getByText('SWOT 分析')).toBeVisible()
@@ -112,7 +117,7 @@ test.describe('P2-A 业务闭环', () => {
   })
 
   test('步骤5：方案只能关联**已批准**策略 → 跨 Strategy/Solution 契约生效', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
 
     await page.getByRole('button', { name: /新建方案/ }).click()
@@ -129,7 +134,7 @@ test.describe('P2-A 业务闭环', () => {
   })
 
   test('步骤6：方案内容 → AI 评审 → 评分模拟（含已批准策略执行预估，明示非最终分）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
     await page.locator('tr', { hasText: SOLUTION }).getByRole('button', { name: '进入' }).click()
 

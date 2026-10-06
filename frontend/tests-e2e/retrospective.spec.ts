@@ -18,7 +18,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, MEMBER,
+  establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -29,7 +30,11 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P2-B1 飞轮复盘 → 知识回流闭环', () => {
   test('步骤1：建招标 + 建方案（飞轮编排需挂方案才会跑 AI Review / 仿真）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(
+      page,
+      ['project.read', 'tender.read', 'tender.write', 'review.accept', 'knowledge.deposit'],
+      'retrospective',
+    )
     await createTenderViaUI(page, TENDER)
 
     await navItem(page, '方案工作台').click()
@@ -42,7 +47,7 @@ test.describe('P2-B1 飞轮复盘 → 知识回流闭环', () => {
   })
 
   test('步骤2：飞轮复盘页渲染 — 招标在库、经验库初始为空、Knowledge Gate 明示', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '飞轮复盘回流').click()
 
     // 招标在库（真实 listTenders）
@@ -55,7 +60,7 @@ test.describe('P2-B1 飞轮复盘 → 知识回流闭环', () => {
   })
 
   test('步骤3：飞轮编排完成且【未沉淀知识】— Knowledge Gate 红线', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '飞轮复盘回流').click()
 
     const row = page.locator('tr', { hasText: TENDER })
@@ -72,7 +77,7 @@ test.describe('P2-B1 飞轮复盘 → 知识回流闭环', () => {
   })
 
   test('步骤4：人工确认并沉淀 → 复盘文档进入企业投标经验库（闭环合拢）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '飞轮复盘回流').click()
 
     const row = page.locator('tr', { hasText: TENDER })

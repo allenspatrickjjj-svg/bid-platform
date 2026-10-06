@@ -11,7 +11,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, ADMIN } from './helpers'
+import { loginViaUI, navItem, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B2 定价项目 ${STAMP}`
@@ -21,8 +21,8 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P2-B2 定价闭环', () => {
   test('步骤1：建作战项目（定价的共同前置）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    await establishAuthorizedMember(page, ['project.read', 'project.write'], 'pricing', MANAGER, 2)
+    await page.goto('/projects')
 
     await page.getByRole('button', { name: /新建项目/ }).click()
     await expect(page.getByText('新建投标项目')).toBeVisible()
@@ -32,8 +32,8 @@ test.describe('P2-B2 定价闭环', () => {
   })
 
   test('步骤2：成本与报价中心渲染 — 当前项目下拉 + 统计卡 + 产品清单表头', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '成本与报价中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/cost')
 
     await expect(page.getByText('🧾 成本与报价中心')).toBeVisible()
     await expect(page.getByText('当前项目：')).toBeVisible()
@@ -48,8 +48,8 @@ test.describe('P2-B2 定价闭环', () => {
   })
 
   test('步骤3：新增投标产品 → 真实写库回显 + 成本/报价/毛利重算', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '成本与报价中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/cost')
 
     // 切到步骤1建的项目（当前项目下拉按项目名选）
     const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
@@ -77,8 +77,8 @@ test.describe('P2-B2 定价闭环', () => {
   })
 
   test('步骤4：编辑产品单价 → 毛利随真实写库重算', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
-    await navItem(page, '成本与报价中心').click()
+    await loginViaUI(page, MANAGER)
+    await page.goto('/cost')
     const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
     await sel.selectOption({ label: PROJECT })
 

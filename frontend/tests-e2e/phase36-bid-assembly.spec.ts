@@ -3,7 +3,10 @@ import { test, expect } from './isolated'
 import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, provisionTenantUserViaGovernance } from './helpers'
 
 const TS = Date.now()
-const PERMS = ['bid_assembly.read', 'bid_assembly.write', 'bid_assembly.review', 'bid_assembly.freeze']
+const PERMS = [
+  'tender.read', 'tender.write',
+  'bid_assembly.read', 'bid_assembly.write', 'bid_assembly.review', 'bid_assembly.freeze',
+]
 
 test('canonical bid package produces a verified DOCX and preserves frozen authority during revision', async ({ page }) => {
   await loginViaUI(page, MANAGER)

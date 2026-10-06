@@ -33,7 +33,7 @@ test.describe('006E-R 项目作战指挥台（HOME / INTAKE / ANALYSIS）', () =
     await expect(page.getByText('分析建议（ADVISORY）')).toBeVisible()
 
     // 诚实披露（只读投影 / 不建第二 AI 权威 / 不伪造成 ready / 不伪造完整度）。
-    await expect(page.getByText('只读作战投影')).toBeVisible()
+    await expect(page.getByText(/项目.*只读作战投影/).first()).toBeVisible()
     await expect(page.getByText('不建第二 AI 权威')).toBeVisible()
     await expect(page.getByText('不伪造成 ready')).toBeVisible()
     await expect(page.getByText('不伪造 AI 进度')).toBeVisible()
@@ -61,11 +61,11 @@ test.describe('006E-R 项目作战指挥台（HOME / INTAKE / ANALYSIS）', () =
     await expect(page.getByText('不伪造')).toBeVisible()
 
     // → ANALYSIS：连接既有 Tender Analysis 权威，不持有分析确认/评分权威。
-    await page.getByRole('button', { name: '分析中心' }).click()
+    await page.getByRole('button', { name: '分析中心', exact: true }).click()
     await expect(page.getByText('分析中心（ANALYSIS）')).toBeVisible()
-    await expect(page.getByText('商务分析')).toBeVisible()
-    await expect(page.getByText('技术分析')).toBeVisible()
-    await expect(page.getByText('价格分析')).toBeVisible()
+    await expect(page.getByRole('link', { name: /商务分析/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /技术分析/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /价格分析/ })).toBeVisible()
     // ANALYSIS 仍 surfaced advisory（仅经 advisory-runs，映射 analysis.suggest）。
     await expect(page.getByText('analysis.suggest')).toBeVisible()
     await expect(page).toHaveURL(/\/projects\/\d+\/commander/)

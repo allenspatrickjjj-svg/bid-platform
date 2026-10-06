@@ -10,7 +10,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, ADMIN,
+  loginViaUI, navItem, createTenderViaUI, fillFormInput, selectFormOption, MEMBER,
+  establishAuthorizedMember,
 } from './helpers'
 
 const STAMP = Date.now()
@@ -26,12 +27,12 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-C Solution', () => {
   test('前置：UI 建招标供方案关联', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await establishAuthorizedMember(page, ['tender.read', 'tender.write', 'review.accept'], 'solution')
     await createTenderViaUI(page, TENDER)
   })
 
   test('方案工作台渲染：标题 + 新建方案 + 列表表头', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
     await expect(page.getByText('📝 方案工作台')).toBeVisible()
     await expect(page.getByRole('button', { name: /新建方案/ })).toBeVisible()
@@ -39,7 +40,7 @@ test.describe('P1-C Solution', () => {
   })
 
   test('新建方案 → 真实写库并在列表回显', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
 
     await page.getByRole('button', { name: /新建方案/ }).click()
@@ -54,7 +55,7 @@ test.describe('P1-C Solution', () => {
   })
 
   test('进入方案 → 新增章节 → 新增小节 → 写内容（ai_draft 版本化）', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
 
     // 进入方案
@@ -85,7 +86,7 @@ test.describe('P1-C Solution', () => {
   })
 
   test('AI 评审（simulated）→ 真实返回评审详情', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
     await page.locator('tr', { hasText: SOLUTION }).getByRole('button', { name: '进入' }).click()
 
@@ -97,7 +98,7 @@ test.describe('P1-C Solution', () => {
   })
 
   test('评分模拟（simulated）→ 真实返回预计得分，明示非最终评分', async ({ page }) => {
-    await loginViaUI(page, ADMIN)
+    await loginViaUI(page, MEMBER)
     await navItem(page, '方案工作台').click()
     await page.locator('tr', { hasText: SOLUTION }).getByRole('button', { name: '进入' }).click()
 
