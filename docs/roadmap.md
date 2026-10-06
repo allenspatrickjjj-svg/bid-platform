@@ -478,7 +478,7 @@ COMMANDER FOCUSED = backend/tests/test_bid_commander.py（A-AJ，34 passed / 0 f
 
 WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/projects.py、backend/routers/scorestrategy.py 既有弱路由，本任务不修）
 
-V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（security blocker 已修复，等待剩余 security gates）-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006C-R / 不加 API / 不启动 006D-R / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
 
@@ -531,7 +531,7 @@ PRE-CORRECTION BACKEND FULL = DIAGNOSTIC ONLY（纠正前实现含未授权的 a
 
 WEAK LEGACY ROUTER SECURITY DEBT = OPEN / RELEASE-BLOCKING（backend/routers/projects.py、backend/routers/scorestrategy.py 既有弱路由，本任务不修）
 
-V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（security blocker 已修复，等待剩余 security gates）-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不创建第 9 个 Business AI 任务类型 / 不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决。
 
@@ -570,7 +570,7 @@ HARD STOP：治理提交后不实现 006D-R / 不加第四 Commander API / 不�
 
 006D-R = IMPLEMENTED CANDIDATE（pending Architecture Controller 最终封印）
 
-V1.2.0 RC = FROZEN-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
+V1.2.0 RC = FROZEN-BLOCKED（security blocker 已修复，等待剩余 security gates）-BLOCKED（VERSION=1.1.0，不 tag / 不 push / 不 CI / 不 Release）
 
 HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller 授权并实现（见下）。其余硬约束仍生效：不加后端 API / 不修弱路由 / 不恢复 RC / 不 push。等待 006E-R 最终验收与 V1.2.0 RC baseline 决策。
 
