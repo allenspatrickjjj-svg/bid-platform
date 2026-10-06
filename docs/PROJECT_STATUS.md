@@ -1,5 +1,21 @@
 # PROJECT STATUS — 双执行器运行状态
 
+## Current Authority — V1.2.0 RC Governance Seal (2026-10-06)
+
+- Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
+- Correction baseline: E2E/test-only; production/backend/backend-test/migration/dependency/lockfile/tracked-Docker-config/new-table changes: `0`.
+- PostgreSQL `16.15`, migration graph/apply/schema at `138001_business_ai_idempotency`, backup/restore, backend `1608/1608` by exact equivalence, frontend `243/243`, typecheck, and build: PASS.
+- Browser initial `93 collected / 50 passed / 15 failed / 28 not run / exit 1`; causes were legacy E2E identity/RBAC fixtures, two missing `tender.write` grants, stale route/page expectations, ambiguous Commander locators, and Phase 35 load timing. No production regression. Resolved `15/15`; affected specs `53/53`; final `93/93`, 0 failed/skipped, exit 0.
+- Fresh isolated Docker `bid-platform-rc-correction-001` on port 18081: PASS. Original `bid-platform-local-prod-pgdata` preserved with stale credential state; port 18080 not repaired or used as acceptance evidence.
+- MCP dynamic `88/88 PASS`; architecture `210/210 PASS`; Commander non-authoritative; authority/security boundaries preserved; no duplicate authority.
+- Security C1: `f17cdfbbf2dc19c457b57124cbb48be74e6dde35` + `0da831b27537c49299df44387bddf139a10e12b2` + `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant auth `27/27`, focused `51/51`: PASS.
+- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN. RC blockers = NONE.**
+- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
+- LOCAL-FIRST; push/GitHub Actions/remote sync deferred; production/cloud unauthorized.
+
+Historical status sections below do not override this authority.
+
 本文件**只记录执行状态与指针**，不承载详细进度（详细进度见 `docs/roadmap.md`、
 `PROJECT_CONTEXT.md`、`docs/current-status.md`）。
 

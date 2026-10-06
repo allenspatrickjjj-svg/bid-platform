@@ -1,5 +1,20 @@
 # 演进路线图 — 从投标业务应用到 AI Platform Core
 
+## V1.2.0 RC Governance Seal (2026-10-06)
+
+- Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
+- Correction baseline is E2E/test-only; production source/backend/backend tests/migrations/dependencies/lockfiles/tracked Docker/new tables changed: `0`.
+- Gates PASS: backend `1608/1608` by exact equivalence; frontend `243/243`; typecheck/build; PostgreSQL `16.15`; migration graph/apply/schema at `138001_business_ai_idempotency`; backup/restore; MCP dynamic `88/88`; architecture `210/210`; security.
+- Browser initial `93 collected / 50 passed / 15 failed / 28 not run / exit 1`; all 15 E2E fixture, stale-expectation, locator, and load-race failures resolved without production changes. Affected specs `53/53`; final `93/93`, 0 failed/skipped, exit 0.
+- Docker PASS on fresh isolated `bid-platform-rc-correction-001` at port 18081. Original `bid-platform-local-prod-pgdata` preserved with stale local credential state; original 18080 deployment not repaired or accepted.
+- Security C1 sealed by `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, `0da831b27537c49299df44387bddf139a10e12b2`, and `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant auth `27/27`, focused `51/51`: PASS.
+- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN; RC blockers = NONE.**
+- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
+- LOCAL-FIRST; push/GitHub Actions/remote sync and all production/cloud actions remain deferred/not authorized.
+
+The chronological roadmap below is retained as history; earlier blocked snapshots do not supersede this seal.
+
 > 目标形态：**AI Platform Core + 投标业务应用**
 > 核心纪律：**先增加新的平台层，再逐步迁移旧业务**
 > 当前位置：**Phase 17 / V1.0 已正式发布并封存**。`v1.0.0` 指向 `5203cc97c54e65db02feeb5322b31e1417394e88`，Phase 0~17 已完成。

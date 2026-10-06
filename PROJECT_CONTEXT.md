@@ -1,5 +1,22 @@
 # PROJECT_CONTEXT.md — 投标作战管控大数据一张图平台
 
+## V1.2.0 RC GOVERNANCE SEAL (2026-10-06)
+
+This is the authoritative current RC state; older entries below remain historical.
+
+- Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
+- Correction baseline is E2E/test-only. Production source, backend, backend tests, migrations, dependencies, lockfiles, tracked Docker configuration, and new-table changes: `0`.
+- PostgreSQL `16.15`, migration graph/apply/schema at `138001_business_ai_idempotency`, and backup/restore: PASS.
+- Backend `1608/1608 PASS` by exact equivalence; frontend `243/243 PASS`; typecheck/build PASS. Final E2E files are excluded from those canonical frontend gates.
+- Browser initial: 93 collected, 50 passed, 15 failed, 28 not run, exit 1. Causes: legacy E2E actors without Identity Bridge/RBAC, two missing `tender.write` grants, stale route/page expectations, ambiguous Commander locators, and Phase 35 load race. No production regression. Original failures resolved `15/15`; affected specs `53/53 PASS`; final `93/93 PASS`, 0 failed/skipped, exit 0.
+- Docker: fresh isolated project `bid-platform-rc-correction-001` at `http://127.0.0.1:18081` passed readiness/application HTTP 200, health/connectivity, and migration `138001_business_ai_idempotency`. Original volume `bid-platform-local-prod-pgdata` is preserved with stale local persistent PostgreSQL credential state; original port 18080 was not repaired. This historical volume does not block a clean deployment.
+- MCP dynamic `88/88 PASS`; authoritative chain preserved. Architecture `210/210 PASS`; Commander remains non-authoritative; no duplicate authorities.
+- Security C1 sealed: implementation `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, isolation correction `0da831b27537c49299df44387bddf139a10e12b2`, governance `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant authorization `27/27`, focused security `51/51`, backend `1608/1608`: PASS.
+- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN. RC blockers = NONE.**
+- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
+- LOCAL-FIRST. Push, GitHub Actions, and remote sync deferred; production/cloud unauthorized.
+
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 
 ## Dual-Agent Engineering Execution

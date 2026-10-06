@@ -1,5 +1,23 @@
 # BID-PLATFORM WORK HANDOFF
 
+## V1.2.0 RC SEALED — LOCAL RELEASE GATE GREEN (2026-10-06)
+
+Current authoritative handoff; older sections below remain historical.
+
+- Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
+- Correction baseline is E2E/test-only; production/backend/backend-test/migration/dependency/lockfile/tracked-Docker-config changes: `0`.
+- Backend `1608/1608` (exact equivalence), frontend `243/243`, typecheck/build, PostgreSQL `16.15`, migration graph/apply/schema at `138001_business_ai_idempotency`, backup/restore, MCP dynamic `88/88`, architecture `210/210`, and security: PASS.
+- Browser initial `93 collected / 50 passed / 15 failed / 28 not run / exit 1`. Root causes were E2E identity/RBAC fixtures, two missing `tender.write` grants, stale expectations, ambiguous locators, and a load race—not production regressions. All 15 resolved; affected specs `53/53`; final browser `93/93`, 0 failed/skipped, exit 0.
+- Fresh isolated Docker project `bid-platform-rc-correction-001` at port 18081: PASS. Original volume `bid-platform-local-prod-pgdata` remains preserved with `STALE LOCAL PERSISTENT POSTGRES CREDENTIAL STATE`; original port 18080 was not repaired or used as evidence.
+- Security C1 commits: `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, `0da831b27537c49299df44387bddf139a10e12b2`, `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant authorization `27/27`, focused `51/51`: PASS.
+- Commander remains non-authoritative; MCP authority chain is preserved; no duplicate authorities.
+- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN; blockers = NONE.**
+- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
+- LOCAL-FIRST; push/GitHub Actions/remote sync deferred; production/cloud unauthorized.
+
+---
+
 ## PHASE 32 SPEC READY (2026-09-23, commit `d52b432`)
 
 - **Phase 32 前两个动作完成并入 Git**：
