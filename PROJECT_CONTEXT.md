@@ -12,10 +12,13 @@ This is the authoritative current RC state; older entries below remain historica
 - Docker: fresh isolated project `bid-platform-rc-correction-001` at `http://127.0.0.1:18081` passed readiness/application HTTP 200, health/connectivity, and migration `138001_business_ai_idempotency`. Original volume `bid-platform-local-prod-pgdata` is preserved with stale local persistent PostgreSQL credential state; original port 18080 was not repaired. This historical volume does not block a clean deployment.
 - MCP dynamic `88/88 PASS`; authoritative chain preserved. Architecture `210/210 PASS`; Commander remains non-authoritative; no duplicate authorities.
 - Security C1 sealed: implementation `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, isolation correction `0da831b27537c49299df44387bddf139a10e12b2`, governance `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant authorization `27/27`, focused security `51/51`, backend `1608/1608`: PASS.
-- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- RC governance baseline `1c8080606bc43f842379f84061cb53938942bea6`.
+- V1.2.0 release commit `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
+- Version `1.2.0`; `v1.1.0` unchanged/immutable.
+- Local tag `v1.2.0` exists and targets exactly `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
 - **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN. RC blockers = NONE.**
-- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
-- LOCAL-FIRST. Push, GitHub Actions, and remote sync deferred; production/cloud unauthorized.
+- **V1.2.0 RELEASE = RELEASE SEALED — LOCAL. Release blockers = NONE.**
+- Push and remote sync are deferred; GitHub Release is not published. Production and cloud are not deployed and not authorized.
 
 > 长期工程执行规则见 [docs/WORK_AUTONOMY.md](docs/WORK_AUTONOMY.md)，所有后续 Work/Codex/WorkBuddy 会话必须先读取并遵守。
 

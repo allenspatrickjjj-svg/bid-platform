@@ -8,10 +8,13 @@
 - Browser initial `93 collected / 50 passed / 15 failed / 28 not run / exit 1`; all 15 E2E fixture, stale-expectation, locator, and load-race failures resolved without production changes. Affected specs `53/53`; final `93/93`, 0 failed/skipped, exit 0.
 - Docker PASS on fresh isolated `bid-platform-rc-correction-001` at port 18081. Original `bid-platform-local-prod-pgdata` preserved with stale local credential state; original 18080 deployment not repaired or accepted.
 - Security C1 sealed by `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, `0da831b27537c49299df44387bddf139a10e12b2`, and `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant auth `27/27`, focused `51/51`: PASS.
-- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- RC governance baseline `1c8080606bc43f842379f84061cb53938942bea6`.
+- V1.2.0 release commit `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
+- Version `1.2.0`; `v1.1.0` unchanged/immutable.
+- Local tag `v1.2.0` targets exactly `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
 - **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN; RC blockers = NONE.**
-- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
-- LOCAL-FIRST; push/GitHub Actions/remote sync and all production/cloud actions remain deferred/not authorized.
+- **V1.2.0 RELEASE = RELEASE SEALED — LOCAL; release blockers = NONE.**
+- Push and remote sync deferred; GitHub Release not published; production/cloud not deployed and not authorized.
 
 The chronological roadmap below is retained as history; earlier blocked snapshots do not supersede this seal.
 

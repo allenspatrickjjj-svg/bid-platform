@@ -9,10 +9,13 @@
 - Fresh isolated Docker `bid-platform-rc-correction-001` on port 18081: PASS. Original `bid-platform-local-prod-pgdata` preserved with stale credential state; port 18080 not repaired or used as acceptance evidence.
 - MCP dynamic `88/88 PASS`; architecture `210/210 PASS`; Commander non-authoritative; authority/security boundaries preserved; no duplicate authority.
 - Security C1: `f17cdfbbf2dc19c457b57124cbb48be74e6dde35` + `0da831b27537c49299df44387bddf139a10e12b2` + `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant auth `27/27`, focused `51/51`: PASS.
-- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- RC governance baseline `1c8080606bc43f842379f84061cb53938942bea6`.
+- V1.2.0 release commit `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
+- Version `1.2.0`; `v1.1.0` unchanged/immutable.
+- Local tag `v1.2.0` targets exactly `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
 - **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN. RC blockers = NONE.**
-- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
-- LOCAL-FIRST; push/GitHub Actions/remote sync deferred; production/cloud unauthorized.
+- **V1.2.0 RELEASE = RELEASE SEALED — LOCAL. Release blockers = NONE.**
+- Push and remote sync deferred; GitHub Release not published; production/cloud not deployed and not authorized.
 
 Historical status sections below do not override this authority.
 

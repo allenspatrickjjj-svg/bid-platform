@@ -11,10 +11,13 @@ Current authoritative handoff; older sections below remain historical.
 - Fresh isolated Docker project `bid-platform-rc-correction-001` at port 18081: PASS. Original volume `bid-platform-local-prod-pgdata` remains preserved with `STALE LOCAL PERSISTENT POSTGRES CREDENTIAL STATE`; original port 18080 was not repaired or used as evidence.
 - Security C1 commits: `f17cdfbbf2dc19c457b57124cbb48be74e6dde35`, `0da831b27537c49299df44387bddf139a10e12b2`, `4912bf7cb8b285fa96febf2a8dad9515fad495a4`; isolation `9/9`, tenant authorization `27/27`, focused `51/51`: PASS.
 - Commander remains non-authoritative; MCP authority chain is preserved; no duplicate authorities.
-- Version `1.1.0`; `v1.1.0` unchanged/immutable; `v1.2.0` not created.
+- RC governance baseline `1c8080606bc43f842379f84061cb53938942bea6`.
+- V1.2.0 release commit `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
+- Version `1.2.0`; `v1.1.0` unchanged/immutable.
+- Local tag `v1.2.0` targets exactly the release commit `d65836f34d05201777af6fa9b1bc2e0b1b2fbc41`.
 - **V1.2.0 RC = SEALED / LOCAL RELEASE GATE GREEN; blockers = NONE.**
-- **V1.2.0 RELEASE = PENDING ARCHITECTURE CONTROLLER RELEASE SEAL.**
-- LOCAL-FIRST; push/GitHub Actions/remote sync deferred; production/cloud unauthorized.
+- **V1.2.0 RELEASE = RELEASE SEALED — LOCAL; release blockers = NONE.**
+- Push and remote sync deferred; GitHub Release not published; production/cloud not deployed and not authorized.
 
 ---
 
