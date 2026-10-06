@@ -283,6 +283,7 @@ def binding_events(db: Session, *, user_id: Any = None,
     if size is None:
         size = 100
     rows = query.order_by(IdentityBindingEvent.id).limit(min(size, MAX_EVENTS)).all()
+
     return [
         {
             "id": row.id,
@@ -297,3 +298,205 @@ def binding_events(db: Session, *, user_id: Any = None,
         }
         for row in rows
     ]
+
+
+# ---------------------------------------------------------------------------
+# Deployment-controlled sole-administrator identity bootstrap recovery
+# ---------------------------------------------------------------------------
+#
+# Normal business identity binding is two-party governed and explicitly
+# forbids self-issuance (``uid == actor.id`` → 禁止自我签发身份绑定). That
+# rule is NOT changed here.
+#
+# A freshly deployed/recovered instance can however reach a legitimate
+# deadlock: exactly one system administrator exists, they can authenticate,
+# the business tenant / TenantUser / tenant RBAC already exist through
+# canonical governance, and no second privileged actor exists to issue the
+# binding. This deployment-controlled recovery resolves ONLY that deadlock.
+#
+# Hard boundaries:
+#   * it does NOT create or grant any authority (no role, permission,
+#     governance grant, project authority, or cross-tenant authority);
+#   * it writes ONLY the identity mapping plus a truthful audit event;
+#   * it is reachable ONLY from the deployment/operator CLI, never from a
+#     normal HTTP/REST endpoint;
+#   * every precondition fails closed.
+SOLE_ADMIN_BOOTSTRAP_MARKER = "[DEPLOYMENT-SOLE-ADMIN-BOOTSTRAP]"
+_ALREADY_BOUND = "ALREADY_BOUND"
+
+
+def bind_principal_sole_admin_bootstrap(
+    db: Session,
+    *,
+    user_id: Any,
+    tenant_id: Any,
+    tenant_user_id: Any,
+    operator_password: Any,
+    reason: Any = None,
+    confirm: bool = False,
+) -> dict:
+    """Deployment-controlled sole-administrator identity bootstrap recovery.
+
+    Establishes ONLY the mapping ``(User, Tenant) → TenantUser`` for a target
+    that already holds every required authority independently. Returns
+    ``{"status": "ALREADY_BOUND", ...}`` when the identical mapping is already
+    in place (idempotent, no duplicate event). Fails closed otherwise.
+    """
+    from models import (Membership, Role, SystemRoleAssignment,
+                        Tenant, TenantGovernanceGrant)
+    from rbac import is_platform_admin, permissions_of_user
+
+    uid = _required_int(user_id, "user_id")
+    tid = _required_int(tenant_id, "tenant_id")
+    tuid = _required_int(tenant_user_id, "tenant_user_id")
+
+    # P. explicit operator confirmation for sole-admin recovery.
+    if confirm is not True:
+        raise IdentityBindingNotAllowedError(
+            "缺少显式 SOLE ADMIN RECOVERY 操作确认，拒绝引导")
+
+    # A. target legacy User exists exactly once.
+    user = db.query(User).filter(User.id == uid).one_or_none()
+    if user is None:
+        raise IdentityBindingNotAllowedError("目标用户不存在")
+    if db.query(User).filter(User.id == uid).count() != 1:
+        raise IdentityBindingNotAllowedError("目标用户不唯一，拒绝引导")
+
+    # B. operator proof: current administrator password, password-current.
+    if not isinstance(operator_password, str) or not operator_password:
+        raise IdentityBindingNotAllowedError("缺少操作者口令，拒绝引导")
+    if not verify_password(operator_password, user.password_hash):
+        raise IdentityBindingNotAllowedError("操作者口令校验失败，拒绝引导")
+    if getattr(user, "must_change_password", False):
+        raise IdentityBindingNotAllowedError("目标用户口令非当前状态，拒绝引导")
+
+    # C. target User possesses legitimate SYSTEM platform-admin authority.
+    if not is_platform_admin(db, uid):
+        raise IdentityBindingNotAllowedError("目标用户不是系统治理主体，拒绝引导")
+
+    # D. platform_admin must remain system-level only (never tenant-scoped).
+    sys_role = db.query(Role).filter(Role.code == "platform_admin").first()
+    if sys_role is None or not sys_role.is_system or sys_role.tenant_id is not None:
+        raise IdentityBindingNotAllowedError(
+            "系统 platform_admin 角色不是系统级（tenant_id 必须为空），拒绝引导")
+    if db.query(SystemRoleAssignment).filter_by(user_id=uid,
+                                                role_id=sys_role.id).first() is None:
+        raise IdentityBindingNotAllowedError("目标用户缺少系统角色分配，拒绝引导")
+
+    # E/F. target tenant exists and is exactly the explicitly selected one.
+    tenant = db.query(Tenant).filter(Tenant.id == tid).one_or_none()
+    if tenant is None:
+        raise IdentityBindingNotAllowedError("目标租户不存在")
+    if tenant.id != tid:
+        raise IdentityBindingNotAllowedError("目标租户不匹配，拒绝引导")
+
+    # G. legitimate tenant governance relationship already exists.
+    if db.query(TenantGovernanceGrant).filter_by(
+            tenant_id=tid, user_id=uid).first() is None:
+        raise IdentityBindingNotAllowedError(
+            "目标用户不是该租户治理主体（须先经既有治理流程授权），拒绝引导")
+
+    # H. membership exists for that tenant.
+    membership = db.query(LegacyUserMembership).filter_by(
+        user_id=uid, tenant_id=tid).first()
+    if membership is None:
+        raise IdentityBindingNotAllowedError("目标成员关系不存在，拒绝引导")
+
+    # J/K. target TenantUser exists and belongs to the SAME tenant.
+    principal = db.query(TenantUser).filter(TenantUser.id == tuid).one_or_none()
+    if principal is None:
+        raise IdentityBindingNotAllowedError("目标租户身份不存在")
+    if principal.tenant_id != tid:
+        raise IdentityBindingNotAllowedError("跨租户租户身份，拒绝引导")
+    if (principal.status or "").strip().lower() != "active":
+        raise IdentityBindingNotAllowedError("目标租户身份非激活状态，拒绝引导")
+
+    # I. membership binding state: idempotent OR conflict.
+    if membership.tenant_user_id is not None:
+        if membership.tenant_user_id == principal.id:
+            # 11. idempotent rerun: identical mapping, no duplicate state.
+            return {
+                "status": _ALREADY_BOUND,
+                "action": "none",
+                "user_id": uid,
+                "tenant_id": tid,
+                "tenant_user_id": principal.id,
+                "membership_id": membership.id,
+            }
+        raise IdentityBindingConflictError("该成员关系已绑定到其他租户身份，请先撤销")
+
+    # L. target TenantUser is not already bound to another User.
+    taken = (db.query(LegacyUserMembership)
+             .filter(LegacyUserMembership.tenant_user_id == principal.id,
+                     LegacyUserMembership.id != membership.id)
+             .first())
+    if taken is not None:
+        raise IdentityBindingConflictError("该 TenantUser 已绑定到其他身份")
+
+    # M. target TenantUser already has legitimate tenant RBAC assignment.
+    if not permissions_of_user(db, tid, principal.id):
+        raise IdentityBindingNotAllowedError(
+            "目标租户身份缺少既有租户 RBAC 授权，拒绝引导")
+    if db.query(Membership).filter_by(tenant_id=tid,
+                                      user_id=principal.id).first() is None:
+        raise IdentityBindingNotAllowedError("目标租户身份缺少租户组织成员关系，拒绝引导")
+
+    # N. no legitimate second privileged binder is available.
+    candidates = {row.user_id for row in db.query(TenantGovernanceGrant)
+                  .filter(TenantGovernanceGrant.tenant_id == tid).all()}
+    candidates |= {row.id for row in db.query(User)
+                   .filter(User.role == "admin").all()}
+    candidates.discard(uid)
+    second_binder = None
+    for cid in sorted(candidates):
+        if db.query(LegacyUserMembership).filter_by(
+                user_id=cid, tenant_id=tid).first() is not None:
+            second_binder = cid
+            break
+    if second_binder is not None:
+        raise IdentityBindingNotAllowedError(
+            f"存在第二合法签发主体(user_id={second_binder})，请改用常规身份绑定流程")
+
+    # O. the normal canonical binding must be blocked *specifically* by the
+    #    self-binding prohibition (proves the deadlock is genuine).
+    try:
+        bind_principal(db, user_id=uid, tenant_id=tid, tenant_user_id=tuid,
+                       actor_user_id=uid, actor_password=operator_password,
+                       reason="sole-admin bootstrap precondition probe")
+    except IdentityBindingNotAllowedError as exc:
+        if "禁止自我签发身份绑定" not in str(exc):
+            raise IdentityBindingNotAllowedError(
+                f"常规绑定未因自我签发禁令而拒绝（{exc}），拒绝引导") from exc
+    else:  # pragma: no cover — defensive
+        raise IdentityBindingNotAllowedError(
+            "常规绑定居然成功，请改用常规身份绑定流程")
+
+    # 8/10. write ONLY the mapping + a truthful, distinguishable audit record.
+    note = _clean_reason(reason) or ""
+    audit_reason = f"{SOLE_ADMIN_BOOTSTRAP_MARKER} {note}".strip()
+    now = _now_iso()
+    membership.tenant_user_id = principal.id
+    membership.bridge_bound_at = now
+    membership.bridge_bound_by = uid
+    db.add(IdentityBindingEvent(
+        membership_id=membership.id,
+        user_id=uid,
+        tenant_id=tid,
+        tenant_user_id=principal.id,
+        action=BIND_ACTION,
+        actor_user_id=uid,      # truthful: the administrator self-recovered
+        reason=audit_reason,
+        created_at=now,
+    ))
+    db.commit()
+    return {
+        "status": "BOUND",
+        "action": BIND_ACTION,
+        "user_id": uid,
+        "tenant_id": tid,
+        "tenant_user_id": principal.id,
+        "membership_id": membership.id,
+        "actor_user_id": uid,
+        "bootstrap": True,
+        "audit_reason": audit_reason,
+    }
