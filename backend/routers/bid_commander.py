@@ -45,9 +45,9 @@ from commander.contracts import (
 )
 from commander.orchestrator import CommanderOrchestrator
 from database import get_db
+from canonical_project import resolve_biz_project_for_user
 from identity_bridge import resolve_principal
-from legacy_tenant_http import tenant_ids_for_user
-from models import Project, Tender, User
+from models import Tender, User
 
 # 恰好 3 个 project-scoped 端点。前缀中的 {project_id} 由 FastAPI 路由解析。
 router = APIRouter(prefix="/api/projects/{project_id}/bid-commander", tags=["bid-commander"])
@@ -90,17 +90,9 @@ def _resolve_access(db: Session, user: User, project_id: int):
     - Identity Bridge 解析 TenantUser（未绑定 → 403）。
     - RBAC 权限为服务端聚合的 frozen 集合（跨租户返回空集）。
     """
-    user_tenant_ids = set(tenant_ids_for_user(db, user.id))
-    if not user_tenant_ids:
-        raise HTTPException(403, "用户无任何有效租户成员关系")
-    project = (
-        db.query(Project)
-        .filter(Project.id == project_id, Project.tenant_id.in_(user_tenant_ids))
-        .first()
-    )
-    if project is None:
-        # 跨租户或不存在 → 404，绝不泄露存在性（指令十九/跨租户 DENY）。
-        raise HTTPException(404, "项目不存在或不属于当前租户")
+    # canonical 权威收敛（§6）：以 BizProject / biz_projects 为唯一项目权威，
+    # 不再查询 legacy Project；跨租户/不存在统一 404（fail-closed）。
+    project = resolve_biz_project_for_user(db, user, project_id)
     tenant_id = project.tenant_id
 
     principal = resolve_principal(db, user.id, tenant_id)

@@ -45,6 +45,7 @@ from models import (
     TenderAnalysisVersion,
     TenantUser,
     User,
+    BizProject,
 )
 from tenant import create_tenant
 
@@ -150,7 +151,9 @@ def _setup_actor(env, perms=("project.read", "analysis.read", "tender.read")):
 
 
 def _make_project(db, tenant_id, name="P1"):
-    p = Project(tenant_id=tenant_id, name=name, status="进行中")
+    # canonical 权威收敛（§6）：Commander G-1 以 BizProject / biz_projects 为唯一项目权威。
+    p = BizProject(tenant_id=tenant_id, name=name, status="active",
+                   code=f"P-{tenant_id}-{name}")
     db.add(p)
     db.commit()
     db.refresh(p)

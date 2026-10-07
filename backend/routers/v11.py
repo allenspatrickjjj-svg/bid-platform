@@ -3,9 +3,10 @@ import hashlib, json
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from database import get_db, serialize
-from models import Project, BidDocumentArtifact, BidDecision, SubmissionSnapshot, SubmissionEvidence, ProductQuoteSnapshot
+from models import BidDocumentArtifact, BidDecision, SubmissionSnapshot, SubmissionEvidence, ProductQuoteSnapshot
 from auth import require_password_current
 from legacy_tenant_http import resolve_tenant_for_user
+from canonical_project import require_biz_project
 
 router = APIRouter(prefix="/api/v11", tags=["v1.1-bid-execution"])
 
@@ -18,11 +19,9 @@ def _tenant(db, user, requested):
     return resolve_tenant_for_user(db, user.id, requested)
 
 def _project(db, tenant_id, project_id):
-    p = db.query(Project).filter(Project.id == project_id).first()
-    if not p: raise HTTPException(404, "项目不存在或无权访问")
-    owner = getattr(p, "tenant_id", None)
-    if owner is not None and owner != tenant_id: raise HTTPException(404, "项目不存在或无权访问")
-    return p
+    # canonical 权威收敛（§7）：以 BizProject / biz_projects 为唯一项目权威，
+    # 不再查询 legacy Project；跨租户/不存在统一 404（fail-closed）。
+    return require_biz_project(db, tenant_id, project_id)
 
 @router.get("/projects/{project_id}/artifacts")
 def list_artifacts(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
