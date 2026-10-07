@@ -32,6 +32,10 @@ services:
       BID_SYSTEM_BOOTSTRAP_TOKEN: ${BID_SYSTEM_BOOTSTRAP_TOKEN:?BID_SYSTEM_BOOTSTRAP_TOKEN is required}
       BID_AUTO_MIGRATE: "1"
       BID_SKIP_DEMO: "1"
+      # Wave-1 本地交付：幂等、可复现为租户业务管理员（biz_admin，tenant=3/role=3）
+      # 最小授权。仅当这两个 env 同时设置时执行（零迁移、fail-closed 容错）。
+      BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT: "3"
+      BID_LOCAL_PROVISION_BIZ_ADMIN_ROLE: "3"
       CORS_ORIGINS: ""
       OBSERVABILITY_ENABLED: "1"
       BID_ARTIFACT_ROOT: /data/bid-artifacts

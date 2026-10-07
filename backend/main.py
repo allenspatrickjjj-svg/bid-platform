@@ -69,11 +69,35 @@ async def lifespan(_app: FastAPI):
     finally:
         rbac_db.close()
 
+    # Wave-1 本地交付：幂等、可复现为租户业务管理员（biz_admin）最小授权。
+    # 仅当显式设置 tenant/role 时执行（双 env 门控，生产默认不启用，零迁移）。
+    _ba_tenant = os.environ.get("BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT")
+    _ba_role = os.environ.get("BID_LOCAL_PROVISION_BIZ_ADMIN_ROLE")
+    if _ba_tenant and _ba_role:
+        try:
+            from rbac import provision_tenant_business_admin
+            ba_db = SessionLocal()
+            try:
+                result = provision_tenant_business_admin(
+                    ba_db, int(_ba_tenant), int(_ba_role))
+                logger.info("biz_admin provisioned", extra={
+                    "event": "startup.biz_admin_provisioned",
+                    "role_id": result["role_id"],
+                    "tenant_id": result["tenant_id"],
+                    "granted": result["granted"],
+                })
+            finally:
+                ba_db.close()
+        except Exception as ba_err:  # noqa: BLE001
+            logger.warning("biz_admin provisioning skipped", extra={
+                "event": "startup.biz_admin_skipped",
+                "error_code": type(ba_err).__name__,
+            })
+
     # E2E 隔离种子：仅在显式开启且 dev 环境时，为默认租户种一个测试治理主体。
     # 目的：治理门禁（V1.0）下，正常租户治理端点须先有治理主体；E2E 不执行真实
     # 一次性系统引导（不提升任何用户为 platform_admin），改以【测试种子治理主体】
     # 打通正常治理链路（provision/角色/授权/绑定）。生产绝不注入（双 env 门控）。
-    import os
     if os.environ.get("BID_E2E_SEED_GOVERNOR") == "1" and not get_settings().is_production:
         from e2e_seed import ensure_e2e_governor
         gov_db = SessionLocal()

@@ -337,3 +337,50 @@ def is_platform_admin(db: Session, user_id: int) -> bool:
     ).filter(SystemRoleAssignment.user_id == user_id,
              Role.is_system.is_(True), Role.tenant_id.is_(None),
              Role.code == PLATFORM_ADMIN).first() is not None
+
+
+# ----------------------------------------------------------------------
+# Wave-1 本地交付：租户业务管理员（biz_admin）最小授权（幂等、可复现、零迁移）
+# ----------------------------------------------------------------------
+
+# 租户业务管理员最小授权集：覆盖 canonical 核心投标旅程所需的全部租户作用域权限点。
+# 不含任何系统独占权限点（tenant.manage / rbac.manage），杜绝自我提权。
+BIZ_ADMIN_PERMISSIONS = frozenset({
+    "project.read",
+    "analysis.read",
+    "selection.read", "selection.write", "selection.review", "selection.confirm",
+    "quote.read", "quote.write", "quote.review", "quote.lock", "quote.snapshot",
+    "bid_assembly.read", "bid_assembly.write", "bid_assembly.review", "bid_assembly.freeze",
+})
+
+
+def provision_tenant_business_admin(db: Session, tenant_id: int, role_id: int) -> dict:
+    """幂等、可复现为某租户既有业务管理员角色授予最小 canonical 业务权限。
+
+    不创建新角色 / 新权限点 / 新迁移；仅对缺失的权限点调用既有
+    ``assign_permission_to_role``（内部、无 governor 口令要求，启动期适用）。
+
+    - 角色必须为该租户的自定义角色（is_system=False），否则 fail closed。
+    - 已绑定的权限点自动跳过（幂等）。
+    返回 {role_id, tenant_id, granted:[...], already:[...]}。
+    """
+    role = get_role(db, role_id)
+    if role.is_system:
+        raise RbacError("biz_admin 不能是系统级角色")
+    if role.tenant_id != tenant_id:
+        raise RbacError(f"角色 {role_id} 不属于租户 {tenant_id}")
+    existing = role_permission_codes(db, role.id)
+    granted: list[str] = []
+    already: list[str] = []
+    for code in sorted(BIZ_ADMIN_PERMISSIONS):
+        if code in existing:
+            already.append(code)
+            continue
+        assign_permission_to_role(db, role.id, code)
+        granted.append(code)
+    return {
+        "role_id": role.id,
+        "tenant_id": role.tenant_id,
+        "granted": granted,
+        "already": already,
+    }
