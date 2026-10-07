@@ -14,6 +14,38 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   Entity Mapping Matrix first; Legacy = read compatibility, Canonical = single future
   write authority; NO dual-write / NO guessed mapping / NO ID-equality inference).
 
+## [1.2.0] - 2026-10-07
+
+> Phase 32–37 — Canonical Business Domain Convergence (local delivery wave). Version
+> frozen at `1.2.0`; `v1.2.0` tag present. Release covers canonical write-authority
+> convergence of the core bid journey; legacy domains remain read-compatible.
+
+### Added
+
+- Phase 32 — Canonical entity bridge (`canonical_entity_links`) + legacy write-cutover
+  switch (`LEGACY_WRITE_DISABLED`, reversible, endpoints preserved) + lightweight
+  canonical domains (product / task / inquiry) (`133001`).
+- Phase 33 — Structured Tender Analysis persistence: `tender_analysis` /
+  `tender_analysis_versions` (CONFIRMED+TECHNICAL gate) + analysis→score/strategy links (`134001`).
+- Phase 34 — Pricing & Quote Engine persistence: `quotes` / `quote_versions` /
+  `quote_items` (server-side deterministic calculation, lock/snapshot) (`135001`, `135002`).
+- Phase 35 — Product Selection & Indicator Matching: `product_selections` /
+  `product_selection_versions` / `selection_candidates` (`source` carries `sourcing`) /
+  `selected_product_snapshots` (immutable) (`136001`).
+- Phase 36 — Bid Document Assembly: `bid_assemblies` / `bid_assembly_versions`
+  (FROZEN) / `bid_artifacts` (hash) / `bid_package_snapshots` (`137001`).
+- Phase 37 — Commercial Terms (minimum canonical commercial domain): `commercial_terms`
+  (per-tender, DRAFT→SUBMITTED→APPROVED, server-derived approver, content digest)
+  (`139001`); RBAC `commercial.read` / `commercial.write` added to `BIZ_ADMIN_PERMISSIONS`.
+- Identity bridge security hardening + `biz_admin` minimal canonical authorization
+  (tenant-scoped, no system-only permissions).
+
+### Security
+
+- Canonical write authority enforced through Identity Bridge → TenantUser → RBAC chain
+  (fail-closed); legacy dual-write eliminated; cross-tenant access returns 404
+  (existence non-disclosure).
+
 ## [1.1.0] - 2026-09-23
 
 > Phase 22–28 + Local Runtime & Data Convergence + Phase 29 V1.1 RC Closure.

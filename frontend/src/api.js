@@ -472,6 +472,20 @@ export const api = {
     return res.blob()
   },
 
+  // ---- Phase 37 — Commercial Terms（最小 canonical 商务域）----
+  // 租户一律经 请求体 tenant_id（POST）/ 查询参数 tenant_id（GET）传递；服务端 fail-closed 解析。
+  saveCommercialTerm: (tenderId, data = {}, tenantId = defaultTenant()) =>
+    request('/api/commercial/terms', {
+      method: 'POST',
+      body: JSON.stringify({ tenant_id: Number(tenantId), tender_id: Number(tenderId), ...data }),
+    }),
+  getCommercialTerm: (tenderId, tenantId = defaultTenant()) =>
+    request(`/api/commercial/terms?tenant_id=${tenantId}&tender_id=${tenderId}`),
+  submitCommercialTerm: (termId, tenantId = defaultTenant()) =>
+    request(`/api/commercial/terms/${termId}/submit?tenant_id=${tenantId}`, { method: 'POST' }),
+  approveCommercialTerm: (termId, tenantId = defaultTenant()) =>
+    request(`/api/commercial/terms/${termId}/approve?tenant_id=${tenantId}`, { method: 'POST' }),
+
   // ---- 006D-R — Project Commander Workspace（恰好 3 个 project-scoped 端点，消费 sealed API）----
   // 仅消费 006C 冻结契约：GET situation / GET actions / POST advisory-runs。
   // 不新增任何 Commander API、不直连 Provider/WorkBuddy、无 /commands/{id}/execute 通用执行端点。

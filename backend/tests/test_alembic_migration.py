@@ -73,12 +73,12 @@ class TestBaselineMigration:
 
         assert inspect(tmp_engine).has_table("alembic_version")
         biz = _biz_table_names(tmp_engine)
-        assert len(biz) == 101, f"Phase 36 后应有 101 张业务表，实际 {len(biz)}"
+        assert len(biz) == 102, f"Phase 37 后应有 102 张业务表，实际 {len(biz)}"
 
     def test_downgrade_base_clears_then_reupgrade(self, tmp_url, tmp_engine):
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "head")
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
 
         # 回滚到 base：所有业务表都应消失。alembic_version 表由 Alembic 自管，
         # base 时保留但清空（标准行为），不作为业务表判定。
@@ -93,7 +93,7 @@ class TestBaselineMigration:
 
         # 再升级：回滚路径可逆
         command.upgrade(cfg, "head")
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
         assert inspect(tmp_engine).has_table("alembic_version")
 
     def test_migration_matches_metadata_zero_drift(self, tmp_url, tmp_engine):
@@ -222,8 +222,8 @@ class TestBaselineMigration:
                    and ix["column_names"] == ["tenant_id", "workflow_run_id",
                                               "workflow_node_id"]
                    for ix in indexes), indexes
-        # 表数仍为 58（仅加列，不新增表；133001 的 6 张表已在降级中移除）
-        assert len(_biz_table_names(tmp_engine)) == 101
+        # 表数仍为 102（head 全量；本次仅新增 1 张 commercial_terms）
+        assert len(_biz_table_names(tmp_engine)) == 102
         # 可空：新列允许 NULL（普通确认不受影响）
         nullable = {c["name"]: c["nullable"]
                     for c in inspect(tmp_engine).get_columns("agent_confirmations")}
@@ -291,13 +291,13 @@ class TestInitDbStateMachine:
         action = database.init_db(target_engine=tmp_engine)
         assert action == "created"
         assert inspect(tmp_engine).has_table("alembic_version")
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
 
     def test_managed_db_upgraded(self, tmp_url, tmp_engine):
         assert database.init_db(target_engine=tmp_engine) == "created"
         # 已受 Alembic 管理：再次初始化走 upgrade（幂等升到 head）
         assert database.init_db(target_engine=tmp_engine) == "upgraded"
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
 
     def test_legacy_db_stamped_without_data_loss(self, tmp_url, tmp_engine):
         # 模拟 Alembic 接管前的旧库：create_all 建表但无 alembic_version
@@ -308,7 +308,7 @@ class TestInitDbStateMachine:
         assert action == "stamped"
         # 旧库先 stamp 到兼容基线，再执行增量迁移；不重建/不删业务数据。
         assert inspect(tmp_engine).has_table("alembic_version")
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
         project_uniques = inspect(tmp_engine).get_unique_constraints("projects")
         assert any(set(item["column_names"]) == {"id", "tenant_id"}
                    for item in project_uniques)
@@ -322,7 +322,7 @@ class TestInitDbStateMachine:
         action = database.init_db(target_engine=tmp_engine)
         assert action == "skipped"
         # 回退行为是裸 create_all：有业务表但不受 Alembic 管理
-        assert len(_biz_table_names(tmp_engine)) == 101
+        assert len(_biz_table_names(tmp_engine)) == 102
         assert not inspect(tmp_engine).has_table("alembic_version")
 
 

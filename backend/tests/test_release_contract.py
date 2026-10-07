@@ -39,7 +39,8 @@ def _minimal_repo(tmp_path: Path, *, version: str = "1.1.0") -> Path:
 
 def test_repository_release_contract_is_consistent():
     module = _load_module()
-    assert module.validate_release(REPO_ROOT, "v1.1.0") == "1.1.0"
+    # VERSION 已冻结为 1.2.0（v1.2.0 标签）；断言须与 canonical 值一致，不得削弱校验。
+    assert module.validate_release(REPO_ROOT, "v1.2.0") == "1.2.0"
 
 
 @pytest.mark.parametrize("version", ["1", "1.0", "01.0.0", "1.0.0-rc1", "v1.0.0"])

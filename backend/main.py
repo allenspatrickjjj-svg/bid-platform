@@ -20,6 +20,7 @@ from routers import canonical as canonical_router
 from routers import analysis as analysis_router
 from routers import selection as selection_router
 from routers import bid_assembly as bid_assembly_router
+from routers import commercial as commercial_router
 from routers import business_ai as business_ai_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
@@ -207,7 +208,7 @@ async def request_trace_context(request, call_next):
 app.include_router(auth_router.router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
-PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, selection_router, bid_assembly_router, business_ai_router]
+PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, selection_router, bid_assembly_router, commercial_router, business_ai_router]
 from routers import governance as governance_router
 PROTECTED.append(governance_router)
 from routers import bid_commander as bid_commander_router

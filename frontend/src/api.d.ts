@@ -431,6 +431,30 @@ export interface ApiClient {
   getCommanderSituation(projectId: Id): Promise<SituationResponse>
   getCommanderActions(projectId: Id): Promise<ActionsResponse>
   createCommanderAdvisory(projectId: Id, payload: Record<string, unknown>): Promise<AdvisoryResponse>
+
+  /* Phase 37 — Commercial Terms（最小 canonical 商务域） */
+  saveCommercialTerm(tenderId: Id, data?: UnknownRecord, tenantId?: Id): Promise<CommercialTerm>
+  getCommercialTerm(tenderId: Id, tenantId?: Id): Promise<CommercialTerm>
+  submitCommercialTerm(termId: Id, tenantId?: Id): Promise<CommercialTerm>
+  approveCommercialTerm(termId: Id, tenantId?: Id): Promise<CommercialTerm>
+}
+
+export interface CommercialTerm {
+  id: number
+  tenant_id: number
+  tender_id: number
+  name?: string | null
+  status: string
+  payment?: string | null
+  delivery?: string | null
+  warranty?: string | null
+  risk?: string | null
+  note?: string | null
+  created_by?: string | null
+  approved_by?: string | null
+  created_at?: string | null
+  approved_at?: string | null
+  digest?: string | null
 }
 
 export const api: ApiClient

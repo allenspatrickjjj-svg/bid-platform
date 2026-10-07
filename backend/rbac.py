@@ -99,6 +99,9 @@ SYSTEM_PERMISSIONS = {
     "bid_assembly.write": "编辑投标文件清单与权威来源绑定",
     "bid_assembly.review": "复核投标文件包与确认警告",
     "bid_assembly.freeze": "人工冻结投标文件包并生成正式制品",
+    # Phase 37 — Commercial Terms：最小 canonical 商务域（per tender 唯一）。
+    "commercial.read": "查看投标商务条款（付款/交付/质保/风险/说明）",
+    "commercial.write": "保存/提交/批准投标商务条款（批准服务端身份派生，AI 不得直接批准）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
@@ -351,6 +354,7 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     "selection.read", "selection.write", "selection.review", "selection.confirm",
     "quote.read", "quote.write", "quote.review", "quote.lock", "quote.snapshot",
     "bid_assembly.read", "bid_assembly.write", "bid_assembly.review", "bid_assembly.freeze",
+    "commercial.read", "commercial.write",
 })
 
 

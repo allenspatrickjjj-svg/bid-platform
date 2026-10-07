@@ -2340,3 +2340,44 @@ class BidAssemblyReview(Base):
     reviewed_by = Column(String, nullable=False)
     reason = Column(Text)
     reviewed_at = Column(String, nullable=False)
+
+
+# =====================================================================
+# Phase 37 — Commercial Terms（最小 canonical 商务域，per tender 唯一）
+# =====================================================================
+
+class CommercialTerm(Base):
+    """投标商务条款（最小 canonical 商务域，per tender 一个逻辑商务条款）。
+
+    承载投标商务核心条款：付款 / 交付 / 质保 / 风险 / 说明。状态机
+    ``DRAFT → SUBMITTED → APPROVED``；APPROVED 后任何内容变更 DENIED
+    （``COMMERCIAL_APPROVED_MUTATION=0``）。
+
+    ``approved_by`` / ``approved_at`` 由服务端身份派生（AI 不得直接批准）；
+    ``digest`` 为条款内容锁定摘要（APPROVED 后不可变）。复用既有
+    tenants / tenders / BizProject / RBAC / Identity Bridge，不新增第二项目
+    权威、新租户 IAM、新 AI 权威、新 Human-Accept 权威。
+    """
+    __tablename__ = "commercial_terms"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_id", name="uq_commercial_term_scope"),
+        CheckConstraint(
+            "status IN ('DRAFT', 'SUBMITTED', 'APPROVED')",
+            name="ck_commercial_term_status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    name = Column(String)
+    status = Column(String, nullable=False, default="DRAFT")
+    payment = Column(Text)
+    delivery = Column(Text)
+    warranty = Column(Text)
+    risk = Column(Text)
+    note = Column(Text)
+    created_by = Column(String, nullable=False)
+    approved_by = Column(String)
+    created_at = Column(String)
+    approved_at = Column(String)
+    digest = Column(String)
