@@ -249,9 +249,11 @@ def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depe
                   session_tenant: int = Depends(require_legacy_tenant)):
     """录入 / 更新中标结果，并同步项目状态。"""
     require_legacy_write_for_entity(db, session_tenant, "result")
-    p = db.query(Project).filter(Project.id == project_id).first()
+    # §4 遗留结果安全审计：显式归属校验（fail-closed）。
+    # 即便 result 域未切到 canonical，写也必须限定在当前会话租户的项目，杜绝跨租户写结果。
+    p = db.query(Project).filter(Project.id == project_id, Project.tenant_id == session_tenant).first()
     if not p:
-        raise HTTPException(status_code=404, detail="项目不存在")
+        raise HTTPException(status_code=404, detail="项目不存在或不属于当前租户")
     r = p.result
     if not r:
         r = BidResult(project_id=project_id)

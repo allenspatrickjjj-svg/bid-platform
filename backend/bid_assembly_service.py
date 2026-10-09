@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from artifact_store import LocalArtifactStore
 from models import (
     AnalysisItem, BidArtifact, BidAssembly, BidAssemblyReview, BidDocumentArtifact,
-    BidAssemblyVersion, BidManifestItem, BidPackageArtifact,
+    BidAssemblyVersion, BidManifestItem, BidPackageArtifact, CommercialTerm,
     BidPackageSnapshot, BidSectionSourceBinding, BidValidationFinding,
     BidValidationRun, BizScoreItem, ProductSelection, ProductSelectionVersion,
     Quote, QuoteVersion, ScoreCard, SelectedProductSnapshot, Solution, SubmissionSnapshot,
@@ -26,6 +26,7 @@ SOURCE_TYPES = frozenset({
     "HUMAN_FINAL_SOLUTION", "CONFIRMED_ANALYSIS", "SCORECARD",
     "TENDER_STRATEGY", "SELECTED_PRODUCT_SNAPSHOT", "LOCKED_QUOTE_VERSION",
     "PRICE_SUBMISSION_SNAPSHOT", "VERIFIED_ATTACHMENT", "MANUAL_REVIEWED_CONTENT",
+    "COMMERCIAL_TERMS",
 })
 EDITABLE = frozenset({"DRAFT", "REVIEWING"})
 
@@ -165,6 +166,40 @@ def _resolve_source(db: Session, tenant_id: int, tender_id: int, source_type: st
             raise AssemblyValidationError("attachment must be verified and linked to this tender")
         payload = {"kind": source_type, "title": row.title, "version_no": row.version_no, "content_ref": row.content_ref, "source_ref": row.source_ref}
         version = str(row.version_no)
+    elif source_type == "COMMERCIAL_TERMS":
+        # Canonical Commercial resolver — mirrors the established resolver
+        # convention: tenant-guarded read, tender-scoped, approval-gated.
+        # No client-supplied tenant authority is trusted; tenant_id is the
+        # resolved assembly tenant. Cross-tenant reads fail closed (404).
+        term = (db.query(CommercialTerm)
+                .filter(CommercialTerm.id == source_id,
+                        CommercialTerm.tenant_id == tenant_id)
+                .first())
+        if term is None:
+            raise AssemblyTenancyError("commercial term not found or not in tenant")
+        if term.tender_id != tender_id:
+            raise AssemblyTenancyError("commercial term not in this tender")
+        # §4 APPROVAL RULE: only APPROVED commercial content may enter a
+        # finalized bid document. Approval is human-triggered and the actor is
+        # server-derived (commercial_service.approve_term) — never bypassed here.
+        if term.status != "APPROVED":
+            raise AssemblyValidationError(
+                "commercial term must be APPROVED before it may enter a finalized bid")
+        payload = {
+            "kind": source_type,
+            "name": term.name,
+            "status": term.status,
+            "payment": term.payment,
+            "delivery": term.delivery,
+            "warranty": term.warranty,
+            "risk": term.risk,
+            "note": term.note,
+            "approved_by": term.approved_by,
+            "approved_at": term.approved_at,
+            "content_digest": term.digest,
+            "provenance": "commercial_service.approve_term(APPROVED,tender-scoped,server-derived-actor)",
+        }
+        version = str(term.id)
     else:
         raise AssemblyValidationError(f"{source_type} resolver requires a verified canonical source")
     return {"source_type": source_type, "source_id": source_id, "source_version": version, "payload": payload, "source_digest": digest(payload)}

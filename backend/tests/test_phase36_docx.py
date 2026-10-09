@@ -25,7 +25,7 @@ import seed as seed_mod
 from auth import hash_password
 from database import Base, get_db
 from models import (
-    LegacyUserMembership, Membership, Organization, Quote, QuoteVersion, Role, ScoreCard,
+    CommercialTerm, LegacyUserMembership, Membership, Organization, Quote, QuoteVersion, Role, ScoreCard,
     Tender, TenantUser, User,
 )
 
@@ -156,6 +156,38 @@ def test_missing_binary_download_fail_closed(env, monkeypatch):
     )
     download = client.get(f"/api/bid-artifacts/{artifact['id']}/download?tenant_id={tenant.id}", headers=headers)
     assert download.status_code == 409  # fail closed, not fabricated success
+
+
+def test_docx_commercial_terms_representation(env):
+    """Approved COMMERCIAL_TERMS payload must appear inside the real DOCX."""
+    client, db, tenant, tender, score, qv, headers = setup(env)
+    term = CommercialTerm(tenant_id=tenant.id, tender_id=tender.id, name="主合同商务条款",
+                          status="APPROVED",
+                          payment="合同签署后预付30%，验收后付60%，质保金10%",
+                          delivery="合同签订后30日内交付", warranty="三年原厂质保",
+                          risk="汇率波动", note="标准商务条款",
+                          created_by="seed", approved_by="human-approver",
+                          created_at="t", approved_at="t", digest="m" * 64)
+    db.add(term); db.commit(); db.refresh(term)
+
+    a = client.post("/api/bid-assemblies", json={"tenant_id": tenant.id, "tender_id": tender.id}, headers=headers).json()
+    v = client.post(f"/api/bid-assemblies/{a['id']}/versions", json={"tenant_id": tenant.id}, headers=headers).json()
+    v = client.post(f"/api/bid-assembly-versions/{v['id']}/manifest",
+                    json={"tenant_id": tenant.id, "item_key": "comm", "title": "商务条款章节", "category": "COMMERCIAL", "sequence_no": 1}, headers=headers).json()
+    item = v["items"][0]
+    assert client.post(f"/api/bid-manifest-items/{item['id']}/sources",
+                       json={"tenant_id": tenant.id, "source_type": "COMMERCIAL_TERMS", "source_id": term.id}, headers=headers).status_code == 200
+    client.post(f"/api/bid-assembly-versions/{v['id']}/submit-review", json={"tenant_id": tenant.id}, headers=headers)
+    frozen = client.post(f"/api/bid-assembly-versions/{v['id']}/freeze", json={"tenant_id": tenant.id}, headers=headers)
+    assert frozen.status_code == 200, frozen.text
+    download = client.get(f"/api/bid-artifacts/{frozen.json()['artifact']['id']}/download?tenant_id={tenant.id}", headers=headers)
+    doc = Document(io.BytesIO(download.content))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    headings = [p.text for p in doc.paragraphs if p.style.name.startswith("Heading")]
+    assert "商务条款章节" in text
+    assert "COMMERCIAL_TERMS" in headings
+    assert "三年原厂质保" in text            # warranty content present in DOCX
+    assert "合同签署后预付30%" in text        # payment content present in DOCX
 
 
 def test_docx_product_snapshot_representation(env):

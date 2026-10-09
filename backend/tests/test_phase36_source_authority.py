@@ -24,7 +24,7 @@ from artifact_store import ArtifactStoreError, LocalArtifactStore
 from auth import hash_password
 from database import Base, get_db
 from models import (
-    AnalysisItem, LegacyUserMembership, Membership, Organization, Quote, QuoteVersion,
+    AnalysisItem, CommercialTerm, LegacyUserMembership, Membership, Organization, Quote, QuoteVersion,
     Role, Solution, SolutionContent, SolutionSection, Tender, TenderAnalysis,
     TenderAnalysisVersion, TenantUser, User,
 )
@@ -130,6 +130,39 @@ def test_locked_quote_passes_draft_quote_denied(env):
     assert bind(client, item, tenant, headers, "LOCKED_QUOTE_VERSION", locked.id).status_code == 200
     r = bind(client, item, tenant, headers, "LOCKED_QUOTE_VERSION", draft.id)
     assert r.status_code == 400, r.text  # DRAFT → DENY
+
+
+# ---------------------------------------------------------------- commercial terms
+def test_commercial_terms_approved_passes(env):
+    """§4 APPROVAL RULE: an APPROVED commercial term may bind into the assembly."""
+    client, db, tenant, tender, item, headers = setup(env)
+    approved = CommercialTerm(tenant_id=tenant.id, tender_id=tender.id, name="商务条款", status="APPROVED",
+                              payment="预付30%", delivery="30天", warranty="3年", risk="低", note="标准",
+                              created_by="seed", approved_by="approver", created_at="t", approved_at="t", digest="a" * 64)
+    db.add(approved); db.commit(); db.refresh(approved)
+    assert bind(client, item, tenant, headers, "COMMERCIAL_TERMS", approved.id).status_code == 200
+
+
+def test_commercial_terms_non_approved_denied(env):
+    """§4 APPROVAL RULE: a non-APPROVED (DRAFT/SUBMITTED) term must be denied."""
+    client, db, tenant, tender, item, headers = setup(env)
+    draft = CommercialTerm(tenant_id=tenant.id, tender_id=tender.id, name="草稿", status="DRAFT",
+                           created_by="seed", digest="b" * 64)
+    db.add(draft); db.commit(); db.refresh(draft)
+    r = bind(client, item, tenant, headers, "COMMERCIAL_TERMS", draft.id)
+    assert r.status_code == 400, r.text  # non-APPROVED → DENY
+
+
+def test_commercial_terms_cross_tenant_denied(env):
+    """Cross-tenant commercial read must fail closed (no existence leakage)."""
+    client, db, tenant, tender, item, headers = setup(env)
+    from tenant import create_tenant
+    other = create_tenant(db, "t3", "T3")
+    ct = CommercialTerm(tenant_id=other.id, tender_id=tender.id, name="跨租户", status="APPROVED",
+                        created_by="seed", approved_by="x", approved_at="t", digest="c" * 64)
+    db.add(ct); db.commit(); db.refresh(ct)
+    r = bind(client, item, tenant, headers, "COMMERCIAL_TERMS", ct.id)
+    assert r.status_code in (400, 403, 404), r.text  # cross-tenant → DENY
 
 
 # ---------------------------------------------------------------- client digest

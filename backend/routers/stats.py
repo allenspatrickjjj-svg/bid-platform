@@ -3,14 +3,20 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Project, BidResult, Product
+from legacy_tenant_http import require_legacy_tenant
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
 @router.get("")
-def stats(db: Session = Depends(get_db)):
-    projects = db.query(Project).all()
-    results = db.query(BidResult).all()
+def stats(session_tenant: int = Depends(require_legacy_tenant),
+          db: Session = Depends(get_db)):
+    # §4 遗留结果安全审计：显式归属校验（fail-closed）。
+    # 会话级 ORM 自动作用域钩子已兜底跨租户 SELECT，此处再显式断言租户，避免隐式依赖；
+    # 产品/BidResult 以所属 Project 的租户为权威（legacy 行 tenant_id 可能为 NULL）。
+    projects = db.query(Project).filter(Project.tenant_id == session_tenant).all()
+    results = (db.query(BidResult).join(Project, BidResult.project_id == Project.id)
+               .filter(Project.tenant_id == session_tenant).all())
     won = [r for r in results if r.result == "中标"]
     lost = [r for r in results if r.result == "未中标"]
 
@@ -34,9 +40,10 @@ def stats(db: Session = Depends(get_db)):
     top_units = sorted([{"unit": k, "amount": round(v, 2)} for k, v in unit_map.items()],
                        key=lambda x: -x["amount"])
 
-    # 品牌使用统计（所有项目的产品）
+    # 品牌使用统计（仅当前租户项目的产品，按所属 Project 租户归属）
     brand_map = {}
-    for pr in db.query(Product).all():
+    for pr in (db.query(Product).join(Project, Product.project_id == Project.id)
+              .filter(Project.tenant_id == session_tenant).all()):
         if pr.brand:
             brand_map[pr.brand] = brand_map.get(pr.brand, 0) + 1
     brands = sorted([{"brand": k, "count": v} for k, v in brand_map.items()], key=lambda x: -x["count"])

@@ -584,6 +584,7 @@ tr:last-child td { border-bottom: none; }
 .re-scroll { overflow-x: auto; }
 .re-strong { font-weight: 600; }
 .re-muted-clip { color: var(--text-2); max-width: 220px; }
+.re-error { color: var(--ic-red); }
 
 /* ---- TemplatesCenter 语义类 ---- */
 .tp-sm { font-size: 12px; }

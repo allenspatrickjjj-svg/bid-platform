@@ -34,6 +34,7 @@ from models import (
     TenantUser,
     User,
     Project,
+    BidResult,
 )
 import rbac as rbac_service
 import seed as seed_mod
@@ -583,3 +584,74 @@ class TestIdentityAuth:
                           headers=auth).status_code == 403
         assert client.get(f"/api/strategies/{strat.id}?tenant_id={ta.id}",
                           headers=auth).status_code == 403
+
+
+# ======================================================================
+# RESULT-SEC — §4 遗留结果端点跨租户安全证明
+# （results.py / home.py / stats.py 读；crud.py upsert_result 写）
+# 复用 PROJECT-* 同一套 helper；验证「显式归属校验」后跨租户读/写被拒绝，
+# 且同租户读写正常（含 legacy BidResult 经父项目租户归属）。
+# ======================================================================
+
+class TestResultEndpointTenantIsolation:
+    def test_RESULT_01_same_tenant_results_only_own(self, env):
+        client, db = env
+        ta = _tenant(db, "ra"); tb = _tenant(db, "rb")
+        pa = _project(db, ta.id, "PA"); pb = _project(db, tb.id, "PB")
+        pa_id, pb_id = pa.id, pb.id  # 提前捕获标量 ID（bind_tenant 会在请求后 expunge legacy 实体）
+        db.add(BidResult(project_id=pa_id, tenant_id=ta.id, result="中标", bid_amount=10.0))
+        db.add(BidResult(project_id=pb_id, tenant_id=tb.id, result="未中标", bid_amount=20.0))
+        db.commit()
+        ua = _user(db, "ua"); _bind(db, ua, ta, perms=("project.read",))
+        auth_a = _login(client, "ua"); h_a = _hdr(auth_a, ta.id)
+        r = client.get("/api/results", headers=h_a)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        ids = {it["id"] for it in body["items"]}
+        assert pa_id in ids and pb_id not in ids
+        assert body["summary"]["total"] == 1
+        assert body["summary"]["won"] == 1 and body["summary"]["lost"] == 0
+
+    def test_RESULT_02_cross_tenant_result_write_denied(self, env):
+        client, db = env
+        ta = _tenant(db, "rc"); tb = _tenant(db, "rd")
+        pa = _project(db, ta.id, "PA"); pb = _project(db, tb.id, "PB")
+        pa_id, pb_id = pa.id, pb.id  # 提前捕获标量 ID
+        uc = _user(db, "uc"); uc.role = "manager"; db.commit()
+        _bind(db, uc, ta, perms=())
+        auth_a = _login(client, "uc"); h_a = _hdr(auth_a, ta.id)
+        # 猜 ID 跨租户写 tenant B 的项目结果 → 404（归属不匹配，不泄露存在性）
+        r = client.put(f"/api/projects/{pb_id}/result", headers=h_a,
+                       json={"result": "中标", "rank": 1, "bid_amount": 5.0})
+        assert r.status_code == 404, r.text
+        # 给自己的项目写则成功，且结果归 tenant A
+        r2 = client.put(f"/api/projects/{pa_id}/result", headers=h_a,
+                        json={"result": "中标", "rank": 1, "bid_amount": 5.0})
+        assert r2.status_code == 200, r2.text
+        br = db.query(BidResult).filter_by(project_id=pa_id).first()
+        assert br is not None and br.result == "中标"
+        assert br.tenant_id == ta.id
+
+    def test_RESULT_03_home_scoped_to_tenant(self, env):
+        client, db = env
+        ta = _tenant(db, "re"); tb = _tenant(db, "rf")
+        _project(db, ta.id, "PA"); _project(db, tb.id, "PB")
+        ua = _user(db, "ue"); _bind(db, ua, ta, perms=("project.read",))
+        auth_a = _login(client, "ue"); h_a = _hdr(auth_a, ta.id)
+        r = client.get("/api/home", headers=h_a)
+        assert r.status_code == 200, r.text
+        assert len(r.json()["projects"]) == 1
+
+    def test_RESULT_04_stats_scoped_to_tenant(self, env):
+        client, db = env
+        ta = _tenant(db, "rg"); tb = _tenant(db, "rh")
+        pa = _project(db, ta.id, "PA"); pb = _project(db, tb.id, "PB")
+        db.add(BidResult(project_id=pa.id, tenant_id=ta.id, result="中标", bid_amount=10.0))
+        db.add(BidResult(project_id=pb.id, tenant_id=tb.id, result="未中标", bid_amount=20.0))
+        db.commit()
+        ua = _user(db, "ug"); _bind(db, ua, ta, perms=("project.read",))
+        auth_a = _login(client, "ug"); h_a = _hdr(auth_a, ta.id)
+        r = client.get("/api/stats", headers=h_a)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["won_count"] == 1 and body["lost_count"] == 0
