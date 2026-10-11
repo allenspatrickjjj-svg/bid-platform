@@ -11,9 +11,20 @@ export interface Account {
   password: string
 }
 
-export const ADMIN: Account = { username: 'admin', password: '123456' }
-export const MANAGER: Account = { username: 'manager', password: '123456' }
-export const MEMBER: Account = { username: 'member', password: '123456' }
+// 外部 production-like runtime 不使用 dev 默认口令。凭据仅从运行环境注入，
+// 未配置 external runtime 时继续使用隔离 dev backend 的确定性账号。
+export const ADMIN: Account = {
+  username: process.env.E2E_ADMIN_USERNAME || 'admin',
+  password: process.env.E2E_ADMIN_PASSWORD || '123456',
+}
+export const MANAGER: Account = {
+  username: process.env.E2E_MANAGER_USERNAME || 'manager',
+  password: process.env.E2E_MANAGER_PASSWORD || '123456',
+}
+export const MEMBER: Account = {
+  username: process.env.E2E_MEMBER_USERNAME || 'member',
+  password: process.env.E2E_MEMBER_PASSWORD || '123456',
+}
 
 /** 真实 UI 登录：填表 → 提交 → 等待进入主内容区。 */
 export async function loginViaUI(page: Page, account: Account): Promise<void> {

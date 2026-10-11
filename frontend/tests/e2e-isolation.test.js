@@ -78,6 +78,22 @@ describe('E2E 隔离守卫', () => {
     expect(src).toContain('DATABASE_URL')
   })
 
+  it('backend-registry 支持显式 external runtime，并保留隔离 backend fallback', () => {
+    const registry = read('backend-registry.ts')
+    const setup = read('global-setup.ts')
+    expect(registry).toContain('E2E_EXTERNAL_BASE_URL')
+    expect(registry).toContain('externalRuntimeUrl')
+    expect(registry).toContain('externalBackend')
+    expect(registry).toContain('if (!b.managed || b.proc == null) return')
+    expect(setup).toContain('externalRuntimeUrl()')
+    expect(setup).toContain('externalBackend(')
+    expect(setup).toContain('startBackend(')
+    expect(setup).toMatch(/externalUrl\s*\?[\s\S]*externalBackend[\s\S]*:\s*await Promise\.all[\s\S]*startBackend/)
+    const helpers = read('helpers.ts')
+    expect(helpers).toContain('E2E_ADMIN_PASSWORD')
+    expect(helpers).toContain("|| '123456'")
+  })
+
   it('globalSetup 必须为每个 spec 各起一个 backend 并写出映射文件', () => {
     const src = read('global-setup.ts')
     expect(src).toContain('readdirSync')

@@ -6,8 +6,9 @@
  * 不绕过 Identity；无效凭证走真实后端校验。
  */
 import { test, expect } from './isolated'
+import { ADMIN } from './helpers'
 
-const VALID = { username: 'admin', password: '123456' }
+const VALID = ADMIN
 
 // 语义选择器（label 与 input 无 htmlFor 关联，用 placeholder 锚定）
 const usernameInput = (page: import('@playwright/test').Page) =>

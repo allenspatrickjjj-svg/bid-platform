@@ -24,7 +24,14 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertDistBuilt, startBackend, stopBackend, type Backend } from './backend-registry'
+import {
+  assertDistBuilt,
+  externalBackend,
+  externalRuntimeUrl,
+  startBackend,
+  stopBackend,
+  type Backend,
+} from './backend-registry'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND_DIR = path.resolve(__dirname, '..')
@@ -57,15 +64,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   }
   assertDistBuilt()
 
-  // ---- 为每个 spec 启动独立 backend ----
+  // ---- 外部真实 runtime 优先；未配置时回退到 per-spec 隔离 backend ----
   const specFiles = fs
     .readdirSync(__dirname)
     .filter((f) => f.endsWith('.spec.ts') && !f.startsWith('_'))
     .sort()
 
-  const backends: Backend[] = await Promise.all(
-    specFiles.map((f) => startBackend(path.resolve(__dirname, f)))
-  )
+  const externalUrl = externalRuntimeUrl()
+  const backends: Backend[] = externalUrl
+    ? specFiles.map((f) => externalBackend(path.resolve(__dirname, f), externalUrl))
+    : await Promise.all(specFiles.map((f) => startBackend(path.resolve(__dirname, f))))
 
   const map: Record<string, string> = {}
   for (const b of backends) map[path.resolve(b.key)] = b.url
@@ -73,9 +81,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.E2E_BACKEND_MAP = BACKEND_MAP_PATH
 
   // eslint-disable-next-line no-console
-  console.log(
-    `[e2e-isolation] 已启动 ${backends.length} 个 per-spec backend（每 spec 独立端口 + 独立临时 SQLite）`
-  )
+  console.log(externalUrl
+    ? `[e2e-runtime] ${backends.length} 个 spec 复用外部 runtime ${externalUrl}（不创建/停止外部进程）`
+    : `[e2e-isolation] 已启动 ${backends.length} 个 per-spec backend（每 spec 独立端口 + 独立临时 SQLite）`)
 
   // ---- teardown ----
   return async () => {

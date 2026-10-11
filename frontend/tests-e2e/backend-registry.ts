@@ -65,10 +65,35 @@ export interface Backend {
   key: string
   url: string
   port: number
-  proc: ChildProcess
+  proc: ChildProcess | null
   tmpDir: string
   logPath: string
   logFd: number
+  /** false 表示复用外部已运行环境；registry 不拥有也不得停止该进程。 */
+  managed: boolean
+}
+
+/**
+ * 可选外部 runtime。未配置时返回 null，调用方继续使用隔离临时 backend。
+ * 仅接受无凭据的 http(s) 根地址，避免把 token/路径误当成 E2E authority。
+ */
+export function externalRuntimeUrl(): string | null {
+  const raw = process.env.E2E_EXTERNAL_BASE_URL?.trim()
+  if (!raw) return null
+  let parsed: URL
+  try { parsed = new URL(raw) } catch { throw new Error(`E2E_EXTERNAL_BASE_URL 无效：${raw}`) }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new Error('E2E_EXTERNAL_BASE_URL 必须是无凭据的 http(s) 地址')
+  }
+  if (parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new Error('E2E_EXTERNAL_BASE_URL 必须指向 runtime 根地址，不得包含路径、查询或 fragment')
+  }
+  return parsed.origin
+}
+
+/** 构造不受 registry 管理的外部 backend 句柄；停止阶段必须保持 no-op。 */
+export function externalBackend(key: string, url: string): Backend {
+  return { key, url, port: Number(new URL(url).port || 0), proc: null, tmpDir: '', logPath: '', logFd: -1, managed: false }
 }
 
 /** 预检：E2E 跑的是构建产物，dist 缺失会导致一堆莫名其妙的失败。 */
@@ -133,7 +158,7 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
   )
   proc.unref()
 
-  const b: Backend = { key, url: `http://127.0.0.1:${port}`, port, proc, tmpDir, logPath, logFd }
+  const b: Backend = { key, url: `http://127.0.0.1:${port}`, port, proc, tmpDir, logPath, logFd, managed: true }
 
   const started = Date.now()
   for (;;) {
@@ -168,6 +193,7 @@ const RMDIR_TIMEOUT_MS = 15000
 
 /** 杀进程树 + 关日志 fd + 删临时目录。 */
 export async function stopBackend(b: Backend): Promise<void> {
+  if (!b.managed || b.proc == null) return
   // Windows：proc.kill 只终止父 python 句柄，uvicorn 子进程树常不响应 SIGTERM。
   // 用 taskkill /T /F 杀整棵树，且不依赖 exit 事件（会挂住进程）。
   //
