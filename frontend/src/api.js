@@ -55,6 +55,56 @@ const body = (data) => ({ method: 'POST', body: JSON.stringify(data) })
 const patch = (data) => ({ method: 'PATCH', body: JSON.stringify(data) })
 
 export const api = {
+  // ---- AI Review & Audit (W2-A05) ----
+  listReviews: (tenantId = defaultTenant(), params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/ai/reviews?tenant_id=${tenantId}${qs ? `&${qs}` : ''}`)
+  },
+  
+  getReview: (reviewId, tenantId = defaultTenant()) => 
+    request(`/api/ai/reviews/${reviewId}?tenant_id=${tenantId}`),
+  
+  approveReview: (reviewId, data, tenantId = defaultTenant()) =>
+    request(`/api/ai/reviews/${reviewId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ tenant_id: tenantId, ...data }),
+    }),
+  
+  rejectReview: (reviewId, data, tenantId = defaultTenant()) =>
+    request(`/api/ai/reviews/${reviewId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ tenant_id: tenantId, ...data }),
+    }),
+  
+  // Audit API - Timeline and History
+  getExecutionTimeline: (executionId, tenantId = defaultTenant()) =>
+    request(`/api/ai/audit/${executionId}/timeline?tenant_id=${tenantId}`),
+  
+  getProviderHistory: (tenantId = defaultTenant(), limit = 50) =>
+    request(`/api/ai/audit/history/providers?tenant_id=${tenantId}&limit=${limit}`),
+  
+  getFallbackHistory: (tenantId = defaultTenant(), limit = 50) =>
+    request(`/api/ai/audit/history/fallbacks?tenant_id=${tenantId}&limit=${limit}`),
+  
+  getHumanApprovalHistory: (tenantId = defaultTenant(), limit = 50) =>
+    request(`/api/ai/audit/history/human-approvals?tenant_id=${tenantId}&limit=${limit}`),
+  
+  getSecurityEvents: (tenantId = defaultTenant(), limit = 50) =>
+    request(`/api/ai/audit/history/security?tenant_id=${tenantId}&limit=${limit}`),
+  
+  listAuditEvents: (tenantId = defaultTenant(), params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/ai/audit/events?tenant_id=${tenantId}${qs ? `&${qs}` : ''}`)
+  },
+
   // ---- 认证 ----
   login: (username, password) =>
     request('/api/auth/login', body({ username, password })).then((r) => {

@@ -5,15 +5,17 @@
 - 未配置或失败   → 返回规则化示例内容，engine = "simulated"，并在 note 中说明原因
 """
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from auth import require_admin
+from auth import require_admin, require_tenant_access
 from database import get_db, serialize
 from llm import LLMError, chat_json, load_config, public_config, save_config, test_connection
 from ai.service import AIServiceError, get_service
+from ai.human_gate import HumanGateService, AIOutputState, ReviewAction
+from ai.execution_persistence import ExecutionPersistenceService, ExecutionAuditService
 from models import BidDocument, KnowledgeDocument, Project
 from rag import RagError
 from rag_augmentation import retrieve_authorized_context, validate_generated_citations
@@ -288,3 +290,452 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db)):
     data["engine"] = engine
     data["note"] = note
     return data
+
+
+# ---------------------------------------------------------------- Human Gate API
+# Tenant isolation: All operations use tenant from session
+
+
+def get_human_gate_service(db: Session) -> HumanGateService:
+    """Get Human Gate service instance with persistence integration."""
+    persistence = ExecutionPersistenceService(db)
+    return HumanGateService(persistence)
+
+
+@router.get("/reviews")
+def list_reviews(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    state: Optional[str] = Query(None, description="Filter by review state"),
+):
+    """List AI review records for tenant.
+    
+    Args:
+        tenant_id: Tenant from session (automatically parsed)
+        skip: Pagination offset
+        limit: Pagination limit
+        state: Optional state filter (AI_GENERATED, WAITING_HUMAN, APPROVED, REJECTED, APPLIED)
+        
+    Returns:
+        List of review records with pagination
+    """
+    service = get_human_gate_service(db)
+    
+    # Note: In production, this would query database, currently in-memory only
+    # For phase W2-A05, this is implemented as foundation
+    reviews = []
+    # Filter by tenant and state if provided
+    for exec_id, review in service._reviews.items():
+        if review.tenant_id != tenant_id:
+            continue
+        if state and review.state != state:
+            continue
+        reviews.append({
+            "execution_id": review.execution_id,
+            "request_id": review.request_id,
+            "tenant_id": review.tenant_id,
+            "output_type": review.output_type,
+            "state": review.state,
+            "action": review.action,
+            "ai_generated_at": review.ai_generated_at.isoformat() if review.ai_generated_at else None,
+            "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+            "reviewer": review.reviewer,
+            "applied": review.applied,
+        })
+    
+    # Pagination (simple for in-memory)
+    paginated = reviews[skip:skip + limit]
+    return {
+        "total": len(reviews),
+        "skip": skip,
+        "limit": limit,
+        "reviews": paginated,
+    }
+
+
+@router.get("/reviews/{execution_id}")
+def get_review(
+    execution_id: str,
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
+    """Get specific AI review record.
+    
+    Args:
+        execution_id: Execution identifier
+        tenant_id: Tenant from session
+        
+    Returns:
+        Review record details
+        
+    Raises:
+        HTTPException: If review not found or tenant mismatch
+    """
+    service = get_human_gate_service(db)
+    review = service.get_review(execution_id)
+    
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+    
+    if review.tenant_id != tenant_id:
+        raise HTTPException(status_code=403, detail="Access denied - tenant mismatch")
+    
+    return {
+        "execution_id": review.execution_id,
+        "request_id": review.request_id,
+        "tenant_id": review.tenant_id,
+        "output_type": review.output_type,
+        "state": review.state,
+        "action": review.action,
+        "content_hash": review.content_hash,
+        "ai_generated_at": review.ai_generated_at.isoformat() if review.ai_generated_at else None,
+        "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+        "reviewer": review.reviewer,
+        "comments": review.comments,
+        "applied": review.applied,
+        "applied_at": review.applied_at.isoformat() if review.applied_at else None,
+    }
+
+
+@router.post("/reviews/{execution_id}/approve")
+def approve_review(
+    execution_id: str,
+    reviewer: str = Body(..., embed=True),
+    comments: Optional[str] = Body(None, embed=True),
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
+    """Approve AI output for business application.
+    
+    Args:
+        execution_id: Execution identifier
+        reviewer: Reviewer user identifier
+        comments: Optional review comments
+        tenant_id: Tenant from session
+        
+    Returns:
+        Updated review record
+        
+    Raises:
+        HTTPException: If review not found, tenant mismatch, or invalid state
+    """
+    service = get_human_gate_service(db)
+    
+    try:
+        review = service.approve(
+            execution_id=execution_id,
+            tenant_id=tenant_id,
+            reviewer=reviewer,
+            comments=comments,
+        )
+        
+        return {
+            "execution_id": review.execution_id,
+            "state": review.state,
+            "action": review.action,
+            "reviewer": review.reviewer,
+            "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+            "comments": review.comments,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/reviews/{execution_id}/reject")
+def reject_review(
+    execution_id: str,
+    reviewer: str = Body(..., embed=True),
+    comments: Optional[str] = Body(None, embed=True),
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
+    """Reject AI output.
+    
+    Args:
+        execution_id: Execution identifier
+        reviewer: Reviewer user identifier
+        comments: Optional rejection comments
+        tenant_id: Tenant from session
+        
+    Returns:
+        Updated review record
+        
+    Raises:
+        HTTPException: If review not found, tenant mismatch, or invalid state
+    """
+    service = get_human_gate_service(db)
+    
+    try:
+        review = service.reject(
+            execution_id=execution_id,
+            tenant_id=tenant_id,
+            reviewer=reviewer,
+            comments=comments,
+        )
+        
+        return {
+            "execution_id": review.execution_id,
+            "state": review.state,
+            "action": review.action,
+            "reviewer": review.reviewer,
+            "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+            "comments": review.comments,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---------------------------------------------------------------- Audit API
+
+
+@router.get("/audit/{execution_id}")
+def get_execution_audit(
+    execution_id: str,
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
+    """Get audit timeline for specific execution.
+    
+    Args:
+        execution_id: Execution identifier
+        tenant_id: Tenant from session
+        
+    Returns:
+        Audit events for the execution
+        
+    Raises:
+        HTTPException: If access denied
+    """
+    audit_service = ExecutionAuditService(db)
+    
+    # Get audit events for execution
+    events = audit_service.get_execution_events(execution_id)
+    
+    # Filter by tenant
+    filtered = [e for e in events if e.get("tenant_id") == tenant_id]
+    
+    if not filtered and events:
+        raise HTTPException(status_code=403, detail="Access denied - tenant mismatch")
+    
+    return {
+        "execution_id": execution_id,
+        "events": filtered,
+        "total": len(filtered),
+    }
+
+
+@router.get("/audit/events")
+def list_audit_events(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=500),
+    event_type: Optional[str] = Query(None, description="Filter by event type"),
+    provider: Optional[str] = Query(None, description="Filter by provider"),
+    start_time: Optional[str] = Query(None, description="Filter by start time (ISO format)"),
+    end_time: Optional[str] = Query(None, description="Filter by end time (ISO format)"),
+):
+    """List audit events with pagination and filtering.
+    
+    Args:
+        tenant_id: Tenant from session
+        db: Database session
+        skip: Pagination offset
+        limit: Pagination limit
+        event_type: Optional event type filter
+        provider: Optional provider filter
+        start_time: Optional start time filter
+        end_time: Optional end time filter
+        
+    Returns:
+        Paginated audit events
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    # Get events for tenant
+    events = audit_service.get_tenant_events(tenant_id)
+    
+    # Apply filters
+    if event_type:
+        events = [e for e in events if e.get("event_type") == event_type]
+    if provider:
+        events = [e for e in events if e.get("provider") == provider]
+    if start_time:
+        try:
+            start_dt = datetime.fromisoformat(start_time)
+            events = [e for e in events if datetime.fromisoformat(e.get("timestamp")) >= start_dt]
+        except ValueError:
+            pass
+    if end_time:
+        try:
+            end_dt = datetime.fromisoformat(end_time)
+            events = [e for e in events if datetime.fromisoformat(e.get("timestamp")) <= end_dt]
+        except ValueError:
+            pass
+    
+    # Sort by timestamp descending
+    events.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
+    
+    # Pagination
+    paginated = events[skip:skip + limit]
+    return {
+        "total": len(events),
+        "skip": skip,
+        "limit": limit,
+        "events": paginated,
+    }
+
+
+# --- Audit Center Specialized Endpoints (Phase 4) ---
+
+@router.get("/audit/{execution_id}/timeline")
+def get_execution_timeline(
+    execution_id: str,
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+):
+    """Get execution timeline for visualization.
+    
+    Args:
+        execution_id: Execution identifier
+        tenant_id: Tenant from session
+        
+    Returns:
+        Timeline events ordered chronologically
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    # Verify execution access by checking events
+    events = audit_service.get_execution_events(execution_id)
+    if not events:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    
+    # Verify tenant isolation
+    for event in events:
+        if event.get("tenant_id") != tenant_id:
+            raise HTTPException(status_code=403, detail="Access denied - tenant mismatch")
+    
+    # Get timeline sorted chronologically
+    timeline = audit_service.get_execution_timeline(execution_id)
+    
+    return {
+        "execution_id": execution_id,
+        "events": timeline,
+        "total_events": len(timeline),
+    }
+
+
+@router.get("/audit/history/providers")
+def get_provider_history(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=500, description="Maximum number of events"),
+):
+    """Get provider usage history for tenant.
+    
+    Args:
+        tenant_id: Tenant from session
+        limit: Maximum events to return
+        
+    Returns:
+        Provider selection and usage events
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    provider_history = audit_service.get_provider_history(tenant_id, limit=limit)
+    
+    return {
+        "tenant_id": tenant_id,
+        "providers": provider_history,
+        "total": len(provider_history),
+        "limit": limit,
+    }
+
+
+@router.get("/audit/history/fallbacks")
+def get_fallback_history(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=500, description="Maximum number of events"),
+):
+    """Get fallback usage history for tenant.
+    
+    Args:
+        tenant_id: Tenant from session
+        limit: Maximum events to return
+        
+    Returns:
+        Fallback usage events
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    fallback_history = audit_service.get_fallback_history(tenant_id, limit=limit)
+    
+    return {
+        "tenant_id": tenant_id,
+        "fallbacks": fallback_history,
+        "total": len(fallback_history),
+        "limit": limit,
+    }
+
+
+@router.get("/audit/history/human-approvals")
+def get_human_approval_history(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=500, description="Maximum number of events"),
+):
+    """Get human approval/rejection history for tenant.
+    
+    Args:
+        tenant_id: Tenant from session
+        limit: Maximum events to return
+        
+    Returns:
+        Human review events (approve/reject)
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    approval_history = audit_service.get_human_approval_history(tenant_id, limit=limit)
+    
+    return {
+        "tenant_id": tenant_id,
+        "human_approvals": approval_history,
+        "total": len(approval_history),
+        "limit": limit,
+    }
+
+
+@router.get("/audit/history/security")
+def get_security_events(
+    tenant_id: int = Depends(require_tenant_access),
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1, le=500, description="Maximum number of events"),
+):
+    """Get security-related audit events for tenant.
+    
+    Args:
+        tenant_id: Tenant from session
+        limit: Maximum events to return
+        
+    Returns:
+        Security audit events
+    """
+    from ai.audit_service import ExecutionAuditService
+    audit_service = ExecutionAuditService(db)
+    
+    security_events = audit_service.get_security_events(tenant_id, limit=limit)
+    
+    return {
+        "tenant_id": tenant_id,
+        "security_events": security_events,
+        "total": len(security_events),
+        "limit": limit,
+    }
