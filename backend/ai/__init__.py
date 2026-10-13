@@ -94,6 +94,21 @@ from .gateway import DEFAULT_TIMEOUT_SECONDS, AdapterRegistry, DefaultAIGateway
 from .model_registry import ModelRegistry
 from .protocols import AIGateway, ModelRouter, ProviderAdapter
 from .provider_registry import ProviderRegistry
+from .provider_resolver import ProviderResolver, ResolvedProvider, ResolverChannel, ProviderFallbackPolicy
+from .gateway_executor import GatewayProviderExecutor, ExecutionResult, ExecutionMode
+from .provider_fallback import FallbackPolicy, FallbackExecutor, FallbackStatus, FallbackExecutionResult
+from .provider_health import (
+    ProviderHealthMonitor,
+    HealthCheckResult,
+    ProviderHealthStatus,
+    ProviderHealthMetrics,
+)
+from .provider_usage import (
+    ProviderUsageTracker,
+    ProviderUsageRecord,
+    ProviderUsageSummary,
+    UsageEventType,
+)
 from .router import DefaultModelRouter
 from .adapters import (
     ADAPTER_DEFAULT_TIMEOUT_SECONDS,
@@ -213,4 +228,10 @@ __all__ = [
     "ContextPackage", "TenantContext", "ProjectContext", "TenderContext",
     "ScoreContext", "StrategyContext", "ProductContext", "KnowledgeContext",
     "ContextRuntime", "ContextMissingError", "ContextRuntimeError",
+    # W2-A02: Gateway Provider Integration (新增 W2-A02 组件)
+    "ProviderResolver", "ResolvedProvider", "ResolverChannel", "ProviderFallbackPolicy",
+    "GatewayProviderExecutor", "ExecutionResult", "ExecutionMode",
+    "FallbackPolicy", "FallbackExecutor", "FallbackStatus", "FallbackExecutionResult",
+    "ProviderHealthMonitor", "HealthCheckResult", "ProviderHealthStatus", "ProviderHealthMetrics",
+    "ProviderUsageTracker", "ProviderUsageRecord", "ProviderUsageSummary", "UsageEventType",
 ]
