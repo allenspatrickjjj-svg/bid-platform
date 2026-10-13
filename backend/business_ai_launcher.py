@@ -49,7 +49,7 @@ TASK_CAPABILITY = {
     "scoring.coverage_check": None,
     "pricing.review": None,
     "bid_assembly.completeness_review": None,
-    "analysis.suggest": None,
+    "analysis.suggest": "strategy_suggest",
 }
 
 
