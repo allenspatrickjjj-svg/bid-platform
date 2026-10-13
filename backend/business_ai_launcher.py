@@ -50,6 +50,9 @@ TASK_CAPABILITY = {
     "pricing.review": None,
     "bid_assembly.completeness_review": None,
     "analysis.suggest": "strategy_suggest",
+    # 以下 task_type 在 routing.json 中新增的 capability，已确认存在，启用：
+    "bid_doc_parse": "bid_doc_parse",
+    # 注：strategy_generate / risk_analysis / commercial_analysis 暂未在 Task Registry 中找到对应 task_type，需进一步确认
 }
 
 
