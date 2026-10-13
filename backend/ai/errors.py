@@ -5,9 +5,15 @@
 """
 from __future__ import annotations
 
+import builtins
+
 
 class RegistryError(Exception):
     """AI Platform Registry 层基础错误。"""
+
+
+#: 对外暴露的 TimeoutError（桥接内置异常，供 providers 层统一引用）。
+TimeoutError = builtins.TimeoutError
 
 
 # ---------- Provider 相关 ----------
