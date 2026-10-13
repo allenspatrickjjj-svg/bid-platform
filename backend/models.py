@@ -2381,3 +2381,123 @@ class CommercialTerm(Base):
     created_at = Column(String)
     approved_at = Column(String)
     digest = Column(String)
+
+
+# =====================================================================
+# Phase B: WAVE2 AI 基础设施数据库模型（Phase 2）
+# =====================================================================
+
+class AIModelConfig(Base):
+    """AI 模型配置（租户级）—— 存储 AI Provider 配置、模型映射、API 密钥引用。
+    
+    设计约束：
+    - 无明文 API 密钥：api_key_ref 为环境变量引用（如 "${OPENAI_API_KEY}"）；
+    - 租户隔离：所有数据按 tenant_id 隔离，无法绕过；
+    - 启用状态：disabled 配置不会被 Router/Provider 加载；
+    - 元数据：存储 Provider 特定的连接信息（base_url, 版本等）。
+    """
+    __tablename__ = "ai_model_configs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "model_id", name="uq_ai_model_config_tenant_model"),
+        Index("ix_ai_model_config_tenant", "tenant_id"),
+        Index("ix_ai_model_config_provider", "provider_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    model_id = Column(String, nullable=False)  # 如 "gpt-4o", "deepseek-chat", "doubao-lite-32k"
+    provider_id = Column(String, nullable=False)  # 对应 providers 中的 provider_id: "openai", "deepseek", "volc", "anthropic", "mock"
+    display_name = Column(String, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    api_key_ref = Column(String)  # 环境变量引用，如 "${OPENAI_API_KEY}"，不存明文
+    base_url = Column(String)  # Provider API 基础 URL（可选，默认官方地址）
+    model_version = Column(String)  # Provider 模型版本（可选）
+    capabilities = Column(String)  # 逗号分隔的能力：analysis,generation,embedding
+    input_cost_per_1k = Column(Float)  # 单价：CNY / 1K tokens（Mock 用）
+    output_cost_per_1k = Column(Float)
+    context_window = Column(Integer)  # 上下文窗口大小（tokens）
+    max_output = Column(Integer)  # 最大输出 tokens
+    meta = Column(String)  # JSON 额外配置（如 temperature, top_p 默认值）
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+
+class AIExecution(Base):
+    """AI 执行记录（租户级）—— 完整的 AI 调用追溯与审计。
+    
+    设计约束：
+    - 完整溯源：request_id / trace_id / tenant_id 全部留存；
+    - 无 prompt 日志：仅存摘要，不存完整输入/输出内容（安全要求）；
+    - 关联 token 使用：关联 AIExecutionTokenUsage 记录；
+    - 幂等：idempotency_key 支持重试幂等。
+    """
+    __tablename__ = "ai_executions"
+    __table_args__ = (
+        Index("ix_ai_execution_tenant", "tenant_id"),
+        Index("ix_ai_execution_request", "request_id"),
+        Index("ix_ai_execution_time", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    request_id = Column(String, nullable=False, unique=True)  # UUID 唯一标识本次请求
+    trace_id = Column(String)  # 分布式追踪 ID
+    # 执行上下文信息（安全隔离）
+    model_id = Column(String, nullable=False)
+    provider_id = Column(String, nullable=False)
+    task_type = Column(String, nullable=False)
+    idempotency_key = Column(String)  # 幂等键，用于防止重复执行
+    # 执行结果摘要
+    status = Column(String, nullable=False)  # success / error / timeout / cancelled
+    finish_reason = Column(String)  # stop / length / content_filter / ...
+    # 安全审计字段（无敏感内容）
+    input_digest = Column(String)  # 输入内容 SHA-1 摘要（不可反推）
+    output_digest = Column(String)  # 输出内容 SHA-1 摘要（不可反推）
+    # 性能与计时
+    started_at = Column(String, nullable=False)
+    completed_at = Column(String)
+    duration_ms = Column(Integer)  # 执行耗时（毫秒）
+    # 关联使用量
+    total_input_tokens = Column(Integer, default=0)
+    total_output_tokens = Column(Integer, default=0)
+    estimated_cost = Column(Float, default=0.0)  # 预估成本（CNY）
+    # 错误信息（仅在失败时）
+    error_code = Column(String)
+    error_message = Column(Text)
+    created_at = Column(String, nullable=False)
+
+
+class AIExecutionTokenUsage(Base):
+    """AI 执行 Token 使用记录——精确的 Token 记账与成本计算。
+    
+    设计约束：
+    - 逐执行记账：每一次 AI 执行对应唯一的 Token 记录；
+    - 租户隔离：所有记录按 tenant_id 隔离；
+    - 成本明细：按 input / output 分别计数，关联单价计算；
+    - 可审计：完整记录 Provider 与模型信息，支持费用对账。
+    """
+    __tablename__ = "ai_execution_token_usage"
+    __table_args__ = (
+        Index("ix_ai_token_usage_execution", "execution_id"),
+        Index("ix_ai_token_usage_tenant", "tenant_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    execution_id = Column(Integer, ForeignKey("ai_executions.id"), nullable=False)
+    request_id = Column(String, nullable=False)  # 与 AIExecution.request_id 同步
+    provider_id = Column(String, nullable=False)
+    model_id = Column(String, nullable=False)
+    # Token 使用量（精确值，来自 Provider 响应）
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    total_tokens = Column(Integer, nullable=False, default=0)
+    # 成本计算（按租户/模型/Provider 配置的单价）
+    input_cost = Column(Float, nullable=False, default=0.0)
+    output_cost = Column(Float, nullable=False, default=0.0)
+    total_cost = Column(Float, nullable=False, default=0.0)
+    # 定价来源（关联 AIModelConfig）
+    input_cost_per_1k = Column(Float, nullable=False)  # 本次使用的单价
+    output_cost_per_1k = Column(Float, nullable=False)
+    # 时间戳
+    created_at = Column(String, nullable=False)
