@@ -16,12 +16,14 @@ from routers import home, projects, biddoc, results, stats, knowledge, crud, ai,
 from routers import identity_binding, v11, external_dispatch
 from routers import pricing as pricing_router
 from routers import auth as auth_router
+from routers import agent_execution as agent_execution_router
 from routers import canonical as canonical_router
 from routers import analysis as analysis_router
 from routers import selection as selection_router
 from routers import bid_assembly as bid_assembly_router
 from routers import commercial as commercial_router
 from routers import business_ai as business_ai_router
+from routers import ai_infra as ai_infra_router
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
 from structured_logging import (
@@ -206,6 +208,17 @@ async def request_trace_context(request, call_next):
 
 # 认证路由（login 无需登录；其余端点在路由内部自行声明依赖）
 app.include_router(auth_router.router)
+
+from routers import agent_execution as agent_execution_router
+# Phase C-4/C-5 Agent Execution API: task execution, approval, Human Gate
+app.include_router(agent_execution_router.router)
+# AI Gateway 基础设施只读端点（WAVE2-A）：无需登录、无 DB/网络依赖，
+# 与 /api/health 同级；业务 AI 端点仍由 routers/ai.py（PROTECTED）承载。
+app.include_router(ai_infra_router.router)
+
+# Phase C5-3 Agent Optimization API
+from agent_optimization.api import router as agent_optimization_router
+app.include_router(agent_optimization_router.router, prefix="/api")
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
 PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, selection_router, bid_assembly_router, commercial_router, business_ai_router]
