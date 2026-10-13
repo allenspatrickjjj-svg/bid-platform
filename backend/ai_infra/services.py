@@ -16,15 +16,29 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-from typing import Optional, UUID
+from typing import Optional
+import uuid
 from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from . import models
+# Import models from the root backend models module (not relative import to ai_infra)
+try:
+    from models import AIExecution, AIModelConfig, AIExecutionTokenUsage
+except ImportError:
+    # Fallback for when running tests in different contexts
+    from ..models import AIExecution, AIModelConfig, AIExecutionTokenUsage
 from .context import AIExecutionContext
 from .entities import AIInfraRequest, AIInfraResponse
 from .accounting import TokenUsage
+
+# 兼容旧引用：models.AIExecution → AIExecution（同源，仅别名）
+from types import SimpleNamespace as _SimpleNamespace
+models = _SimpleNamespace(
+    AIExecution=AIExecution,
+    AIModelConfig=AIModelConfig,
+    AIExecutionTokenUsage=AIExecutionTokenUsage,
+)
 
 
 class AIExecutionService:
@@ -142,9 +156,9 @@ class AIExecutionService:
 
     def _create_token_usage(
         self,
-        execution: models.AIExecution,
+        execution: AIExecution,
         usage: TokenUsage,
-    ) -> models.AIExecutionTokenUsage:
+    ) -> AIExecutionTokenUsage:
         """创建 Token 使用记录 — 内部方法，由 complete_execution 调用。"""
         return models.AIExecutionTokenUsage(
             tenant_id=execution.tenant_id,
@@ -165,14 +179,14 @@ class AIExecutionService:
 
     # ---- 查询方法（Phase 4 API）----
 
-    def get_execution_by_request_id(self, tenant_id: int, request_id: str) -> Optional[models.AIExecution]:
+    def get_execution_by_request_id(self, tenant_id: int, request_id: str) -> Optional[AIExecution]:
         """根据 request_id 查询执行记录（用于幂等与追溯）。"""
         return self.db.query(models.AIExecution).filter(
             models.AIExecution.tenant_id == tenant_id,
             models.AIExecution.request_id == request_id,
         ).first()
 
-    def get_executions_by_tenant(self, tenant_id: int, limit: int = 100, offset: int = 0) -> list[models.AIExecution]:
+    def get_executions_by_tenant(self, tenant_id: int, limit: int = 100, offset: int = 0) -> list[AIExecution]:
         """查询租户的执行记录列表（分页）。"""
         return self.db.query(models.AIExecution).filter(
             models.AIExecution.tenant_id == tenant_id,
