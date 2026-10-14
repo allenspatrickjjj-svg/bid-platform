@@ -52,3 +52,17 @@ def require_legacy_tenant(
         yield tenant_id
     finally:
         db.info.pop("legacy_tenant_id", None)
+
+
+# W2-B03 P0 修复：routers/ai.py 的 Human Gate / Audit 端点以
+# ``Depends(require_tenant_access)`` 声明租户上下文，但该名称此前不存在，
+# 导致 ``from auth import require_admin, require_tenant_access``  ImportError，
+# 经 main.py → routers.ai 传导使整个后端应用无法启动。
+#
+# 语义决策：require_tenant_access 与 require_legacy_tenant 完全同义
+# （服务端会话推导租户、fail closed、yield tenant_id、退出时解绑）。
+# 这里刻意保持为**同一可调用对象的别名**而非新函数：main.py 对 ai 路由
+# 已挂 router 级 ``dependencies=[Depends(require_legacy_tenant)]``，
+# FastAPI 依赖缓存按 callable 去重，别名可保证单请求内租户只解析一次，
+# 不产生重复 bind_tenant / 双重会话成员校验。
+require_tenant_access = require_legacy_tenant

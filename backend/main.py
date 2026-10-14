@@ -217,8 +217,14 @@ app.include_router(agent_execution_router.router)
 app.include_router(ai_infra_router.router)
 
 # Phase C5-3 Agent Optimization API
+# W2-B03 P0 修复：`from agent_optimization.api import router as ...` 导入的
+# 已是 APIRouter 对象，原代码又取一次 `.router` → AttributeError，
+# main 模块导入即崩溃。直接 include 该对象。
 from agent_optimization.api import router as agent_optimization_router
-app.include_router(agent_optimization_router.router, prefix="/api")
+# W2-B03 P0 修复：agent_optimization.api 的 router 自身已带 prefix="/api/agent/optimization"，
+# 此处再加 prefix="/api" 会造成 /api/api/agent/optimization 双重前缀 → 路由 404 不可达。
+# 直接 include（不再叠加前缀）。
+app.include_router(agent_optimization_router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
 PROTECTED = [home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, selection_router, bid_assembly_router, commercial_router, business_ai_router]

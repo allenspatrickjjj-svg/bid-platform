@@ -10,12 +10,20 @@ from typing import Optional, List
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from auth import require_admin, require_tenant_access
+from auth import require_admin
+# W2-B03 P0 修复：require_tenant_access 由 legacy_tenant_http 提供
+# （= require_legacy_tenant 别名，服务端会话推导租户，fail closed）。
+# 不能经 auth 转出：auth → legacy_tenant_http 会形成循环导入。
+from legacy_tenant_http import require_tenant_access
 from database import get_db, serialize
 from llm import LLMError, chat_json, load_config, public_config, save_config, test_connection
 from ai.service import AIServiceError, get_service
 from ai.human_gate import HumanGateService, AIOutputState, ReviewAction
-from ai.execution_persistence import ExecutionPersistenceService, ExecutionAuditService
+from ai.execution_persistence import ExecutionPersistenceService
+# W2-B03 P0 修复：ExecutionAuditService 定义在 ai.audit_service
+# （execution_persistence 只有 ExecutionPersistenceService），原导入
+# 路径错误导致 routers.ai 整模块 ImportError。
+from ai.audit_service import ExecutionAuditService
 from models import BidDocument, KnowledgeDocument, Project
 from rag import RagError
 from rag_augmentation import retrieve_authorized_context, validate_generated_citations
