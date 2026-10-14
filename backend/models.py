@@ -615,6 +615,86 @@ class KnowledgeChunk(Base):
 
 
 # =====================================================================
+# W2-C01 — Knowledge Traceability（AI 知识飞轮溯源追踪层）
+# =====================================================================
+# 定位与设计红线：
+# - 本实体是【溯源追踪层】，而非第二知识权威。既有 KnowledgeBase /
+#   KnowledgeDocument / KnowledgeChunk 仍是唯一知识权威。
+# - 本表以【只读外键】引用 canonical 业务实体
+#   （ExternalExecutionAttempt / ResultReview / KnowledgeDocument /
+#   业务上下文引用 JSON），【不复制业务数据】，绝不构成第二业务数据源。
+# - 【人工门禁】human_approval_state 未经 ACCEPTED 前，knowledge_document_id
+#   （最终沉淀到企业知识库的引用）必须保持 NULL；只有经人工 Accept 后才可
+#   建立 link（类比 flywheel.deposit_knowledge(confirmed=True) 门禁）。
+# - 【租户隔离】tenant_id NOT NULL + FK，跨租户默认拒绝（fail closed）。
+# - 【审计集成】create / update / approve / reject / link 每一次状态变迁
+#   都由服务层写 AuditLog（见 backend/knowledge_traceability.py）。
+# - 【去重/幂等】同一租户内同一 source_execution_id 只许一条溯源记录。
+
+class KnowledgeTrace(Base):
+    """AI 执行结果 → 人工确认 → 业务结果 → 知识溯源追踪。
+
+    字段对应 C01 六项能力：
+    1. 溯源模型：source_execution_id / provider / model / capability /
+       human_approval_state / business_context_reference / knowledge_lineage
+    2. 溯源链：created_at / version / review_status
+    3. 租户隔离：tenant_id（NOT NULL + FK）
+    4. 人工门禁：human_approval_state（PENDING → ACCEPTED | REJECTED）
+    5. 审计集成：由服务层记录 AuditLog
+    6. 只读权威：source_execution_id / review_id / knowledge_document_id
+       均为只读外键引用，业务上下文以 JSON 引用而非复制。
+    """
+    __tablename__ = "knowledge_traces"
+    __table_args__ = (
+        # 去重/幂等：同一租户内，同一个 AI 执行结果只允许一条溯源追踪。
+        UniqueConstraint("tenant_id", "source_execution_id",
+                         name="uq_knowledge_trace_execution"),
+        Index("ix_knowledge_trace_tenant_exec", "tenant_id", "source_execution_id"),
+        Index("ix_knowledge_trace_tenant_state", "tenant_id", "human_approval_state"),
+        CheckConstraint(
+            "human_approval_state IN ('PENDING', 'ACCEPTED', 'REJECTED')",
+            name="ck_knowledge_trace_approval_state"),
+        CheckConstraint(
+            "review_status IN ('PENDING', 'APPROVED', 'REJECTED')",
+            name="ck_knowledge_trace_review_status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+
+    # ---- 只读溯源引用（canonical authority，不复制业务数据） ----
+    source_execution_id = Column(
+        Integer, ForeignKey("external_execution_attempts.id"), nullable=False)
+    review_id = Column(
+        Integer, ForeignKey("result_reviews.id"), nullable=True)  # 人工确认记录（只读）
+    knowledge_document_id = Column(
+        Integer, ForeignKey("knowledge_documents.id"), nullable=True)  # 沉淀产物（门禁后）
+
+    # ---- Provenance 描述子（创建时捕获一次，非第二数据源） ----
+    provider = Column(String, nullable=True)
+    model = Column(String, nullable=True)
+    capability = Column(String, nullable=True)
+
+    # ---- 人工门禁状态 ----
+    human_approval_state = Column(String, nullable=False, default="PENDING")
+
+    # ---- 业务上下文只读引用（JSON：solution_id/tender_id/project_id 等引用） ----
+    business_context_reference = Column(Text, nullable=True)
+
+    # ---- 知识血缘（JSON：lineage 图；上游来源 / 版本关系） ----
+    knowledge_lineage = Column(Text, nullable=True)
+
+    # ---- 版本 / 审核状态 ----
+    version = Column(Integer, nullable=False, default=1)
+    review_status = Column(String, nullable=False, default="PENDING")
+
+    # ---- 审计锚点 ----
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    created_by = Column(String, nullable=True)   # 操作者标识（服务端推导）
+    updated_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
 # TASK-012 — Workflow / AI Job Core（AIJob）
 # =====================================================================
 # 说明：
@@ -2389,7 +2469,7 @@ class CommercialTerm(Base):
 
 class AIModelConfig(Base):
     """AI 模型配置（租户级）—— 存储 AI Provider 配置、模型映射、API 密钥引用。
-    
+
     设计约束：
     - 无明文 API 密钥：api_key_ref 为环境变量引用（如 "${OPENAI_API_KEY}"）；
     - 租户隔离：所有数据按 tenant_id 隔离，无法绕过；
@@ -2424,7 +2504,7 @@ class AIModelConfig(Base):
 
 class AIExecution(Base):
     """AI 执行记录（租户级）—— 完整的 AI 调用追溯与审计。
-    
+
     设计约束：
     - 完整溯源：request_id / trace_id / tenant_id 全部留存；
     - 无 prompt 日志：仅存摘要，不存完整输入/输出内容（安全要求）；
@@ -2469,7 +2549,7 @@ class AIExecution(Base):
 
 class AIExecutionTokenUsage(Base):
     """AI 执行 Token 使用记录——精确的 Token 记账与成本计算。
-    
+
     设计约束：
     - 逐执行记账：每一次 AI 执行对应唯一的 Token 记录；
     - 租户隔离：所有记录按 tenant_id 隔离；
