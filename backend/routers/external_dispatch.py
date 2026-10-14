@@ -11,6 +11,52 @@ from legacy_tenant_http import resolve_tenant_for_user
 router = APIRouter(prefix="/api/external-dispatch", tags=["external-dispatch"])
 STATUSES = {"READY", "DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED", "FAILED", "EXPIRED", "CANCELLED"}
 
+# =====================================================================
+# TASK-V1.4.0-WAVE1-UNSEAL-EXTERNAL-DISPATCH-FIX-001（受控解封修复）
+# 授权范围：仅「external dispatch lifecycle」（本文件）+「MCP dispatch execution path」。
+# 约束：不新增第二执行权威；不绕过 Gateway/MCP 边界；不修改其他 WAVE1 模块。
+# 修复：F-1 submit 校验 lease / F-2 RetryPolicy 接入 / F-3 FAILED·EXPIRED 可达 /
+#      F-4 拒绝路径审计（审计写点在 mcp_tools）。
+# =====================================================================
+from execution_runtime.retry import RetryPolicy
+
+# 派发重试策略：max_retry=3（1 次初始 + 最多 3 次重试），指数退避 1s→2s→4s（上限 60s）
+DISPATCH_RETRY_POLICY = RetryPolicy(max_retry=3, base_delay_seconds=1.0, max_delay_seconds=60.0)
+
+
+def _lease_active(a, now=None) -> bool:
+    """lease 是否有效（未设置或已过期均视为无效）。"""
+    now = now or datetime.now()
+    return bool(a.lease_expires_at) and a.lease_expires_at > now.isoformat()
+
+
+def _settle_expired_lease(db, a) -> bool:
+    """F-3：lease 过期的 CLAIMED/RUNNING 惰性沉降为 EXPIRED 并真实落库。
+
+    修复前 EXPIRED 仅为 STATUSES 中的字面量，全仓无任何代码写入 → 死状态定义。
+    返回 True 表示本次发生了 CLAIMED/RUNNING → EXPIRED 迁移。
+    """
+    if a.status in ("CLAIMED", "RUNNING") and not _lease_active(a):
+        a.status = "EXPIRED"
+        a.updated_at = datetime.now().isoformat()
+        db.commit()
+        return True
+    return False
+
+
+def _parse_ts(value):
+    """解析 attempt 时间戳（兼容 isoformat 与 '%Y-%m-%d %H:%M'）。"""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except Exception:
+        pass
+    try:
+        return datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except Exception:
+        return None
+
 # Phase 29 RC — External Dispatch 身份边界（控制面 / 执行器数据面分离）：
 # - 执行器数据面（claim/heartbeat/submit/process/deposit/retry）只允许经 MCP
 #   authenticated executor 以「Python 函数内部复用」方式调用（user=None）。
@@ -84,7 +130,9 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
     a = db.query(ExternalExecutionAttempt).filter_by(dispatch_id=dispatch_id, tenant_id=tenant_id).order_by(ExternalExecutionAttempt.attempt_no.desc()).first()
     if not a or not executor: raise HTTPException(400, "可领取 attempt 或 executor 不存在")
     now = datetime.now()
-    lease_active = bool(a.lease_expires_at) and a.lease_expires_at > now.isoformat()
+    # F-3：过期租约先沉降为 EXPIRED（真实落库），再按可领取判定处理
+    _settle_expired_lease(db, a)
+    lease_active = _lease_active(a, now)
     if a.status == "SUBMITTED":
         raise HTTPException(409, "attempt 已提交，不可重复领取")
     if a.status == "FAILED":
@@ -92,7 +140,7 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
     # 已 CLAIMED/RUNNING 且 lease 未过期 → 拒绝（防止双执行）
     if a.status in ("CLAIMED", "RUNNING") and lease_active:
         raise HTTPException(409, "attempt 正在执行，lease 未过期")
-    # 可领取：DISPATCHED/READY，或 lease 已过期的 CLAIMED/RUNNING（recovery 重新认领）
+    # 可领取：READY/DISPATCHED，或 EXPIRED（recovery 重新认领）
     a.status = "CLAIMED"; a.executor = executor
     a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
     a.heartbeat_at = None
@@ -104,9 +152,12 @@ def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(
     _deny_human_executor(user, "heartbeat")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
     if not payload.get("executor") or payload.get("executor") != a.executor: raise HTTPException(403, "executor 与 lease 不匹配")
+    # F-3：lease 过期先沉降为 EXPIRED（真实落库）
+    _settle_expired_lease(db, a)
+    if a.status == "EXPIRED":
+        raise HTTPException(409, "lease 已过期，请重新 claim")
     if a.status not in ("CLAIMED", "RUNNING"): raise HTTPException(409, "attempt 未被合法 claim")
     now = datetime.now()
-    if a.lease_expires_at and a.lease_expires_at < now.isoformat(): raise HTTPException(409, "lease 已过期，请重新 claim")
     a.heartbeat_at = now.isoformat()
     if a.status == "CLAIMED": a.status = "RUNNING"
     a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
@@ -121,6 +172,11 @@ def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get
     if a.status == "SUBMITTED":
         if a.submission_digest == digest: return serialize(a)
         raise HTTPException(409, "同一 attempt 重复提交内容冲突")
+    # F-1：lease 必须有效——过期执行器不得提交结果（修复前 submit 完全不校验 lease，
+    # 与 heartbeat 的过期拒绝语义自相矛盾，可导致陈旧结果落库）。
+    # 已 SUBMITTED 的幂等重投递已在上面返回，不受此约束影响。
+    if _settle_expired_lease(db, a) or not _lease_active(a):
+        raise HTTPException(409, "lease 已过期，禁止提交结果，请重新 claim")
     if a.status not in ("CLAIMED", "RUNNING") or not a.executor: raise HTTPException(409, "attempt 未被合法 claim")
     _, _, task_input = _attempt_context(db, a)
     job_id = task_input.get("job_id")
@@ -174,4 +230,54 @@ def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_
     _deny_human_executor(user, "retry")  # EXECUTOR DATA PLANE
     tenant_id = payload.get("tenant_id", 1); old = _attempt(db, tenant_id, attempt_id)
     if old.status not in ("FAILED", "EXPIRED"): raise HTTPException(409, "仅失败或过期 attempt 可重试")
-    a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=old.dispatch_id, attempt_no=old.attempt_no+1, idempotency_key=payload.get("idempotency_key") or f"retry-{old.dispatch_id}-{old.attempt_no+1}", status="READY"); db.add(a); db.commit(); db.refresh(a); return serialize(a)
+
+    # F-2：RetryPolicy 接入真实 retry lifecycle（修复前无任何上限，attempt_no 可无限增长）
+    siblings = db.query(ExternalExecutionAttempt).filter_by(
+        tenant_id=tenant_id, dispatch_id=old.dispatch_id).count()
+    retries_done = max(siblings - 1, 0)          # 已发生的重试次数（0-based）
+    policy = DISPATCH_RETRY_POLICY
+
+    if not policy.can_retry(retries_done):
+        # F-2 耗尽 → F-3 terminal failure state：FAILED 真实落库（此前无写入通道）
+        old.status = "FAILED"
+        old.failure = f"retry_exhausted: max_retry={policy.max_retry}"
+        old.updated_at = datetime.now().isoformat()
+        db.commit()
+        raise HTTPException(409, f"retry 已耗尽（max_retry={policy.max_retry}），attempt 已进入终态 FAILED")
+
+    # F-2 backoff：指数退避强制生效（距上一次 attempt 更新不足 backoff 则拒绝）
+    backoff = policy.calculate_delay(retries_done)
+    last_ts = _parse_ts(old.updated_at) or _parse_ts(old.created_at)
+    if last_ts is not None:
+        elapsed = (datetime.now() - last_ts).total_seconds()
+        if elapsed < backoff:
+            raise HTTPException(409, f"backoff 未满足，请在 {backoff:.1f}s 后重试")
+
+    a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=old.dispatch_id, attempt_no=old.attempt_no+1, idempotency_key=payload.get("idempotency_key") or f"retry-{old.dispatch_id}-{old.attempt_no+1}", status="READY"); db.add(a); db.commit(); db.refresh(a)
+    out = serialize(a)
+    out["retry_after_seconds"] = backoff
+    out["max_retry"] = policy.max_retry
+    out["retries_remaining"] = policy.max_retry - (retries_done + 1)
+    return out
+
+
+@router.post("/attempts/{attempt_id}/fail")
+def fail_attempt(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
+    """F-3：执行器上报失败 → FAILED 真实落库。
+
+    修复前全仓无任何通道把 ExternalExecutionAttempt.status 写为 FAILED
+    （business_ai_launcher 的 FAILED 作用于 AIJob 而非 attempt），
+    导致 retry 的入口条件 FAILED 永不成立 → retry 通道不可达的死状态。
+    """
+    _deny_human_executor(user, "fail")  # EXECUTOR DATA PLANE
+    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    if not payload.get("executor") or payload.get("executor") != a.executor:
+        raise HTTPException(403, "executor 与 lease 不匹配")
+    if a.status == "SUBMITTED":
+        raise HTTPException(409, "已提交 attempt 不可标记失败")
+    if a.status == "FAILED":
+        return serialize(a)  # 幂等：重复上报不产生副作用
+    a.status = "FAILED"
+    a.failure = payload.get("reason") or "executor_reported_failure"
+    a.updated_at = datetime.now().isoformat()
+    db.commit(); return serialize(a)

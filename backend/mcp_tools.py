@@ -41,6 +41,7 @@ from models import (
     ExternalExecutionAttempt,
     AITaskPackage,
     AuditLog,
+    ResultReview,
 )
 import task_package as tp
 import enterprise as ent
@@ -105,6 +106,8 @@ TOOL_PERMISSIONS = {
     "process_dispatch_submission": "tender.write",
     "deposit_dispatch_knowledge": "tender.write",
     "retry_dispatch": "tender.write",
+    # WAVE1-UNSEAL-FIX-001 F-3：执行器失败上报通道（FAILED 真实落库）
+    "report_dispatch_failure": "tender.write",
 }
 
 
@@ -286,6 +289,64 @@ class MCPTools:
             except Exception:
                 pass
 
+    # ---------- F-4：拒绝路径安全审计 ----------
+
+    def _deny_reason(self, exc: Exception, keyword: str, code: str,
+                     default: str) -> str:
+        """把异常文本归类为**稳定审计码**（code），未命中则回落 default。
+
+        审计码需稳定可检索，不能直接落中文异常文案。
+        """
+        return code if keyword in str(exc) else default
+
+    def _audit_denied(self, action: str, entity_id: Any, reason: Any,
+                      extra: Optional[dict] = None) -> None:
+        """F-4：所有拒绝路径必须产生安全审计事件。
+
+        修复前 MCP 层仅在 API 调用成功后写审计，异常路径（lease 过期、
+        retry 耗尽、权限/租户拒绝、Human Gate 拒绝）全部无留痕，
+        导致 RG-03 事后追溯缺少「失败尝试」证据。
+        """
+        detail = {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                  "denied": True, "reason": str(reason)[:300]}
+        if extra:
+            detail.update(extra)
+        self._audit(f"{action}.denied", entity_id, detail)
+
+    def _human_gate_reason(self, attempt_id: Any) -> str:
+        """判定知识沉淀被拒的人工门原因。
+
+        - human_reject：存在 reject 决策（人工明确拒绝）
+        - no_human_accept：从未发生人工确认
+        - human_gate：已有决策但未满足 Accept+Final
+        说明：result_pipeline.human_review 本身不写审计，且不在本次授权范围，
+              故人工拒绝的审计由 dispatch 沉淀门禁侧如实记录。
+        """
+        try:
+            a = self._db.query(ExternalExecutionAttempt).filter_by(
+                id=attempt_id, tenant_id=self._auth.tenant_id).first()
+            if a is None:
+                return "unknown"
+            d = self._db.query(ExternalDispatch).filter_by(
+                id=a.dispatch_id, tenant_id=self._auth.tenant_id).first()
+            if d is None:
+                return "unknown"
+            pkg = self._db.query(AITaskPackage).filter_by(
+                task_id=d.task_id, tenant_id=self._auth.tenant_id).first()
+            if pkg is None:
+                return "unknown"
+            job_id = json.loads(pkg.input_json or "{}").get("job_id")
+            if job_id is None:
+                return "unknown"
+            rv = (self._db.query(ResultReview)
+                  .filter_by(tenant_id=self._auth.tenant_id, job_id=job_id)
+                  .order_by(ResultReview.id.desc()).first())
+            if rv is None:
+                return "no_human_accept"
+            return "human_reject" if rv.decision == "reject" else "human_gate"
+        except Exception:
+            return "unknown"
+
     def get_executor_contract(self) -> dict:
         """返回 External Executor 注册/配置契约（身份、lease、工具、生命周期）。"""
         self._require_permission("get_executor_contract")
@@ -300,8 +361,13 @@ class MCPTools:
                 "claim_dispatch", "heartbeat", "get_dispatch_context",
                 "submit_dispatch_result", "get_dispatch_status",
                 "process_dispatch_submission", "deposit_dispatch_knowledge",
-                "retry_dispatch",
+                "retry_dispatch", "report_dispatch_failure",
             ],
+            # F-3：FAILED/EXPIRED 现可真实落库，不再是死状态
+            "terminal_states": ["FAILED", "EXPIRED"],
+            # F-2：重试策略（max_retry + 指数退避）
+            "retry_policy": {"max_retry": 3, "base_delay_seconds": 1.0,
+                             "max_delay_seconds": 60.0},
             "task_scope_required": True,
             "simulated_required": False,
             "lifecycle": ["DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED"],
@@ -345,9 +411,15 @@ class MCPTools:
         """认领一个 dispatch attempt（executor=WorkBuddy），进入 CLAIMED。"""
         self._require_permission("claim_dispatch")
         from routers import external_dispatch as _api
-        out = _api.claim(dispatch_id,
-                         {"tenant_id": self._auth.tenant_id,
-                          "executor": WORKBUDDY_EXECUTOR}, self._db)
+        try:
+            out = _api.claim(dispatch_id,
+                             {"tenant_id": self._auth.tenant_id,
+                              "executor": WORKBUDDY_EXECUTOR}, self._db)
+        except Exception as exc:
+            self._audit_denied("claim", dispatch_id, exc,
+                               {"reason_code": self._deny_reason(
+                                   exc, "lease 未过期", "lease_active", "claim_denied")})
+            raise
         self._audit("claim", out.get("id"),
                     {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
                      "lifecycle": "CLAIMED"})
@@ -357,9 +429,15 @@ class MCPTools:
         """lease 续约（首次心跳 CLAIMED→RUNNING）。"""
         self._require_permission("heartbeat")
         from routers import external_dispatch as _api
-        out = _api.heartbeat(attempt_id,
-                             {"tenant_id": self._auth.tenant_id,
-                              "executor": WORKBUDDY_EXECUTOR}, self._db)
+        try:
+            out = _api.heartbeat(attempt_id,
+                                 {"tenant_id": self._auth.tenant_id,
+                                  "executor": WORKBUDDY_EXECUTOR}, self._db)
+        except Exception as exc:
+            self._audit_denied("heartbeat", attempt_id, exc, {
+                "reason_code": self._deny_reason(
+                    exc, "lease 已过期", "lease_expired", "heartbeat_denied")})
+            raise
         self._audit("heartbeat", attempt_id,
                     {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
                      "lifecycle": out.get("status")})
@@ -368,6 +446,14 @@ class MCPTools:
     def get_dispatch_context(self, attempt_id: int) -> dict:
         """获取 task-scoped / 最小必要上下文（禁止 dump 全库）。"""
         self._require_permission("get_dispatch_context")
+        try:
+            return self._dispatch_context_inner(attempt_id)
+        except Exception as exc:
+            self._audit_denied("get_dispatch_context", attempt_id, exc,
+                               {"reason_code": "permission_denied"})
+            raise
+
+    def _dispatch_context_inner(self, attempt_id: int) -> dict:
         a = self._db.query(ExternalExecutionAttempt).filter_by(
             id=attempt_id, tenant_id=self._auth.tenant_id).first()
         if a is None:
@@ -398,10 +484,17 @@ class MCPTools:
         """提交执行结果（Recommendation，非 Final）；进入 SUBMITTED。"""
         self._require_permission("submit_dispatch_result")
         from routers import external_dispatch as _api
-        out = _api.submit(attempt_id,
-                          {"tenant_id": self._auth.tenant_id,
-                           "executor": WORKBUDDY_EXECUTOR, "result": result},
-                          self._db)
+        try:
+            out = _api.submit(attempt_id,
+                              {"tenant_id": self._auth.tenant_id,
+                               "executor": WORKBUDDY_EXECUTOR, "result": result},
+                              self._db)
+        except Exception as exc:
+            self._audit_denied("submit", attempt_id, exc, {
+                # F-1：过期租约提交被拒 → lease_expired 审计
+                "reason_code": self._deny_reason(
+                    exc, "lease 已过期", "lease_expired", "submit_denied")})
+            raise
         self._audit("submit", attempt_id,
                     {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
                      "lifecycle": "SUBMITTED"})
@@ -410,6 +503,14 @@ class MCPTools:
     def get_dispatch_status(self, attempt_id: int) -> dict:
         """查询 attempt 状态与 lease 是否过期（审计视图）。"""
         self._require_permission("get_dispatch_status")
+        try:
+            return self._dispatch_status_inner(attempt_id)
+        except Exception as exc:
+            self._audit_denied("get_dispatch_status", attempt_id, exc,
+                               {"reason_code": "permission_denied"})
+            raise
+
+    def _dispatch_status_inner(self, attempt_id: int) -> dict:
         a = self._db.query(ExternalExecutionAttempt).filter_by(
             id=attempt_id, tenant_id=self._auth.tenant_id).first()
         if a is None:
@@ -426,8 +527,12 @@ class MCPTools:
         """submit 后触发下游：AI Review + Score Simulation（不替代 Human Accept）。"""
         self._require_permission("process_dispatch_submission")
         from routers import external_dispatch as _api
-        out = _api.process_submitted(attempt_id,
-                                     {"tenant_id": self._auth.tenant_id}, self._db)
+        try:
+            out = _api.process_submitted(attempt_id,
+                                         {"tenant_id": self._auth.tenant_id}, self._db)
+        except Exception as exc:
+            self._audit_denied("process", attempt_id, exc, {"reason_code": "process_denied"})
+            raise
         self._audit("process", attempt_id,
                     {"executor": WORKBUDDY_EXECUTOR,
                      "review_id": out.get("review_id"),
@@ -445,17 +550,49 @@ class MCPTools:
             payload["review_id"] = review_id
         if simulation_id is not None:
             payload["simulation_id"] = simulation_id
-        out = _api.deposit_accepted(attempt_id, payload, self._db)
+        try:
+            out = _api.deposit_accepted(attempt_id, payload, self._db)
+        except Exception as exc:
+            # F-4：Human Gate 拒绝留痕（区分人工 reject / 从未 accept）
+            self._audit_denied("deposit", attempt_id, exc,
+                               {"reason_code": self._human_gate_reason(attempt_id)})
+            raise
         self._audit("deposit", attempt_id, {"executor": WORKBUDDY_EXECUTOR})
         return out
 
     def retry_dispatch(self, attempt_id: int) -> dict:
-        """失败/过期 attempt 重试（新建 READY attempt）。"""
+        """失败/过期 attempt 重试（新建 READY attempt；受 RetryPolicy 约束）。"""
         self._require_permission("retry_dispatch")
         from routers import external_dispatch as _api
-        out = _api.retry(attempt_id,
-                         {"tenant_id": self._auth.tenant_id}, self._db)
+        try:
+            out = _api.retry(attempt_id,
+                             {"tenant_id": self._auth.tenant_id}, self._db)
+        except Exception as exc:
+            self._audit_denied("retry", attempt_id, exc, {
+                # F-2：重试耗尽 / backoff 未满足 / 非终态 → 均留痕
+                "reason_code": self._deny_reason(
+                    exc, "retry 已耗尽", "retry_exhausted", "retry_denied")})
+            raise
         self._audit("retry", attempt_id, {"executor": WORKBUDDY_EXECUTOR})
+        return out
+
+    def report_dispatch_failure(self, attempt_id: int,
+                                reason: Optional[str] = None) -> dict:
+        """F-3：执行器上报失败 → attempt 进入 FAILED 终态（此前无落库通道）。"""
+        self._require_permission("report_dispatch_failure")
+        from routers import external_dispatch as _api
+        try:
+            out = _api.fail_attempt(attempt_id,
+                                    {"tenant_id": self._auth.tenant_id,
+                                     "executor": WORKBUDDY_EXECUTOR,
+                                     "reason": reason or "executor_reported_failure"},
+                                    self._db)
+        except Exception as exc:
+            self._audit_denied("fail", attempt_id, exc, {"reason_code": "fail_denied"})
+            raise
+        self._audit("fail", attempt_id,
+                    {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                     "lifecycle": "FAILED", "reason": (reason or "executor_reported_failure")[:200]})
         return out
 
 
