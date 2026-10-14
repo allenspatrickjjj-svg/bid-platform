@@ -693,6 +693,10 @@ class KnowledgeTrace(Base):
     created_by = Column(String, nullable=True)   # 操作者标识（服务端推导）
     updated_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
+    # ---- W2-C02: Retrieval Snapshot（Citation Traceability for RAG） ----
+    # 存储 RAG 检索时的分块 ID 列表 + 得分，用于引用溯源与质量评估（JSON 数组文本）
+    source_snapshot = Column(Text, nullable=True, comment="RAG retrieval snapshot: list of chunk IDs + scores")
+
 
 # =====================================================================
 # TASK-012 — Workflow / AI Job Core（AIJob）
