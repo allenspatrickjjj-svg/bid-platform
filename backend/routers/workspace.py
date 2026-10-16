@@ -393,6 +393,10 @@ def human_review_api(job_id: int, payload: dict = Body(...),
             principal_user_id=user.id,
         )
         return serialize(rr)
+    except HTTPException:
+        # resolve_tenant_for_user 已抛出语义正确的 401/403/404（跨租户/无权），
+        # 直接透传，不得被 _err 兜底成 500。
+        raise
     except Exception as e:
         raise _err(e)
 
