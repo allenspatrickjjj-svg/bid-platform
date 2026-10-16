@@ -1479,7 +1479,10 @@ class SubmissionEvidence(Base):
     __tablename__ = "submission_evidence"
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    # canonical 权威：project_id 引用 BizProject.id（V11 经 require_biz_project 解析）。
+    # 真实 DB（迁移 128001）该列为裸 Integer、无 FK 约束；此处不再声明指向 legacy
+    # projects.id 的 FK，使模型声明与 canonical authority + 实际 schema 保持一致。
+    project_id = Column(Integer, nullable=False)
     snapshot_id = Column(Integer, nullable=True)
     evidence_type = Column(String, nullable=False)  # submission/result
     result = Column(String)

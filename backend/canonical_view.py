@@ -157,7 +157,9 @@ def result_view(db: Session, tenant_id: int) -> list[dict]:
         legacy_rows = [row for row in legacy_rows if row is not None]
         rows.append({
             "evidence_id": evidence.id,
+            # canonical 权威：project_id 引用 BizProject.id（非 legacy projects.id）
             "project_id": evidence.project_id,
+            "biz_project_id": evidence.project_id,
             "result": evidence.result,
             "rank": evidence.rank,
             "bid_amount": evidence.bid_amount,

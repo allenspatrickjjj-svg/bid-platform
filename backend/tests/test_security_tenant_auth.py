@@ -35,6 +35,8 @@ from models import (
     User,
     Project,
     BidResult,
+    BizProject,
+    SubmissionEvidence,
 )
 import rbac as rbac_service
 import seed as seed_mod
@@ -595,12 +597,25 @@ class TestIdentityAuth:
 
 class TestResultEndpointTenantIsolation:
     def test_RESULT_01_same_tenant_results_only_own(self, env):
+        """TASK-V1.3.0-WAVE-1-002：/api/results 已收敛为 canonical 读。
+
+        项目权威 = BizProject；结果事实源 = SubmissionEvidence。本用例证明：
+        同租户仅见自己的 canonical 项目/结果，跨租户 canonical 数据被隔离。
+        （原断言 legacy Project 读权威已被本任务按任务书消除——legacy Project
+        不得重新成为业务权威。）
+        """
         client, db = env
         ta = _tenant(db, "ra"); tb = _tenant(db, "rb")
-        pa = _project(db, ta.id, "PA"); pb = _project(db, tb.id, "PB")
-        pa_id, pb_id = pa.id, pb.id  # 提前捕获标量 ID（bind_tenant 会在请求后 expunge legacy 实体）
-        db.add(BidResult(project_id=pa_id, tenant_id=ta.id, result="中标", bid_amount=10.0))
-        db.add(BidResult(project_id=pb_id, tenant_id=tb.id, result="未中标", bid_amount=20.0))
+        pa = BizProject(tenant_id=ta.id, name="PA", code="PA", status="active")
+        pb = BizProject(tenant_id=tb.id, name="PB", code="PB", status="active")
+        db.add_all([pa, pb]); db.commit()
+        pa_id, pb_id = pa.id, pb.id
+        db.add(SubmissionEvidence(tenant_id=ta.id, project_id=pa_id,
+                                  evidence_type="result", result="won",
+                                  bid_amount=10.0, recorded_by="tester"))
+        db.add(SubmissionEvidence(tenant_id=tb.id, project_id=pb_id,
+                                  evidence_type="result", result="lost",
+                                  bid_amount=20.0, recorded_by="tester"))
         db.commit()
         ua = _user(db, "ua"); _bind(db, ua, ta, perms=("project.read",))
         auth_a = _login(client, "ua"); h_a = _hdr(auth_a, ta.id)
