@@ -1,0 +1,350 @@
+{
+  "$schema": "./schema/model.schema.json",
+  "version": "1.0",
+  "_comment": "示例配置：各 Provider 下的典型模型。复制为 models.json 后按需增删。cost/quality/latency tier 供 Model Router 做成本感知路由；id 在 provider 内唯一，全局引用格式 provider_id/model_id。",
+  "models": [
+    {
+      "id": "deepseek-chat",
+      "provider_id": "deepseek",
+      "display_name": "DeepSeek Chat (V3)",
+      "enabled": true,
+      "context_window": 65536,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "very_low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized",
+        "cost_effective"
+      ],
+      "overrides": {
+        "temperature": 0.3
+      }
+    },
+    {
+      "id": "deepseek-reasoner",
+      "provider_id": "deepseek",
+      "display_name": "DeepSeek Reasoner (R1)",
+      "enabled": false,
+      "context_window": 65536,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "advanced",
+      "latency_tier": "slow",
+      "tags": [
+        "reasoning",
+        "chinese_optimized"
+      ]
+    },
+    {
+      "id": "gpt-4o",
+      "provider_id": "openai",
+      "display_name": "GPT-4o",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 16384,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "vision",
+        "streaming"
+      ],
+      "cost_tier": "medium",
+      "quality_tier": "advanced",
+      "latency_tier": "normal"
+    },
+    {
+      "id": "gpt-4o-mini",
+      "provider_id": "openai",
+      "display_name": "GPT-4o mini",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 16384,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "vision",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "fast"
+    },
+    {
+      "id": "claude-sonnet",
+      "provider_id": "anthropic",
+      "display_name": "Claude Sonnet",
+      "enabled": false,
+      "context_window": 200000,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "function_call",
+        "vision",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "medium",
+      "quality_tier": "advanced",
+      "latency_tier": "normal",
+      "tags": [
+        "long_doc"
+      ]
+    },
+    {
+      "id": "gemini-pro",
+      "provider_id": "gemini",
+      "display_name": "Gemini Pro",
+      "enabled": false,
+      "context_window": 1000000,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "vision",
+        "embedding",
+        "long_context"
+      ],
+      "cost_tier": "medium",
+      "quality_tier": "advanced",
+      "latency_tier": "normal",
+      "tags": [
+        "long_doc",
+        "multimodal"
+      ]
+    },
+    {
+      "id": "doubao-pro",
+      "provider_id": "doubao",
+      "display_name": "豆包 Pro（火山引擎）",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized"
+      ]
+    },
+    {
+      "id": "qwen-max",
+      "provider_id": "qwen",
+      "display_name": "通义千问 Max",
+      "enabled": false,
+      "context_window": 32768,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "streaming"
+      ],
+      "cost_tier": "medium",
+      "quality_tier": "advanced",
+      "latency_tier": "normal",
+      "tags": [
+        "chinese_optimized"
+      ]
+    },
+    {
+      "id": "glm-4",
+      "provider_id": "zhipu",
+      "display_name": "智谱 GLM-4",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized"
+      ]
+    },
+    {
+      "id": "moonshot-v1",
+      "provider_id": "kimi",
+      "display_name": "Moonshot Kimi",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "normal",
+      "tags": [
+        "chinese_optimized",
+        "long_doc"
+      ]
+    },
+    {
+      "id": "lingxi-pro",
+      "provider_id": "lingxi",
+      "display_name": "灵犀 Pro",
+      "enabled": false,
+      "context_window": 32768,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized"
+      ]
+    },
+    {
+      "id": "relay-default",
+      "provider_id": "relay",
+      "display_name": "中转站默认模型",
+      "enabled": false,
+      "context_window": 32768,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "standard",
+      "latency_tier": "normal",
+      "tags": [
+        "relay",
+        "multi_model"
+      ]
+    },
+    {
+      "id": "private-v1",
+      "provider_id": "private",
+      "display_name": "私有化部署模型 V1",
+      "enabled": false,
+      "context_window": 32768,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode"
+      ],
+      "cost_tier": "very_low",
+      "quality_tier": "basic",
+      "latency_tier": "normal",
+      "tags": [
+        "private",
+        "on_premise"
+      ]
+    },
+    {
+      "id": "deepseek-v4-flash-starsea",
+      "provider_id": "starsea",
+      "display_name": "DeepSeek V4 Flash (中转站)",
+      "enabled": true,
+      "context_window": 65536,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "very_low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized",
+        "cost_effective"
+      ]
+    },
+    {
+      "id": "deepseek-v4-flash-volcark",
+      "provider_id": "volcark",
+      "display_name": "DeepSeek V4 Flash (火山方舟)",
+      "enabled": true,
+      "context_window": 65536,
+      "max_output": 8192,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "very_low",
+      "quality_tier": "standard",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized",
+        "cost_effective"
+      ]
+    },
+    {
+      "id": "doubao-seed-evolving",
+      "provider_id": "volcark",
+      "display_name": "豆包-Seed-Evolving (火山方舟)",
+      "enabled": false,
+      "context_window": 128000,
+      "max_output": 4096,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "cost_tier": "low",
+      "quality_tier": "advanced",
+      "latency_tier": "fast",
+      "tags": [
+        "chinese_optimized",
+        "cost_effective"
+      ]
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "provider_id": "starsea",
+      "display_name": "DeepSeek V4.1 Flash (中转站)",
+      "enabled": true,
+      "capabilities": [
+        "chat"
+      ],
+      "metadata": {
+        "candidate_for": "starsea 503 recovery",
+        "upstream_model_id": "deepseek-v4.1-flash",
+        "evidence_status": "single-generation-probe HTTP 200 (PROBE-001); capabilities/context_window/cost/quality tiers NOT confirmed"
+      }
+    }
+  ]
+}
