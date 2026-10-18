@@ -19,7 +19,7 @@
       "description": "方案模块文本改写（现 ai.py:148 legacy 调用点）",
       "strategy": "balanced",
       "execution_mode": "internal_model",
-      "primary": "deepseek/deepseek-chat",
+      "primary": "starsea/deepseek-v4.1-flash",
       "fallback": ["zhipu/glm-4"],
       "degraded": "simulated",
       "required_capabilities": ["json_mode"],

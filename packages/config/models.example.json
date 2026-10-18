@@ -18,6 +18,14 @@
       "overrides": { "temperature": 0.3 }
     },
     {
+      "id": "deepseek-v4.1-flash",
+      "provider_id": "starsea",
+      "display_name": "DeepSeek V4.1 Flash (中转站)",
+      "enabled": true,
+      "capabilities": ["chat", "json_mode"],
+      "metadata": { "candidate_for": "starsea 503 partial recovery (module_rewrite only)", "upstream_model_id": "deepseek-v4.1-flash", "evidence_status": "single-generation HTTP 200 (PROBE-001); json_mode PASS (CAPABILITY-PROBE-001); long_context FAIL NOT declared; context_window/cost/quality tiers NOT confirmed" }
+    },
+    {
       "id": "deepseek-reasoner",
       "provider_id": "deepseek",
       "display_name": "DeepSeek Reasoner (R1)",

@@ -72,6 +72,18 @@
       "pricing": { "input_per_1k": 0.00027, "output_per_1k": 0.0011, "currency": "USD" }
     },
     {
+      "id": "starsea",
+      "display_name": "Starsea AI 中转站",
+      "adapter": "openai_compat",
+      "enabled": true,
+      "base_url": "https://starseaapi.com/v1",
+      "api_key_ref": "env:STARSEA_API_KEY",
+      "capabilities": ["chat", "json_mode", "long_context", "function_call", "streaming"],
+      "limits": { "rpm": 100, "tpm": 200000, "concurrency": 10 },
+      "pricing": { "input_per_1k": 0.0, "output_per_1k": 0.0, "currency": "CNY" },
+      "metadata": { "note": "中转站聚合多模型，deepseek-v4.1-flash 经 PROBE-001 单次生成 HTTP 200 + CAPABILITY-PROBE-001 json_mode PASS 验证；具体可用模型在 models 配置中声明" }
+    },
+    {
       "id": "qwen",
       "display_name": "通义千问",
       "adapter": "openai_compat",
