@@ -338,7 +338,8 @@
       "display_name": "DeepSeek V4.1 Flash (中转站)",
       "enabled": true,
       "capabilities": [
-        "chat"
+        "chat",
+        "json_mode"
       ],
       "metadata": {
         "candidate_for": "starsea 503 recovery",
