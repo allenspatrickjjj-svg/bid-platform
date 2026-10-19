@@ -42,7 +42,7 @@
       "description": "评分点策略建议（现 ai.py:214 legacy 调用点）",
       "strategy": "quality_first",
       "execution_mode": "external_ai",
-      "primary": "starsea/deepseek-v4-flash",
+      "primary": "starsea/deepseek-v4-flash-starsea",
       "fallback": [
         "volcark/deepseek-v4-flash",
         "qwen/qwen-max",
