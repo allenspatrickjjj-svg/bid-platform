@@ -174,12 +174,22 @@ def _default_executors() -> dict[str, StepExecutor]:
 
 
 def _deferred_placeholder(step_id: str) -> StepExecutor:
-    """占位执行器：返回结构化占位结果，说明完整能力由 TASK-019/020 提供。"""
+    """未实现步骤的占位执行器：**fail closed，绝不伪造成功**。
+
+    交付口径（2026-10-20）：此前返回 ``{"ok": True, "placeholder": True}``，
+    会让「未实现的步骤」在系统里表现为成功——属伪造成功，违反 fail-closed 红线
+    （若本循环后续被接线到路由，用户会看到虚假的完成态）。
+    现改为 ok=False + status=NOT_IMPLEMENTED，并保留 deferred_to 溯源。
+    """
     def execute(ctx: StepContext) -> dict:
-        return {"step_id": step_id, "engine": "placeholder",
-                "deferred_to": "TASK-019" if step_id == "ai_review" else "TASK-020",
-                "result": {"ok": True, "step": step_id, "placeholder": True},
-                "tender_id": ctx.tender_id}
+        return {
+            "step_id": step_id,
+            "engine": "placeholder",
+            "deferred_to": "TASK-019" if step_id == "ai_review" else "TASK-020",
+            "status": "NOT_IMPLEMENTED",
+            "result": {"ok": False, "step": step_id, "placeholder": True},
+            "tender_id": ctx.tender_id,
+        }
     return execute
 
 

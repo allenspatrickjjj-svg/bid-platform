@@ -149,6 +149,9 @@ class TestDeferredSteps:
         step = result["step_results"]["ai_review"]
         assert step["engine"] == "placeholder"
         assert step["deferred_to"] == "TASK-019"
+        # 未实现步骤必须 fail closed：绝不返回 ok=True 伪造成功
+        assert step["status"] == "NOT_IMPLEMENTED"
+        assert step["result"]["ok"] is False
 
     def test_simulation_step_is_placeholder(self, db):
         t = _make_tenant(db)
@@ -159,6 +162,8 @@ class TestDeferredSteps:
         step = result["step_results"]["score_simulation"]
         assert step["engine"] == "placeholder"
         assert step["deferred_to"] == "TASK-020"
+        assert step["status"] == "NOT_IMPLEMENTED"
+        assert step["result"]["ok"] is False
 
 
 # =====================================================================
