@@ -2,9 +2,9 @@
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 from database import get_db, serialize
-from auth import require_write
+from auth import require_password_current, require_write
 from legacy_tenant_http import require_legacy_tenant
-from models import Product
+from models import CanonicalProduct, CanonicalProductSpec
 from legacy_rag import sync_legacy_sources
 from rag import RagError
 
@@ -12,18 +12,40 @@ router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
 
 @router.get("/products")
-def products(q: str = "", db: Session = Depends(get_db)):
+def products(q: str = "",
+             session_tenant: int = Depends(require_legacy_tenant),
+             user=Depends(require_password_current),
+             db: Session = Depends(get_db)):
+    """产品/指标知识库检索（canonical 收敛 + 租户隔离）。
+
+    - canonical 权威收敛（§6）：产品主数据读 ``CanonicalProduct``，指标读
+      ``CanonicalProductSpec``；legacy ``Product`` 在 canonical 部署中为空且
+      已不是业务权威，继续读它会让本页永远空白。
+    - **租户隔离**：此前实现为 ``db.query(Product).all()``（无任何租户过滤，
+      跨租户全量泄露）。现严格按服务端解析出的 ``session_tenant`` 过滤。
+    - 缺失字段诚实降级：canonical 产品无 project/quantity 语义 → 置空，
+      绝不伪造。
+    """
     rows = []
-    for pr in db.query(Product).all():
+    for pr in (db.query(CanonicalProduct)
+               .filter(CanonicalProduct.tenant_id == session_tenant)
+               .order_by(CanonicalProduct.id).all()):
         d = serialize(pr)
-        d["project_name"] = pr.project.name if pr.project else ""
-        d["specs"] = [serialize(s) for s in pr.specs]
+        d["project_name"] = ""  # canonical 产品不挂 legacy 项目（不伪造）
+        d["quantity"] = None
+        d["source"] = "canonical:canonical_products"
+        d["specs"] = [
+            serialize(s) for s in db.query(CanonicalProductSpec)
+            .filter(CanonicalProductSpec.tenant_id == session_tenant,
+                    CanonicalProductSpec.product_id == pr.id)
+            .all()
+        ]
         rows.append(d)
 
     q = (q or "").strip().lower()
     if q:
-        rows = [r for r in rows if q in (r["name"] + r["brand"] + r["model"] + r["category"] + r["project_name"]).lower()
-                or any(q in (s["spec_name"] + s["requirement_value"] + s["our_value"]).lower() for s in r["specs"])]
+        rows = [r for r in rows if q in (str(r.get("name") or "") + str(r.get("brand") or "") + str(r.get("model") or "") + str(r.get("category") or "") + str(r.get("manufacturer") or "")).lower()
+                or any(q in (str(s.get("spec_name") or "") + str(s.get("requirement_value") or "") + str(s.get("our_value") or "")).lower() for s in r["specs"])]
 
     return rows
 

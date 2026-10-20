@@ -147,6 +147,8 @@ export function Sidebar({ user, onLogout }) {
               <button key={it.label} className={`nav-item ${isActive(it) ? 'active' : ''}`} onClick={() => navigate(resolvePath(it.path))}>
                 <span className="ic">{it.icon}</span>{it.label}
                 {it.badge && <span className="badge">{it.badge}</span>}
+                {/* legacy 诊断入口：已有 canonical 替代页，标记以免被误认为故障 */}
+                {it.legacy && !it.badge && <span className="badge-legacy" title="legacy 诊断入口（已有 canonical 替代页）">legacy</span>}
               </button>
             ))}
           </div>
