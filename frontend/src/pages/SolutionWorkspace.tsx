@@ -3,9 +3,9 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
   StatGrid, EmptyBlock, LoadingBlock,
 } from '../components'
-import { api, type UnknownRecord } from '../api'
+import { api, defaultTenant, type UnknownRecord } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 const SEV_TONE: Record<string, string> = { critical: 'red', high: 'red', medium: 'amber', low: 'gray' }
 
 interface TenderOption {

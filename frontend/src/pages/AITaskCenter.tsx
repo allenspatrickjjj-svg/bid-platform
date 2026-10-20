@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
-import { api, type Id, type UnknownRecord } from '../api'
+import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 import ContextPreviewSection from '../components/ContextPreviewSection'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 const STATUS_LABEL: Record<string, string> = {
   pending: '待执行',
   running: '执行中',

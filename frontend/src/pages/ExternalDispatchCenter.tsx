@@ -1,8 +1,8 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
-import { api, type Id } from '../api'
+import { api, defaultTenant, type Id } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 const ATTEMPT_TONE: Record<string, string> = {
   DISPATCHED: 'gray', CLAIMED: 'amber', RUNNING: 'blue', SUBMITTED: 'green',

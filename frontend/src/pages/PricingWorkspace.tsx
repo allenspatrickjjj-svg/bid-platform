@@ -3,7 +3,7 @@ import {
   PageTitle, Panel, Tag, StatGrid, AddButton, FormModal, notify,
   EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
-import { api, type Id, type UnknownRecord } from '../api'
+import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 
 /* ------------------------------------------------------------------
  * Phase 34.6 — 定价/报价工作区（/pricing）
@@ -18,7 +18,7 @@ import { api, type Id, type UnknownRecord } from '../api'
  *   预览结果明示「非正式定价输入」。
  * ------------------------------------------------------------------ */
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 interface CanonicalTender {
   tender_id: number

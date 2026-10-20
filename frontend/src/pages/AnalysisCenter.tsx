@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PageTitle, Panel, Tag, EmptyBlock, LoadingBlock } from '../components'
-import { api } from '../api'
+import { api, defaultTenant } from '../api'
 
 /* ------------------------------------------------------------------
  * Phase 33.6 — Business / Technical / Price Workspace
@@ -80,7 +80,7 @@ interface AnalysisSummary {
   confirmed_version: AnalysisVersion | null
 }
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 /** 状态 → Tag tone（CONFIRMED 绿 / PENDING_REVIEW 琥珀 / DRAFT 蓝 / SUPERSEDED 灰） */
 function statusTone(status: string): string {

@@ -3,9 +3,9 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
   StatGrid, EmptyBlock, LoadingBlock,
 } from '../components'
-import { api, type UnknownRecord } from '../api'
+import { api, defaultTenant, type UnknownRecord } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 interface TenderOption {
   id: number

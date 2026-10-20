@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, EmptyBlock, LoadingBlock } from '../components'
-import { api, type Id } from '../api'
+import { api, defaultTenant, type Id } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 interface Tender {
   id: Id

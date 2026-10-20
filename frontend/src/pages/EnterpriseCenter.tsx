@@ -3,10 +3,10 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock,
   type FormField,
 } from '../components'
-import { api, type Id, type UnknownRecord } from '../api'
+import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 
 // 新多租户作战域归属默认租户（服务端仍强制租户隔离，跨租户 404）。
-const TENANT = 1
+const TENANT = defaultTenant()
 
 const ENT_FIELDS: FormField[] = [
   { key: 'name', label: '企业名称', required: true, placeholder: '如：示例科技有限公司' },

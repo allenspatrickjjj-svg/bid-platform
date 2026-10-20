@@ -3,9 +3,9 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
   StatGrid, EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
-import { api, type UnknownRecord } from '../api'
+import { api, defaultTenant, type UnknownRecord } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 const CS_LABEL: Record<string, string> = { aggressive: '激进', balanced: '均衡', conservative: '保守', low_price: '低价', differentiation: '差异化' }
 // Phase 12.2 — Strategy Provenance：来源类型（与后端 SOURCE_TYPES 对齐）
 const SOURCE_LABEL: Record<string, string> = { human: '人工录入', tender_analysis: '招标分析', score_item: '评分项', capability: '企业能力', knowledge: '知识库', ai_recommendation: 'AI 推荐' }

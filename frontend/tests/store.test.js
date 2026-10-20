@@ -25,8 +25,9 @@ beforeEach(() => {
 })
 
 describe('tenantStore', () => {
-  it('默认租户为 1', () => {
-    expect(useTenantStore.getState().currentTenantId).toBe(1)
+  it('默认租户为交付租户（DEFAULT_TENANT_ID=3，与 BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT 一致）', () => {
+    expect(DEFAULT_TENANT_ID).toBe(3)
+    expect(useTenantStore.getState().currentTenantId).toBe(DEFAULT_TENANT_ID)
   })
   it('setTenantId 生效', () => {
     useTenantStore.getState().setTenantId(3)
@@ -34,9 +35,9 @@ describe('tenantStore', () => {
   })
   it('非法租户回退默认（防拼错导致跨租户越权）', () => {
     useTenantStore.getState().setTenantId('abc')
-    expect(useTenantStore.getState().currentTenantId).toBe(1)
+    expect(useTenantStore.getState().currentTenantId).toBe(DEFAULT_TENANT_ID)
     useTenantStore.getState().setTenantId(0)
-    expect(useTenantStore.getState().currentTenantId).toBe(1)
+    expect(useTenantStore.getState().currentTenantId).toBe(DEFAULT_TENANT_ID)
   })
 })
 

@@ -3,9 +3,9 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
   StatGrid, EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
-import { api, type UnknownRecord } from '../api'
+import { api, defaultTenant, type UnknownRecord } from '../api'
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 const TENDER_FIELDS: FormField[] = [
   { key: 'title', label: '招标项目名称', required: true, placeholder: '如：XX 信息化平台建设项目' },

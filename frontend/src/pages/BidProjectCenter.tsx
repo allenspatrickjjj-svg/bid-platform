@@ -3,7 +3,7 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify, StatGrid, LoadingBlock,
   type FormField,
 } from '../components'
-import { api, type Id, type UnknownRecord } from '../api'
+import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 
 interface Enterprise { id: Id; name: string }
 interface BidProject {
@@ -16,7 +16,7 @@ interface BidProject {
   created_at?: string
 }
 
-const TENANT = 1
+const TENANT = defaultTenant()
 
 export default function BidProjectCenter() {
   const [projects, setProjects] = useState<BidProject[] | null>(null)
