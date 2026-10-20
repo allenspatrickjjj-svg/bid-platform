@@ -94,16 +94,34 @@ def _server_system_prompt(task_type: str) -> str:
 
 
 def _build_user_prompt(manifest: dict, instruction: str) -> str:
-    """由 manifest 的授权来源（类别/权威状态/来源，非 raw 数据/secret）构造 user 提示。"""
+    """由 manifest 的授权来源（类别/权威状态/来源，非 raw 数据/secret）+ 已授权
+    业务数据载荷（selection.match_assist 等数据型任务）构造 user 提示。
+
+    载荷仅含上方权威类别对应的、经 tenant 过滤的最小必要业务字段；
+    缺失字段即业务上未提供（模型不得臆造）。
+    """
     parts: list[str] = []
     if instruction:
         parts.append(f"业务指令：{instruction}")
-    sources = manifest.get("authoritative_sources", [])
+    # 授权范围元数据：优先 preview 投影形态（authoritative_sources）；
+    # launch 路径拿到的是原始 manifest，此时由 categories 等价派生。
+    sources = manifest.get("authoritative_sources")
+    if sources is None:
+        sources = [
+            {"category": c.get("category"),
+             "authority_status": c.get("authority_status"),
+             "note": c.get("note", "")}
+            for c in manifest.get("categories", [])
+        ]
     if sources:
         parts.append("授权上下文范围（类别 / 权威状态 / 来源）：")
         for s in sources:
             note = s.get("note", "")
             parts.append(f"- {s.get('category')} [{s.get('authority_status')}] {note}")
+    payload = manifest.get("payload")
+    if payload:
+        parts.append("已授权业务数据载荷（来自上方权威类别，JSON；字段缺失表示未提供，不得臆造）：")
+        parts.append(json.dumps(payload, ensure_ascii=False))
     return "\n".join(parts)
 
 

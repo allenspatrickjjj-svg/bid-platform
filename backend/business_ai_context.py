@@ -41,11 +41,14 @@ from bid_assembly_service import canonical_json, digest as _canonical_digest
 from models import (
     BidAssembly,
     BidAssemblyVersion,
+    ProductRequirementMatch,
     ProductSelection,
     ProductSelectionVersion,
     Quote,
     QuoteVersion,
     ScoreCard,
+    SelectionCandidate,
+    SelectionRequirement,
     Solution,
     SolutionChapter,
     SolutionContent,
@@ -102,6 +105,12 @@ _INSTRUCTION_FORBIDDEN_TOKENS = (
     "raw sql", "drop table", "select * from",
 )
 
+# selection.match_assist 业务载荷边界（MINIMUM_NECESSARY + 提示词体积保护）。
+# 超出按 id 升序截断，并在 payload.truncated 显式标记（不把部分数据冒充完整上下文）。
+_PAYLOAD_MAX_REQUIREMENTS = 50
+_PAYLOAD_MAX_CANDIDATES = 20
+_PAYLOAD_MAX_MATCHES = 200
+
 
 # ----------------------------------------------------------------------
 # Manifest DTO（server-controlled，non-authoritative）
@@ -134,6 +143,9 @@ class BusinessAIContextBuilder:
     def __init__(self, db: Session, tenant_id: int):
         self.db = db
         self.tenant_id = tenant_id
+        # category -> 已授权业务数据载荷（read-only 快照，仅 included 的数据型类别）。
+        # MINIMUM_NECESSARY：只放本任务所需字段；不回传 secret/凭据/无关字段。
+        self.payloads: dict[str, Any] = {}
 
     # ------------------------------------------------------------------
     # 入口：build manifest（read-only，零副作用）
@@ -185,15 +197,25 @@ class BusinessAIContextBuilder:
             "human_accept_applicable": tt.human_accept_applicable,
             "instruction_present": bool(instruction),
         }
+        # 已授权业务数据载荷（仅数据型类别，如 CONFIRMED_PRODUCT_SELECTION；
+        # 无载荷的 task type 不受影响，manifest 形态不变）。
+        payload = self.payloads.get(CATEGORY_CONFIRMED_SELECTION)
+        if payload is not None:
+            manifest["payload"] = payload
         # canonical digest（复用 bid_assembly_service canonical_json/digest，
         # 不建第二套 digest authority；server-generated deterministic）。
-        manifest["manifest_digest"] = _canonical_digest({
+        # TOCTOU：载荷内容进 digest（仅当存在载荷）——业务数据在 preview→execute
+        # 间发生变化即 digest mismatch → CONTEXT_CHANGED_REVIEW_REQUIRED（fail closed）。
+        digest_input = {
             "task_type": manifest["task_type"],
             "execution_mode": manifest["execution_mode"],
             "business_target": manifest["business_target"],
             "included_categories": manifest["included_categories"],
             "required_inputs_status": manifest["required_inputs_status"],
-        })
+        }
+        if payload is not None:
+            digest_input["payload_digest"] = _canonical_digest(payload)
+        manifest["manifest_digest"] = _canonical_digest(digest_input)
         return manifest
 
     # ------------------------------------------------------------------
@@ -400,12 +422,109 @@ class BusinessAIContextBuilder:
             missing.append({"input": "selection_version_id", "category": CATEGORY_CONFIRMED_SELECTION,
                             "reason": "目标 ProductSelectionVersion 非 CONFIRMED（正式选型输入）"})
         else:
+            payload = self._build_selection_payload(sv, refs)
+            self.payloads[CATEGORY_CONFIRMED_SELECTION] = payload
             categories.append(_category(
                 CATEGORY_CONFIRMED_SELECTION, True, True,
                 authority_status="CONFIRMED",
                 provenance="selection_service.current_confirmed+SelectedProductSnapshot",
                 source_version=str(confirmed.version_no), source_count=1,
-                note="current CONFIRMED ProductSelectionVersion + immutable snapshot"))
+                note=("current CONFIRMED ProductSelectionVersion + immutable snapshot"
+                      f"（候选 {len(payload['candidates'])} / 需求 {len(payload['requirements'])}"
+                      f" / 匹配 {len(payload['matches'])}，载荷随提示词下发）")))
+
+    def _build_selection_payload(self, sv: ProductSelectionVersion, refs: dict) -> dict:
+        """为 selection.match_assist 构建最小、可追溯的业务数据载荷（read-only）。
+
+        仅含商品匹配所需字段；**所有查询均按 tenant_id 过滤**（server-derived），
+        跨租户 / 跨版本数据天然不会进入载荷（fail closed，不猜映射）。
+        缺数据 → 空列表（诚实），由模型返回 INSUFFICIENT_CONTEXT，不伪造。
+        """
+        reqs_total = (self.db.query(SelectionRequirement)
+                      .filter(SelectionRequirement.tenant_id == self.tenant_id,
+                              SelectionRequirement.selection_version_id == sv.id)
+                      .count())
+        reqs = (self.db.query(SelectionRequirement)
+                .filter(SelectionRequirement.tenant_id == self.tenant_id,
+                        SelectionRequirement.selection_version_id == sv.id)
+                .order_by(SelectionRequirement.id.asc())
+                .limit(_PAYLOAD_MAX_REQUIREMENTS).all())
+        cand_q = (self.db.query(SelectionCandidate)
+                  .filter(SelectionCandidate.tenant_id == self.tenant_id,
+                          SelectionCandidate.selection_version_id == sv.id))
+        # optional_inputs: candidate_ids —— 收窄候选范围（最小权限）。
+        # 无法解析 → 不收窄为「全部」，也不猜测：视为未选定任何候选（诚实空集）。
+        wanted = refs.get("candidate_ids")
+        cand_ids: list[int] = []
+        if isinstance(wanted, (list, tuple)) and wanted:
+            try:
+                cand_ids = [int(x) for x in wanted]
+            except (TypeError, ValueError):
+                cand_ids = []
+        if cand_ids:
+            cand_q = cand_q.filter(SelectionCandidate.id.in_(cand_ids))
+        cands_total = cand_q.count()
+        cands = (cand_q.order_by(SelectionCandidate.id.asc())
+                 .limit(_PAYLOAD_MAX_CANDIDATES).all())
+        match_q = (self.db.query(ProductRequirementMatch)
+                   .filter(ProductRequirementMatch.tenant_id == self.tenant_id,
+                           ProductRequirementMatch.selection_version_id == sv.id))
+        selected_cand_ids = [c.id for c in cands]
+        if selected_cand_ids:
+            matches_total = (match_q
+                             .filter(ProductRequirementMatch.candidate_id.in_(selected_cand_ids))
+                             .count())
+            matches = (match_q
+                       .filter(ProductRequirementMatch.candidate_id.in_(selected_cand_ids))
+                       .order_by(ProductRequirementMatch.id.asc())
+                       .limit(_PAYLOAD_MAX_MATCHES).all())
+        else:
+            # 无候选（含 candidate_ids 收窄为空）→ 匹配诚实留空，不伪造
+            matches_total = 0
+            matches = []
+        return {
+            "selection_version": {
+                "id": sv.id,
+                "selection_id": sv.product_selection_id,
+                "version_no": sv.version_no,
+                "status": sv.status,
+                "source_analysis_version_id": sv.source_analysis_version_id,
+                "confirmed_at": sv.confirmed_at,
+                "decision_rationale": sv.decision_rationale,
+            },
+            "requirements": [
+                {"id": r.id, "selection_version_id": r.selection_version_id,
+                 "source_analysis_item_id": r.source_analysis_item_id,
+                 "normalized_requirement": r.normalized_requirement,
+                 "required_value": r.required_value, "unit": r.unit,
+                 "operator": r.operator, "enforcement": r.enforcement,
+                 "category": r.category}
+                for r in reqs
+            ],
+            "candidates": [
+                {"id": c.id, "selection_version_id": c.selection_version_id,
+                 "canonical_product_id": c.canonical_product_id,
+                 "product_name": c.product_name, "brand": c.brand,
+                 "model": c.model, "manufacturer": c.manufacturer, "source": c.source}
+                for c in cands
+            ],
+            "matches": [
+                {"id": m.id, "requirement_id": m.requirement_id,
+                 "candidate_id": m.candidate_id,
+                 "required_value": m.required_value, "actual_value": m.actual_value,
+                 "unit": m.unit, "comparison_operator": m.comparison_operator,
+                 "compliance_status": m.compliance_status, "deviation": m.deviation,
+                 "risk": m.risk, "evidence_ref": m.evidence_ref,
+                 "evaluation_method": m.evaluation_method}
+                for m in matches
+            ],
+            # 截断标记（不得把部分数据冒充完整上下文；模型须知道存在未下发记录）
+            "truncated": {
+                "requirements": len(reqs) < reqs_total,
+                "candidates": len(cands) < cands_total,
+                "matches": len(matches) < matches_total,
+            },
+        }
 
     def _resolve_pricing(self, tt, refs, categories, missing, allowed_docs, instruction):
         version_id = int(refs["quote_version_id"])
