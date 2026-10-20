@@ -79,7 +79,7 @@ const MODULES = [
     { icon: '📡', label: '可观测性', path: '/observability' },
   ]},
   { group: '投标业务', items: [
-    { icon: '📁', label: '项目作战中心', path: '/projects', badge: '12', legacy: true, domain: 'project' },
+    { icon: '📁', label: '项目作战中心', path: '/projects', legacy: true, domain: 'project' },
     { icon: '📄', label: '招标文件中心', path: '/biddoc', legacy: true, domain: 'bid_document' },
     { icon: '💼', label: '商务分析中心', path: '/analysis/business' },
     { icon: '⚙️', label: '技术分析中心', path: '/analysis/technical' },
@@ -96,7 +96,7 @@ const MODULES = [
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents', legacy: true, domain: 'assembly_document' },
     { icon: '📦', label: '投标文件组装', path: '/bid-assembly' },
-    { icon: '✉️', label: '问题/问询函中心', path: '/inquiries', badge: '3' },
+    { icon: '✉️', label: '问题/问询函中心', path: '/inquiries' },
     { icon: '🏁', label: '项目结果中心', path: '/results' },
   ]},
   { group: '企业资产', items: [
