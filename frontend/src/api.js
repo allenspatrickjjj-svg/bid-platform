@@ -28,6 +28,11 @@ async function request(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
+  // 租户作用域统一注入：后端 require_legacy_tenant 以 Header X-Tenant-ID 解析租户
+  // （query 参数对其无效），未显式声明该头的请求一律 403「缺少唯一有效的租户
+  // 成员关系」。在此单点注入当前租户，避免每个调用点散落传参；
+  // 调用方若显式传入 X-Tenant-ID 则以其为准。
+  if (!('X-Tenant-ID' in headers)) headers['X-Tenant-ID'] = String(defaultTenant())
 
   const res = await fetch(`${BASE}${path}`, { ...options, headers })
   if (res.status === 401) {
