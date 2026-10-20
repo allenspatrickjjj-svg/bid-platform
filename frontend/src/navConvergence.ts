@@ -217,6 +217,16 @@ export const HIDDEN_LEGACY_ROUTES: ReadonlySet<string> = new Set(
   LEGACY_TO_CANONICAL.filter((e) => e.replacementStatus === 'REPLACED').map((e) => e.legacyRoute),
 )
 
+// ---------------------------------------------------------------------------
+// legacy 诊断视图开关（2026-10-20 交付口径）
+// ---------------------------------------------------------------------------
+// 原策略为「管理员侧边栏双显 legacy + canonical（diagnostic / rollback）」。
+// 但在 canonical 交付库中，这些 legacy 页读的是 legacy 表（对 canonical 数据为空/降级），
+// 常驻主导航会被误认为功能故障。因此默认一律隐藏，管理员可通过侧边栏底部开关
+// 临时开启诊断视图；路由与页面全部保留，deep-link 任何角色可用（非破坏性）。
+export const LEGACY_DIAGNOSTICS_DEFAULT = false
+export const LEGACY_DIAGNOSTICS_STORAGE_KEY = 'bid.legacyNav'
+
 // 安全校验：REPLACED 项必须绑定真实 canonicalRoute（防止映射到 '(none)' 仍被隐藏而丢失能力）。
 for (const e of LEGACY_TO_CANONICAL) {
   if (e.replacementStatus === 'REPLACED' && !e.canonicalRoute) {

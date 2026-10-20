@@ -5,6 +5,7 @@ import {
   LEGACY_TO_CANONICAL,
   HIDDEN_LEGACY_DOMAINS,
   HIDDEN_LEGACY_ROUTES,
+  LEGACY_DIAGNOSTICS_STORAGE_KEY,
 } from '../src/navConvergence'
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -76,25 +77,54 @@ describe('Phase 32 / 34.8 导航收敛映射表（AM-4 阶段 B）', () => {
     expect(html).not.toContain('成本与报价中心')
   })
 
-  it('管理员：legacy + canonical 双显（diagnostic / rollback）', () => {
+  it('管理员默认：legacy 入口隐藏，canonical 入口可达（交付口径）', () => {
+    // 2026-10-20 交付口径：legacy 页对 canonical 数据为空/降级，默认一律隐藏，
+    // 避免常驻主导航被误认为功能故障；管理员可通过开关临时开启诊断视图。
     const html = renderToStaticMarkup(
       <Sidebar user={{ role: 'admin', name: 'A' }} onLogout={() => {}} />,
     )
-    expect(html).toContain('项目作战中心')
     expect(html).toContain('作战项目')
-    expect(html).toContain('招标文件中心')
     expect(html).toContain('招标作战中心')
-    expect(html).toContain('评审与评分中心')
     expect(html).toContain('评分拆解中心')
-    expect(html).toContain('模块化方案编制')
     expect(html).toContain('方案工作台')
-    expect(html).toContain('投标策略中心')
     expect(html).toContain('投标策略')
-    // 管理员仍可看到 legacy /cost（诊断/回滚入口），且与 /pricing 并存
-    expect(html).toContain('成本与报价中心')
     expect(html).toContain('定价与报价工作区')
-    expect(html).toContain('投标文件中心')
     expect(html).toContain('投标文件组装')
+    expect(html).toContain('产品选型工作台')
+    // legacy 诊断入口默认隐藏（仍可经 deep-link 直达）
+    expect(html).not.toContain('项目作战中心')
+    expect(html).not.toContain('招标文件中心')
+    expect(html).not.toContain('评审与评分中心')
+    expect(html).not.toContain('模块化方案编制')
+    expect(html).not.toContain('投标策略中心')
+    expect(html).not.toContain('成本与报价中心')
+    expect(html).not.toContain('产品选型中心')
+    expect(html).not.toContain('投标文件中心')
+  })
+
+  it('管理员开启诊断开关：legacy + canonical 双显（diagnostic / rollback）', () => {
+    localStorage.setItem(LEGACY_DIAGNOSTICS_STORAGE_KEY, '1')
+    try {
+      const html = renderToStaticMarkup(
+        <Sidebar user={{ role: 'admin', name: 'A' }} onLogout={() => {}} />,
+      )
+      expect(html).toContain('项目作战中心')
+      expect(html).toContain('作战项目')
+      expect(html).toContain('招标文件中心')
+      expect(html).toContain('招标作战中心')
+      expect(html).toContain('评审与评分中心')
+      expect(html).toContain('评分拆解中心')
+      expect(html).toContain('模块化方案编制')
+      expect(html).toContain('方案工作台')
+      expect(html).toContain('投标策略中心')
+      expect(html).toContain('投标策略')
+      expect(html).toContain('成本与报价中心')
+      expect(html).toContain('定价与报价工作区')
+      expect(html).toContain('投标文件中心')
+      expect(html).toContain('投标文件组装')
+    } finally {
+      localStorage.removeItem(LEGACY_DIAGNOSTICS_STORAGE_KEY)
+    }
   })
 
   it('未取代的 legacy 能力对普通用户仍可见（不误伤 NOT_YET_REPLACEABLE）', () => {

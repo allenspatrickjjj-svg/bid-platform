@@ -43,7 +43,11 @@ import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
 import { useAuthStore } from './store/authStore'
-import { HIDDEN_LEGACY_ROUTES } from './navConvergence'
+import {
+  HIDDEN_LEGACY_ROUTES,
+  LEGACY_DIAGNOSTICS_DEFAULT,
+  LEGACY_DIAGNOSTICS_STORAGE_KEY,
+} from './navConvergence'
 import { currentProjectIdFrom, resolveModulePath } from './commanderNav'
 
 const MODULES = [
@@ -122,14 +126,32 @@ export function Sidebar({ user, onLogout }) {
 
   // 不可变过滤（原实现 push 到浅拷贝的嵌套数组，会污染常量 MODULES，
   // 导致 admin 每次重渲染重复插入「用户管理」）。
-  // Phase 32 导航收敛（AM-4 阶段 B）：普通用户隐藏「已有 canonical replacement」的
-  // legacy 入口（页面/路由/表保留，deep-link 仍可达）；管理员可见 legacy（diagnostic/rollback）。
+  // Phase 32 导航收敛（AM-4 阶段 B）：隐藏「已有 canonical replacement」的 legacy
+  // 入口（页面/路由/表保留，deep-link 仍可达），杜绝主导航重复入口。
+  // 交付口径（2026-10-20）：legacy 页对 canonical 数据为空/降级，默认一律隐藏；
+  // 管理员可通过侧边栏底部的 legacy 开关临时开启诊断视图（diagnostic / rollback），
+  // 开关状态持久化在 localStorage，非管理员恒定隐藏。
+  const [legacyDiagOn, setLegacyDiagOn] = useState(() => {
+    try {
+      const v = localStorage.getItem(LEGACY_DIAGNOSTICS_STORAGE_KEY)
+      return v === null ? LEGACY_DIAGNOSTICS_DEFAULT : v === '1'
+    } catch {
+      return LEGACY_DIAGNOSTICS_DEFAULT
+    }
+  })
+  const showLegacy = isAdmin && legacyDiagOn
+  const toggleLegacyDiag = () =>
+    setLegacyDiagOn((v) => {
+      const nv = !v
+      try { localStorage.setItem(LEGACY_DIAGNOSTICS_STORAGE_KEY, nv ? '1' : '0') } catch { /* 隐私模式忽略 */ }
+      return nv
+    })
   const modules = MODULES
     .filter((g) => !g.adminOnly || isAdmin)
     .map((g) => ({
       ...g,
       items: g.items.filter(
-        (it) => !(it.legacy && !isAdmin && HIDDEN_LEGACY_ROUTES.has(it.path)),
+        (it) => !(it.legacy && !showLegacy && HIDDEN_LEGACY_ROUTES.has(it.path)),
       ),
     }))
 
@@ -161,6 +183,14 @@ export function Sidebar({ user, onLogout }) {
           <div className="u-role">{user?.title || user?.role || '—'}</div>
         </div>
         <button className="logout-btn" onClick={onLogout} title="退出登录">↩</button>
+        {/* legacy 诊断开关（仅管理员）：默认隐藏 legacy 入口，开启后用于诊断/回滚 */}
+        {isAdmin && (
+          <button
+            className={`legacy-nav-toggle${legacyDiagOn ? ' on' : ''}`}
+            onClick={toggleLegacyDiag}
+            title="切换 legacy 诊断入口（已有 canonical 替代页，默认隐藏）"
+          >legacy</button>
+        )}
       </div>
     </aside>
   )
