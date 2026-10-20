@@ -39,6 +39,12 @@ services:
       CORS_ORIGINS: ""
       OBSERVABILITY_ENABLED: "1"
       BID_ARTIFACT_ROOT: /data/bid-artifacts
+      # AI Provider 密钥透传（packages/config 的 api_key_ref=env:STARSEA_API_KEY；
+      # 空值时 Provider 装配 fail-closed，内部路径诚实失败，不伪造生成）
+      STARSEA_API_KEY: ${STARSEA_API_KEY:-}
+      # 本地交付：packages/config 已拷入挂载卷 /data/packages/config，
+      # 经 BID_CONFIG_DIR 覆盖镜像内烘焙配置，免镜像重建即可热更新路由配置。
+      BID_CONFIG_DIR: /data/packages/config
     depends_on:
       postgres:
         condition: service_healthy
