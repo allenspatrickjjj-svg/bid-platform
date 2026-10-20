@@ -102,6 +102,25 @@ SYSTEM_PERMISSIONS = {
     # Phase 37 — Commercial Terms：最小 canonical 商务域（per tender 唯一）。
     "commercial.read": "查看投标商务条款（付款/交付/质保/风险/说明）",
     "commercial.write": "保存/提交/批准投标商务条款（批准服务端身份派生，AI 不得直接批准）",
+    # TASK-AI-BID-005 — External Agent Collaboration：外部 Agent 协同域六个独立
+    # 权限点（最小授权）。Gate A（approve）与 Gate B（review）职责分离、相互独立；
+    # platform_admin 为系统级、不自动获得租户 agent 权限（同 analysis.confirm）。
+    "bid.agent.create": "创建外部 Agent 协同任务与上下文包",
+    "bid.agent.approve": "Human Gate A：批准外部 Agent 任务外发（职责分离）",
+    "bid.agent.dispatch": "派发/取消/重试外部 Agent 任务",
+    "bid.agent.review": "Human Gate B：评审外部 Agent 返回结果（职责分离）",
+    "bid.agent.import_draft": "把 Gate B 已接受结果导入为持久化 Draft",
+    "bid.agent.read": "读取外部 Agent 任务/结果/上下文包/Provider",
+    # TASK-AI-BID-006 — Proposal Generation Engine：方案生成编排域七个独立
+    # 权限点（最小授权）。review（章节人工审核）与 execute（执行）职责分离；
+    # platform_admin 为系统级、不自动获得租户 proposal_generation 权限。
+    "bid.proposal_generation.read": "查看方案生成计划/章节任务/质量结果",
+    "bid.proposal_generation.create": "创建方案生成计划与章节任务",
+    "bid.proposal_generation.execute": "执行/调度/重试/取消章节生成任务",
+    "bid.proposal_generation.review": "章节生成结果人工审核（接受/拒绝，职责分离）",
+    "bid.proposal_generation.assemble": "组装已人工接受的章节为草稿方案",
+    "bid.proposal_generation.quality": "运行方案质量门禁检查",
+    "bid.proposal_generation.admin": "方案生成编排域管理（治理配置）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，

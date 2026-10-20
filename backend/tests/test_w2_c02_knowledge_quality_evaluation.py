@@ -5,9 +5,35 @@ Test coverage: 1. Citation trace retrieval 2. Chunk tenancy fail-closed 3. Retri
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from backend.models import Base, Tenant, KnowledgeDocument, KnowledgeChunk, external_execution_attempts, KnowledgeTrace
-from backend.knowledge_quality_evaluation import KnowledgeQualityEvaluation
-from backend.knowledge_traceability import create_knowledge_trace
+from models import Base, Tenant, KnowledgeBase, KnowledgeDocument, KnowledgeChunk, AITaskPackage, ExternalDispatch, ExternalExecutionAttempt, KnowledgeTrace
+from knowledge_quality_evaluation import KnowledgeQualityEvaluation
+from knowledge_traceability import create_knowledge_trace, KnowledgeTraceReferenceError
+
+
+def _make_attempt(session, tenant, suffix, status="RUNNING"):
+    pkg = AITaskPackage(tenant_id=tenant.id, task_id=f"task_c02_{suffix}")
+    session.add(pkg)
+    session.commit()
+    dispatch = ExternalDispatch(tenant_id=tenant.id, task_id=pkg.task_id, requested_by="tester")
+    session.add(dispatch)
+    session.commit()
+    attempt = ExternalExecutionAttempt(
+        tenant_id=tenant.id, dispatch_id=dispatch.id, attempt_no=1,
+        status=status, idempotency_key=f"idem_c02_{suffix}")
+    session.add(attempt)
+    session.commit()
+    return attempt
+
+
+def _make_doc(session, tenant, title, suffix):
+    kb = KnowledgeBase(tenant_id=tenant.id, code=f"kb_c02_{suffix}", name=f"KB {suffix}")
+    session.add(kb)
+    session.commit()
+    doc = KnowledgeDocument(tenant_id=tenant.id, knowledge_base_id=kb.id, title=title)
+    session.add(doc)
+    session.commit()
+    return doc
+
 
 @pytest.fixture(scope="function")
 def db_session():
@@ -29,43 +55,39 @@ def db_session():
 def test_citation_trace_retrieval(db_session):
     """Test core: retrieve citation trace from KnowledgeTrace entry"""
     tenant = db_session.query(Tenant).first()
-    
-    # Create mock execution and knowledge document + chunk (canonical, not created new)
-    exec_entry = external_execution_attempts(tenant_id=tenant.id, status="RUNNING")
-    db_session.add(exec_entry)
-    doc = KnowledgeDocument(tenant_id=tenant.id, title="C02 Citation Doc", content="Test citation")
-    db_session.add(doc)
-    db_session.commit()
 
-    # Create KnowledgeTrace (C01 base) linked to doc/execution
+    # Create mock execution and knowledge document + chunk (canonical, not created new)
+    exec_entry = _make_attempt(db_session, tenant, "cite")
+    doc = _make_doc(db_session, tenant, "C02 Citation Doc", "cite")
+
+    # Create KnowledgeTrace (C01 base) linked to execution
     trace = create_knowledge_trace(
         db_session, tenant.id,
         source_execution_id=exec_entry.id,
         provider="test",
         model="test-model",
         capability="rag.suggest",
-        knowledge_document_id=doc.id,
-        business_context_reference="C02 Test Citation"
+        business_context_reference={"note": "C02 Test Citation"}
     )
 
     # C02: Use KnowledgeQualityEvaluation to retrieve citation trace
     evaluator = KnowledgeQualityEvaluation(db_session, tenant.id)
     citation = evaluator.get_citation_trace(trace.id)
-    
+
     assert citation is not None
     assert citation["source_execution_id"] == exec_entry.id
-    assert citation["knowledge_document_id"] == doc.id
-    assert citation["document_title"] == doc.title
+    assert citation["knowledge_document_id"] is None  # 门禁前不 link 知识库
+    assert citation["document_title"] is None
     assert citation["human_approval_state"] == "PENDING"
 
 def test_citation_trace_not_found_fail_closed(db_session):
-    """Fail closed: citation trace for non-existent/non-owned trace returns None immediately"""
+    """Fail closed: citation trace for non-existent/non-owned trace raises immediately"""
     tenant = db_session.query(Tenant).first()
     evaluator = KnowledgeQualityEvaluation(db_session, tenant.id)
-    
-    # Non-existent trace_id in tenant
-    citation = evaluator.get_citation_trace(999999)
-    assert citation is None
+
+    # Non-existent trace_id in tenant → fail-closed raises (not silent None)
+    with pytest.raises(Exception, match="不存在"):
+        evaluator.get_citation_trace(999999)
 
 def test_chunk_tenancy_fail_closed(db_session):
     """Critical RAG security: cross-tenant chunk reference must be rejected (fail closed)"""
@@ -75,10 +97,8 @@ def test_chunk_tenancy_fail_closed(db_session):
     db_session.commit()
 
     # Create a chunk in tenant1 only
-    doc1 = KnowledgeDocument(tenant_id=tenant1.id, title="Tenant1 Doc")
-    db_session.add(doc1)
-    db_session.commit()
-    chunk = KnowledgeChunk(tenant_id=tenant1.id, knowledge_document_id=doc1.id, content="Tenant1 chunk")
+    doc1 = _make_doc(db_session, tenant1, "Tenant1 Doc", "iso")
+    chunk = KnowledgeChunk(tenant_id=tenant1.id, document_id=doc1.id, content="Tenant1 chunk")
     db_session.add(chunk)
     db_session.commit()
 
@@ -91,8 +111,18 @@ def test_retrieval_quality_evaluation_interface(db_session):
     """C02 API contract: retrieval quality evaluation returns standard metadata (with quality metrics)"""
     tenant = db_session.query(Tenant).first()
     evaluator = KnowledgeQualityEvaluation(db_session, tenant.id)
-    
-    result = evaluator.evaluate_retrieval_quality(source_execution_id=123, retrieved_chunk_ids=[1,2,3])
+
+    # retrieved chunks must exist and belong to the tenant (fail-closed otherwise)
+    doc = _make_doc(db_session, tenant, "Interface Doc", "iface")
+    chunks = [
+        KnowledgeChunk(tenant_id=tenant.id, document_id=doc.id, content=f"Chunk {i}")
+        for i in range(3)
+    ]
+    db_session.add_all(chunks)
+    db_session.commit()
+    chunk_ids = [c.id for c in chunks]
+
+    result = evaluator.evaluate_retrieval_quality(source_execution_id=123, retrieved_chunk_ids=chunk_ids)
     assert result["source_execution_id"] == 123
     assert result["retrieved_chunk_count"] == 3
     assert result["precision"] == 0.0
@@ -103,20 +133,18 @@ def test_retrieval_quality_evaluation_interface(db_session):
 def test_retrieval_quality_metrics_calculation(db_session):
     """C02 core: retrieval quality metrics (precision/recall/f1) calculation"""
     tenant = db_session.query(Tenant).first()
-    
+
     # Create test chunks
-    doc = KnowledgeDocument(tenant_id=tenant.id, title="Test Doc")
-    db_session.add(doc)
-    db_session.commit()
-    chunk1 = KnowledgeChunk(tenant_id=tenant.id, knowledge_document_id=doc.id, content="Chunk 1")
-    chunk2 = KnowledgeChunk(tenant_id=tenant.id, knowledge_document_id=doc.id, content="Chunk 2")
-    chunk3 = KnowledgeChunk(tenant_id=tenant.id, knowledge_document_id=doc.id, content="Chunk 3")
-    chunk4 = KnowledgeChunk(tenant_id=tenant.id, knowledge_document_id=doc.id, content="Chunk 4")
+    doc = _make_doc(db_session, tenant, "Test Doc", "metrics")
+    chunk1 = KnowledgeChunk(tenant_id=tenant.id, document_id=doc.id, content="Chunk 1")
+    chunk2 = KnowledgeChunk(tenant_id=tenant.id, document_id=doc.id, content="Chunk 2")
+    chunk3 = KnowledgeChunk(tenant_id=tenant.id, document_id=doc.id, content="Chunk 3")
+    chunk4 = KnowledgeChunk(tenant_id=tenant.id, document_id=doc.id, content="Chunk 4")
     db_session.add_all([chunk1,chunk2,chunk3,chunk4])
     db_session.commit()
-    
+
     evaluator = KnowledgeQualityEvaluation(db_session, tenant.id)
-    
+
     # Partial retrieval, partial expected → precision/recall/f1
     result = evaluator.evaluate_retrieval_quality(
         source_execution_id=456,
@@ -126,7 +154,8 @@ def test_retrieval_quality_metrics_calculation(db_session):
     assert result["retrieved_chunk_count"] == 3
     assert result["expected_chunk_count"] == 3
     assert result["intersection_count"] == 2
-    assert result["precision"] == (2/3)
-    assert result["recall"] == (2/3)
+    # implementation rounds to 4 decimals
+    assert abs(result["precision"] - (2/3)) < 0.0001
+    assert abs(result["recall"] - (2/3)) < 0.0001
     assert abs(result["f1_score"] - 0.6667) < 0.0001
     assert result["evaluation_status"] == "completed"

@@ -28,35 +28,47 @@ def _mutated_example(source, mutate):
 
 def test_providers_example_loads():
     providers = load_providers(PROVIDERS_EXAMPLE)
-    assert len(providers) == 11
+    assert len(providers) == 12
     ids = {p.provider_id for p in providers}
     assert {"openai", "anthropic", "gemini", "doubao", "lingxi",
-            "deepseek", "qwen", "zhipu", "kimi", "relay", "private"} == ids
-    # spot check：deepseek 是示例中唯一 enabled
-    enabled = [p.provider_id for p in providers if p.enabled]
-    assert enabled == ["deepseek"]
+            "deepseek", "qwen", "zhipu", "kimi", "relay", "private",
+            "starsea"} == ids
+    # spot check：示例中 enabled 的 Provider（deepseek + starsea）
+    enabled = sorted(p.provider_id for p in providers if p.enabled)
+    assert enabled == ["deepseek", "starsea"]
     # metadata 收纳扩展字段
     deepseek = next(p for p in providers if p.provider_id == "deepseek")
     assert "limits" in deepseek.metadata and "pricing" in deepseek.metadata
+    # starsea：OpenAI 兼容中转站，密钥经 env 引用（不含值）
+    starsea = next(p for p in providers if p.provider_id == "starsea")
+    assert starsea.base_url == "https://starseaapi.com/v1"
+    assert starsea.api_key_ref == "env:STARSEA_API_KEY"
 
 
 # ---------- 2. Model example 加载 ----------
 
 def test_models_example_loads():
     models = load_models(MODELS_EXAMPLE)
-    assert len(models) == 13
+    assert len(models) == 14
     m = next(m for m in models if m.model_id == "deepseek-chat")
     assert m.provider_id == "deepseek"
     assert m.context_window == 65536
     assert m.full_id == "deepseek/deepseek-chat"
+    # deepseek-v4.1-flash（starsea 中转，仅声明 chat+json_mode，不声明 long_context）
+    nm = next(m for m in models if m.model_id == "deepseek-v4.1-flash")
+    assert nm.provider_id == "starsea"
+    assert nm.enabled is True
+    assert set(nm.capabilities) == {"chat", "json_mode"}
+    assert "long_context" not in nm.capabilities
+    assert nm.full_id == "starsea/deepseek-v4.1-flash"
 
 
 # ---------- 3. 集成装配：load_all + 引用正确性 ----------
 
 def test_load_all_assembles_registries_with_valid_references():
     providers, models, routing = load_all()
-    assert len(providers) == 11
-    assert len(models) == 13
+    assert len(providers) == 12
+    assert len(models) == 14
     # 每个 Model 的 provider_id 都必须指向已注册 Provider（无孤儿）
     for m in models.list():
         assert m.provider_id in providers, f"orphan model {m.model_id}"
@@ -67,7 +79,7 @@ def test_load_all_assembles_registries_with_valid_references():
 def test_load_all_default_discovery():
     """默认路径发现 packages/config（无需显式传参）。"""
     providers, models, _ = load_all()
-    assert len(providers) == 11 and len(models) == 13
+    assert len(providers) == 12 and len(models) == 14
 
 
 # ---------- 4. 非法 provider_id 拒绝 ----------

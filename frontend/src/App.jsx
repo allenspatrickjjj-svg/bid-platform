@@ -39,6 +39,14 @@ import RetrospectiveCenter from './pages/RetrospectiveCenter'
 import WorkflowDesigner from './pages/WorkflowDesigner'
 import Assistant from './pages/Assistant'
 import ExternalDispatchCenter from './pages/ExternalDispatchCenter'
+import BidKnowledgeCenter from './pages/BidKnowledgeCenter'
+import BidAICenter from './pages/BidAICenter'
+import BidAgentCenter from './pages/BidAgentCenter'
+import BidAgentCollaboration from './pages/BidAgentCollaboration'
+import ProposalCenter from './pages/ProposalCenter'
+import ProposalGenerationWorkbench from './pages/ProposalGenerationWorkbench'
+import PricingCenter from './pages/PricingCenter'
+import BidDashboard from './pages/BidDashboard'
 import { ToastHost, AISettingsModal } from './components.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import { api } from './api.js'
@@ -65,6 +73,7 @@ const MODULES = [
     { icon: '📊', label: '评分拆解中心', path: '/score-cards' },
     { icon: '🧭', label: '投标策略', path: '/tender-strategies' },
     { icon: '📝', label: '方案工作台', path: '/solution-workspace' },
+    { icon: '📑', label: '方案生成工作台', path: '/proposal-generation' },
     { icon: '🤖', label: 'AI 任务确收', path: '/ai-tasks' },
     { icon: '🔄', label: '飞轮复盘回流', path: '/retrospective' },
     { icon: '📡', label: '可观测性', path: '/observability' },
@@ -92,10 +101,12 @@ const MODULES = [
   ]},
   { group: '企业资产', items: [
     { icon: '🗃️', label: '企业模板/知识库', path: '/templates' },
+    { icon: '💡', label: '投标知识资产中心', path: '/settings/bid-knowledge-center' },
     { icon: '📈', label: '数据统计与AI决策', path: '/analytics' },
   ]},
   { group: '平台管理', adminOnly: true, items: [
     { icon: '🧠', label: 'AI 平台配置台', path: '/platform' },
+    { icon: '🤝', label: 'Agent 协作控制台', path: '/settings/bid-agent-collaboration' },
     { icon: '🛡️', label: '治理中心', path: '/governance' },
     { icon: '👥', label: '用户管理', path: '/users' },
   ]},
@@ -240,10 +251,18 @@ export default function App() {
             <Route path="/score-cards" element={<ScoringWorkspace />} />
             <Route path="/tender-strategies" element={<StrategyWorkspace />} />
             <Route path="/solution-workspace" element={<SolutionWorkspace />} />
+            <Route path="/proposal-generation" element={<ProposalGenerationWorkbench />} />
             <Route path="/ai-tasks" element={<AITaskCenter />} />
             <Route path="/retrospective" element={<RetrospectiveCenter />} />
             <Route path="/workflow" element={<WorkflowDesigner />} />
             <Route path="/assistant" element={<Assistant />} />
+            <Route path="/settings/bid-knowledge-center" element={<BidKnowledgeCenter />} />
+            <Route path="/settings/bid-ai-center" element={<BidAICenter />} />
+            <Route path="/settings/bid-agent-collaboration" element={<BidAgentCollaboration />} />
+            <Route path="/projects/:projectId/bid-agent-center" element={<BidAgentCenter />} />
+            <Route path="/projects/:projectId/proposal-center" element={<ProposalCenter />} />
+            <Route path="/projects/:projectId/pricing-center" element={<PricingCenter />} />
+            <Route path="/bid-dashboard" element={<BidDashboard />} />
             <Route path="/observability" element={<Observability />} />
             <Route path="/platform" element={<PlatformConsole />} />
             <Route path="/biddoc" element={<BidDocAnalysis />} />

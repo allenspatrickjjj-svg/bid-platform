@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
@@ -41,7 +42,10 @@ from models import (
     ExternalExecutionAttempt,
     AITaskPackage,
     AuditLog,
+    LegacyUserMembership,
     ResultReview,
+    TenantUser,
+    User,
 )
 import task_package as tp
 import enterprise as ent
@@ -108,6 +112,14 @@ TOOL_PERMISSIONS = {
     "retry_dispatch": "tender.write",
     # WAVE1-UNSEAL-FIX-001 F-3：执行器失败上报通道（FAILED 真实落库）
     "report_dispatch_failure": "tender.write",
+    # Phase5-003 — 投标方案编制工作流工具入口（权限码已登记于 rbac.py 权限
+    # 目录 L117-123，无需新增权限点 → MIGRATION_REQUIRED=NO）
+    "create_proposal_draft_plan": "bid.proposal_generation.create",
+    "generate_proposal_draft_sections": "bid.proposal_generation.create",
+    "execute_proposal_draft_section": "bid.proposal_generation.execute",
+    "get_proposal_draft_plan": "bid.proposal_generation.read",
+    "get_proposal_draft_section": "bid.proposal_generation.read",
+    "get_proposal_draft_status": "bid.proposal_generation.read",
 }
 
 
@@ -594,6 +606,301 @@ class MCPTools:
                     {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
                      "lifecycle": "FAILED", "reason": (reason or "executor_reported_failure")[:200]})
         return out
+
+    # ======================================================================
+    # Phase5-003 — 投标方案编制工作流 MCP 工具入口（受治理，零新增业务权威）
+    # ----------------------------------------------------------------------
+    # 边界（既有三层安全 + 编排服务层第四层授权，全部复用）：
+    # - 身份：auth.user_id 恒为服务端授权上下文填充的 TenantUser principal id
+    #   （客户端自声明参数不可信；严禁用调用参数中的 tenant_id 代替认证）。
+    # - 反向身份桥：principal → legacy User 只经 LegacyUserMembership.
+    #   tenant_user_id 显式绑定解析（identity_binding 唯一写通道的读侧镜像），
+    #   缺失 / 悬空 / 非激活 → fail closed；禁建 Membership、禁 ID 等同猜测。
+    # - 编排：只调用 Phase5-002 ProposalGenerationOrchestrator（唯一编排权威），
+    #   不复制 execution 状态、不建第二工作流状态机、不复制 Context Manifest。
+    # - 内部生成：注入真实 business_ai_launcher.launch_business_ai（Provider
+    #   唯一经 AI Gateway）；MCP 不直调 Provider SDK、不读 API Key、不做
+    #   Provider fallback；Provider 不可用 → 如实 ExternalPathError（不伪造）。
+    # - Human Gate：创建/生成 draft ≠ APPROVED；本工具面不提供 review/approve/
+    #   assemble，不写最终投标文件，不自动 application。
+    # ======================================================================
+
+    def _draft_principal(self) -> TenantUser:
+        """服务端 principal 解析（fail closed，绝不退化匿名授权）。
+
+        auth.user_id 由 transport 授权提供方填充，语义为 TenantUser 主键
+        （rbac.has_permission 授权主体）。缺失 / 不存在 / 跨租户 / 非激活
+        一律拒绝；身份只来自服务端授权上下文，禁按名称猜测、禁参数推断。
+        """
+        if self._auth.user_id is None:
+            raise MCPAuthError("缺少服务端身份主体（principal），拒绝执行")
+        principal = self._db.query(TenantUser).filter(
+            TenantUser.id == self._auth.user_id).first()
+        if principal is None:
+            raise MCPAuthError("身份主体不存在（fail closed）")
+        if principal.tenant_id != self._auth.tenant_id:
+            raise MCPAuthError("身份主体与授权租户不匹配（fail closed）")
+        if (principal.status or "").strip().lower() != "active":
+            raise MCPAuthError("身份主体非激活状态（fail closed）")
+        return principal
+
+    def _draft_orchestrator(
+            self, tool_name: str) -> "ProposalGenerationOrchestrator":
+        """构造 Phase5-002 编排器（显式身份映射 + 真实 launcher 注入）。
+
+        legacy User 侧经 LegacyUserMembership.tenant_user_id 反向绑定解析
+        （与 identity_bridge 正向解析互为镜像，UNIQUE 约束保证一对一）；
+        未绑定 / 悬空 → 审计留痕后 fail closed——create_plan.created_by 为
+        NOT NULL 外键，且缺失身份绝不允许退化放行。
+        correlation_id 贯穿 MCP 层与编排器审计，便于跨层串联同一调用。
+        """
+        principal = self._draft_principal()
+        membership = self._db.query(LegacyUserMembership).filter(
+            LegacyUserMembership.tenant_user_id == principal.id).first()
+        legacy_user = None
+        if membership is not None:
+            legacy_user = self._db.query(User).filter(
+                User.id == membership.user_id).first()
+        if legacy_user is None:
+            self._audit_draft_denied(tool_name, None, "identity_not_bound")
+            raise MCPAuthError(
+                "principal 未显式绑定 legacy User（identity bridge），拒绝执行")
+        # lazy import：proposal_generation_orchestrator → external_agent_gateway
+        # → mcp_agent_connector → mcp_tools，顶层导入会成环（既有工具均用
+        # 方法内 lazy import，此处保持一致）。
+        from proposal_generation_orchestrator import (
+            MODE_MIXED, OrchestratorAuthorizationContext,
+            ProposalGenerationOrchestrator,
+        )
+        ctx = OrchestratorAuthorizationContext(
+            tenant_id=self._auth.tenant_id,
+            legacy_user_id=legacy_user.id,
+            principal_id=principal.id,
+            actor_username=legacy_user.username,
+            legacy_role=legacy_user.role,
+            correlation_id=f"mcp-pg-{uuid.uuid4().hex[:12]}",
+        )
+        # 真实内部链入口（测试可经 monkeypatch business_ai_launcher 模块属性
+        # 替换；生产恒为真实 launcher，绝不伪造 Provider 成功）。
+        from business_ai_launcher import launch_business_ai
+        return ProposalGenerationOrchestrator(
+            self._db, ctx, ai_launcher=launch_business_ai)
+
+    def _draft_error(self, tool_name: str, exc: Exception,
+                     entity_id: Optional[int] = None) -> MCPError:
+        """编排器异常 → MCPError 家族（镜像 HTTP _map_error 语义，fail closed）。
+
+        拒绝转成功为零容忍：任何异常都必须以错误语义抛出并留痕。
+        """
+        from proposal_generation_orchestrator import (
+            ExternalPathError, InputChangedError, InvalidStateTransitionError,
+            OrchestratorError, PermissionDeniedError, PlanNotFoundError,
+            SectionTaskNotFoundError,
+        )
+        if isinstance(exc, PermissionDeniedError):
+            code, err = "permission_denied", MCPAuthError(str(exc))
+        elif isinstance(exc, (PlanNotFoundError, SectionTaskNotFoundError)):
+            code, err = "not_found", MCPError(str(exc))
+        elif isinstance(exc, (InputChangedError, InvalidStateTransitionError)):
+            code, err = "invalid_state", MCPError(str(exc))
+        elif isinstance(exc, ExternalPathError):
+            code, err = "external_path_failed", MCPError(str(exc))
+        elif isinstance(exc, OrchestratorError):
+            code, err = "orchestrator_rejected", MCPError(str(exc))
+        else:
+            code, err = "internal_error", MCPError(
+                f"proposal draft 工具执行失败: {exc}")
+        self._audit_draft_denied(tool_name, entity_id, code)
+        return err
+
+    def _audit_draft_denied(self, tool_name: str, entity_id: Optional[int],
+                            reason_code: str) -> None:
+        """F-4：方案编制工具拒绝路径审计（稳定 reason_code，可检索）。
+
+        刻意不记录 instruction / prompt / token / manifest 原文（MCP-18）；
+        业务成功语义由编排器既有审计（plan_created / section_tasks_generated
+        / section_internal_executed / authorization_denied）负责，本层只留
+        「拒绝证据」，不重复落敏感内容。
+        """
+        try:
+            self._db.add(AuditLog(
+                tenant_id=self._auth.tenant_id,
+                user_id=self._auth.user_id,
+                entity_type="proposal_generation_mcp_tool",
+                entity_id=entity_id if entity_id is not None else 0,
+                action=f"mcp.proposal_draft.{tool_name}.denied",
+                detail=json.dumps({
+                    "tool": tool_name, "reason_code": reason_code,
+                    "denied": True, "executor": WORKBUDDY_EXECUTOR,
+                }, ensure_ascii=False),
+            ))
+            self._db.commit()
+        except Exception:
+            try:
+                self._db.rollback()
+            except Exception:
+                pass
+
+    def _require_draft_permission(self, tool_name: str) -> None:
+        """RBAC 校验 + 拒绝留痕（TOOL_PERMISSIONS → has_permission）。"""
+        try:
+            self._require_permission(tool_name)
+        except MCPError:
+            code = ("unknown_tool" if tool_name not in TOOL_PERMISSIONS
+                    else "rbac_denied")
+            self._audit_draft_denied(tool_name, None, code)
+            raise
+
+    # ---------- 参数校验（declarative schema 不强制 → 工具层 fail closed） ----------
+
+    def _draft_require_id(self, tool_name: str, field: str, value: Any,
+                          allow_none: bool = False) -> Optional[int]:
+        """标识参数必须为正整数；缺失/畸形 → 留痕后 MCPError（禁静默放行）。"""
+        if value is None:
+            if allow_none:
+                return None
+            self._audit_draft_denied(tool_name, None, "param_invalid")
+            raise MCPError(f"缺少必填参数 {field}")
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            self._audit_draft_denied(tool_name, None, "param_invalid")
+            raise MCPError(f"参数 {field} 必须为正整数（收到 {value!r}）")
+        return value
+
+    def _draft_require_list(self, tool_name: str, field: str,
+                            value: Any) -> Optional[list]:
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            self._audit_draft_denied(tool_name, None, "param_invalid")
+            raise MCPError(f"参数 {field} 必须为数组（收到 {type(value).__name__}）")
+        return value
+
+    def _draft_require_text(self, tool_name: str, field: str,
+                            value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            self._audit_draft_denied(tool_name, None, "param_invalid")
+            raise MCPError(f"参数 {field} 必须为字符串")
+        return value
+
+    # ---------- 六、工具面（Phase5-003，6 个） ----------
+
+    def create_proposal_draft_plan(
+        self, bid_id: Optional[int] = None,
+        generation_strategy: Optional[str] = None,
+        solution_id: Optional[int] = None,
+        context_package_id: Optional[int] = None,
+        section_plan: Optional[list] = None,
+        knowledge_asset_refs: Optional[list] = None,
+        source_document_refs: Optional[list] = None,
+    ) -> dict:
+        """创建投标方案编制计划（draft 规划；≠ APPROVED，不写最终投标文件）。
+
+        幂等：同 (tenant, bid, content_hash) 复用既有计划（idempotent=True）。
+        """
+        self._require_draft_permission("create_proposal_draft_plan")
+        bid_id = self._draft_require_id(
+            "create_proposal_draft_plan", "bid_id", bid_id)
+        solution_id = self._draft_require_id(
+            "create_proposal_draft_plan", "solution_id", solution_id,
+            allow_none=True)
+        context_package_id = self._draft_require_id(
+            "create_proposal_draft_plan", "context_package_id",
+            context_package_id, allow_none=True)
+        section_plan = self._draft_require_list(
+            "create_proposal_draft_plan", "section_plan", section_plan)
+        knowledge_asset_refs = self._draft_require_list(
+            "create_proposal_draft_plan", "knowledge_asset_refs",
+            knowledge_asset_refs)
+        source_document_refs = self._draft_require_list(
+            "create_proposal_draft_plan", "source_document_refs",
+            source_document_refs)
+        orch = self._draft_orchestrator("create_proposal_draft_plan")
+        from proposal_generation_orchestrator import MODE_MIXED
+        try:
+            return orch.create_plan(
+                bid_id=bid_id,
+                generation_strategy=generation_strategy or MODE_MIXED,
+                solution_id=solution_id,
+                context_package_id=context_package_id,
+                section_plan=section_plan,
+                knowledge_asset_refs=knowledge_asset_refs,
+                source_document_refs=source_document_refs)
+        except Exception as exc:  # noqa: BLE001  统一映射，禁把拒绝转成功
+            raise self._draft_error("create_proposal_draft_plan", exc)
+
+    def generate_proposal_draft_sections(self,
+                                         plan_id: Optional[int] = None) -> dict:
+        """按计划展开章节任务（PENDING → READY；幂等，不重复建任务）。"""
+        self._require_draft_permission("generate_proposal_draft_sections")
+        plan_id = self._draft_require_id(
+            "generate_proposal_draft_sections", "plan_id", plan_id)
+        orch = self._draft_orchestrator("generate_proposal_draft_sections")
+        try:
+            return orch.generate_section_tasks(plan_id=plan_id)
+        except Exception as exc:  # noqa: BLE001
+            raise self._draft_error(
+                "generate_proposal_draft_sections", exc, plan_id)
+
+    def execute_proposal_draft_section(
+            self, section_task_id: Optional[int] = None,
+            instruction: Optional[str] = None) -> dict:
+        """内部执行章节（READY/WAITING_HUMAN_APPROVAL → … → WAITING_HUMAN_REVIEW）。
+
+        真实 AI 调用经 business_ai_launcher（AI Gateway 唯一入口）；
+        Provider 不可用 → 章节 FAILED + ExternalPathError（诚实失败）。
+        执行产物进入 WAITING_HUMAN_REVIEW，**不**自动审批、不写正式正文。
+        """
+        self._require_draft_permission("execute_proposal_draft_section")
+        section_task_id = self._draft_require_id(
+            "execute_proposal_draft_section", "section_task_id", section_task_id)
+        instruction = self._draft_require_text(
+            "execute_proposal_draft_section", "instruction", instruction)
+        orch = self._draft_orchestrator("execute_proposal_draft_section")
+        try:
+            return orch.execute_section_internal(
+                section_task_id=section_task_id, instruction=instruction)
+        except Exception as exc:  # noqa: BLE001
+            raise self._draft_error(
+                "execute_proposal_draft_section", exc, section_task_id)
+
+    def get_proposal_draft_plan(self,
+                                plan_id: Optional[int] = None) -> dict:
+        """查询方案编制计划（含章节列表；只读，租户内）。"""
+        self._require_draft_permission("get_proposal_draft_plan")
+        plan_id = self._draft_require_id(
+            "get_proposal_draft_plan", "plan_id", plan_id)
+        orch = self._draft_orchestrator("get_proposal_draft_plan")
+        try:
+            return orch.get_plan(plan_id=plan_id)
+        except Exception as exc:  # noqa: BLE001
+            raise self._draft_error("get_proposal_draft_plan", exc, plan_id)
+
+    def get_proposal_draft_section(
+            self, section_task_id: Optional[int] = None) -> dict:
+        """查询单个章节任务真实状态（只读，租户内）。"""
+        self._require_draft_permission("get_proposal_draft_section")
+        section_task_id = self._draft_require_id(
+            "get_proposal_draft_section", "section_task_id", section_task_id)
+        orch = self._draft_orchestrator("get_proposal_draft_section")
+        try:
+            return orch.get_section_task(section_task_id=section_task_id)
+        except Exception as exc:  # noqa: BLE001
+            raise self._draft_error(
+                "get_proposal_draft_section", exc, section_task_id)
+
+    def get_proposal_draft_status(self,
+                                  plan_id: Optional[int] = None) -> dict:
+        """聚合计划状态（部分失败不静默标记整体成功）。"""
+        self._require_draft_permission("get_proposal_draft_status")
+        plan_id = self._draft_require_id(
+            "get_proposal_draft_status", "plan_id", plan_id)
+        orch = self._draft_orchestrator("get_proposal_draft_status")
+        try:
+            return orch.aggregate_plan_status(plan_id=plan_id)
+        except Exception as exc:  # noqa: BLE001
+            raise self._draft_error("get_proposal_draft_status", exc, plan_id)
 
 
 def dispatch(db: Session, auth: MCPAuthContext, tool: str,

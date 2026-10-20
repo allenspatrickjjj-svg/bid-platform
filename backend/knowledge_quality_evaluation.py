@@ -1,6 +1,6 @@
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
-from models import KnowledgeTrace, KnowledgeDocument, KnowledgeChunk, Tenant, external_execution_attempts
+from models import KnowledgeTrace, KnowledgeDocument, KnowledgeChunk, Tenant, ExternalExecutionAttempt
 from knowledge_traceability import _ensure_tenant_scope, _get_owned_trace, KnowledgeTraceReferenceError
 
 class KnowledgeQualityEvaluation:
@@ -28,7 +28,7 @@ class KnowledgeQualityEvaluation:
         
         execution = None
         if trace.source_execution_id:
-            execution = self.db.query(external_execution_attempts).filter_by(id=trace.source_execution_id, tenant_id=self.tenant_id).first()
+            execution = self.db.query(ExternalExecutionAttempt).filter_by(id=trace.source_execution_id, tenant_id=self.tenant_id).first()
 
         return {
             "trace_id": trace.id,

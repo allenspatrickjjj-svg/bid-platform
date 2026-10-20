@@ -122,3 +122,51 @@ def _reset_settings_cache():
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+# ----------------------------------------------------------------------
+# TASK-AI-BID-007 Phase 4 — 网络出口阻断（测试确定性 / 环境无关性）
+#
+# 普通测试绝不读取真实 Provider 凭据、绝不访问公网。开发机 / CI 环境可能配置
+# STARSEA_API_KEY / DEEPSEEK_API_KEY / ARK_API_KEY 等真实密钥与代理变量；若不
+# 显式清除，AI router 会解析出真实 Provider 并发起公网调用，把「capability
+# 未配置」的诚实拒绝语义错误地变成 401/502，测试结果随环境漂移（曾实证：
+# 开发机 DEEPSEEK_API_KEY 致全量回归真实调 api.deepseek.com 401→502）。
+#
+# 本 autouse fixture 在每个测试前清除全部 Provider 密钥 env 与代理变量。
+# monkeypatch 在进程内修改 os.environ，测试内派生的子进程继承的同样是清除后
+# 的环境；测试结束后自动还原。确有密钥需求的测试必须经 monkeypatch 显式构造
+# （如 test_ai_service 的 TEST_AI_API_KEY 范式），禁止依赖环境存量。
+#
+# 实证（2026-10-16 Phase 4 证明运行）：向测试进程注入全部 13 个伪造密钥 +
+# 代理变量后，test_proposal_generation_api.py::TestInternalExecute::
+# test_internal_execute_honest_failure_marks_failed 曾 3 次经代理端口尝试
+# 真实外网调用（被 socket 防护拦截）；本 fixture 落地后复跑 0 违规、计数回到
+# 基线。密钥名单派生自 packages/config 的 api_key_ref=env:*（新增 Provider
+# 时须同步扩充本名单）。
+# ----------------------------------------------------------------------
+PROVIDER_ENV_KEYS = (
+    "AI_RELAY_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "ARK_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "GEMINI_API_KEY",
+    "LINGXI_API_KEY",
+    "MOONSHOT_API_KEY",
+    "OPENAI_API_KEY",
+    "PRIVATE_MODEL_API_KEY",
+    "STARSEA_API_KEY",
+    "VOLCARK_API_KEY",
+    "ZHIPU_API_KEY",
+)
+PROXY_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
+
+
+@pytest.fixture(autouse=True)
+def _block_provider_network_egress(monkeypatch):
+    """每个测试前清除真实 Provider 密钥与代理变量（网络出口阻断）。"""
+    for key in PROVIDER_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    for key in PROXY_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)

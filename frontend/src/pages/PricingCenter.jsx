@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react'
-import { 
-  Book, 
-  CheckCircle, 
-  XCircle, 
-  FileText, 
-  BarChart, 
-  Brain, 
-  Search, 
-  Plus, 
-  Filter, 
-  Edit, 
-  Trash2, 
+import {
+  Book,
+  CheckCircle,
+  XCircle,
+  FileText,
+  BarChart,
+  Brain,
+  Search,
+  Plus,
+  Filter,
+  Edit,
+  Trash2,
   Settings,
   Play,
   RefreshCw,
@@ -27,7 +27,7 @@ import {
 /**
  * AI投标成本报价智能分析系统 V1.0
  * AI_GENERATED | DRAFT_ONLY | HUMAN_REVIEW_REQUIRED
- * 
+ *
  * 安全边界：
  * - 仅前端UI展示，无后端/API/数据库变更
  * - 使用模拟数据，不生成真实报价
@@ -43,7 +43,7 @@ export default function PricingCenter() {
   const [competitiveAnalysis, setCompetitiveAnalysis] = useState([])
   const [riskChecks, setRiskChecks] = useState([])
   const [reviews, setReviews] = useState([])
-  
+
   // Mock data for initial development (AI_GENERATED)
   const mockPricingData = [
     {
@@ -81,7 +81,7 @@ export default function PricingCenter() {
       lastUpdated: '2026-10-14 15:00'
     }
   ]
-  
+
   const mockCostModels = [
     {
       id: 1,
@@ -108,7 +108,7 @@ export default function PricingCenter() {
       lastModified: '2026-09-25'
     }
   ]
-  
+
   const mockHistoricalQuotes = [
     {
       id: 1,
@@ -133,7 +133,7 @@ export default function PricingCenter() {
       relatedProject: '数据中心建设'
     }
   ]
-  
+
   const mockCompetitiveAnalysis = [
     {
       id: 1,
@@ -164,7 +164,7 @@ export default function PricingCenter() {
       position: 'higher'
     }
   ]
-  
+
   const mockRiskChecks = [
     {
       id: 1,
@@ -194,7 +194,7 @@ export default function PricingCenter() {
       recommendation: '建议进行全面成本重算和验证'
     }
   ]
-  
+
   const mockReviews = [
     {
       id: 1,
@@ -215,11 +215,11 @@ export default function PricingCenter() {
       requestedChanges: []
     }
   ]
-  
+
   useEffect(() => {
     loadMockData()
   }, [])
-  
+
   const loadMockData = () => {
     setPricingData(mockPricingData)
     setCostModels(mockCostModels)
@@ -228,7 +228,7 @@ export default function PricingCenter() {
     setRiskChecks(mockRiskChecks)
     setReviews(mockReviews)
   }
-  
+
   const getRiskLevelColor = (level) => {
     switch(level) {
       case 'high':
@@ -241,7 +241,7 @@ export default function PricingCenter() {
         return 'text-gray-600'
     }
   }
-  
+
   const getStatusColor = (status) => {
     switch(status) {
       case 'draft':
@@ -258,7 +258,7 @@ export default function PricingCenter() {
         return 'bg-gray-100 text-gray-800'
     }
   }
-  
+
   const getPositionColor = (position) => {
     switch(position) {
       case 'lower':
@@ -271,7 +271,7 @@ export default function PricingCenter() {
         return 'text-gray-600'
     }
   }
-  
+
   const renderPricingAnalysis = () => (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
@@ -285,7 +285,7 @@ export default function PricingCenter() {
           </button>
         </div>
       </div>
-      
+
       <div className="bg-white shadow rounded-lg overflow-hidden">
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
@@ -343,7 +343,7 @@ export default function PricingCenter() {
       </div>
     </div>
   )
-  
+
   const renderCostModel = () => (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
@@ -357,7 +357,7 @@ export default function PricingCenter() {
           </button>
         </div>
       </div>
-      
+
       <div className="bg-white shadow rounded-lg overflow-hidden">
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
@@ -405,3 +405,115 @@ export default function PricingCenter() {
                     删除
                   </button>
                 </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+        <div className="px-4 py-6 sm:px-0">
+          <div className="border-b border-gray-200">
+            <nav className="-mb-px flex space-x-8">
+              <button
+                onClick={() => setActiveTab('pricing-analysis')}
+                className={`
+                  ${activeTab === 'pricing-analysis' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                报价分析
+              </button>
+              <button
+                onClick={() => setActiveTab('cost-model')}
+                className={`
+                  ${activeTab === 'cost-model' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                成本模型
+              </button>
+              <button
+                onClick={() => setActiveTab('historical-quotes')}
+                className={`
+                  ${activeTab === 'historical-quotes' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                历史报价
+              </button>
+              <button
+                onClick={() => setActiveTab('competitive-analysis')}
+                className={`
+                  ${activeTab === 'competitive-analysis' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                竞争分析
+              </button>
+              <button
+                onClick={() => setActiveTab('risk-check')}
+                className={`
+                  ${activeTab === 'risk-check' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                风险检查
+              </button>
+              <button
+                onClick={() => setActiveTab('review-center')}
+                className={`
+                  ${activeTab === 'review-center' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}
+                  whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+                `}
+              >
+                审核中心
+              </button>
+            </nav>
+          </div>
+
+          <div className="mt-6">
+            {activeTab === 'pricing-analysis' && renderPricingAnalysis()}
+            {activeTab === 'cost-model' && renderCostModel()}
+            {activeTab === 'historical-quotes' && (
+              <div className="space-y-4">
+                <div className="bg-white shadow rounded-lg p-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">历史报价分析</h3>
+                  <div className="text-sm text-gray-500">历史报价模块内容（AI_GENERATED | DRAFT_ONLY）</div>
+                </div>
+              </div>
+            )}
+            {activeTab === 'competitive-analysis' && (
+              <div className="space-y-4">
+                <div className="bg-white shadow rounded-lg p-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">竞争分析</h3>
+                  <div className="text-sm text-gray-500">竞争分析模块内容（AI_GENERATED | DRAFT_ONLY）</div>
+                </div>
+              </div>
+            )}
+            {activeTab === 'risk-check' && (
+              <div className="space-y-4">
+                <div className="bg-white shadow rounded-lg p-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">风险检查</h3>
+                  <div className="text-sm text-gray-500">风险检查模块内容（AI_GENERATED | DRAFT_ONLY）</div>
+                </div>
+              </div>
+            )}
+            {activeTab === 'review-center' && (
+              <div className="space-y-4">
+                <div className="bg-white shadow rounded-lg p-6">
+                  <h3 className="text-lg font-semibold text-gray-900 mb-4">审核中心</h3>
+                  <div className="text-sm text-gray-500">审核中心模块内容（AI_GENERATED | DRAFT_ONLY）</div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

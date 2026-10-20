@@ -1,0 +1,450 @@
+# WAVE2 Phase C-5 Architecture Plan
+## AI Agent + Context + MCP Ecosystem
+
+---
+
+## 1. C-5 Goal Definition
+
+### Core Objective
+Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-optimizing, multi-provider AI ecosystem with autonomous capabilities, tool marketplace, and enhanced collaboration features — **without** bypassing any existing security boundaries.
+
+### Key Goals
+1. **Agent Autonomy**: Add intelligent planning, task decomposition, and execution graph capabilities (constrained by Human Gate)
+2. **MCP Ecosystem**: Build tool registry, versioning, permissioning, and audit capabilities
+3. **AI Collaboration**: Enable multi-provider routing, fallbacks, cost control, and token budget management
+4. **Context Intelligence**: Add context ranking, caching, and versioning for performance
+5. **Human + AI Collaboration**: Integrate with WorkBuddy Desktop for hybrid collaboration
+
+### Hard Constraints (Must Maintain)
+- ✅ **Tenant Isolation**: All operations strictly bound to tenant_id
+- ✅ **RBAC fail closed**: Permission checks must always deny on error
+- ✅ **Canonical Authority**: All business data access read-only
+- ✅ **AI Gateway Boundary**: No direct Provider calls (must route via AI Gateway)
+- ✅ **MCP Boundary**: Agent cannot call Tools directly (must use MCP Runtime)
+- ✅ **Human Apply**: All AI outputs require manual review (no automatic write to business data)
+
+---
+
+## 2. Existing Capacity Reuse Boundary
+
+### Reusable Components (C-4)
+| Component | Status | Usage Scope |
+|-----------|--------|-------------|
+| AgentExecutor | ✅ Complete | Full lifecycle, state machine, Human Gate enforcement |
+| ContextBuilder | ✅ Complete | Project context aggregation, read-only |
+| ToolExecutor | ✅ Complete | MCP Tool execution, auth, logging |
+| ToolRegistry | ✅ Complete | Tool CRUD, tenant isolation, enabling/disabling |
+| HumanGate | ✅ Complete | AI_GENERATED marking, WAITING_HUMAN state |
+| AgentExecution API | ✅ Complete | All endpoints + security checks |
+| Context API | ✅ Complete | Project context builder |
+| MCP Runtime | ✅ Complete | Execution, auth, logging |
+| AI Gateway | ✅ Complete | Provider abstraction, no direct calls |
+| Tenant Isolation | ✅ Complete | All queries filter by tenant_id |
+
+### Boundary Constraints
+- **No modification**: Phase C-4 components are complete (will not be modified in C-5)
+- **No bypass**: All existing security boundaries must remain intact
+- **No additional tables forbidden**: Database schema can be extended only for new C-5 features
+- **No Human Gate relaxation**: All new AI outputs must still go through manual review
+
+---
+
+## 3. New Capability Design
+
+### 3.1 Agent Runtime Evolution (C-5 Enhancements)
+
+#### Planner: Intelligent Task Decomposition
+- **Status**: ADR Candidate (Requires no code change, adds planner module)
+- **Design**:
+  - Add `TaskPlanner` module with LLM-based step decomposition
+  - Plan validation: Ensure steps form a DAG (Directed Acyclic Graph)
+  - State machine extended to support PLANNING → DECOMPOSING → RUNNING
+  - Constraints: Must still use existing AgentExecutor state machine
+  - Must not bypass Human Gate
+- **Security**: Planner runs in read-only mode, no data modification
+
+#### Task Execution Graph
+- **Design**: Replace linear step list with execution graph
+  - Nodes: Execution steps (tool calls, aggregations)
+  - Edges: Dependencies between steps
+  - Parallel execution where possible (still constrained by Human Gate)
+- **Database Impact**: Extend `agent_execution_steps` with `depends_on` and `order` columns
+- **API Impact**: Add `/api/agent/graph` endpoint for execution visualization
+
+#### Agent Self-Optimization
+- **Design**: Add performance tracking and tool selection optimization
+  - Track success rates of tools per Agent/capability
+  - Auto-adjust tool selection based on historical performance
+  - Add retry policy per tool (configurable)
+- **Security**: Optimization data is read-only for end-users
+
+### 3.2 MCP Tool Ecosystem Extension
+
+#### Tool Marketplace
+- **Design**: Centralized tool registry with public/private tools
+  - Public tools: Shared across tenants (with RBAC)
+  - Private tools: Tenant-specific
+  - Tool discovery endpoint: `/api/mcp/marketplace`
+- **Versioning**: Add semantic versioning to MCPTool table
+  - New table: `mcp_tool_versions` (version, changelog, deprecated flag)
+- **Audit**: Extend `mcp_executions` with audit fields
+  - New columns: `tool_version`, `execution_duration`, `token_count`, `success`
+- **Permission Fine-Graining**: Per-tool permissions per tenant
+
+#### Tool Dependency Graph
+- **Design**: Tools can declare dependencies on other tools
+  - Enforce dependency ordering during execution
+  - Prevent circular dependencies
+  - Enable tool composition for complex workflows
+
+### 3.3 AI Gateway Runtime Enhancement
+
+#### Multi-Provider Routing
+- **Design**: Smart routing between configured providers (starsea, volcark, etc.)
+  - Load balancing across providers
+  - Fallback to secondary provider on failure
+  - Cost-based routing (cheapest first, within budget)
+- **Database Impact**: No schema change (config stored in existing `ai_model_configs`)
+- **API Impact**: Add `/api/ai/providers` endpoint for status and routing
+
+#### Cost Control & Token Budget
+- **Design**: Per-execution token tracking and budget enforcement
+  - `ai_executions` table extended with `token_count`, `estimated_cost`
+  - Global tenant budget limit
+  - Block execution if budget exceeded
+- **Audit**: Token usage tracking complete with `TokenUsage` table (already exists in Phase B)
+
+### 3.4 Context Intelligence Enhancement
+
+#### Context Ranking & Prioritization
+- **Design**: Context builder ranks relevance of data for current Agent capability
+  - New `context_relevance` field in context snapshot
+  - Filter data based on Agent's requested capabilities
+  - Optimize context size (reduce token usage)
+- **API Impact**: Context endpoints add `include_relevance` query parameter
+
+#### Context Cache
+- **Design**: Read-only context caching for repeated requests
+  - New table: `context_cache` (tenant_id, project_id, context_hash, cached_data)
+  - TTL-based invalidation
+  - Reuse existing `input_context_hash` in AgentTask for cache key
+- **Security**: Cache is tenant-isolated, cannot cross-tenant
+
+#### Context Versioning
+- **Design**: Track historical context snapshots
+  - Extend `agent_context_snapshots` with version, previous_hash
+  - Full history for compliance and debugging
+  - Time-travel query for context at point in execution
+
+### 3.5 Human Gate Evolution (No Relaxation)
+
+#### Batch Approval/Rejection
+- **Design**: Allow bulk approval/rejection for executions
+  - New endpoint: `/api/agent/executions/batch/approve`
+  - New endpoint: `/api/agent/executions/batch/reject`
+  - Still requires explicit approval for each execution
+- **Security**: Still enforces `requires_human_review = True` for all AI outputs
+
+#### Approval Workflow
+- **Design**: Add approval workflow with role-based steps
+  - Tenant admin approver + user roles
+  - Audit trail with multiple approvals
+  - Still no automatic data modification
+
+---
+
+## 4. Agent Runtime Evolution (Phase C-5)
+
+### Architecture Additions
+```
+User
+↓
+Agent Runtime (C-5 enhanced)
+├─ TaskPlanner (intelligent decomposition)
+├─ ExecutionGraph (parallel steps)
+├─ SelfOptimizer (performance tracking)
+↓
+Context Intelligence (enhanced)
+├─ ContextRanker (relevance filtering)
+├─ ContextCache (read-only)
+└─ ContextVersioner (history)
+↓
+MCP Runtime (extended)
+├─ ToolMarketplace (registry + versioning)
+├─ ToolAudit (execution logging)
+└─ ToolDependencies (graph)
+↓
+AI Gateway (enhanced)
+├─ MultiProviderRouter (load balance + fallback)
+└─ BudgetController (cost control)
+↓
+Human Gate (enhanced)
+└─ BatchApproval (bulk operations)
+```
+
+### Key Extensions to AgentExecutor
+- Add `TaskPlanner` integration (already in C-4, needs enhancement)
+- Add `ExecutionGraph` step execution instead of linear steps
+- Add `SelfOptimizer` for tool selection
+- Add `ContextRanker` context filtering
+- Add `ToolAudit` integration for execution logging
+
+---
+
+## 5. MCP Tool Ecosystem Extension
+
+### New Tables Required
+| Table | Purpose | Migration Impact |
+|-------|---------|-------------------|
+| `mcp_tool_versions` | Tool version history | Add new table |
+| `mcp_execution_audit` | Extended execution audit | Add new table |
+| `context_cache` | Cached context snapshots | Add new table |
+| `agent_execution_dependencies` | Execution step dependencies | Add new table |
+
+### Tool Marketplace API
+```
+GET /api/mcp/marketplace
+- Returns: List of all tools (public + tenant-specific)
+Query params: capability, category, search
+
+POST /api/mcp/tools/{tool_name}/versions
+- Create new tool version (versioning)
+
+GET /api/mcp/tools/{tool_name}/audit
+- Execution history for a specific tool
+```
+
+### Tool Permission Model Enhanced
+- Per-tool permission per tenant
+- Tool version permissions can differ
+- Tool dependency validation before execution
+
+---
+
+## 6. AI Gateway Runtime Enhancement
+
+### Multi-Provider Architecture
+```
+AI Gateway
+├─ Provider Router
+│  ├─ Provider A (starsea)
+│  ├─ Provider B (volcark)
+│  └─ Provider C (external)
+├─ Fallback Logic
+│  ├─ Try Provider A first
+│  ├─ On failure → Provider B
+│  └─ On failure → error
+└─ Budget Controller
+   ├─ Track token usage
+   ├─ Compare against budget
+   └─ Block if exceeded
+```
+
+### API Impact
+```
+GET /api/ai/providers
+- Returns: All configured providers, current status, load
+
+POST /api/ai/routing/config
+- Update routing configuration per tenant
+
+GET /api/ai/budget/{tenant_id}
+- Get current budget usage
+
+POST /api/ai/budget/reset
+- Reset monthly budget
+```
+
+---
+
+## 7. Context Intelligence Enhancement
+
+### Context Cache Strategy
+- **Key**: `tenant_id:project_id:capability:context_hash`
+- **Invalidation**: On project data change (via webhook from business service)
+- **TTL**: 1 hour (configurable per tenant)
+- **Security**: Tenant-isolated, no cross-tenant access
+
+### Context Ranking Algorithm
+1. Filter by requested Agent capabilities
+2. Remove sensitive data (already done in C-4)
+3. Rank relevance of each data point
+4. Truncate to fit model context window
+5. Return optimized context package
+
+### API Impact
+```
+GET /api/context/cache/{project_id}
+- Get cached context for project
+
+POST /api/context/cache/invalidate
+- Invalidate cache (on data change)
+
+GET /api/context/history/{execution_id}
+- Get context snapshot history for execution
+```
+
+---
+
+## 8. Human Gate Evolution (No Changes to Core Rules)
+
+### Batch Operations
+```
+POST /api/agent/executions/batch/approve
+{
+  "execution_ids": [1, 2, 3],
+  "notes": "Batch approval for Q3 analysis"
+}
+
+POST /api/agent/executions/batch/reject
+{
+  "execution_ids": [4, 5],
+  "reason": "Data incorrect",
+  "execution_ids": [4, 5]
+}
+```
+
+### Approval Workflow (Optional)
+- Add `approval_workflow_id` to `agent_tasks` table
+- New table: `approval_workflows` with steps, approvers, roles
+- Still enforces `WAITING_HUMAN` → `APPROVED`/`REJECTED` state transitions
+
+---
+
+## 9. Security Model (Maintain All Phase C-4 Guarantees)
+
+### No New Security Boundaries to Break
+- All new features still enforce:
+  - **Tenant Isolation**: All tables have `tenant_id`
+  - **RBAC**: All API endpoints check permissions
+  - **Canonical Authority**: All business data reads from canonical services
+  - **AI Gateway**: All Provider calls still go through gateway
+  - **MCP Boundary**: Agent cannot directly access Tools
+  - **Human Gate**: All AI outputs still require manual review
+
+### New Security Controls
+- **Audit Logs**: Extended MCP execution audit tracks all tool usage
+- **Budget Enforcement**: Prevents excessive spending per tenant
+- **Tool Versioning**: Allows rolling back to previous tool versions
+- **Cache Security**: Context cache is tenant-isolated
+
+---
+
+## 10. Database Impact Analysis
+
+### New Tables Required
+1. **mcp_tool_versions**: `id, mcp_tool_id, version, changelog, deprecated, created_at`
+2. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
+3. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
+4. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` (extend existing MCPExecution)
+
+### Existing Table Changes
+1. **agent_execution_steps**: Add `order` (int), `relevance_score` (float)
+2. **agent_tasks**: Add `budget_exceeded` (boolean), `workflow_id` (int)
+3. **mcp_executions**: Add `token_count`, `estimated_cost`, `provider` (extends existing table)
+
+### Migration Strategy
+- Create new tables first
+- Add columns in separate migration steps
+- Ensure backward compatibility (nullable columns)
+- No data loss during migrations
+
+---
+
+## 11. API Impact Analysis
+
+### New Endpoints
+```
+# Agent Runtime
+POST /api/agent/executions/batch/approve
+POST /api/agent/executions/batch/reject
+
+# MCP Marketplace
+GET /api/mcp/marketplace
+POST /api/mcp/tools/{tool_name}/versions
+GET /api/mcp/tools/{tool_name}/audit
+
+# AI Gateway
+GET /api/ai/providers
+POST /api/ai/routing/config
+GET /api/ai/budget/{tenant_id}
+
+# Context Intelligence
+GET /api/context/cache/{project_id}
+POST /api/context/cache/invalidate
+GET /api/context/history/{execution_id}
+
+# Planner (optional)
+POST /api/agent/planner/plan
+GET /api/agent/graph/{execution_id}
+```
+
+### Security Reuse
+- All endpoints use existing security layers (tenant_id, auth)
+- No new public endpoints without authentication
+- All write operations require appropriate permissions
+
+---
+
+## 12. Migration Requirements
+
+### Phase C-5 Migration Plan
+1. **Migration 1**: Create new tables (mcp_tool_versions, context_cache, agent_execution_dependencies)
+2. **Migration 2**: Extend existing tables with new columns (agent_execution_steps.order, context_cache, etc.)
+3. **Migration 3**: Populate existing data into new tables (tool versions, execution history)
+4. **Backward Compatibility**: All new columns are nullable, existing code continues to work
+
+### Downgrade Strategy
+- Downgrade migrations cleanly remove new tables/columns
+- No data loss during downgrade (new data can be dropped)
+- Existing functionality remains intact during rollback
+
+---
+
+## 13. Testing Strategy
+
+### New Test Categories (≥50 additional tests)
+1. **Agent Planner Tests**: Task decomposition, validation, state transitions
+2. **Execution Graph Tests**: Dependencies, parallel execution, error handling
+3. **MCP Marketplace Tests**: Tool versioning, audit, permissions
+4. **Multi-Provider Tests**: Routing, fallback, budget enforcement
+5. **Context Cache Tests**: Invalidation, tenant isolation, performance
+6. **Batch Approval Tests**: Bulk operations, workflow integration
+
+### Test Requirements
+- **Zero network calls**: All external API calls mocked or stubbed
+- **Database isolation**: Each test uses separate in-memory database
+- **Security validation**: All tests verify tenant isolation and RBAC
+- **Human Gate enforcement**: All AI outputs still in WAITING_HUMAN state
+
+---
+
+## 14. Risk List
+
+### High Risk Items
+1. **Circular Dependencies**: Execution graph could have circular steps → validation required
+2. **Budget Enforcement**: Could block legitimate executions → fine-grained control needed
+3. **Cache Invalidation**: Could serve stale context → TTL + event-based invalidation
+4. **Performance**: Caching could impact read performance → index optimization needed
+
+### Medium Risk Items
+1. **Versioning Complexity**: Tool version updates could break existing executions → backward compatibility
+2. **Batch Approval**: Could bypass review if not enforced → still require human approval per execution
+3. **Cost Accuracy**: Token counting could be inaccurate → double-check with provider
+
+### Low Risk Items
+1. **Migration Complexity**: New tables/columns are additive, no data loss
+2. **API Changes**: New endpoints only, existing API remains unchanged
+
+---
+
+## Final Recommendation
+
+### C-5 Architecture Feasibility: **PLAN APPROVED**
+
+All requirements can be implemented without bypassing existing security boundaries. The design maintains full compliance with Ironclad Security Model:
+- Tenant Isolation: ✅
+- RBAC fail closed: ✅
+- Canonical Authority: ✅
+- AI Gateway Boundary: ✅
+- MCP Bound

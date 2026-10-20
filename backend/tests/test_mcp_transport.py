@@ -92,13 +92,14 @@ class TestProtocol:
         assert "protocolVersion" in resp["result"]
         assert resp["result"]["capabilities"]["tools"] is not None
 
-    def test_tools_list_has_nineteen(self, db):
+    def test_tools_list_has_twentyfive(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
         resp = srv.handle_request({"jsonrpc": "2.0", "id": 2,
                                    "method": "tools/list", "params": {}})
         names = [t["name"] for t in resp["result"]["tools"]]
         # 9 个既有业务边界工具 + 10 个 Phase 28 WorkBuddy 外部执行器生命周期工具
-        assert len(names) == 19
+        # + 6 个 Phase5-003 投标方案编制工作流工具入口（受治理，零新增业务权威）
+        assert len(names) == 25
         assert "get_task_package" in names
         assert "submit_result" in names
         assert "update_job_status" in names
@@ -108,6 +109,12 @@ class TestProtocol:
                   "submit_dispatch_result", "get_dispatch_status",
                   "process_dispatch_submission", "deposit_dispatch_knowledge",
                   "retry_dispatch"):
+            assert t in names
+        # Phase5-003 方案编制工具入口齐备
+        for t in ("create_proposal_draft_plan",
+                  "generate_proposal_draft_sections",
+                  "execute_proposal_draft_section", "get_proposal_draft_plan",
+                  "get_proposal_draft_section", "get_proposal_draft_status"):
             assert t in names
 
     def test_ping(self, db):

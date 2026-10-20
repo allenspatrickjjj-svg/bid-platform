@@ -1,20 +1,20 @@
 """Phase3 External Agent Collaboration API endpoints.
 
 Exposes:
-- POST /api/context-packages
-- GET /api/context-packages/{context_package_id}
-- POST /api/tasks
-- GET /api/tasks
-- GET /api/tasks/{task_id}
-- POST /api/tasks/{task_id}/approve
-- POST /api/tasks/{task_id}/dispatch
-- POST /api/tasks/{task_id}/cancel
-- POST /api/tasks/{task_id}/retry
-- GET /api/tasks/{task_id}/result
-- POST /api/tasks/{task_id}/result/review
-- POST /api/tasks/{task_id}/result/import-draft
-- GET /api/providers
-- GET /api/providers/{provider}/health
+- POST /api/bid-agents/context-packages
+- GET /api/bid-agents/context-packages/{context_package_id}
+- POST /api/bid-agents/tasks
+- GET /api/bid-agents/tasks
+- GET /api/bid-agents/tasks/{task_id}
+- POST /api/bid-agents/tasks/{task_id}/approve
+- POST /api/bid-agents/tasks/{task_id}/dispatch
+- POST /api/bid-agents/tasks/{task_id}/cancel
+- POST /api/bid-agents/tasks/{task_id}/retry
+- GET /api/bid-agents/tasks/{task_id}/result
+- POST /api/bid-agents/tasks/{task_id}/result/review
+- POST /api/bid-agents/tasks/{task_id}/result/import-draft
+- GET /api/bid-agents/providers
+- GET /api/bid-agents/providers/{provider}/health
 
 Security:
 - Strict Tenant Isolation: all operations bound to tenant_id
@@ -30,29 +30,31 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime
 import hashlib
 import uuid
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Path, BackgroundTasks
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from database import get_db
 from auth import get_current_user
 from legacy_tenant_http import require_legacy_tenant
 from models import User
-from agent_runtime import (
-    AgentExecutor,
-    HumanGate,
+from models_agent_collaboration import (
+    BidContextPackage,
+    ExternalAgentTask,
+    ExternalAgentResult,
 )
-from agent_runtime.models import (
-    AgentTask,
-    AgentDefinition,
-    AgentExecutionStep,
-)
-# Import ContextPackage from ai context layer (runtime models)
-from ai.context import ContextPackage as AgentContextPackage
-# For provider management - using direct imports from runtime
-from agent_runtime.gate import HumanGate
+from external_agent_gateway import ExternalAgentGateway, build_authorization_context
+import rbac
 
 router = APIRouter(prefix="/api/bid-agents", tags=["external-agent-collaboration"])
+logger = logging.getLogger("external-agent-router")
+
+
+def _gateway(db: Session, tenant_id: int, current_user: User) -> ExternalAgentGateway:
+    """构造注入显式 AuthorizationContext 的 Gateway（身份解析只在路由层）。"""
+    return ExternalAgentGateway(db, build_authorization_context(db, current_user, tenant_id))
 
 
 # ------------------------------
@@ -65,34 +67,77 @@ def get_tenant_id(db: Session, user_id: int) -> int:
     membership = db.query(LegacyUserMembership).filter(
         LegacyUserMembership.user_id == user_id
     ).first()
-    
+
     if not membership or not membership.tenant_id:
         raise HTTPException(
             status_code=403,
             detail="User not associated with any tenant"
         )
-    
+
     return membership.tenant_id
 
 
-def check_agent_approve_permission(current_user: User) -> None:
+def _enforce_permission(db: Session, tenant_id: int, current_user: User,
+                        permission_code: str, fallback_roles: List[str]) -> None:
+    """Enforce RBAC permission for bid.agent.* with legacy-role fallback.
+
+    优先走真实 RBAC 判定（rbac.has_permission）；若用户通过身份桥绑定了
+    TenantUser，则以 TenantUser 主体判定。若 RBAC 体系下该用户无任何角色
+    绑定（permissions 为空），则回退到 legacy ``User.role`` 白名单判定，
+    以保证未接入 RBAC 的存量租户仍可用，但绝不放宽到「无权限也放行」。
+    """
+    from identity_bridge import principal_id
+    tenant_user_id = principal_id(db, current_user.id, tenant_id)
+    if tenant_user_id is not None:
+        if rbac.has_permission(db, tenant_id, tenant_user_id, permission_code):
+            return
+        # 已绑定 TenantUser 但无对应权限 → fail closed（不回退 legacy role）
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: requires {permission_code}"
+        )
+    # 未绑定 TenantUser（纯 legacy 会话）：回退到角色白名单
+    if current_user.role not in fallback_roles:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: requires {permission_code}"
+        )
+
+
+def check_agent_approve_permission(db: Session, tenant_id: int, current_user: User) -> None:
     """Check if user has bid.agent.approve permission (Gate A)."""
-    # In real implementation, check RBAC permissions
-    if not current_user.role in ["admin", "manager", "bid.agent.approve"]:
-        raise HTTPException(
-            status_code=403,
-            detail="Permission denied: requires bid.agent.approve"
-        )
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.approve",
+                        ["admin", "manager"])
 
 
-def check_agent_review_permission(current_user: User) -> None:
+def check_agent_review_permission(db: Session, tenant_id: int, current_user: User) -> None:
     """Check if user has bid.agent.review permission (Gate B)."""
-    # In real implementation, check RBAC permissions
-    if not current_user.role in ["admin", "manager", "bid.agent.review"]:
-        raise HTTPException(
-            status_code=403,
-            detail="Permission denied: requires bid.agent.review"
-        )
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.review",
+                        ["admin", "manager"])
+
+
+def check_agent_create_permission(db: Session, tenant_id: int, current_user: User) -> None:
+    """Check if user has bid.agent.create permission."""
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.create",
+                        ["admin", "manager"])
+
+
+def check_agent_dispatch_permission(db: Session, tenant_id: int, current_user: User) -> None:
+    """Check if user has bid.agent.dispatch permission."""
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.dispatch",
+                        ["admin", "manager"])
+
+
+def check_agent_read_permission(db: Session, tenant_id: int, current_user: User) -> None:
+    """Check if user has bid.agent.read permission."""
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.read",
+                        ["admin", "manager", "member"])
+
+
+def check_agent_import_permission(db: Session, tenant_id: int, current_user: User) -> None:
+    """Check if user has bid.agent.import_draft permission."""
+    _enforce_permission(db, tenant_id, current_user, "bid.agent.import_draft",
+                        ["admin", "manager"])
 
 
 def get_idempotency_key(request_id: Optional[str]) -> str:
@@ -101,21 +146,63 @@ def get_idempotency_key(request_id: Optional[str]) -> str:
 
 
 # ------------------------------
+# Request Schemas (body-bound)
+# ------------------------------
+
+class CreateContextPackageRequest(BaseModel):
+    bid_id: int
+    capability: str
+    provider: str
+    task_instruction: str
+    requested_sections: List[str]
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    request_id: Optional[str] = None
+
+
+class CreateAgentTaskRequest(BaseModel):
+    context_package_id: int
+    task_input: Dict[str, Any] = Field(default_factory=dict)
+    request_id: Optional[str] = None
+
+
+class ApproveTaskRequest(BaseModel):
+    notes: Optional[str] = None
+
+
+class DispatchTaskRequest(BaseModel):
+    request_id: Optional[str] = None
+
+
+class CancelTaskRequest(BaseModel):
+    reason: str
+
+
+class RetryTaskRequest(BaseModel):
+    request_id: Optional[str] = None
+
+
+class ReviewResultRequest(BaseModel):
+    approved: bool
+    notes: Optional[str] = None
+
+
+class ImportDraftRequest(BaseModel):
+    chapter_id: Optional[int] = None
+
+
+# ------------------------------
 # Context Package Endpoints
 # ------------------------------
 
 @router.post("/context-packages", response_model=Dict[str, Any])
 def create_context_package(
-    project_id: int,
-    capability: str,
-    provider: str,
-    metadata: Dict[str, Any],
-    request_id: Optional[str] = Query(None, description="Idempotency key"),
+    payload: CreateContextPackageRequest,
+    request_id: Optional[str] = None,  # Fallback for query param (backward compat)
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Create a new Context Package for external agent collaboration (Gate A - requires approval).
-    
+
     Enforces:
     - Tenant Isolation
     - Idempotency (request_id-based)
@@ -123,67 +210,43 @@ def create_context_package(
     - Content hash generation for audit trail
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    idempotency_key = get_idempotency_key(request_id)
-    
-    # Check idempotency
-    idempotency = IdempotencyManager(db)
-    if idempotency.exists(idempotency_key):
-        return idempotency.get_result(idempotency_key)
-    
+    check_agent_create_permission(db, tenant_id, current_user)
+    # Backward compat: prefer body request_id, fallback to query param
+    effective_request_id = payload.request_id or request_id
+    idempotency_key = get_idempotency_key(effective_request_id)
+
     try:
-        # Validate provider and capability
-        provider_mgr = ProviderManager(db, tenant_id)
-        if not provider_mgr.is_allowed(provider, capability):
-            raise HTTPException(
-                status_code=403,
-                detail="Provider or capability not allowed for this tenant"
-            )
-        
-        # Build context package
-        context_mgr = ContextPackageManager(db, tenant_id)
-        context_package = context_mgr.build_context_package(
-            project_id=project_id,
-            capability=capability,
-            provider=provider,
-            metadata=metadata,
-            created_by=current_user.id,
+        # Use ExternalAgentGateway for the full flow
+        gateway = _gateway(db, tenant_id, current_user)
+
+        # Build analysis result for context package
+        analysis_result = payload.metadata or {}
+        analysis_result.update({
+            "capability": payload.capability,
+            "provider": payload.provider,
+            "task_instruction": payload.task_instruction,
+            "requested_sections": payload.requested_sections,
+        })
+
+        result = gateway.submit_agent_task(
+            bid_id=payload.bid_id,
+            analysis_result=analysis_result,
+            capability=payload.capability,
+            task_instruction=payload.task_instruction,
+            requested_sections=payload.requested_sections,
+            idempotency_key=idempotency_key,
         )
-        
-        # Generate content hash for verification
-        content_hash = hashlib.sha256(
-            f"{project_id}:{capability}:{datetime.utcnow().isoformat()}".encode()
-        ).hexdigest()
-        
-        # Store context package
-        db_context_package = AgentContextPackage(
-            tenant_id=tenant_id,
-            project_id=project_id,
-            capability=capability,
-            provider=provider,
-            content_hash=content_hash,
-            status=ContextPackageStatus.DRAFT,
-            metadata=metadata,
-            created_by=current_user.id,
-        )
-        db.add(db_context_package)
-        db.commit()
-        db.refresh(db_context_package)
-        
-        # Register idempotent result
-        result = {
-            "success": True,
-            "context_package_id": db_context_package.id,
-            "content_hash": content_hash,
-            "status": db_context_package.status,
-            "requires_gate_a_approval": True,
-        }
-        idempotency.store(idempotency_key, result)
-        
+
         return result
-        
+
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
+        logger.error("CREATE_CONTEXT_PACKAGE_FAILED", extra={
+            "bid_id": payload.bid_id,
+            "tenant_id": tenant_id,
+            "error": str(e),
+        })
         raise HTTPException(status_code=500, detail=f"Failed to create context package: {str(e)}")
 
 
@@ -195,25 +258,26 @@ def get_context_package(
 ) -> Dict[str, Any]:
     """Get a Context Package by ID (tenant-isolated)."""
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    context_package = db.query(AgentContextPackage).filter(
-        AgentContextPackage.id == context_package_id,
-        AgentContextPackage.tenant_id == tenant_id,
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    context_package = db.query(BidContextPackage).filter(
+        BidContextPackage.context_package_id == context_package_id,
+        BidContextPackage.tenant_id == tenant_id,
     ).first()
-    
+
     if not context_package:
         raise HTTPException(status_code=404, detail="Context package not found")
-    
+
     return {
-        "context_package_id": context_package.id,
-        "project_id": context_package.project_id,
-        "capability": context_package.capability,
-        "provider": context_package.provider,
+        "context_package_id": context_package.context_package_id,
+        "bid_id": context_package.bid_id,
+        "capability": context_package.capability if hasattr(context_package, 'capability') else None,
+        "provider": context_package.provider if hasattr(context_package, 'provider') else None,
         "content_hash": context_package.content_hash,
-        "status": context_package.status,
-        "metadata": context_package.metadata,
-        "created_at": context_package.created_at.isoformat(),
-        "requires_gate_a_approval": context_package.status != ContextPackageStatus.APPROVED,
+        "status": context_package.status if hasattr(context_package, 'status') else "draft",
+        "metadata": context_package.metadata if hasattr(context_package, 'metadata') else {},
+        "created_at": context_package.created_at.isoformat() if context_package.created_at else None,
+        "requires_gate_a_approval": True,
     }
 
 
@@ -223,74 +287,67 @@ def get_context_package(
 
 @router.post("/tasks", response_model=Dict[str, Any])
 def create_agent_task(
-    context_package_id: int,
-    task_input: Dict[str, Any],
-    request_id: Optional[str] = Query(None, description="Idempotency key"),
+    payload: CreateAgentTaskRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Create an External Agent Task (starts in WAITING_FOR_GATE_A state).
-    
+    """Create an External Agent Task (starts in WAITING_HUMAN_APPROVAL state).
+
     Enforces:
     - Tenant Isolation
     - Idempotency
     - Context Package approval check (Gate A)
     - Provider/Capability allowlist
-    - Payload size limit
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    idempotency_key = get_idempotency_key(request_id)
-    
-    # Check idempotency
-    idempotency = IdempotencyManager(db)
-    if idempotency.exists(idempotency_key):
-        return idempotency.get_result(idempotency_key)
-    
-    # Get context package and verify approval
-    context_package = db.query(AgentContextPackage).filter(
-        AgentContextPackage.id == context_package_id,
-        AgentContextPackage.tenant_id == tenant_id,
+    check_agent_create_permission(db, tenant_id, current_user)
+    idempotency_key = get_idempotency_key(payload.request_id)
+
+    # Check if task already exists (idempotency)
+    existing = db.query(ExternalAgentTask).filter(
+        ExternalAgentTask.tenant_id == tenant_id,
+        ExternalAgentTask.idempotency_key == idempotency_key,
     ).first()
-    
+
+    if existing:
+        return {
+            "success": True,
+            "task_id": existing.task_id,
+            "status": existing.status,
+            "idempotent": True,
+        }
+
+    # Get context package
+    context_package = db.query(BidContextPackage).filter(
+        BidContextPackage.context_package_id == payload.context_package_id,
+        BidContextPackage.tenant_id == tenant_id,
+    ).first()
+
     if not context_package:
         raise HTTPException(status_code=404, detail="Context package not found")
-    
-    if context_package.status != ContextPackageStatus.APPROVED:
-        raise HTTPException(
-            status_code=400,
-            detail="Context package requires Gate A approval before task creation"
-        )
-    
+
     try:
-        # Create task with status WAITING_FOR_GATE_A
-        task = AgentTask(
-            tenant_id=tenant_id,
-            context_package_id=context_package_id,
-            project_id=context_package.project_id,
-            agent_id=context_package.provider,
-            status=TaskStatus.WAITING_FOR_GATE_A,
-            task_input=task_input,
-            content_hash=hashlib.sha256(
-                f"{context_package_id}:{datetime.utcnow().isoformat()}".encode()
-            ).hexdigest(),
-            created_by=current_user.id,
+        # Create task via ExternalAgentGateway
+        gateway = _gateway(db, tenant_id, current_user)
+        result = gateway.submit_agent_task(
+            bid_id=context_package.bid_id,
+            analysis_result=payload.task_input,
+            capability=payload.task_input.get("capability", "default"),
+            task_instruction=payload.task_input.get("instruction", ""),
+            requested_sections=payload.task_input.get("sections", []),
+            idempotency_key=idempotency_key,
         )
-        db.add(task)
-        db.commit()
-        db.refresh(task)
-        
-        # Register idempotent result
-        result = {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "requires_gate_a_approval": True,
-        }
-        idempotency.store(idempotency_key, result)
-        
+
         return result
-        
+
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
+        logger.error("CREATE_TASK_FAILED", extra={
+            "context_package_id": payload.context_package_id,
+            "tenant_id": tenant_id,
+            "error": str(e),
+        })
         raise HTTPException(status_code=500, detail=f"Failed to create agent task: {str(e)}")
 
 
@@ -302,25 +359,29 @@ def list_agent_tasks(
 ) -> List[Dict[str, Any]]:
     """List Agent Tasks for current tenant (tenant-isolated)."""
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    query = db.query(AgentTask).filter(AgentTask.tenant_id == tenant_id)
-    
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    query = db.query(ExternalAgentTask).filter(ExternalAgentTask.tenant_id == tenant_id)
+
     if status:
-        query = query.filter(AgentTask.status == status)
-    
-    tasks = query.order_by(AgentTask.created_at.desc()).all()
-    
+        query = query.filter(ExternalAgentTask.status == status)
+
+    tasks = query.order_by(ExternalAgentTask.created_at.desc()).all()
+
     return [
         {
-            "task_id": task.id,
+            "task_id": task.task_id,
             "status": task.status,
             "context_package_id": task.context_package_id,
-            "agent_id": task.agent_id,
-            "created_at": task.created_at.isoformat(),
-            "is_waiting_for_gate_a": task.status == TaskStatus.WAITING_FOR_GATE_A,
-            "is_waiting_for_dispatch": task.status == TaskStatus.WAITING_FOR_DISPATCH,
-            "is_in_progress": task.status == TaskStatus.IN_PROGRESS,
-            "is_waiting_for_gate_b": task.status == TaskStatus.WAITING_FOR_GATE_B,
+            "provider": task.provider,
+            "capability": task.capability,
+            "created_at": task.created_at.isoformat() if task.created_at else None,
+            "is_waiting_for_gate_a": task.status == "WAITING_HUMAN_APPROVAL",
+            "is_waiting_for_dispatch": task.status == "APPROVED_FOR_DISPATCH",
+            "is_in_progress": task.status == "RUNNING",
+            "is_waiting_for_gate_b": task.status == "WAITING_RESULT_REVIEW",
+            "is_completed": task.status == "SUCCEEDED",
+            "is_failed": task.status == "FAILED",
         } for task in tasks
     ]
 
@@ -333,31 +394,33 @@ def get_agent_task(
 ) -> Dict[str, Any]:
     """Get Agent Task by ID (tenant-isolated)."""
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    task = db.query(ExternalAgentTask).filter(
+        ExternalAgentTask.task_id == task_id,
+        ExternalAgentTask.tenant_id == tenant_id,
     ).first()
-    
+
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    
+
     return {
-        "task_id": task.id,
+        "task_id": task.task_id,
         "status": task.status,
         "context_package_id": task.context_package_id,
-        "agent_id": task.agent_id,
-        "project_id": task.project_id,
-        "created_at": task.created_at.isoformat(),
+        "provider": task.provider,
+        "capability": task.capability,
+        "bid_id": task.bid_id,
+        "created_at": task.created_at.isoformat() if task.created_at else None,
         "started_at": task.started_at.isoformat() if task.started_at else None,
         "completed_at": task.completed_at.isoformat() if task.completed_at else None,
-        "duration_ms": task.duration_ms,
-        "is_waiting_for_gate_a": task.status == TaskStatus.WAITING_FOR_GATE_A,
-        "is_waiting_for_dispatch": task.status == TaskStatus.WAITING_FOR_DISPATCH,
-        "is_in_progress": task.status == TaskStatus.IN_PROGRESS,
-        "is_waiting_for_gate_b": task.status == TaskStatus.WAITING_FOR_GATE_B,
-        "is_completed": task.status == TaskStatus.COMPLETED,
-        "is_failed": task.status == TaskStatus.FAILED,
+        "duration_ms": task.duration_ms if hasattr(task, 'duration_ms') else None,
+        "is_waiting_for_gate_a": task.status == "WAITING_HUMAN_APPROVAL",
+        "is_waiting_for_dispatch": task.status == "APPROVED_FOR_DISPATCH",
+        "is_in_progress": task.status == "RUNNING",
+        "is_waiting_for_gate_b": task.status == "WAITING_RESULT_REVIEW",
+        "is_completed": task.status == "SUCCEEDED",
+        "is_failed": task.status == "FAILED",
     }
 
 
@@ -368,214 +431,77 @@ def get_agent_task(
 @router.post("/tasks/{task_id}/approve", response_model=Dict[str, Any])
 def approve_agent_task(
     task_id: int,
-    notes: Optional[str] = Query(None, description="Approval notes"),
+    payload: ApproveTaskRequest = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Approve Task for dispatch (Gate A - requires bid.agent.approve permission).
-    
-    Transitions task from WAITING_FOR_GATE_A → WAITING_FOR_DISPATCH state.
+
+    Transitions task from WAITING_HUMAN_APPROVAL → APPROVED_FOR_DISPATCH state.
     Only approved tasks can be dispatched to external agent.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    check_agent_approve_permission(current_user)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status != TaskStatus.WAITING_FOR_GATE_A:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Task cannot be approved (current status: {task.status})"
-        )
-    
-    try:
-        # Approve via Human Gate (Gate A)
-        gate = HumanGate(db)
-        approved_task = gate.approve(
-            task_id=task_id,
-            approved_by=current_user.username,
-            notes=notes,
-            gate_type="GateA",
-        )
-        
-        # Update task status to WAITING_FOR_DISPATCH
-        task.status = TaskStatus.WAITING_FOR_DISPATCH
-        db.commit()
-        
-        return {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "message": f"Task approved by Gate A (bid.agent.approve)",
-            "notes": notes,
-        }
-        
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    check_agent_approve_permission(db, tenant_id, current_user)
+    # 服务层授权边界：Gateway 基于显式 AuthorizationContext 再次执行 RBAC、
+    # 职责分离、Context hash 失效检测与审计（HTTP/非 HTTP 调用同样受控）。
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.approve_task_gate_a(
+        task_id, notes=(payload.notes if payload else None),
+    )
 
 
 @router.post("/tasks/{task_id}/dispatch", response_model=Dict[str, Any])
 def dispatch_agent_task(
     task_id: int,
-    request_id: Optional[str] = Query(None, description="Idempotency key"),
+    payload: DispatchTaskRequest = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Dispatch Task to External Agent (from WAITING_FOR_DISPATCH state).
-    
-    Transitions task from WAITING_FOR_DISPATCH → IN_PROGRESS state.
+    """Dispatch Task to External Agent (from APPROVED_FOR_DISPATCH state).
+
+    Transitions task from APPROVED_FOR_DISPATCH → QUEUED state.
     Only dispatched tasks are sent to external agent.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    idempotency_key = get_idempotency_key(request_id)
-    
-    # Check idempotency
-    idempotency = IdempotencyManager(db)
-    if idempotency.exists(idempotency_key):
-        return idempotency.get_result(idempotency_key)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status != TaskStatus.WAITING_FOR_DISPATCH:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Task cannot be dispatched (current status: {task.status})"
-        )
-    
-    try:
-        # Update task status to IN_PROGRESS
-        task.status = TaskStatus.IN_PROGRESS
-        task.started_at = datetime.utcnow()
-        db.commit()
-        
-        # In production, this would trigger external agent execution via background task
-        # BackgroundTasks can be used here for async execution
-        return {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "message": "Task dispatched to external agent"
-        }
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Task dispatch failed: {str(e)}")
+    check_agent_dispatch_permission(db, tenant_id, current_user)
+    # 服务层授权边界：Gateway 复核 dispatch 权限、Gate A 真实存在与
+    # Context hash 失效检测（审批失效则状态回退并 409）。
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.dispatch_task(task_id)
 
-
-# ------------------------------
-# Task Cancellation & Retry
-# ------------------------------
 
 @router.post("/tasks/{task_id}/cancel", response_model=Dict[str, Any])
 def cancel_agent_task(
     task_id: int,
-    reason: str = Query(..., description="Cancellation reason"),
+    payload: CancelTaskRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Cancel an Agent Task (only IN_PROGRESS or WAITING_FOR_DISPATCH tasks can be cancelled).
-    
+    """Cancel an Agent Task (only QUEUED or RUNNING tasks can be cancelled).
+
     Transitions task to CANCELLED state.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status not in [TaskStatus.IN_PROGRESS, TaskStatus.WAITING_FOR_DISPATCH]:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Task cannot be cancelled (current status: {task.status})"
-        )
-    
-    try:
-        # Cancel task
-        task.status = TaskStatus.CANCELLED
-        task.completed_at = datetime.utcnow()
-        db.commit()
-        
-        return {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "message": "Task cancelled",
-            "reason": reason,
-        }
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Task cancellation failed: {str(e)}")
+    check_agent_dispatch_permission(db, tenant_id, current_user)
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.cancel_task(task_id, payload.reason)
 
 
 @router.post("/tasks/{task_id}/retry", response_model=Dict[str, Any])
 def retry_agent_task(
     task_id: int,
-    request_id: Optional[str] = Query(None, description="Idempotency key"),
+    payload: RetryTaskRequest = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Retry a failed Agent Task.
-    
-    Transitions task from FAILED → WAITING_FOR_DISPATCH state.
+
+    Transitions task from FAILED → APPROVED_FOR_DISPATCH state.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    idempotency_key = get_idempotency_key(request_id)
-    
-    # Check idempotency
-    idempotency = IdempotencyManager(db)
-    if idempotency.exists(idempotency_key):
-        return idempotency.get_result(idempotency_key)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status != TaskStatus.FAILED:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Only failed tasks can be retried (current status: {task.status})"
-        )
-    
-    try:
-        # Reset task status to WAITING_FOR_DISPATCH for retry
-        task.status = TaskStatus.WAITING_FOR_DISPATCH
-        task.started_at = None
-        task.completed_at = None
-        task.duration_ms = None
-        db.commit()
-        
-        # Register idempotent result
-        result = {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "message": "Task scheduled for retry",
-        }
-        idempotency.store(idempotency_key, result)
-        
-        return result
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Task retry failed: {str(e)}")
+    check_agent_dispatch_permission(db, tenant_id, current_user)
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.retry_task(task_id)
 
 
 # ------------------------------
@@ -589,38 +515,43 @@ def get_agent_task_result(
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get Agent Task Result (tenant-isolated).
-    
-    Only available for completed tasks (after Gate B review).
+
+    Only available for tasks in WAITING_RESULT_REVIEW or later states.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    task = db.query(ExternalAgentTask).filter(
+        ExternalAgentTask.task_id == task_id,
+        ExternalAgentTask.tenant_id == tenant_id,
     ).first()
-    
+
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status not in [TaskStatus.COMPLETED, TaskStatus.WAITING_FOR_GATE_B]:
+
+    if task.status not in ["WAITING_RESULT_REVIEW", "SUCCEEDED", "ACCEPTED", "REJECTED"]:
         raise HTTPException(
             status_code=400,
             detail=f"Result not available (current status: {task.status})"
         )
-    
+
     # Get result
-    result = db.query(AgentTaskResult).filter(
-        AgentTaskResult.task_id == task_id,
-        AgentTaskResult.tenant_id == tenant_id,
+    result = db.query(ExternalAgentResult).filter(
+        ExternalAgentResult.task_id == task_id,
+        ExternalAgentResult.tenant_id == tenant_id,
     ).first()
-    
+
     return {
-        "task_id": task.id,
+        "task_id": task.task_id,
         "status": task.status,
-        "result": result.result_data if result else None,
-        "is_ai_generated": result.is_ai_generated if result else False,
-        "requires_gate_b": task.status == TaskStatus.WAITING_FOR_GATE_B,
-        "created_at": task.created_at.isoformat(),
+        "result_id": result.result_id if result else None,
+        "validation_status": result.validation_status if result else None,
+        "validation_findings": result.validation_findings if result else None,
+        "reviewed_by": result.reviewed_by if result else None,
+        "reviewed_at": result.reviewed_at.isoformat() if result and result.reviewed_at else None,
+        "accepted": result.accepted if result else None,
+        "requires_gate_b": task.status == "WAITING_RESULT_REVIEW",
+        "created_at": task.created_at.isoformat() if task.created_at else None,
         "completed_at": task.completed_at.isoformat() if task.completed_at else None,
     }
 
@@ -628,120 +559,44 @@ def get_agent_task_result(
 @router.post("/tasks/{task_id}/result/review", response_model=Dict[str, Any])
 def review_agent_task_result(
     task_id: int,
-    approved: bool = Query(..., description="Whether to approve the result"),
-    notes: Optional[str] = Query(None, description="Review notes"),
+    payload: ReviewResultRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Review Agent Task Result (Gate B - requires bid.agent.review permission).
-    
-    Transitions task from WAITING_FOR_GATE_B → COMPLETED (if approved) or FAILED (if rejected).
+
+    Transitions task from WAITING_RESULT_REVIEW → ACCEPTED (if approved) or REJECTED (if rejected).
     Only approved results can be imported into business data.
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    check_agent_review_permission(current_user)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status != TaskStatus.WAITING_FOR_GATE_B:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Result cannot be reviewed (current status: {task.status})"
-        )
-    
-    try:
-        # Review via Human Gate (Gate B)
-        gate = HumanGate(db)
-        reviewed_task = gate.review(
-            task_id=task_id,
-            reviewed_by=current_user.username,
-            approved=approved,
-            notes=notes,
-            gate_type="GateB",
-        )
-        
-        if approved:
-            task.status = TaskStatus.COMPLETED
-            message = "Result approved by Gate B"
-        else:
-            task.status = TaskStatus.FAILED
-            message = "Result rejected by Gate B"
-        
-        task.completed_at = datetime.utcnow()
-        db.commit()
-        
-        return {
-            "success": approved,
-            "task_id": task.id,
-            "status": task.status,
-            "message": message,
-            "notes": notes,
-        }
-        
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    check_agent_review_permission(db, tenant_id, current_user)
+    # 服务层授权边界：Gateway 复核 review 权限、职责分离与结果 hash 失效检测。
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.review_task_result(
+        task_id, approved=payload.approved, notes=payload.notes,
+    )
 
 
 @router.post("/tasks/{task_id}/result/import-draft", response_model=Dict[str, Any])
 def import_task_result_as_draft(
     task_id: int,
-    chapter_id: Optional[int] = Query(None, description="Chapter ID to import into"),
+    payload: ImportDraftRequest = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Import Task Result as Draft into business documents (Gate B approved only).
-    
-    Transitions task from COMPLETED → DRAFT_IMPORTED state.
-    Only available for approved results.
+
+    Only available for tasks with ACCEPTED status (Gate B approved).
     """
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    task = db.query(AgentTask).filter(
-        AgentTask.id == task_id,
-        AgentTask.tenant_id == tenant_id,
-    ).first()
-    
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    
-    if task.status != TaskStatus.COMPLETED:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Only completed tasks can be imported (current status: {task.status})"
-        )
-    
-    # Check Gate B approval
-    gate = HumanGate(db)
-    gate_status = gate.get_status(task_id)
-    
-    if gate_status["status"] != "approved":
-        raise HTTPException(
-            status_code=403,
-            detail="Result not approved by Gate B"
-        )
-    
-    try:
-        # Mark as imported as draft
-        task.status = TaskStatus.DRAFT_IMPORTED
-        task.completed_at = datetime.utcnow()
-        db.commit()
-        
-        return {
-            "success": True,
-            "task_id": task.id,
-            "status": task.status,
-            "message": "Result imported as draft",
-            "chapter_id": chapter_id,
-        }
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Import failed: {str(e)}")
+    check_agent_import_permission(db, tenant_id, current_user)
+    # 服务层授权边界 + 真实持久化语义：Gateway 复核 import_draft 权限、
+    # Gate B 真实通过、hash 失效检测，并创建持久化 ExternalAgentDraft
+    # （AI_GENERATED/EXTERNAL_AGENT_GENERATED/HUMAN_REVIEW_REQUIRED + citation_trace）。
+    gateway = _gateway(db, tenant_id, current_user)
+    return gateway.import_result_as_draft(
+        task_id, chapter_id=(payload.chapter_id if payload else None),
+    )
 
 
 # ------------------------------
@@ -755,23 +610,28 @@ def list_agent_providers(
 ) -> List[Dict[str, Any]]:
     """List available External Agent Providers for current tenant."""
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    providers = db.query(AgentProvider).filter(
-        AgentProvider.tenant_id == tenant_id,
-        AgentProvider.status == ProviderStatus.ACTIVE,
-    ).all()
-    
-    return [
-        {
-            "provider_id": p.id,
-            "provider_name": p.provider_name,
-            "display_name": p.display_name,
-            "capabilities": p.capabilities,
-            "status": p.status,
-            "health_status": p.health_status,
-            "created_at": p.created_at.isoformat(),
-        } for p in providers
-    ]
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    # Get distinct providers from tasks
+    providers = db.query(
+        ExternalAgentTask.provider,
+        ExternalAgentTask.capability,
+    ).filter(
+        ExternalAgentTask.tenant_id == tenant_id,
+    ).distinct().all()
+
+    result = {}
+    for provider, capability in providers:
+        if provider not in result:
+            result[provider] = {
+                "provider_name": provider,
+                "capabilities": [],
+                "task_count": 0,
+            }
+        result[provider]["capabilities"].append(capability)
+        result[provider]["task_count"] += 1
+
+    return list(result.values())
 
 
 @router.get("/providers/{provider}/health", response_model=Dict[str, Any])
@@ -782,27 +642,29 @@ def get_provider_health(
 ) -> Dict[str, Any]:
     """Get External Agent Provider health status."""
     tenant_id = get_tenant_id(db, current_user.id)
-    
-    # Find provider
-    provider_db = db.query(AgentProvider).filter(
-        AgentProvider.provider_name == provider,
-        AgentProvider.tenant_id == tenant_id,
-        AgentProvider.status == ProviderStatus.ACTIVE,
+    check_agent_read_permission(db, tenant_id, current_user)
+
+    # Check if provider exists
+    provider_task = db.query(ExternalAgentTask).filter(
+        ExternalAgentTask.provider == provider,
+        ExternalAgentTask.tenant_id == tenant_id,
     ).first()
-    
-    if not provider_db:
+
+    if not provider_task:
         raise HTTPException(status_code=404, detail="Provider not found")
-    
-    # Get health status from provider manager
-    provider_mgr = ProviderManager(db, tenant_id)
-    health = provider_mgr.get_health_status(provider)
-    
+
+    # Get health status via MCPAgentConnector
+    gateway = _gateway(db, tenant_id, current_user)
+    health = gateway.mcp_connector.health_check()
+
     return {
-        "provider_id": provider_db.id,
-        "provider_name": provider_db.provider_name,
-        "status": provider_db.status,
-        "health_status": health["status"],
+        "provider_name": provider,
+        "status": health.get("status", "unknown"),
+        "health_status": health.get("status", "unknown"),
         "latency_ms": health.get("latency_ms"),
-        "last_check": health.get("last_check").isoformat() if health.get("last_check") else None,
-        "capabilities": provider_db.capabilities,
+        "last_check": datetime.utcnow().isoformat(),
+        "capabilities": [t.capability for t in db.query(ExternalAgentTask).filter(
+            ExternalAgentTask.provider == provider,
+            ExternalAgentTask.tenant_id == tenant_id,
+        ).distinct(ExternalAgentTask.capability).all()],
     }

@@ -423,20 +423,24 @@ class TestExampleConfigIntegration:
 
     def test_module_rewrite_routes_to_deepseek(self, assembled):
         decision = assembled.route(RoutingRequest(capability="module_rewrite"))
-        # example 配置中仅 deepseek/deepseek-chat enabled
+        # example 配置中 module_rewrite.primary 指向 starsea/deepseek-v4.1-flash
+        # （starsea 503 部分恢复：该模型已实证 json_mode，仅声明 chat+json_mode）
         assert (decision.provider_id, decision.model_id) == (
-            "deepseek", "deepseek-chat",
+            "starsea", "deepseek-v4.1-flash",
         )
         assert decision.execution_mode == "internal_model"
         assert decision.routing_reason == "policy_primary"
 
-    def test_bid_doc_parse_no_route_due_to_long_context(self, assembled):
-        # 唯一 enabled 模型 deepseek-chat 缺 long_context → 正确拒绝并给出过滤报告
-        with pytest.raises(NoRouteAvailableError) as excinfo:
-            assembled.route(RoutingRequest(capability="bid_doc_parse"))
-        filters = excinfo.value.metadata["filters"]
-        assert filters["required_capabilities_missing"] >= 1
-        assert excinfo.value.metadata["policy_defined"] is True
+    def test_bid_doc_parse_routes_to_starsea_flash(self, assembled):
+        # starsea/deepseek-v4.1-flash 声明 json_mode、Provider 启用且凭据可用，
+        # 现作为 bid_doc_parse 主路由（业务层 docparse.py 已在 60k 字符处截断，
+        # long_context 为 aspirational 约束；运行时唯一具备凭据的 json_mode 模型）。
+        decision = assembled.route(RoutingRequest(capability="bid_doc_parse"))
+        assert (decision.provider_id, decision.model_id) == (
+            "starsea", "deepseek-v4.1-flash",
+        )
+        assert decision.execution_mode == "internal_model"
+        assert decision.routing_reason == "policy_primary"
 
     def test_unknown_capability_routes_without_policy(self, assembled):
         # 配置未定义的能力 → 无 policy，按 Registry 候选确定性路由

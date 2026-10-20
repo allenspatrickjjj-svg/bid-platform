@@ -1,0 +1,27 @@
+"""MCP Runtime Foundation (Phase C-1) — AI Tool Execution Layer.
+
+Core Components:
+- Tool Registry: Manage registered MCP tools
+- Tool Definition: Standard tool interface and validation
+- Tool Executor: Execute tool calls with tenant isolation
+- Tool Permission: RBAC boundary enforcement
+- Tool Result: Execution logging and result formatting
+
+Security Constraints:
+- All operations tenant-isolated via MCPAuthContext
+- No direct SQL: all operations call business service layer
+- No WAVE1 code modified
+- No real API keys or external network calls
+"""
+from .registry import ToolRegistry
+from .tools import ToolDefinition
+from .executor import ToolExecutor
+from .models import MCPTool, MCPExecution
+
+__all__ = [
+    "ToolRegistry",
+    "ToolDefinition",
+    "ToolExecutor",
+    "MCPTool",
+    "MCPExecution",
+]

@@ -17,8 +17,13 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Any
 from enum import Enum
 
-from backend.ai.provider_registry import ProviderRegistry as BaseProviderRegistry
-from backend.ai.errors import (
+# W2-B03 P0 修复：原为 `from backend.ai.provider_registry import ...`
+# 绝对导入。backend/ 目录即运行根（CI: working-directory=backend；
+# 容器: COPY backend/ /app/ + uvicorn main:app），仓库根从不在
+# sys.path 上，该写法在任何部署模式下都 ModuleNotFoundError。
+# 全仓库无其他 `backend.ai.*` 引用点，改相对导入无身份分裂风险。
+from .provider_registry import ProviderRegistry as BaseProviderRegistry
+from .errors import (
     ProviderResolutionError,
     ProviderNotFoundError,
     ProviderDisabledError,

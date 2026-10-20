@@ -182,6 +182,60 @@ class AIExecutionError(GatewayError):
 
 
 # =====================================================================
+# Human Gate 错误体系（W2-B03 P0 修复）
+#
+# human_gate.py 自 W2-A05 起 `from .errors import (HumanGateError,
+# ApprovalRequiredError, RejectedError)`，但这三个类从未在 errors.py
+# 定义（human_gate.py 末尾的重复定义又排在子类之后，且 RejectedError
+# 完全缺失）→ `import ai` 链在 human_gate.py:24 直接 ImportError，
+# 经 routers/ai.py → main.py 传导致整个后端无法启动。
+# 在此补齐 canonical 定义，human_gate.py 删除末尾重复定义。
+# 基类保持 Exception（与 human_gate.py 原定义一致），不挂
+# GatewayError，避免扩大既有 except GatewayError 捕获面。
+# =====================================================================
+
+class HumanGateError(Exception):
+    """Human Gate 操作基础错误。"""
+
+
+class ApprovalRequiredError(HumanGateError):
+    """AI 输出需要人工评审但评审不可用或未通过。"""
+
+
+class RejectedError(HumanGateError):
+    """AI 输出被人工拒绝，禁止自动应用。"""
+
+
+# =====================================================================
+# 执行持久化 / 审计 / 流式错误体系（W2-B03 P0 修复）
+#
+# execution_persistence.py / audit_service.py / streaming_runtime.py
+# 均 `from .errors import (...)` 引用下列类，但从未在此定义
+# （各文件末尾的重复定义又排在子类之后或缺失）→ import ai 链断裂。
+# 在此补齐 canonical 定义，各文件删除末尾重复定义。
+# =====================================================================
+
+class ExecutionPersistenceError(Exception):
+    """执行持久化层基础错误。"""
+
+
+class ExecutionNotFoundError(ExecutionPersistenceError):
+    """执行记录不存在。"""
+
+
+class TenantIsolationError(ExecutionPersistenceError):
+    """跨租户访问执行记录被拒绝（fail closed）。"""
+
+
+class AuditIntegrityError(Exception):
+    """审计链完整性校验失败（append-only 审计断裂/被篡改）。"""
+
+
+class StreamError(Exception):
+    """流式执行（streaming runtime）基础错误。"""
+
+
+# =====================================================================
 # Model Router 错误体系（TASK-004）
 # =====================================================================
 
@@ -299,3 +353,27 @@ class ProviderResponseError(AdapterRuntimeError):
     """Provider 响应结构非法（无法解析为统一 AIResponse）。"""
 
     error_code = "AI_PROVIDER_RESPONSE_INVALID"
+
+
+# ---- failure_recovery 失败分类专用错误（W2-B03 P0 修复）----
+# failure_recovery.py 以 isinstance 对 ProviderTimeout/Network/RateLimit
+# 做 FailureType 分类，这三个类此前被 import 但从未定义。
+# 基类取 AdapterRuntimeError，与 ProviderUnavailableError 同族，
+# 保持 adapter 运行时错误的既有捕获语义。
+
+class ProviderRateLimitError(AdapterRuntimeError):
+    """Provider 限流（failure_recovery 分类：RATE_LIMIT）。"""
+
+    error_code = "AI_PROVIDER_RATE_LIMITED"
+
+
+class ProviderTimeoutError(AdapterRuntimeError):
+    """Provider 请求超时（failure_recovery 分类：TIMEOUT）。"""
+
+    error_code = "AI_PROVIDER_TIMEOUT"
+
+
+class ProviderNetworkError(AdapterRuntimeError):
+    """Provider 网络层错误（failure_recovery 分类：NETWORK_ERROR）。"""
+
+    error_code = "AI_PROVIDER_NETWORK_ERROR"

@@ -549,4 +549,41 @@ export const api = {
   getCommanderActions: (projectId) => request(`/api/projects/${projectId}/bid-commander/actions`),
   createCommanderAdvisory: (projectId, payload) =>
     request(`/api/projects/${projectId}/bid-commander/advisory-runs`, body(payload)),
+
+  // ---- TASK-AI-BID-006 — Proposal Generation Workbench ----
+  // 租户由服务端会话推导（require_legacy_tenant，fail closed），前端不传 tenant_id。
+  // 前端只发请求，绝不自行决定权限/状态机状态/审批有效性；Draft-only 红线由服务端强制。
+  pgCreatePlan: (data) => request('/api/proposal-generation/plans', body(data)),
+  pgListPlans: (params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return request(`/api/proposal-generation/plans${qs ? `?${qs}` : ''}`)
+  },
+  pgGetPlan: (planId) => request(`/api/proposal-generation/plans/${planId}`),
+  pgGenerateSections: (planId) =>
+    request(`/api/proposal-generation/plans/${planId}/generate-sections`, body({})),
+  pgPlanStatus: (planId) => request(`/api/proposal-generation/plans/${planId}/status`),
+  pgPlanContext: (planId) => request(`/api/proposal-generation/plans/${planId}/context`),
+  pgPlanQuality: (planId, runReview = true) =>
+    request(`/api/proposal-generation/plans/${planId}/quality?run_review=${runReview}`),
+  pgAssemble: (planId) =>
+    request(`/api/proposal-generation/plans/${planId}/assemble`, body({})),
+  pgDraftPreview: (planId) =>
+    request(`/api/proposal-generation/plans/${planId}/draft-preview`),
+  pgGetSectionTask: (stId) => request(`/api/proposal-generation/section-tasks/${stId}`),
+  pgExecuteInternal: (stId, instruction = '') =>
+    request(`/api/proposal-generation/section-tasks/${stId}/execute-internal`, body({ instruction })),
+  pgExecuteExternal: (stId, instruction = '') =>
+    request(`/api/proposal-generation/section-tasks/${stId}/execute-external`, body({ instruction })),
+  pgAdvanceExternal: (stId) =>
+    request(`/api/proposal-generation/section-tasks/${stId}/advance-external`, body({})),
+  pgReviewSection: (stId, approved, notes = '') =>
+    request(`/api/proposal-generation/section-tasks/${stId}/review`, body({ approved, notes })),
+  pgRetrySection: (stId) =>
+    request(`/api/proposal-generation/section-tasks/${stId}/retry`, body({})),
+  pgCancelSection: (stId, reason = '') =>
+    request(`/api/proposal-generation/section-tasks/${stId}/cancel`, body({ reason })),
 }

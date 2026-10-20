@@ -127,7 +127,9 @@ class AIGateway:
                 # 幂等返回已有执行记录
                 if existing.status == "success":
                     # 从数据库加载最新响应（暂从 mock 返回，Phase B 完整实现需 DB 存响应摘要）
-                    from .entities import AIInfraResponse
+                    # W2-B03 P0 修复：删此处局部 import —— 它与模块级 import 同名，
+                    # 使 AIInfraResponse 在整个 execute() 内成为局部变量，正常完成
+                    # 路径（未经该分支）在下方 UnboundLocalError。
                     return AIInfraResponse(
                         content=f"[cached] execution already completed: request_id={context.request_id}",
                         provider_id="cache",

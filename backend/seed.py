@@ -215,17 +215,40 @@ def ensure_default_users():
             return
 
         # —— 开发 / 演示：保持三个演示账号、统一演示口令（测试基线依赖）——
+        from models import LegacyUserMembership, Tenant
+        # 确保默认租户存在（身份桥接依赖）
+        default_tenant = db.query(Tenant).filter(Tenant.code == "legacy-default-v1").first()
+        if not default_tenant:
+            default_tenant = Tenant(code="legacy-default-v1", name="Legacy Default Tenant", status="active")
+            db.add(default_tenant)
+            db.flush()
+
         for u in DEFAULT_USERS:
             existing = db.query(User).filter(User.username == u["username"]).first()
             if existing:
-                continue
-            db.add(User(
-                username=u["username"],
-                name=u["name"],
-                role=u["role"],
-                title=u["title"],
-                password_hash=hash_password(DEMO_PASSWORD),
-            ))
+                user = existing
+            else:
+                user = User(
+                    username=u["username"],
+                    name=u["name"],
+                    role=u["role"],
+                    title=u["title"],
+                    password_hash=hash_password(DEMO_PASSWORD),
+                )
+                db.add(user)
+                db.flush()
+
+            # 确保身份桥接存在（LegacyUserMembership）
+            membership = db.query(LegacyUserMembership).filter(
+                LegacyUserMembership.user_id == user.id
+            ).first()
+            if not membership:
+                db.add(LegacyUserMembership(
+                    user_id=user.id,
+                    tenant_id=default_tenant.id,
+                    role_code="member"
+                ))
+
         db.commit()
         if db.query(User).count() == len(DEFAULT_USERS):
             print("默认用户已写入（admin / manager / member，密码 123456）")

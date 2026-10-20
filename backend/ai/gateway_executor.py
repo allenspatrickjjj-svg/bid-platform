@@ -342,31 +342,20 @@ class GatewayProviderExecutor:
         tenant_id = None
         if execution_context:
             tenant_id = execution_context.tenant_id
-        
-        # Resolve with tenant scoping
-        if tenant_id is not None:
-            provider = self._resolver.resolve_for_tenant(tenant_id)
-        else:
-            provider = self._resolver.resolve_primary()
-            
-        # Check if we should use fallback
+
+        # Resolve with tenant scoping.
+        # W2-B03 P0 修复：原调用 ``self._resolver.resolve_for_tenant(tenant_id)``，
+        # 但 ProviderResolver 的租户作用域在**构造时**绑定（__init__(registry,
+        # tenant_id)），并无 resolve_for_tenant 方法 → 运行期 AttributeError。
+        # 租户作用域解析的正确入口即 resolve_primary()/resolve_with_fallback()。
         primary_status = getattr(request, "primary_status", "AVAILABLE")
-        
-        if fallback_count == 0 and not provider:
-            # First attempt - use primary with tenant resolution
-            provider = self._resolver.resolve_primary()
-        elif fallback_count > 0:
-            # Fallback attempt - use secondary
-            secondary = self._resolver.resolve_secondary()
-            if secondary:
-                return secondary
-            # Fallback to primary if secondary not available
-            provider = self._resolver.resolve_primary()
-        
-        if not provider:
-            raise ProviderResolutionError("No provider available for tenant")
-            
-        return provider
+
+        if fallback_count > 0:
+            # Fallback attempt - policy-aware primary/secondary resolution
+            return self._resolver.resolve_with_fallback(primary_status, fallback_count)
+
+        # First attempt - tenant-scoped primary
+        return self._resolver.resolve_primary()
     
     def _get_adapter(self, adapter_type: str) -> Any:
         """Get adapter for given type.

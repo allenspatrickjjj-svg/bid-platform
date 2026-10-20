@@ -285,6 +285,50 @@ TOOLS = {
         "input_schema": {"type": "object", "properties": {
             "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
     },
+    # ---- Phase5-003 — 投标方案编制工作流工具入口（受治理） ----
+    # 身份/租户/RBAC/审计/错误处理全部复用既有 MCP 路径；创建/生成 draft
+    # ≠ 已批准（Human Gate 不绕过）；内部生成经 AI Gateway 唯一入口。
+    "create_proposal_draft_plan": {
+        "description": "创建投标方案编制计划（draft 规划，≠ 已批准；不写最终投标文件；幂等）",
+        "input_schema": {"type": "object", "properties": {
+            "bid_id": {"type": "integer"},
+            "generation_strategy": {"type": "string",
+                                    "enum": ["internal", "external", "mixed"]},
+            "solution_id": {"type": "integer"},
+            "context_package_id": {"type": "integer"},
+            "section_plan": {"type": "array"},
+            "knowledge_asset_refs": {"type": "array"},
+            "source_document_refs": {"type": "array"}},
+            "required": ["bid_id"]},
+    },
+    "generate_proposal_draft_sections": {
+        "description": "按计划展开章节任务（PENDING→READY；幂等，不重复建任务）",
+        "input_schema": {"type": "object", "properties": {
+            "plan_id": {"type": "integer"}}, "required": ["plan_id"]},
+    },
+    "execute_proposal_draft_section": {
+        "description": "内部执行章节生成（→WAITING_HUMAN_REVIEW；真实 AI 经 Gateway，不自动审批）",
+        "input_schema": {"type": "object", "properties": {
+            "section_task_id": {"type": "integer"},
+            "instruction": {"type": "string"}},
+            "required": ["section_task_id"]},
+    },
+    "get_proposal_draft_plan": {
+        "description": "查询方案编制计划与章节（只读，租户内）",
+        "input_schema": {"type": "object", "properties": {
+            "plan_id": {"type": "integer"}}, "required": ["plan_id"]},
+    },
+    "get_proposal_draft_section": {
+        "description": "查询单个章节任务真实状态（只读，租户内）",
+        "input_schema": {"type": "object", "properties": {
+            "section_task_id": {"type": "integer"}},
+            "required": ["section_task_id"]},
+    },
+    "get_proposal_draft_status": {
+        "description": "聚合计划状态（部分失败不静默标记整体成功）",
+        "input_schema": {"type": "object", "properties": {
+            "plan_id": {"type": "integer"}}, "required": ["plan_id"]},
+    },
 }
 
 

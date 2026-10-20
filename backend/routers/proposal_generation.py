@@ -1,0 +1,510 @@
+"""TASK-AI-BID-006 — Proposal Generation API（第四阶段）。
+
+Exposes (10 类端点，权限全部委托服务层 Orchestrator/Assembler/QualityGate)：
+- POST   /api/proposal-generation/plans                              创建计划（幂等）
+- GET    /api/proposal-generation/plans                              列出计划
+- GET    /api/proposal-generation/plans/{plan_id}                    计划详情（含章节）
+- POST   /api/proposal-generation/plans/{plan_id}/generate-sections  展开章节任务
+- GET    /api/proposal-generation/plans/{plan_id}/status             聚合状态
+- POST   /api/proposal-generation/plans/{plan_id}/staleness          输入失效检测
+- GET    /api/proposal-generation/plans/{plan_id}/context            招标要求与评分项（只读上下文）
+- GET    /api/proposal-generation/plans/{plan_id}/quality            质量门禁
+- POST   /api/proposal-generation/plans/{plan_id}/assemble           组装草稿
+- GET    /api/proposal-generation/section-tasks/{id}                 章节任务详情
+- POST   /api/proposal-generation/section-tasks/{id}/execute-internal 内部执行
+- POST   /api/proposal-generation/section-tasks/{id}/execute-external 外部发起
+- POST   /api/proposal-generation/section-tasks/{id}/advance-external 外部推进
+- POST   /api/proposal-generation/section-tasks/{id}/review          章节人工审核
+- POST   /api/proposal-generation/section-tasks/{id}/retry           重试
+- POST   /api/proposal-generation/section-tasks/{id}/cancel          取消
+
+安全红线（本路由层只编排，不裁决）：
+- 租户：由 ``require_legacy_tenant`` 服务端会话推导（fail closed），
+  绝不从请求体/查询参数取租户身份；
+- 权限：一律委托服务层 ``_authorize``（bid.proposal_generation.*），
+  本层不做权限放行；
+- 状态：本层不直接设置任何状态机状态，全部经服务层 ``_transition``；
+- 本层不写 SolutionContent.final、不自动审批、不绕过 TASK-005 Gateway。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from auth import get_current_user
+from database import get_db
+from legacy_tenant_http import require_legacy_tenant
+from models import BizScoreItem, Requirement, ScoreCard, Solution, Tender, User
+from models_proposal_generation import ProposalGenerationPlan
+from proposal_assembler import ProposalAssembler
+from proposal_generation_orchestrator import (
+    ExternalPathError,
+    InputChangedError,
+    InvalidStateTransitionError,
+    OrchestratorError,
+    PermissionDeniedError,
+    PlanNotFoundError,
+    ProposalGenerationOrchestrator,
+    SectionTaskNotFoundError,
+    build_orchestrator_context,
+)
+from proposal_quality_gate import ProposalQualityGate
+import business_ai_launcher as _launcher
+
+logger = logging.getLogger("proposal-generation-router")
+
+# 路由级租户守卫：依赖缓存按 callable 去重，端点内 Depends(require_legacy_tenant)
+# 复用同一解析结果（单请求只解析/绑定一次）。
+router = APIRouter(
+    prefix="/api/proposal-generation",
+    tags=["proposal-generation"],
+    dependencies=[Depends(require_legacy_tenant)],
+)
+
+
+# ----------------------------------------------------------------------
+# 依赖：构造注入显式授权上下文的 Orchestrator（身份解析只在路由层）
+# ----------------------------------------------------------------------
+
+def _orchestrator(db: Session, tenant_id: int, user: User) -> ProposalGenerationOrchestrator:
+    """构造服务层 Orchestrator；内部执行路径注入真实 business_ai_launcher。
+
+    - ai_launcher：路由层注入 ``_launcher.launch_business_ai``（真实内部链），
+      编排器本身不直接 import Provider，也不调 FastAPI 路由函数。
+    - 外部路径：不注入 factory → 编排器默认构造 TASK-005 ExternalAgentGateway
+      （绝不绕过 Gateway）。
+    """
+    ctx = build_orchestrator_context(db, user, tenant_id)
+    return ProposalGenerationOrchestrator(db, ctx, ai_launcher=_launcher.launch_business_ai)
+
+
+# ----------------------------------------------------------------------
+# 错误映射（服务层异常 → HTTP）
+# ----------------------------------------------------------------------
+
+def _map_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, PermissionDeniedError):
+        return HTTPException(status_code=403, detail=str(exc))
+    if isinstance(exc, (PlanNotFoundError, SectionTaskNotFoundError)):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, InputChangedError):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, InvalidStateTransitionError):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, ExternalPathError):
+        return HTTPException(status_code=502, detail=str(exc))
+    if isinstance(exc, OrchestratorError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=500, detail=f"Proposal generation failed: {exc}")
+
+
+# ----------------------------------------------------------------------
+# 请求模型（body-bound；绝不含 tenant_id / status 等权威键）
+# ----------------------------------------------------------------------
+
+class CreatePlanRequest(BaseModel):
+    bid_id: int
+    generation_strategy: str = "mixed"  # internal / external / mixed
+    solution_id: Optional[int] = None
+    context_package_id: Optional[int] = None
+    section_plan: Optional[List[Dict[str, Any]]] = None
+    knowledge_asset_refs: List[Dict[str, Any]] = Field(default_factory=list)
+    source_document_refs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class ExecuteSectionRequest(BaseModel):
+    instruction: str = ""
+
+
+class ReviewSectionRequest(BaseModel):
+    approved: bool
+    notes: Optional[str] = None
+
+
+class CancelSectionRequest(BaseModel):
+    reason: str = ""
+
+
+class StalenessRequest(BaseModel):
+    knowledge_asset_refs: List[Dict[str, Any]] = Field(default_factory=list)
+    source_document_refs: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+# ----------------------------------------------------------------------
+# 一、计划（创建/列表/详情/聚合/失效/上下文）
+# ----------------------------------------------------------------------
+
+@router.post("/plans", response_model=Dict[str, Any])
+def create_plan(
+    payload: CreatePlanRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.create_plan(
+            bid_id=payload.bid_id,
+            generation_strategy=payload.generation_strategy,
+            solution_id=payload.solution_id,
+            context_package_id=payload.context_package_id,
+            section_plan=payload.section_plan,
+            knowledge_asset_refs=payload.knowledge_asset_refs,
+            source_document_refs=payload.source_document_refs)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.get("/plans", response_model=List[Dict[str, Any]])
+def list_plans(
+    bid_id: Optional[int] = None,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    # read 权限：经任一计划级操作触达服务层前先行鉴权（fail closed）。
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        orch._authorize("read")
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+    q = db.query(ProposalGenerationPlan).filter(
+        ProposalGenerationPlan.tenant_id == tenant_id)
+    if bid_id is not None:
+        q = q.filter(ProposalGenerationPlan.bid_id == bid_id)
+    if status:
+        q = q.filter(ProposalGenerationPlan.status == status)
+    plans = q.order_by(ProposalGenerationPlan.plan_id.desc()).all()
+    return [{
+        "plan_id": p.plan_id, "bid_id": p.bid_id, "solution_id": p.solution_id,
+        "status": p.status, "generation_strategy": p.generation_strategy,
+        "content_hash": p.content_hash, "version": p.version,
+        "created_by": p.created_by,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    } for p in plans]
+
+
+@router.get("/plans/{plan_id}", response_model=Dict[str, Any])
+def get_plan(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.get_plan(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/plans/{plan_id}/generate-sections", response_model=Dict[str, Any])
+def generate_sections(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.generate_section_tasks(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.get("/plans/{plan_id}/status", response_model=Dict[str, Any])
+def plan_status(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.aggregate_plan_status(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/plans/{plan_id}/staleness", response_model=Dict[str, Any])
+def plan_staleness(
+    plan_id: int,
+    payload: StalenessRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.check_plan_staleness(
+            plan_id,
+            knowledge_asset_refs=payload.knowledge_asset_refs,
+            source_document_refs=payload.source_document_refs)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.get("/plans/{plan_id}/context", response_model=Dict[str, Any])
+def plan_context(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """招标要求与评分项（只读上下文，供前端 Workbench 展示）。
+
+    全部为只读投影：Requirement / ScoreCard / BizScoreItem 是既有权威，
+    本端点只读，绝不写入。tenant 隔离由查询条件强制。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        plan = orch._get_plan(plan_id)  # 租户隔离 + NotFound（已含 read 链路外校验）
+        orch._authorize("read")
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+    tender = db.query(Tender).filter(
+        Tender.id == plan.bid_id, Tender.tenant_id == tenant_id).first()
+    requirements = db.query(Requirement).filter(
+        Requirement.tender_id == plan.bid_id,
+        Requirement.tenant_id == tenant_id).all()
+    score_cards = db.query(ScoreCard).filter(
+        ScoreCard.tender_id == plan.bid_id,
+        ScoreCard.tenant_id == tenant_id).all()
+    card_ids = [c.id for c in score_cards]
+    score_items = db.query(BizScoreItem).filter(
+        BizScoreItem.score_card_id.in_(card_ids),
+        BizScoreItem.tenant_id == tenant_id).all() if card_ids else []
+
+    return {
+        "plan_id": plan.plan_id, "bid_id": plan.bid_id,
+        "tender": ({
+            "id": tender.id, "title": tender.title, "code": tender.code,
+            "budget": tender.budget, "bid_deadline": tender.bid_deadline,
+        } if tender else None),
+        "requirements": [{
+            "id": r.id, "name": r.name, "category": r.category,
+            "requirement_type": r.requirement_type, "source_ref": r.source_ref,
+        } for r in requirements],
+        "score_cards": [{
+            "id": c.id, "name": c.name, "total_score": c.total_score,
+            "status": c.status,
+        } for c in score_cards],
+        "score_items": [{
+            "id": s.id, "score_card_id": s.score_card_id, "name": s.name,
+            "category": s.category, "weight": s.weight, "max_score": s.max_score,
+        } for s in score_items],
+    }
+
+
+# ----------------------------------------------------------------------
+# 二、质量门禁 + 组装
+# ----------------------------------------------------------------------
+
+@router.get("/plans/{plan_id}/quality", response_model=Dict[str, Any])
+def plan_quality(
+    plan_id: int,
+    run_review: bool = True,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    ctx = build_orchestrator_context(db, current_user, tenant_id)
+    qg = ProposalQualityGate(db, ctx)
+    try:
+        return qg.evaluate(plan_id, run_review=run_review)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/plans/{plan_id}/assemble", response_model=Dict[str, Any])
+def assemble_plan(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    ctx = build_orchestrator_context(db, current_user, tenant_id)
+    asm = ProposalAssembler(db, ctx)
+    try:
+        return asm.assemble(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.get("/plans/{plan_id}/draft-preview", response_model=Dict[str, Any])
+def draft_preview(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """组装草稿预览（只读；含 Version History）。
+
+    只读 Solution 当前版本、章节/正文版本历史与组装落点。绝不写任何内容。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        plan = orch._get_plan(plan_id)
+        orch._authorize("read")
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+    if not plan.solution_id:
+        raise HTTPException(status_code=404, detail="计划未绑定目标 Solution")
+    sol = db.query(Solution).filter(
+        Solution.id == plan.solution_id,
+        Solution.tenant_id == tenant_id).first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="目标 Solution 不存在")
+
+    from models import SolutionChapter, SolutionSection, SolutionContent, SolutionVersion
+    chapters = db.query(SolutionChapter).filter(
+        SolutionChapter.solution_id == sol.id,
+        SolutionChapter.tenant_id == tenant_id).order_by(SolutionChapter.order_index).all()
+    chapter_ids = [c.id for c in chapters]
+    sections = db.query(SolutionSection).filter(
+        SolutionSection.chapter_id.in_(chapter_ids),
+        SolutionSection.tenant_id == tenant_id).all() if chapter_ids else []
+    section_ids = [s.id for s in sections]
+    contents = db.query(SolutionContent).filter(
+        SolutionContent.section_id.in_(section_ids),
+        SolutionContent.tenant_id == tenant_id).all() if section_ids else []
+    versions = db.query(SolutionVersion).filter(
+        SolutionVersion.solution_id == sol.id,
+        SolutionVersion.tenant_id == tenant_id).order_by(SolutionVersion.version_no).all()
+
+    return {
+        "plan_id": plan.plan_id, "solution_id": sol.id,
+        "current_version": sol.current_version,
+        "status": sol.status,
+        "chapters": [{
+            "id": c.id, "title": c.title, "order_index": c.order_index,
+        } for c in chapters],
+        "sections": [{
+            "id": s.id, "chapter_id": s.chapter_id, "title": s.title,
+        } for s in sections],
+        "contents": [{
+            "id": ct.id, "section_id": ct.section_id,
+            "content_type": ct.content_type, "version_no": ct.version_no,
+            "source": ct.source, "preview": (ct.content or "")[:160],
+        } for ct in contents],
+        "version_history": [{
+            "version_no": v.version_no, "content_type": v.content_type,
+            "note": v.note, "created_at": v.created_at,
+        } for v in versions],
+        "human_review_required": True,
+    }
+
+
+# ----------------------------------------------------------------------
+# 三、章节任务（详情/内部/外部/推进/审核/重试/取消）
+# ----------------------------------------------------------------------
+
+@router.get("/section-tasks/{section_task_id}", response_model=Dict[str, Any])
+def get_section_task(
+    section_task_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.get_section_task(section_task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/execute-internal", response_model=Dict[str, Any])
+def execute_internal(
+    section_task_id: int,
+    payload: ExecuteSectionRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.execute_section_internal(
+            section_task_id, instruction=payload.instruction)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/execute-external", response_model=Dict[str, Any])
+def execute_external(
+    section_task_id: int,
+    payload: ExecuteSectionRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.execute_section_external(
+            section_task_id, task_instruction=payload.instruction)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/advance-external", response_model=Dict[str, Any])
+def advance_external(
+    section_task_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.advance_section_external(section_task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/review", response_model=Dict[str, Any])
+def review_section(
+    section_task_id: int,
+    payload: ReviewSectionRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.review_section(
+            section_task_id, approved=payload.approved, notes=payload.notes)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/retry", response_model=Dict[str, Any])
+def retry_section(
+    section_task_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.retry_section(section_task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/cancel", response_model=Dict[str, Any])
+def cancel_section(
+    section_task_id: int,
+    payload: CancelSectionRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.cancel_section(section_task_id, reason=payload.reason)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)

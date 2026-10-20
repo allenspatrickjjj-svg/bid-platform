@@ -25,6 +25,10 @@ from routers import commercial as commercial_router
 from routers import business_ai as business_ai_router
 from routers import ai_infra as ai_infra_router
 from routers import external_agent_collaboration
+# TASK-AI-BID-006 — 显式注册 Proposal Generation 编排元数据模型到 Base.metadata
+# （同 external_agent_collaboration 经路由间接注册的既有惯例；本域尚无路由，
+# 裸 create_all 与 Alembic 零漂移校验需要 metadata 完整 → 显式登记）。
+import models_proposal_generation  # noqa: E402,F401
 from seed import ensure_default_users
 from rbac import ensure_system_rbac
 from structured_logging import (
@@ -263,6 +267,15 @@ for r in PROTECTED:
 # The router already has prefix="/api/bid-agents", so we don't add another prefix
 app.include_router(
     external_agent_collaboration.router,
+    dependencies=[Depends(require_password_current)]
+)
+
+# TASK-AI-BID-006 — Proposal Generation API
+# 路由级依赖 require_legacy_tenant（服务端会话推导租户，fail closed）；
+# 端点内 Depends(require_legacy_tenant) 依赖缓存复用同一解析（单次解析/绑定）。
+from routers import proposal_generation as proposal_generation_router
+app.include_router(
+    proposal_generation_router.router,
     dependencies=[Depends(require_password_current)]
 )
 

@@ -36,8 +36,11 @@ import main  # noqa: E402,F401
 
 # head 全量业务表数（Phase 37 commercial + W2 期 AI 三表 / MCP / Agent
 # Runtime / Context Intelligence 迁移落地后，由 102 增至 111；W2-C01
-# knowledge_traces 溯源追踪层再 +1 → 112）。
-EXPECTED_HEAD_TABLES = 112
+# knowledge_traces 溯源追踪层再 +1 → 112；TASK-AI-BID-005 外部 Agent
+# 协作域 +3（bid_context_packages/external_agent_tasks/external_agent_results），
+# TASK-AI-BID-003 知识资产补遗 +4（bid_cases/failure_cases/solution_templates/
+# product_knowledges）→ 119）。
+EXPECTED_HEAD_TABLES = 122
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"

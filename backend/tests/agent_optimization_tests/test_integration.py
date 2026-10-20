@@ -26,7 +26,13 @@ Security validation tests are critical for C5-3 compliance.
 
 import pytest
 
+from pathlib import Path
+
 from unittest.mock import Mock, MagicMock
+
+# Anchor source-file reads to this test file's location, not the process CWD.
+# backend/tests/agent_optimization_tests/test_integration.py -> parents[2] == backend/
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 from fastapi.testclient import TestClient
 
@@ -509,7 +515,7 @@ class TestArchitectureCompliance:
 
         # All tool execution/ai calls go through MCP Runtime layer
 
-        analyzer_code = open("agent_optimization/performance_analyzer.py").read()
+        analyzer_code = (_BACKEND_ROOT / "agent_optimization" / "performance_analyzer.py").read_text(encoding="utf-8")
 
         assert "Provider" not in analyzer_code
 
@@ -523,7 +529,7 @@ class TestArchitectureCompliance:
 
         """Verify no direct database modification - read-only analysis only."""
 
-        analyzer_code = open("agent_optimization/performance_analyzer.py").read()
+        analyzer_code = (_BACKEND_ROOT / "agent_optimization" / "performance_analyzer.py").read_text(encoding="utf-8")
 
 
 
@@ -551,7 +557,7 @@ class TestArchitectureCompliance:
 
         # Verify all endpoints return outputs with Human Gate flags
 
-        api_code = open("agent_optimization/api.py").read()
+        api_code = (_BACKEND_ROOT / "agent_optimization" / "api.py").read_text(encoding="utf-8")
 
 
 
@@ -560,6 +566,22 @@ class TestArchitectureCompliance:
         assert "requires_human_review" in api_code
 
         assert "is_ai_generated" in api_code
+
+    def test_source_reads_are_cwd_independent(self):
+        """Regression: source-file reads must resolve regardless of process CWD.
+
+        Guards the pathlib anchoring of the reads above so the suite passes
+        identically from the repository root and from backend/.
+        """
+        perf = _BACKEND_ROOT / "agent_optimization" / "performance_analyzer.py"
+
+        api = _BACKEND_ROOT / "agent_optimization" / "api.py"
+
+        assert perf.is_file(), f"performance_analyzer.py not resolvable from CWD-independent anchor: {perf}"
+
+        assert api.is_file(), f"api.py not resolvable from CWD-independent anchor: {api}"
+
+        assert "agent_optimization" in str(perf)
 
 
 
