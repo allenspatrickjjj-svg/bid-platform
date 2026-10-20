@@ -145,7 +145,22 @@ def _bind(db, user, tenant, perms=()):
 
 
 def _project(db, tenant_id, name="P"):
+    """legacy Project（仅供仍以 legacy 表为权威的端点，如 /api/projects 列表）。"""
     p = Project(tenant_id=tenant_id, name=name, status="进行中")
+    db.add(p)
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+def _biz_project(db, tenant_id, name="P"):
+    """canonical BizProject — 项目唯一业务权威（§6）。
+
+    /api/projects/{id}/dashboard 已收敛到 canonical，故 dashboard 相关用例必须
+    使用本夹具；list 端点仍为 legacy，继续使用 _project。
+    """
+    p = BizProject(tenant_id=tenant_id, name=name, status="active",
+                   code=f"BP-{tenant_id}-{name}")
     db.add(p)
     db.commit()
     db.refresh(p)
@@ -247,11 +262,17 @@ class TestProjectAuth:
         u = _user(db, "ua")
         ta = _tenant(db, "ta")
         _bind(db, u, ta, perms=("project.read",))
-        p = _project(db, ta.id, "pa")
+        p = _biz_project(db, ta.id, "pa")
         auth = _login(client, "ua")
         r = client.get(f"/api/projects/{p.id}/dashboard", headers=_hdr(auth, ta.id))
         assert r.status_code == 200
-        assert r.json()["project"]["name"] == "pa"
+        body = r.json()
+        assert body["project"]["name"] == "pa"
+        # canonical 权威收敛：项目身份来自 BizProject，legacy 集合返回空而非伪造行
+        assert body["project"]["source"] == "canonical:biz_projects"
+        for key in ("scores", "products", "tasks", "inquiries", "schemes"):
+            assert body[key] == [], (key, body[key])
+        assert body["canonical_note"]
 
     def test_PROJECT_05_tenant_a_user_denied_tenant_b_list(self, env):
         client, db = env
@@ -268,7 +289,7 @@ class TestProjectAuth:
         u = _user(db, "ua")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=("project.read",))
-        p = _project(db, tb.id, "pb")
+        p = _biz_project(db, tb.id, "pb")
         auth = _login(client, "ua")
         r = client.get(f"/api/projects/{p.id}/dashboard", headers=_hdr(auth, ta.id))
         assert r.status_code == 404  # resource tenant mismatch → no leak
@@ -277,7 +298,7 @@ class TestProjectAuth:
         client, db = env
         u = _user(db, "ua")
         ta = _tenant(db, "ta")
-        p = _project(db, ta.id, "pa")
+        p = _biz_project(db, ta.id, "pa")
         # LegacyUserMembership 存在但未绑定身份桥（tenant_user_id=None）
         db.add(LegacyUserMembership(
             user_id=u.id, tenant_id=ta.id, tenant_user_id=None, role_code="member"))
@@ -290,7 +311,7 @@ class TestProjectAuth:
         client, db = env
         u = _user(db, "ua")
         ta = _tenant(db, "ta")
-        p = _project(db, ta.id, "pa")
+        p = _biz_project(db, ta.id, "pa")
         _bind(db, u, ta, perms=())  # 已绑定但无 project.read
         auth = _login(client, "ua")
         r = client.get(f"/api/projects/{p.id}/dashboard", headers=_hdr(auth, ta.id))
@@ -301,7 +322,7 @@ class TestProjectAuth:
         u = _user(db, "ucoll", "pw")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=())  # 仅 ta 成员
-        p = _project(db, tb.id, "pb")
+        p = _biz_project(db, tb.id, "pb")
         # 数值巧合：tb 中一个 TenantUser 的 id 与 u.id 相等（但 u 非 tb 成员）
         tu = TenantUser(id=u.id, tenant_id=tb.id, username="tu-collide",
                         name="c", password_hash=hash_password("x"), status="active")
@@ -317,8 +338,8 @@ class TestProjectAuth:
         u = _user(db, "ucoll")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _tenant_role_collision(db, u, ta, perms=("project.read",))
-        p_ta = _project(db, ta.id, "pa")
-        p_tb = _project(db, tb.id, "pb")
+        p_ta = _biz_project(db, ta.id, "pa")
+        p_tb = _biz_project(db, tb.id, "pb")
         # bind_tenant 会在首个请求后 expunge legacy 实体；提前捕获标量 ID。
         pta_id, ptb_id = p_ta.id, p_tb.id
         auth = _login(client, "ucoll")
@@ -331,7 +352,7 @@ class TestProjectAuth:
         client, db = env
         u = _user(db, "usys")
         ta = _tenant(db, "ta")
-        p = _project(db, ta.id, "pa")
+        p = _biz_project(db, ta.id, "pa")
         _real_system_admin(db, u)            # 真实系统 platform_admin
         _bind(db, u, ta, perms=("project.read",))  # 同时正确绑定到租户
         auth = _login(client, "usys")
@@ -343,7 +364,7 @@ class TestProjectAuth:
         u = _user(db, "ua")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=("project.read",))
-        p_tb = _project(db, tb.id, "pb")
+        p_tb = _biz_project(db, tb.id, "pb")
         pfb_id = p_tb.id  # bind_tenant 会在首个请求后 expunge legacy 实体；提前捕获标量 ID
         auth = _login(client, "ua")
         # 不存在项目
@@ -539,7 +560,7 @@ class TestIdentityAuth:
         u = _user(db, "ucoll", "pw")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=())  # 仅 ta 成员
-        p_b = _project(db, tb.id, "pb")
+        p_b = _biz_project(db, tb.id, "pb")
         tu = TenantUser(id=u.id, tenant_id=tb.id, username="tu-c", name="c",
                         password_hash=hash_password("x"), status="active")
         db.add(tu)
@@ -556,7 +577,7 @@ class TestIdentityAuth:
         _bind(db, u, ta, perms=("project.read", "tender.read",
                                 "tender.write", "strategy.write"))
         # TENANT-B 既有资源
-        p_b = _project(db, tb.id, "pb")
+        p_b = _biz_project(db, tb.id, "pb")
         tdr_b = _tender(db, tb.id)
         card_b = _score_card(db, tb.id, tdr_b.id)
         strat_b = _strategy(db, tb.id, tdr_b.id)
@@ -572,7 +593,7 @@ class TestIdentityAuth:
         client, db = env
         u = _user(db, "ua")
         ta = _tenant(db, "ta")
-        p = _project(db, ta.id, "pa")
+        p = _biz_project(db, ta.id, "pa")
         tdr = _tender(db, ta.id)
         card = _score_card(db, ta.id, tdr.id)
         strat = _strategy(db, ta.id, tdr.id)

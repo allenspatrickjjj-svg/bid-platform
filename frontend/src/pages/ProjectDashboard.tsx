@@ -121,6 +121,7 @@ interface DashboardData {
   inquiries: InquiryRow[]
   cost?: CostRow | null
   result?: ResultRow | null
+  canonical_note?: string
 }
 
 interface StepperProps {
@@ -184,6 +185,37 @@ export default function ProjectDashboard() {
   }
   const d = dash
   const p = d.project
+  const canonicalSource = typeof p.source === 'string' ? p.source : ''
+
+  // canonical 项目（BizProject）不携带 legacy 集合（scores/products/tasks/...），
+  // 若继续套用 legacy 布局会渲染出大量空字段（如“ %”、空阶段条），看起来像故障。
+  // 因此显式渲染 canonical 身份视图，并指向权威的项目级作战视图（作战指挥台）。
+  if (canonicalSource === 'canonical:biz_projects') {
+    const pick = (v: unknown) => (typeof v === 'string' && v ? v : (typeof v === 'number' ? String(v) : '—'))
+    const fields: Array<[string, string]> = [
+      ['项目', pick(p.name) || `项目 #${p.id}`],
+      ['项目编号', pick(p.code)],
+      ['状态', pick(p.status)],
+      ['租户', pick(p.tenant_id)],
+      ['项目权威', 'canonical · biz_projects'],
+    ]
+    return (
+      <Panel title="项目驾驶舱（canonical 项目）">
+        <StatGrid cols={3}>
+          {fields.map(([k, v]) => (
+            <div key={k} className="kpi">
+              <span className="k-label">{k}</span>
+              <div className="k-value">{v}</div>
+            </div>
+          ))}
+        </StatGrid>
+        <EmptyBlock>
+          {d.canonical_note || 'legacy 集合性数据尚未迁移到 canonical 项目。'}
+          {' '}项目级作战投影请使用「作战指挥台」。
+        </EmptyBlock>
+      </Panel>
+    )
+  }
 
   const totalScore = d.scores.reduce((a, s) => a + s.current_score, 0)
   const byCat = {

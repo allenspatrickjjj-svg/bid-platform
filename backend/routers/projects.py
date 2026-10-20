@@ -5,6 +5,7 @@ from models import Project
 from auth import require_password_current
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant, resolve_tenant_for_user
+from canonical_project import resolve_biz_project_for_user
 import rbac as rbac_service
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -35,7 +36,7 @@ def project_dashboard(project_id: int,
     """项目作战看板（读视图）。完整授权链（PROJECT LOOKUP ORDER, 见安全审计）：
 
     已认证 User
-    → 定位目标 Project（资源存在性不泄露）
+    → 定位目标 **canonical BizProject**（资源存在性不泄露；绝不查 legacy Project）
     → 取资源的权威 tenant_id（**绝不**信任客户端 tenant 选择）
     → 校验 User 确实是该租户成员（fail closed）
     → 身份桥解析 TenantUser/principal
@@ -43,10 +44,12 @@ def project_dashboard(project_id: int,
     → 返回看板
 
     跨租户 / 未绑定 / 无权限一律 404/403，不暴露资源存在性。
+
+    权威收敛（§6）：项目唯一业务权威 = BizProject / biz_projects。legacy 集合
+    （scores / products / tasks / inquiries / schemes / cost / result）尚未迁移到
+    canonical 项目，返回空集合 + canonical_note，绝不伪造行。
     """
-    p = db.query(Project).filter(Project.id == project_id).first()
-    if p is None:
-        raise HTTPException(status_code=404, detail="资源不存在或不属于当前租户")
+    p = resolve_biz_project_for_user(db, user, project_id)
 
     # 权威租户取自资源本身（非客户端声明）。
     tenant_id = p.tenant_id
@@ -60,16 +63,30 @@ def project_dashboard(project_id: int,
     if not rbac_service.has_permission(db, tenant_id, principal.id, "project.read"):
         raise HTTPException(status_code=403, detail="缺少 project.read 权限")
 
+    # canonical 权威收敛（§6）：项目身份取自 BizProject。legacy 集合（scores /
+    # products / tasks / inquiries / schemes / cost / result）尚未随 canonical
+    # 项目迁移，此处返回**空集合并显式标注**，绝不伪造行、绝不 resurrect legacy
+    # Project 作为业务权威。
     return {
-        "project": serialize(p),
-        "scores": [serialize(s) for s in p.scores],
-        "products": [
-            {**serialize(pr), "specs": [serialize(sp) for sp in pr.specs]}
-            for pr in p.products
-        ],
-        "tasks": [serialize(t) for t in p.tasks],
-        "inquiries": [serialize(i) for i in p.inquiries],
-        "schemes": [serialize(s) for s in p.schemes],
-        "cost": serialize(p.cost) if p.cost else None,
-        "result": serialize(p.result) if p.result else None,
+        "project": {
+            "id": p.id,
+            "tenant_id": p.tenant_id,
+            "code": p.code,
+            "name": p.name,
+            "description": p.description,
+            "status": p.status,
+            "created_at": p.created_at,
+            "source": "canonical:biz_projects",
+        },
+        "scores": [],
+        "products": [],
+        "tasks": [],
+        "inquiries": [],
+        "schemes": [],
+        "cost": None,
+        "result": None,
+        "canonical_note": (
+            "项目身份来自 canonical BizProject；legacy 集合性数据尚未迁移到 canonical "
+            "项目，故返回空集合而非伪造行。项目级作战视图请用作战指挥台（Commander）。"
+        ),
     }
