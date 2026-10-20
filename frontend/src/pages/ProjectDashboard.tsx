@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api, type UnknownRecord } from '../api'
-import { Tag, useDashboard, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid, LoadingBlock, EmptyRow, type FormField } from '../components'
+import {
+  Tag, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid,
+  LoadingBlock, EmptyRow, Panel, EmptyBlock, type FormField,
+} from '../components'
 
 const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
 
@@ -147,13 +150,39 @@ export default function ProjectDashboard() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [rk, bump] = useReload()
-  const dash = useDashboard(id, rk)
+  // 本页直接拉取看板并显式承载错误态：useDashboard 在请求失败时只 console.error
+  // 且返回值保持 null，会让页面永久停在 LoadingBlock（无错误可见、无法自愈）。
+  const [dash, setDash] = useState<DashboardData | null>(null)
+  const [dashError, setDashError] = useState('')
+  useEffect(() => {
+    if (!id) { setDash(null); setDashError(''); return }
+    setDash(null); setDashError('')
+    api.getDashboard(id)
+      .then((x) => setDash(x as unknown as DashboardData))
+      .catch((e: unknown) => {
+        setDash(null)
+        setDashError(e instanceof Error ? e.message : '看板加载失败')
+      })
+  }, [id, rk])
   const [editing, setEditing] = useState<ProjectRow | null>(null)
   const [taskEditing, setTaskEditing] = useState<TaskRow | 'new' | null>(null)
   const [resultOpen, setResultOpen] = useState(false)
 
-  if (!dash) return <LoadingBlock />
-  const d = dash as unknown as DashboardData
+  if (!dash) {
+    // 失败态必须可见：不伪造空看板，也不无限转圈。
+    if (dashError) {
+      return (
+        <Panel title="项目驾驶舱（legacy 看板不可用）">
+          <EmptyBlock>
+            {dashError}
+            {' '}legacy 项目看板数据源未包含该 canonical 项目；请使用「作战指挥台」查看项目作战投影。
+          </EmptyBlock>
+        </Panel>
+      )
+    }
+    return <LoadingBlock />
+  }
+  const d = dash
   const p = d.project
 
   const totalScore = d.scores.reduce((a, s) => a + s.current_score, 0)

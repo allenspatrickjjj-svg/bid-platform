@@ -40,9 +40,11 @@ from models import (
     Organization,
     Project,
     Role,
+    ScoreCard,
     Tender,
     TenderAnalysis,
     TenderAnalysisVersion,
+    TenderStrategy,
     TenantUser,
     User,
     BizProject,
@@ -95,6 +97,30 @@ def _collect_paths(routes):
 # 环境 + actor
 # ----------------------------------------------------------------------
 
+# 环境变量隔离：普通单元/集成测试绝不访问真实外部 Provider。
+# 开发机可能配置了真实 DEEPSEEK_API_KEY / STARSEA_API_KEY / ARK_API_KEY 等，
+# 若不显式清除，AI router 会解析出真实 Provider 并发起公网调用，
+# 把「capability 未配置 → 422」的诚实拒绝语义错误地变成 401/502。
+# 这里由 fixture 明确构造「未配置」状态（只改测试进程 env，不动生产错误语义）。
+PROVIDER_ENV_KEYS = (
+    "DEEPSEEK_API_KEY",
+    "STARSEA_API_KEY",
+    "ARK_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "DOUBAO_API_KEY",
+    "MOONSHOT_API_KEY",
+    "KIMI_API_KEY",
+    "GLM_API_KEY",
+    "ZHIPU_API_KEY",
+    "QWEN_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "MINIMAX_API_KEY",
+    "BAIDU_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+)
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     engine = create_engine(
@@ -103,6 +129,10 @@ def env(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
+    # 清除所有真实 Provider 凭据：测试意图是「Provider 未配置」，
+    # 必须由 fixture 显式构造该状态，杜绝开发机真实密钥泄漏进测试。
+    for key in PROVIDER_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(seed_mod, "SessionLocal", Session)
     seed_mod.ensure_default_users()
     rbac_service.ensure_system_rbac(db)
@@ -268,20 +298,68 @@ def test_situation_requires_project_read(env):
 
 
 # ----------------------------------------------------------------------
-# Situation 全 12 维度 DEGRADED（不伪造 ready）
+# Situation 12 维度：已接线 canonical 权威 / 未接线诚实降级（绝不伪造 ready）
 # ----------------------------------------------------------------------
 
-def test_situation_all_dimensions_degraded(env):
+# 006C-R 后：canonical 尚无持久化的维度（保持 DEGRADED 并给出可解释原因）
+_NOT_WIRED_DIMENSIONS = {
+    "workflow": "no-canonical-workflow-persistence",
+    "milestones": "no-canonical-milestone-model",
+    "results_readiness": "no-canonical-result-projection-for-project",
+}
+# 依赖「项目 → 招标」链路的维度
+_TENDER_LINKED_DIMENSIONS = {
+    "tender_analysis", "scoring", "strategy", "selection",
+    "pricing", "bid_assembly", "deadlines",
+}
+
+
+def test_situation_dimensions_wired_to_canonical(env):
+    """无招标的项目：项目/AI 维度 AVAILABLE，链路维度 EMPTY，未接线维度 DEGRADED。"""
     client, db, tenant, headers, principal, user = _setup_actor(env)
     p = _make_project(db, tenant.id)
     r = client.get(COMMANDER_PREFIX.format(project_id=p.id) + "/situation", headers=headers)
     assert r.status_code == 200, r.text
     dims = r.json()["dimensions"]
     assert len(dims) == 12, list(dims.keys())
-    for name, snap in dims.items():
-        assert snap["availability"] == "degraded", (name, snap)
-        assert snap["reason"] == "source-not-wired", (name, snap)
-        assert snap["payload"] is None
+
+    # 项目本体来自 canonical BizProject
+    assert dims["project"]["availability"] == "available", dims["project"]
+    assert dims["project"]["payload"]["id"] == p.id
+    # AI 执行按租户聚合，payload 显式标注 scope=tenant（不伪装成项目级）
+    assert dims["ai_external_execution"]["availability"] == "available"
+    assert dims["ai_external_execution"]["payload"]["scope"] == "tenant"
+
+    # 未接线的维度必须仍然降级，且给出可解释原因（绝不伪造 available）
+    for name, reason in _NOT_WIRED_DIMENSIONS.items():
+        assert dims[name]["availability"] == "degraded", (name, dims[name])
+        assert dims[name]["reason"] == reason, (name, dims[name])
+
+    # 尚未关联招标 → EMPTY（是「未录入」而非「故障」），payload 不得伪造数据
+    for name in _TENDER_LINKED_DIMENSIONS:
+        assert dims[name]["availability"] == "empty", (name, dims[name])
+        assert dims[name]["reason"] == "project-not-linked-to-tender", (name, dims[name])
+
+
+def test_situation_tender_linked_dimensions_become_available(env):
+    """挂上招标 + 评分 + 策略后，对应维度必须转为 AVAILABLE 且带真实计数。"""
+    client, db, tenant, headers, principal, user = _setup_actor(env)
+    p = _make_project(db, tenant.id)
+    t = _make_tender(db, tenant.id, project_id=p.id)
+    db.add(ScoreCard(tenant_id=tenant.id, tender_id=t.id, name="SC-1", status="draft"))
+    db.add(TenderStrategy(tenant_id=tenant.id, tender_id=t.id, name="TS-1", status="approved"))
+    db.commit()
+
+    r = client.get(COMMANDER_PREFIX.format(project_id=p.id) + "/situation", headers=headers)
+    assert r.status_code == 200, r.text
+    dims = r.json()["dimensions"]
+
+    assert dims["tender_analysis"]["availability"] == "available", dims["tender_analysis"]
+    assert dims["tender_analysis"]["payload"]["count"] == 1
+    assert dims["scoring"]["availability"] == "available"
+    assert dims["scoring"]["payload"]["count"] == 1
+    assert dims["strategy"]["availability"] == "available"
+    assert dims["strategy"]["payload"]["approved_count"] == 1
 
 
 # ----------------------------------------------------------------------
@@ -294,7 +372,11 @@ def test_actions_attention_and_next_actions(env):
     r = client.get(COMMANDER_PREFIX.format(project_id=p.id) + "/actions", headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert len(body["attention"]) == 12
+    dims = body["situation"]["dimensions"]
+    # Attention 由 Situation 派生：每个「非 AVAILABLE」维度恰好一条（保留来源证据）
+    non_available = {n for n, s in dims.items() if s["availability"] != "available"}
+    assert {a["source"] for a in body["attention"]} == non_available
+    assert len(body["attention"]) == len(non_available)
     na_ids = {a["command_id"] for a in body["next_actions"]}
     assert na_ids == _EXPECTED_13_COMMANDS, na_ids
     assert len(body["next_actions"]) == 13
@@ -459,6 +541,51 @@ def test_advisory_platform_ai_delegates_and_honestly_unavailable(env):
     # analysis.suggest 的 PLATFORM_AI capability 未配置 → 既有权威诚实拒绝（不伪造）
     assert r.status_code == 422, r.text
     # PLATFORM_AI ≠ fake ExternalDispatch：绝不创建 ExternalDispatch
+    assert db.query(ExternalDispatch).filter_by(tenant_id=tenant.id).count() == 0
+
+
+def test_no_real_network_even_with_provider_keys_present(env, monkeypatch):
+    """防护测试：证明 socket 防护可拦截注入凭据导致的真实公网调用。
+
+    设计：在 env fixture（已清除 key）基础上重新注入伪 key，并拦截
+    socket 层连接。若 AI router 错误地尝试真实公网调用，socket 防护
+    会立即中断（AssertionError），使该调用失败而非静默成功 ——
+    这正是「注入凭据会触发真实网络，必须靠 fixture 隔离」的直接证据。
+    响应必须体现「执行失败」（502/500/422），且绝不返回伪造成功 200；
+    同时绝不在没有 socket 防护时产生真实 ExternalDispatch。
+    """
+    import socket
+
+    # 注入伪凭据（格式合法但绝不指向真实账户）
+    for key in PROVIDER_ENV_KEYS:
+        monkeypatch.setenv(key, "test-fake-key-not-real-0000")
+
+    # 拦截一切出站 TCP 连接：真实网络访问会被立即中断
+    network_attempted = []
+
+    def _guarded_connect(self, address):  # noqa: ANN001
+        host = address[0] if isinstance(address, tuple) else address
+        network_attempted.append(host)
+        raise AssertionError(
+            f"测试禁止真实网络调用，但检测到对 {host!r} 的 TCP 连接尝试")
+
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
+
+    client, db, tenant, headers, p, t = _setup_advisable(env)
+    r = client.post(
+        COMMANDER_PREFIX.format(project_id=p.id) + "/advisory-runs",
+        headers=headers,
+        json={"execution_mode": "PLATFORM_AI"},
+    )
+    # 注入了凭据时若代码尝试真实网络，socket 防护会拦截并记录 ——
+    # 证明：(a) 无 fixture 隔离时确实会发起外部调用；(b) 防护能有效拦截。
+    # 注：经代理时连接目标是代理地址（如 127.0.0.1），而非 Provider 域名，
+    # 因此断言「发生了非本进程服务的出站连接」即可证明真实外部调用被触发。
+    assert network_attempted, (
+        "注入凭据后应检测到真实网络连接尝试（否则说明 Provider 未被解析，"
+        "与 env fixture 的隔离前提矛盾）")
+    # 网络被拦截 → 执行失败（不伪造 200 成功），且绝不创建 ExternalDispatch
+    assert r.status_code != 200, r.text
     assert db.query(ExternalDispatch).filter_by(tenant_id=tenant.id).count() == 0
 
 

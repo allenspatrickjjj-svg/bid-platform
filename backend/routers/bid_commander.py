@@ -44,6 +44,10 @@ from commander.contracts import (
     Situation,
 )
 from commander.orchestrator import CommanderOrchestrator
+# 具体实现位于 commander 包之外：commander/ 为纯应用层（禁止持久化依赖，
+# 由 test_AJ_no_database_persistence 静态守卫），故 canonical 数据源适配器
+# 置于服务端 commander_sources.py。
+from commander_sources import build_source_providers
 from database import get_db
 from canonical_project import resolve_biz_project_for_user
 from identity_bridge import resolve_principal
@@ -175,11 +179,13 @@ def get_situation(
 ):
     """CMD-01 — 项目级 Situation 投影（只读、非权威、derived）。
 
-    无 source provider 接线时，12 个 SITUATION_DIMENSIONS 全部 DEGRADED
-    (source-not-wired)，绝不伪造 ready/complete。
+    006C-R：source provider 已接线到 canonical 权威（BizProject → Tender →
+    评分/策略/选型/报价/组装），故多数维度为 AVAILABLE；canonical 尚无持久化
+    的维度（workflow / milestones / results_readiness）仍诚实 DEGRADED，
+    绝不伪造 ready/complete。
     """
     ctx, tenant_id, project = _resolve_access(db, user, project_id)
-    orch = CommanderOrchestrator()  # 无 providers → 全部 DEGRADED（诚实暴露）
+    orch = CommanderOrchestrator(providers=build_source_providers(db, tenant_id, project_id))
     try:
         situation = orch.build_situation(ctx, str(project_id))
     except AuthorizationError as e:
@@ -199,7 +205,7 @@ def get_actions(
     Next-Action 由注册表 + 权限/可用性门控推导；不可执行项透明暴露，绝不静默可执行。
     """
     ctx, tenant_id, project = _resolve_access(db, user, project_id)
-    orch = CommanderOrchestrator()
+    orch = CommanderOrchestrator(providers=build_source_providers(db, tenant_id, project_id))
     try:
         situation = orch.build_situation(ctx, str(project_id))
         attention = orch.derive_attention(situation)
