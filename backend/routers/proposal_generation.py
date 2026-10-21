@@ -451,6 +451,32 @@ def execute_external(
         raise _map_error(exc)
 
 
+@router.get("/section-tasks/{section_task_id}/task-package", response_model=Dict[str, Any])
+def section_task_package(
+    section_task_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """章节写作任务包（只读投影）——多执行端共用的输入依据。
+
+    返回结构化任务包 + 可直接复制的中文提示词（prompt 字段）。
+    平台 AI / 火山豆包 / 中转站 / WorkBuddy / 本地模型拿到的都是这一份内容，
+    用户无需手工整理 Prompt。缺失数据如实置空，绝不推测填充。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        orch._authorize("read")
+        st = orch._get_section_task(section_task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+    from proposal_task_package import build_section_task_package
+    try:
+        return build_section_task_package(db, tenant_id, st)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"任务包装配失败: {exc}")
+
+
 @router.post("/section-tasks/{section_task_id}/advance-external", response_model=Dict[str, Any])
 def advance_external(
     section_task_id: int,

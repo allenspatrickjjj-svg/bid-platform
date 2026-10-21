@@ -590,6 +590,9 @@ export const api = {
     request(`/api/proposal-generation/section-tasks/${stId}/execute-external`, body({ instruction })),
   pgAdvanceExternal: (stId) =>
     request(`/api/proposal-generation/section-tasks/${stId}/advance-external`, body({})),
+  // 章节任务包（多执行端共用的写作依据，含可直接复制的中文提示词）
+  pgTaskPackage: (stId) =>
+    request(`/api/proposal-generation/section-tasks/${stId}/task-package`),
   pgReviewSection: (stId, approved, notes = '') =>
     request(`/api/proposal-generation/section-tasks/${stId}/review`, body({ approved, notes })),
   pgRetrySection: (stId) =>

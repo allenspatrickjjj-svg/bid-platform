@@ -484,11 +484,8 @@ class ProposalGenerationOrchestrator:
         # 发起 TASK-005 任务（停留在 WAITING_HUMAN_APPROVAL，Gate A 红线由 Gateway 强制）
         submit = gateway.submit_agent_task(
             bid_id=plan.bid_id,
-            analysis_result={
-                "section": st.section_type,
-                "knowledge_asset_refs": plan.knowledge_asset_refs or [],
-                "source_document_refs": plan.source_document_refs or [],
-            },
+            analysis_result=self._build_section_context_package(
+                st, task_instruction),
             capability="solution_design",
             task_instruction=task_instruction or f"生成投标方案章节 {st.section_type}",
             requested_sections=[st.section_type],
@@ -508,6 +505,31 @@ class ProposalGenerationOrchestrator:
         return {"success": True, "section_task_id": st.section_task_id,
                 "agent_task_id": st.agent_task_id, "status": st.status,
                 "idempotent": False}
+
+    def _build_section_context_package(self, st, task_instruction: str = "") -> Dict[str, Any]:
+        """装配本章节的任务包（Task Package）作为外部执行的输入上下文。
+
+        这是「多执行端」设计的核心：无论由平台 AI、火山豆包、中转站、WorkBuddy
+        还是本地模型执行，都拿到**同一份**由平台装配的写作依据，业务侧不关心
+        底层执行端是谁。装配失败时降级为最小上下文（不阻断发起），
+        但绝不填充任何推测内容。
+        """
+        try:
+            from proposal_task_package import build_section_task_package
+            return build_section_task_package(
+                self.db, self.tenant_id, st, instruction=task_instruction or "")
+        except Exception as exc:  # noqa: BLE001
+            # 装配失败不得阻断发起；如实降级并记录，由人工在 Gate A 复核。
+            logger.warning("task-package assembly failed", extra={
+                "section_task_id": st.section_task_id,
+                "error": type(exc).__name__,
+            })
+            return {
+                "section": st.section_type,
+                "knowledge_asset_refs": (st.plan.knowledge_asset_refs or []),
+                "source_document_refs": (st.plan.source_document_refs or []),
+                "assembly_degraded": True,
+            }
 
     def advance_section_external(self, section_task_id: int) -> Dict[str, Any]:
         """外部路径（状态推进）：根据 TASK-005 Agent Task / Result 状态推进章节状态机。

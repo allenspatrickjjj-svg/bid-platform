@@ -202,6 +202,25 @@ export default function ProposalGenerationWorkbench() {
   }
 
   // ---- 章节操作（服务端裁决，前端只发请求）----
+  const openTaskPackage = async (st) => {
+    setPkgLoading(true)
+    try {
+      const pkg = await api.pgTaskPackage(st.section_task_id)
+      setTaskPkg({ ...pkg, _title: SECTION_TITLES[st.section_type] || st.section_type })
+    } catch (e) {
+      notify(`任务包加载失败：${e?.message || e}`)
+    } finally {
+      setPkgLoading(false)
+    }
+  }
+
+  const copyPrompt = () => {
+    if (!taskPkg?.prompt) return
+    navigator.clipboard?.writeText(taskPkg.prompt)
+      .then(() => notify('提示词已复制到剪贴板，可粘贴到任意执行端'))
+      .catch(() => notify('复制失败，请手动选择文本复制'))
+  }
+
   const execInternal = async (st) => {
     const instruction = window.prompt(`内部执行章节「${SECTION_TITLES[st.section_type] || st.section_type}」\n请输入生成指令：`) || ''
     try {
@@ -258,6 +277,8 @@ export default function ProposalGenerationWorkbench() {
   }
 
   // ---- 派生数据 ----
+  const [taskPkg, setTaskPkg] = useState(null)
+  const [pkgLoading, setPkgLoading] = useState(false)
   const sections = plan?.sections || []
   const citations = (plan?.citation_trace) || null
 
@@ -416,6 +437,9 @@ export default function ProposalGenerationWorkbench() {
                       <td className="text-gray-600">{st.confidence != null ? st.confidence.toFixed(2) : '—'}</td>
                       <td>
                         <div className="flex flex-wrap gap-1">
+                          <button className="px-2 py-0.5 text-xs border rounded"
+                            disabled={pkgLoading}
+                            onClick={() => openTaskPackage(st)}>查看任务包</button>
                           {EXECUTABLE.includes(st.status) && st.execution_mode === 'internal' && (
                             <button className="px-2 py-0.5 text-xs bg-cyan-600 text-white rounded" onClick={() => execInternal(st)}>内部执行</button>
                           )}
@@ -445,6 +469,43 @@ export default function ProposalGenerationWorkbench() {
               </table>
             )}
           </Panel>
+
+          {/* 章节写作任务包（多执行端共用输入依据） */}
+          {taskPkg && (
+            <Panel title={`写作任务包 · ${taskPkg._title}`} icon={FileText}>
+              <div className="mb-2 text-xs text-gray-500">
+                以下为依据平台权威数据自动装配的写作依据。缺失项表示平台暂无该数据，
+                请提示执行端不要编造。
+              </div>
+              <div className="flex gap-2 mb-2">
+                <button className="px-2 py-1 text-xs bg-violet-600 text-white rounded"
+                  onClick={copyPrompt}>复制提示词</button>
+                <button className="px-2 py-1 text-xs border rounded"
+                  onClick={() => setTaskPkg(null)}>关闭</button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                {[['必须响应项', taskPkg['必须响应项']],
+                  ['评分项', taskPkg['评分项']],
+                  ['投标策略', taskPkg['投标策略']],
+                  ['产品与技术指标', taskPkg['产品与技术指标']]].map(([k, rows]) => (
+                  <div key={k} className="border rounded p-2">
+                    <div className="text-xs font-semibold mb-1">{k}（{rows?.length || 0}）</div>
+                    {rows && rows.length > 0 ? (
+                      <pre className="text-xs whitespace-pre-wrap max-h-40 overflow-auto">
+{JSON.stringify(rows, null, 1)}
+                      </pre>
+                    ) : (
+                      <div className="text-xs text-gray-400">平台暂无数据，请勿编造</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="border rounded p-2">
+                <div className="text-xs font-semibold mb-1">可直接粘贴给执行端的提示词</div>
+                <pre className="text-xs whitespace-pre-wrap max-h-64 overflow-auto">{taskPkg.prompt}</pre>
+              </div>
+            </Panel>
+          )}
 
           {/* 5+6. 来源引用 & Validation Findings */}
           <Panel title="来源引用与验证发现" icon={Package}>
