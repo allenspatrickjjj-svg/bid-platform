@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api, type UnknownRecord } from '../api'
+import { projectStatusLabel } from '../commanderContract'
 import {
   Tag, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid,
   LoadingBlock, EmptyRow, Panel, EmptyBlock, type FormField,
@@ -193,11 +194,11 @@ export default function ProjectDashboard() {
   if (canonicalSource === 'canonical:biz_projects') {
     const pick = (v: unknown) => (typeof v === 'string' && v ? v : (typeof v === 'number' ? String(v) : '—'))
     const fields: Array<[string, string]> = [
-      ['项目', pick(p.name) || `项目 #${p.id}`],
+      ['项目名称', pick(p.name) || `项目 #${p.id}`],
       ['项目编号', pick(p.code)],
-      ['状态', pick(p.status)],
-      ['租户', pick(p.tenant_id)],
-      ['项目权威', 'canonical · biz_projects'],
+      ['状态', projectStatusLabel(pick(p.status)) || '—'],
+      ['所属租户', `租户 #${pick(p.tenant_id)}`],
+      ['数据来源', '业务项目库（平台权威数据）'],
     ]
     return (
       <Panel title="项目驾驶舱（canonical 项目）">

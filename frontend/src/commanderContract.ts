@@ -157,7 +157,10 @@ export interface AvailabilityMeta {
 
 /** 源状态元信息（诚实透传：DEGRADED 标注「未接线」，绝不翻写为 ready）。 */
 export function sourceAvailabilityMeta(avail: SourceAvailability): AvailabilityMeta {
-  switch (avail) {
+  // 后端可能返回小写（'available'/'degraded'），必须归一后再匹配，
+  // 否则落入 default 分支把英文枚举原样透给用户（开发态痕迹）。
+  const key = String(avail ?? '').toUpperCase()
+  switch (key) {
     case 'AVAILABLE':
       return { label: '可用', tone: 'ok' }
     case 'EMPTY':
@@ -167,8 +170,66 @@ export function sourceAvailabilityMeta(avail: SourceAvailability): AvailabilityM
     case 'UNAVAILABLE':
       return { label: '不可用', tone: 'error' }
     default:
-      return { label: String(avail), tone: 'gray' }
+      return { label: key ? '状态未知' : '不可用', tone: 'gray' }
   }
+}
+
+/** 权威源标识 → 中文名（指挥台「权威源」列）。 */
+export const SOURCE_LABELS: Record<string, string> = {
+  project: '项目基础',
+  tender_analysis: '招标分析',
+  scoring: '评分拆解',
+  strategy: '投标策略',
+  selection: '产品选型',
+  pricing: '定价报价',
+  bid_assembly: '投标文件组装',
+  ai_external_execution: 'AI 外部执行',
+  workflow: '流程编排',
+  deadlines: '截止期限',
+  milestones: '关键里程碑',
+  results_readiness: '结果就绪度',
+  advisory: '顾问建议',
+}
+
+/** 降级/不可用原因码 → 中文说明（未知码按模式兜底翻译，绝不透出英文码）。 */
+export const REASON_LABELS: Record<string, string> = {
+  'no-canonical-workflow-persistence': '流程编排的持久化能力尚未接入',
+  'no-canonical-milestone-model': '关键里程碑模型尚未建立',
+  'no-canonical-result-projection-for-project': '暂无该项目级的中标结果投影',
+  'source-capability-unavailable': '来源能力不可用（fail closed）',
+  'no_automated_bid_runtime': '无自动化投标运行时（fail closed）',
+}
+
+export function reasonLabel(reason: string | null | undefined): string {
+  if (!reason) return ''
+  const direct = REASON_LABELS[reason]
+  if (direct) return direct
+  // 模式兜底：no-canonical-foo-bar → 「平台数据体系暂无 foo bar（未建模）」
+  const m = /^no-canonical-(.+)$/.exec(reason)
+  if (m && m[1]) return `平台数据体系暂无「${m[1].replace(/-/g, ' ')}」模型`
+  return reason
+}
+
+/** 项目状态码 → 中文（项目状态在数据层为英文枚举，前端负责呈现中文）。 */
+export const PROJECT_STATUS_LABELS: Record<string, string> = {
+  active: '进行中',
+  planning: '筹备中',
+  paused: '已暂停',
+  completed: '已完成',
+  won: '已中标',
+  lost: '未中标',
+  archived: '已归档',
+  // legacy 中文值直接透传
+  进行中: '进行中',
+  中标: '已中标',
+  未中标: '未中标',
+  已暂停: '已暂停',
+  已完成: '已完成',
+}
+
+export function projectStatusLabel(status: string | null | undefined): string {
+  if (!status) return ''
+  return PROJECT_STATUS_LABELS[status] ?? status
 }
 
 export interface CommandAvailabilityView {
@@ -219,10 +280,10 @@ export function buildSituationView(situation: SituationResponse): SituationRow[]
   return Object.entries(dims).map(([key, snap]) => ({
     key,
     label: DIMENSION_LABELS[key] || key,
-    source: snap?.source ?? '',
+    source: SOURCE_LABELS[snap?.source ?? ''] || snap?.source || '—',
     availability: snap?.availability ?? 'UNAVAILABLE',
     meta: sourceAvailabilityMeta(snap?.availability ?? 'UNAVAILABLE'),
-    reason: snap?.reason ?? null,
+    reason: reasonLabel(snap?.reason) || null,
   }))
 }
 
@@ -241,16 +302,25 @@ export interface AttentionRow {
 /** Attention → 视图行（保留来源证据，不增不减）。 */
 export function buildAttentionView(attention: AttentionItem[]): AttentionRow[] {
   return (attention ?? []).map((a) => ({
-    source: a.source,
-    reason: a.reason,
+    source: SOURCE_LABELS[a.source] || a.source,
+    reason: reasonLabel(a.reason) || a.reason,
     evidence: a.evidence ?? null,
     related_object: a.related_object ?? null,
     related_command_id: a.related_command_id ?? null,
     related_next_action: a.related_next_action ?? null,
     source_availability: a.source_availability ?? null,
     source_meta: a.source_availability ? sourceAvailabilityMeta(a.source_availability) : null,
-    severity: a.severity,
+    severity: SEVERITY_LABELS[a.severity] || a.severity,
   }))
+}
+
+/** 严重度码 → 中文。 */
+export const SEVERITY_LABELS: Record<string, string> = {
+  info: '提示',
+  warn: '注意',
+  warning: '注意',
+  error: '风险',
+  critical: '严重',
 }
 
 export interface NextActionRow extends NextAction {

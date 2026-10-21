@@ -86,7 +86,8 @@ def project_dashboard(project_id: int,
         "cost": None,
         "result": None,
         "canonical_note": (
-            "项目身份来自 canonical BizProject；legacy 集合性数据尚未迁移到 canonical "
-            "项目，故返回空集合而非伪造行。项目级作战视图请用作战指挥台（Commander）。"
+            "项目基础信息来自平台权威项目库；各项业务明细（评分/产品/任务等）"
+            "正在向新数据体系迁移，迁移完成前此处显示为空，绝不虚构数据。"
+            "项目的整体作战视图请前往「作战指挥台」查看。"
         ),
     }

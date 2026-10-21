@@ -28,16 +28,16 @@ describe('006E HOME 默认体验', () => {
   const html = renderAt('/projects/7/commander')
 
   it('HOME 为默认视图：四板块骨架齐全', () => {
-    expect(html).toContain('作战态势（SITUATION）')
-    expect(html).toContain('关注事项（ATTENTION）')
-    expect(html).toContain('下一步行动（NEXT ACTIONS）')
+    expect(html).toContain('作战态势')
+    expect(html).toContain('关注事项')
+    expect(html).toContain('下一步行动')
     expect(html).toContain('分析建议（ADVISORY）')
   })
 
   it('HOME 项目头呈现 投标截止 / 里程碑 字段', () => {
     expect(html).toContain('投标截止')
     expect(html).toContain('里程碑')
-    expect(html).toContain('项目指挥入口（HOME）')
+    expect(html).toContain('项目指挥入口')
   })
 
   it('模式切换器存在（作战主页 / 资料入口 / 分析中心）', () => {
@@ -55,7 +55,7 @@ describe('006E INTAKE 资料入口（仅导航，不建第二权威）', () => {
   const html = renderAt('/projects/7/commander?view=intake')
 
   it('INTAKE 视图呈现', () => {
-    expect(html).toContain('资料入口（INTAKE）')
+    expect(html).toContain('资料入口')
   })
 
   it('导航到既有权威工作台（招标中心 / 资料中心 / 标书解析）', () => {
@@ -88,7 +88,7 @@ describe('006E ANALYSIS 分析中心（连接既有权威，不持有分析权�
   const html = renderAt('/projects/7/commander?view=analysis')
 
   it('ANALYSIS 视图呈现', () => {
-    expect(html).toContain('分析中心（ANALYSIS）')
+    expect(html).toContain('分析中心')
   })
 
   it('导航到既有 Tender Analysis 权威（商务 / 技术 / 价格）', () => {
@@ -126,14 +126,16 @@ describe('006E ANALYSIS 分析中心（连接既有权威，不持有分析权�
 describe('006E 视图切换安全回退', () => {
   it('未知 view 值安全回退 HOME（不崩溃、不暴露全局 Commander）', () => {
     const html = renderAt('/projects/7/commander?view=garbage')
-    expect(html).toContain('作战态势（SITUATION）')
-    expect(html).not.toContain('资料入口（INTAKE）')
-    expect(html).not.toContain('分析中心（ANALYSIS）')
+    expect(html).toContain('作战态势')
+    // 负向断言用各视图内容区特有文本（标签按钮本身就叫「资料入口/分析中心」，
+    // 不能作为负向依据）。
+    expect(html).not.toContain('href="/tenders"')
+    expect(html).not.toContain('href="/documents"')
   })
 
   it('HOME 默认（无 query）即显示四板块', () => {
     const html = renderAt('/projects/7/commander')
-    expect(html).toContain('作战态势（SITUATION）')
+    expect(html).toContain('作战态势')
     expect(html).toContain('分析建议（ADVISORY）')
   })
 })

@@ -27,9 +27,9 @@ describe('CommanderWorkspace 渲染结构', () => {
   const html = renderAt('/projects/7/commander')
 
   it('四个板块骨架齐全', () => {
-    expect(html).toContain('作战态势（SITUATION）')
-    expect(html).toContain('关注事项（ATTENTION）')
-    expect(html).toContain('下一步行动（NEXT ACTIONS）')
+    expect(html).toContain('作战态势')
+    expect(html).toContain('关注事项')
+    expect(html).toContain('下一步行动')
     expect(html).toContain('分析建议（ADVISORY）')
   })
 
@@ -68,8 +68,8 @@ describe('CommanderWorkspace 渲染结构', () => {
 
   it('明确声明只读投影 + 不建第二 AI 权威（诚实披露）', () => {
     expect(html).toContain('只读作战投影')
-    expect(html).toContain('不建第二 AI 权威')
-    expect(html).toContain('不伪造成 ready')
+    expect(html).toContain('不会绕过平台权限')
+    expect(html).toContain('不会伪装成可用')
   })
 })
 

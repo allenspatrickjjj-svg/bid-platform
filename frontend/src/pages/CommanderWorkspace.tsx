@@ -32,7 +32,6 @@ import {
   buildAdvisoryPayload,
   ADVISORY_COMMAND_ID,
   COMMANDER_API_COUNT,
-  COMMANDER_FORBIDDEN_CLIENT_KEYS,
   type SituationResponse,
   type ActionsResponse,
   type AdvisoryResponse,
@@ -133,10 +132,8 @@ function AdvisoryPanel(props: {
       ) : (
         <>
           <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 12, lineHeight: 1.6 }}>
-            仅可经 <code>{ADVISORY_COMMAND_ID}</code>（CMD-04）提交「分析建议」请求。该请求为
-            <b> request-only</b> 且需<b>人工确收（human-gated）</b>；实际受治理执行由既有 Business AI /
-            ExternalDispatch 权威完成，Commander 不在此执行、不建第二 AI 权威。
-            前端绝不上送服务端权威键（{COMMANDER_FORBIDDEN_CLIENT_KEYS.join('、')}）。
+            在此提交的「分析建议」仅为请求，实际分析由平台既有的 AI 任务体系执行，且需要人工确认后才会生效。
+        本页不直接执行分析，也不会绕过平台权限。
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 640 }}>
@@ -328,7 +325,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
         }
         extra={
           <Tag tone="gray">
-            Commander API × {COMMANDER_API_COUNT}
+            指挥台接口 × {COMMANDER_API_COUNT}
           </Tag>
         }
       />
@@ -360,7 +357,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       {/* ── HOME（默认）：项目指挥入口 + 006D 四板块 ── */}
       {view === 'home' && (
         <>
-          <Panel title="项目指挥入口（HOME）" extra={<Tag tone="gray">{headerName || `项目 #${projectId}`}</Tag>}>
+          <Panel title="项目指挥入口" extra={<Tag tone="gray">{headerName || `项目 #${projectId}`}</Tag>}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
               <Field label="项目" value={headerName || `项目 #${projectId}`} loading={loading} />
               <Field label="状态" value={headerStatus} loading={loading} degraded={dashboardState === 'degraded'} />
@@ -380,12 +377,12 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
               />
             </div>
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-2)' }}>
-              HOME 为单一项目的作战入口；数据来自服务端 006C 冻结契约与既有项目驾驶舱，不跨项目聚合、不伪造。
+              本页是单个项目的作战入口；数据全部来自平台权威数据，仅呈现当前项目，不跨项目聚合、不虚构数据。
             </div>
           </Panel>
 
           {/* ── SITUATION ── */}
-          <Panel title="作战态势（SITUATION）" extra={<Tag tone="gray">{situationRows.length} 维度</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="作战态势" extra={<Tag tone="gray">{situationRows.length} 维度</Tag>} style={{ marginTop: 16 }}>
             {loading ? (
               <LoadingBlock />
             ) : situationRows.length === 0 ? (
@@ -415,7 +412,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── ATTENTION ── */}
-          <Panel title="关注事项（ATTENTION）" extra={<Tag tone="gray">{attentionRows.length} 项</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="关注事项" extra={<Tag tone="gray">{attentionRows.length} 项</Tag>} style={{ marginTop: 16 }}>
             {loading ? (
               <LoadingBlock />
             ) : attentionRows.length === 0 ? (
@@ -427,7 +424,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                       <Tag tone={a.source_meta ? a.source_meta.tone : 'gray'}>{a.severity}</Tag>
                       <span style={{ fontWeight: 600 }}>{a.source}</span>
-                      {a.related_command_id && <Tag tone="gray">→ {a.related_command_id}</Tag>}
+                      {a.related_command_id && <Tag tone="gray">→ 关联命令</Tag>}
                     </div>
                     <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>{a.reason}</div>
                     {a.evidence && (
@@ -440,7 +437,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── NEXT ACTIONS ── */}
-          <Panel title="下一步行动（NEXT ACTIONS）" extra={<Tag tone="gray">{nextActionRows.length} 命令</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="下一步行动" extra={<Tag tone="gray">{nextActionRows.length} 命令</Tag>} style={{ marginTop: 16 }}>
             {loading ? (
               <LoadingBlock />
             ) : nextActionRows.length === 0 ? (
@@ -503,7 +500,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
 
       {/* ── INTAKE（资料入口）：SUMMARY + STATUS + NAVIGATION，不建第二资料权威 ── */}
       {view === 'intake' && (
-        <Panel title="资料入口（INTAKE）">
+        <Panel title="资料入口">
           <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 12 }}>
             本视图为项目级资料入口编排，连接既有权威工作台。Commander <b>不持有</b>资料上传 / 解析 / 就绪度权威，
             亦不建第二文档系统。源就绪度以服务端态势为准（DEGRADED 表示权威源尚未接线）。
@@ -522,7 +519,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
 
       {/* ── ANALYSIS（分析中心）：连接既有 Tender Analysis 权威，不持有分析确认/评分权威 ── */}
       {view === 'analysis' && (
-        <Panel title="分析中心（ANALYSIS）">
+        <Panel title="分析中心">
           <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 12 }}>
             本视图为项目级分析编排，连接既有 Tender Analysis 权威（商务 / 技术 / 价格）。Commander <b>不持有</b>
             分析确认 / 版本 / 评分权威；draft 与 confirmed 由 AnalysisCenter 区分，AI 建议 ≠ 正式分析。
@@ -556,10 +553,9 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       )}
 
       <div style={{ marginTop: 18, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.6 }}>
-        本页为只读作战投影，全部数据来自服务端 006C 冻结契约与既有项目驾驶舱。源状态语义（AVAILABLE / EMPTY / DEGRADED /
-        UNAVAILABLE）原样透传；DEGRADED 表示权威源尚未接线，不伪造成 ready。Commander 不持有任何前端权威，
-        不判定租户 / 权限 / 就绪度，不伪造 AI 进度、在线状态、Token 成本，也不伪造评分或资料就绪状态。
-        HOME / INTAKE / ANALYSIS 均为前端编排视图，不新增全局 Commander 路由。
+        本页为只读作战投影：全部数据来自平台权威数据源，各项能力的可用状态如实呈现
+        （「降级」表示该能力的数据来源尚未接入，不会伪装成可用）。
+        本页不虚构 AI 进度、在线状态与成本，也不虚构评分或资料就绪状态。
       </div>
     </div>
   )
