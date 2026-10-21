@@ -7,7 +7,7 @@
 legacy 专属字段（stage / completion / estimated_score / risk_level / owner）在
 canonical 无对应语义 → 置空并在响应里用 ``canonical_note`` 说明，**绝不伪造**。
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -20,6 +20,26 @@ router = APIRouter(prefix="/api/home", tags=["home"])
 # canonical 中表示「已中标」的结果取值（BidResult 遗留中文值仍兼容）
 _WON = {"won", "中标"}
 _LOST = {"lost", "未中标"}
+
+
+def _deadline_date(value):
+    """把 ``Tender.bid_deadline`` 归一为 ``date``；无法解析时返回 None（fail closed）。
+
+    注意：``bid_deadline`` 在 canonical 模型里是**字符串**列（如
+    ``'2026-12-20 09:30:00'``），直接与 ``date`` 比较会抛 TypeError（生产 500）。
+    这里同时兼容 datetime/date 与字符串，解析失败即视为「无截止日期」。
+    """
+    if value is None:
+        return None
+    if hasattr(value, "date"):
+        return value.date()
+    s = str(value).strip()
+    if not s:
+        return None
+    try:
+        return datetime.strptime(s[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
 
 
 @router.get("")
@@ -48,10 +68,9 @@ def home_dashboard(session_tenant: int = Depends(require_legacy_tenant),
     horizon = today + timedelta(days=7)
     due_7d = 0
     for t in tenders:
-        d = getattr(t, "bid_deadline", None)
+        d = _deadline_date(getattr(t, "bid_deadline", None))
         if d is None:
             continue
-        d = d.date() if hasattr(d, "date") else d
         if today <= d <= horizon:
             due_7d += 1
 

@@ -143,3 +143,27 @@ def test_home_does_not_fabricate_legacy_fields(env):
     assert p["score"] is None and p["risk"] is None and p["owner"] == ""
     assert body["risks"] == [] and body["suggestions"] == []
     assert body["canonical_note"]
+
+
+def test_home_string_deadline_due_7d(env):
+    """Tender.bid_deadline 在 canonical 中是字符串列；直接与 date 比较会 500。
+
+    回归锁定：字符串截止日必须被正确解析（7 天内计入 due_7d，远期不计入）。
+    """
+    from datetime import date, timedelta
+
+    client, db = env
+    ta = tenant_service.create_tenant(db, "hf", "HF")
+    _member(db, ta.id)
+    p = _biz_project(db, ta.id, "P1")
+    soon = (date.today() + timedelta(days=3)).isoformat() + " 09:30:00"
+    far = (date.today() + timedelta(days=120)).isoformat() + " 09:30:00"
+    db.add(Tender(tenant_id=ta.id, biz_project_id=p.id, title="近", code="T-SOON",
+                  bid_deadline=soon, status="draft"))
+    db.add(Tender(tenant_id=ta.id, biz_project_id=p.id, title="远", code="T-FAR",
+                  bid_deadline=far, status="draft"))
+    db.commit()
+
+    body = _home(client, ta.id).json()
+    assert body["kpis"]["due_7d"] == 1
+    assert body["kpis"]["month_bids"] == 2
