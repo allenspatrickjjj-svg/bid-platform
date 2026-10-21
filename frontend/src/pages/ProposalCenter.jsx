@@ -129,6 +129,9 @@ export default function ProposalCenter() {
   
   const renderTaskList = () => (
     <div className="space-y-4">
+      {/* 说明：本页原实现只定义了 renderTaskList，主组件**从未 return 任何 JSX**
+          （且 useEfect 灌的是写死 mock），因此整页长期渲染为空 —— 属未完工残留。
+          现补齐顶层渲染：真实方案计划 + 诚实空态。 */}
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">方案编制任务列表</h3>
         <div className="flex space-x-2">
@@ -284,6 +287,97 @@ export default function ProposalCenter() {
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  )
+
+  // 顶层渲染（原实现缺失，导致整页空白）
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-7xl mx-auto py-6 px-4">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">方案中心</h1>
+            <p className="text-sm text-gray-500 mt-1">
+              数据来自 canonical 方案生成服务（/api/proposal-generation）· 项目 #{projectId}
+            </p>
+          </div>
+        </div>
+
+        {loading && (
+          <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">加载中…</div>
+        )}
+
+        {!loading && error && (
+          <div className="bg-white shadow rounded-lg p-6 text-sm text-red-600">
+            加载失败：{error}
+          </div>
+        )}
+
+        {!loading && !error && tasks.length === 0 && (
+          <div className="bg-white shadow rounded-lg p-6">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">方案生成任务</h3>
+            <p className="text-sm text-gray-500">
+              暂无方案生成计划。方案计划需由「方案生成工作台」发起，AI 不得自行创建或伪造。
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && tasks.length > 0 && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div className="bg-white shadow rounded-lg p-4">
+                <div className="text-sm text-gray-500">方案计划数</div>
+                <div className="text-2xl font-bold text-indigo-600">{tasks.length}</div>
+              </div>
+              <div className="bg-white shadow rounded-lg p-4">
+                <div className="text-sm text-gray-500">就绪（READY）</div>
+                <div className="text-2xl font-bold text-green-600">
+                  {plans.filter((p) => p.status === 'READY').length}
+                </div>
+              </div>
+              <div className="bg-white shadow rounded-lg p-4">
+                <div className="text-sm text-gray-500">质量报告</div>
+                <div className="text-2xl font-bold text-purple-600">{qualityReports.length}</div>
+              </div>
+            </div>
+
+            <div className="bg-white shadow rounded-lg overflow-hidden">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">计划</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">策略</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">版本</th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">创建时间</th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {plans.map((p) => (
+                    <tr key={p.plan_id}>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                        #{p.plan_id} · 招标 {p.bid_id}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {p.generation_strategy === 'internal' ? '内部生成' : '外部 Agent'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
+                          {p.status}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">v{p.version}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {(p.created_at || '').replace('T', ' ').slice(0, 16)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
