@@ -32,7 +32,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="commander.situation.inspect.v1",
         command_type=CommandType.SITUATION,
-        intent="Build/read the project-scoped Commander Situation from existing authorities.",
+        intent="读取并呈现本项目在各权威域的作战态势（只读）。",
         execution_owner="commander application read-model",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -43,7 +43,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="commander.attention.list.v1",
         command_type=CommandType.ATTENTION,
-        intent="Derive project-scoped attention items from Situation and authority state.",
+        intent="根据作战态势与各权威域状态，推导本项目需关注的事项。",
         execution_owner="commander application projection",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -54,7 +54,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="commander.next-actions.plan.v1",
         command_type=CommandType.NEXT_ACTION,
-        intent="Derive permitted next actions from Situation/Attention/RBAC/scope/lifecycle.",
+        intent="依据作战态势、关注事项、权限与项目阶段，推导当前允许执行的下一步操作。",
         execution_owner="commander application projection",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -65,7 +65,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="advisory.reanalyze.v1",
         command_type=CommandType.ADVISORY,
-        intent="Request governed AI-assisted reanalysis/advisory via existing Business AI authority.",
+        intent="通过平台既有 AI 任务体系，请求一次受治理的分析建议（需人工确认）。",
         execution_owner="business_ai (routers/business_ai.py + ai_task_registry.py)",
         required_permissions=frozenset({"analysis.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -76,7 +76,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="advisory.human-review.request.v1",
         command_type=CommandType.ADVISORY,
-        intent="Request/route a case to existing human-review authority (NOT Human Accept).",
+        intent="将疑点转交既有的人工评审流程处理（不等于最终确认）。",
         execution_owner="human_review (jobs.py / workspace.py / result_pipeline.py)",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -87,7 +87,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="inquiry.candidate.materialize.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Request materialization of an inquiry candidate via existing Inquiry authority.",
+        intent="通过既有问询流程，将候选疑点正式立项为问询事项。",
         execution_owner="inquiry (models.Inquiry + routers/canonical.py)",
         required_permissions=frozenset({"inquiry.write"}),
         availability=CommandAvailability.PARTIAL,  # candidate-materialize sub-capability absent
@@ -99,7 +99,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="automated-bid.observe.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Observe existing automated-bid/execution state (read/observe only).",
+        intent="查看既有自动执行/协作任务的当前状态（仅查看）。",
         execution_owner="NONE",
         required_permissions=frozenset(),
         availability=CommandAvailability.UNAVAILABLE,  # no canonical automated-bid runtime
@@ -111,7 +111,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="automated-bid.retry.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Request retry through an EXISTING governed execution owner only (not a second engine).",
+        intent="通过既有受治理的执行方发起重试（不新建第二执行引擎）。",
         execution_owner="NONE",
         required_permissions=frozenset(),
         availability=CommandAvailability.UNAVAILABLE,  # no safe retry owner
@@ -123,7 +123,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="workflow.observe.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Observe existing workflow/project-lifecycle state (read/observe only).",
+        intent="查看既有流程与项目阶段状态（仅查看）。",
         execution_owner="workflow (workflow_runtime.py + routers/workflow.py GET)",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -134,7 +134,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="reminder.create.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Request reminder creation via an existing reminder authority IF such authority exists.",
+        intent="如平台已提供提醒能力，则通过其创建提醒（该能力暂未接入）。",
         execution_owner="NONE",
         required_permissions=frozenset(),
         availability=CommandAvailability.UNAVAILABLE,  # no canonical reminder authority
@@ -146,7 +146,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="external-execution.prepare.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Prepare governed external execution via existing ExternalDispatch control plane.",
+        intent="通过既有外部派发控制面，准备一次受治理的外部执行。",
         execution_owner="external_dispatch (routers/external_dispatch.py + task_package.py)",
         required_permissions=frozenset({"project.read"}),
         availability=CommandAvailability.AVAILABLE,
@@ -157,7 +157,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="proposal.external-result-apply.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Request application of an external result to proposal/solution flow (REQUEST only).",
+        intent="申请将外部执行结果回填到方案/技术方案流程（仅为申请，需人工确认）。",
         execution_owner="solution (models.Solution) + routes to review.accept",
         required_permissions=frozenset({"solution.write"}),
         availability=CommandAvailability.AVAILABLE,

@@ -32,6 +32,7 @@ import {
   buildAdvisoryPayload,
   ADVISORY_COMMAND_ID,
   COMMANDER_API_COUNT,
+  projectStatusLabel,
   type SituationResponse,
   type ActionsResponse,
   type AdvisoryResponse,
@@ -301,7 +302,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
   // HOME 项目头（来自既有 getDashboard，诚实透传；缺失即降级，不伪造）。
   const proj = (dashboard?.project ?? situation?.project_scope ?? null) as Record<string, unknown> | null
   const headerName = (typeof proj?.name === 'string' ? (proj!.name as string) : '') || projectName || ''
-  const headerStatus = typeof proj?.status === 'string' ? (proj!.status as string) : ''
+  const headerStatus = projectStatusLabel(typeof proj?.status === 'string' ? (proj!.status as string) : '')
   const headerStage = typeof proj?.stage === 'string' ? (proj!.stage as string) : ''
   const headerDeadline = typeof proj?.deadline === 'string' ? (proj!.deadline as string) : ''
   const tasksRaw = dashboard?.tasks
@@ -427,8 +428,9 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                       {a.related_command_id && <Tag tone="gray">→ 关联命令</Tag>}
                     </div>
                     <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>{a.reason}</div>
-                    {a.evidence && (
-                      <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>证据：{a.evidence}</div>
+                    {/* 证据为系统内部取证信息（JSON 留痕），不向业务用户展示原文 */}
+                    {a.evidence && !a.evidence.trim().startsWith('{') && (
+                      <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>依据：{a.evidence}</div>
                     )}
                   </li>
                 ))}
