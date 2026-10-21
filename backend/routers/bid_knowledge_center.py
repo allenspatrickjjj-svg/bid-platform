@@ -14,6 +14,8 @@ from datetime import datetime
 
 from database import get_db
 from auth import get_current_user
+from identity_bridge import resolve_principal
+from legacy_tenant_http import require_legacy_tenant
 from models import User
 from rbac import has_permission, assert_permission, permissions_of_user
 from bid_knowledge_service import BidKnowledgeService
@@ -24,6 +26,35 @@ router = APIRouter(
     tags=["bid-knowledge-center"],
     responses={401: {"description": "未授权"}, 403: {"description": "权限不足"}, 404: {"description": "资源未找到"}}
 )
+
+
+# ---------------------------------------------------------------------------
+# 身份 / 租户解析（安全范式对齐：服务端解析租户 + 身份桥主体，fail closed）
+# ---------------------------------------------------------------------------
+class _Actor:
+    """服务端解析出的操作上下文：租户 + canonical 主体（TenantUser）。"""
+
+    def __init__(self, tenant_id: int, principal, user: User):
+        self.tenant_id = tenant_id
+        self.principal = principal
+        self.user = user
+
+
+def _resolve_actor(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    session_tenant: int = Depends(require_legacy_tenant),
+) -> _Actor:
+    """解析租户与身份主体。
+
+    - 租户由服务端解析（``require_legacy_tenant``），绝不取客户端声明；
+    - 主体经身份桥解析（``resolve_principal``），未绑定 → 403；
+    - **绝不**把 legacy ``User.id`` 当作 TenantUser 主键使用（防数值 ID 巧合越权）。
+    """
+    principal = resolve_principal(db, user.id, session_tenant)
+    if principal is None:
+        raise HTTPException(status_code=403, detail="未绑定身份主体（fail closed）")
+    return _Actor(session_tenant, principal, user)
 
 
 # =============================================
@@ -37,7 +68,7 @@ async def get_all_assets(
     sort_by: str = Query("quality", description="排序方式: quality, reuse, citation, recent"),
     limit: int = Query(50, description="返回条数限制"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """
     获取知识资产列表，支持类型过滤、状态过滤、关键词搜索、多维度排序
@@ -46,12 +77,12 @@ async def get_all_assets(
     """
     try:
         # 权限检查：使用 RBAC 服务权限判定
-        if not (has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read") or
-                has_permission(db, current_user.tenant_id, current_user.id, "bid.workflow")):
+        if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
+                has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问知识资产")
         
         # 创建知识服务实例
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         
         # 搜索资产
         results = knowledge_service.search_assets(
@@ -67,12 +98,12 @@ async def get_all_assets(
         logger = logging.getLogger("bid-knowledge-center")
         logger.info("KNOWLEDGE_ASSET_QUERY", extra={
             "event_id": f"audit-asset-query-{datetime.utcnow().isoformat()[:10]}",
-            "tenant_id": current_user.tenant_id,
+            "tenant_id": actor.tenant_id,
             "asset_types": asset_types,
             "status": status,
             "keyword": keyword,
             "result_count": len(results),
-                "user_id": current_user.id
+                "user_id": actor.principal.id
         })
         
         return results
@@ -90,15 +121,15 @@ async def get_bid_cases(
     status: Optional[str] = Query(None, description="状态过滤"),
     keyword: Optional[str] = Query(None, description="关键词搜索"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """获取投标案例资产列表"""
     try:
-        if not (has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read") or
-                has_permission(db, current_user.tenant_id, current_user.id, "bid.workflow")):
+        if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
+                has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
             keyword=keyword,
             asset_types=["BidCase"],
@@ -115,15 +146,15 @@ async def get_bid_cases(
 async def get_solution_templates(
     status: Optional[str] = Query(None, description="状态过滤"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """获取方案模板资产列表"""
     try:
-        if not (has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read") or
-                has_permission(db, current_user.tenant_id, current_user.id, "bid.workflow")):
+        if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
+                has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
             asset_types=["SolutionTemplate"],
             status=status,
@@ -140,15 +171,15 @@ async def get_failure_cases(
     status: Optional[str] = Query(None, description="状态过滤"),
     confidence_min: Optional[float] = Query(None, description="最低置信度过滤"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """获取失败案例资产列表，按置信度过滤"""
     try:
-        if not (has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read") or
-                has_permission(db, current_user.tenant_id, current_user.id, "bid.workflow")):
+        if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
+                has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
             asset_types=["FailureCase"],
             status=status,
@@ -169,15 +200,15 @@ async def get_failure_cases(
 async def get_product_knowledge(
     status: Optional[str] = Query(None, description="状态过滤"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """获取产品知识资产列表"""
     try:
-        if not (has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read") or
-                has_permission(db, current_user.tenant_id, current_user.id, "bid.workflow")):
+        if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
+                has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
             asset_types=["ProductKnowledge"],
             status=status,
@@ -195,7 +226,7 @@ async def get_product_knowledge(
 @router.get("/quality", response_model=Dict[str, Any])
 async def get_knowledge_quality_dashboard(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """
     获取知识资产中心质量仪表板数据
@@ -203,10 +234,10 @@ async def get_knowledge_quality_dashboard(
     - 需要权限: knowledge.read
     """
     try:
-        if not has_permission(db, current_user.tenant_id, current_user.id, "knowledge.read"):
+        if not has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read"):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问仪表板")
         
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         
         # 获取所有资产统计
         all_assets = knowledge_service.search_assets(limit=1000)
@@ -233,7 +264,7 @@ async def get_knowledge_quality_dashboard(
             "approval_rate": round(approval_rate, 4),
             "pending_review_count": pending_count,
             "timestamp": datetime.utcnow().isoformat(),
-            "tenant_id": current_user.tenant_id
+            "tenant_id": actor.tenant_id
         }
         
         return dashboard_data
@@ -251,7 +282,7 @@ async def review_knowledge_asset(
     status: str = Query(..., description="新状态: WAITING_HUMAN / APPROVED / REJECTED"),
     notes: Optional[str] = Query(None, description="审批意见"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user), actor: _Actor = Depends(_resolve_actor)
 ):
     """
     知识资产人工审批接口，完整 Human Gate 状态机
@@ -260,11 +291,11 @@ async def review_knowledge_asset(
     """
     try:
         # 权限检查：需 knowledge.approve
-        if not has_permission(db, current_user.tenant_id, current_user.id, "knowledge.approve"):
+        if not has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.approve"):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限审批知识资产")
         
         # 创建知识服务
-        knowledge_service = BidKnowledgeService(db, current_user.tenant_id, current_user)
+        knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         
         # 更新资产状态
         result = knowledge_service.update_asset_status(asset_id, asset_type, status)
@@ -277,9 +308,9 @@ async def review_knowledge_asset(
             "asset_id": asset_id,
             "asset_type": asset_type,
             "new_status": status,
-            "reviewer_id": current_user.id,
+            "reviewer_id": actor.principal.id,
             "reviewer_name": current_user.username,
-            "tenant_id": current_user.tenant_id,
+            "tenant_id": actor.tenant_id,
             "notes": notes
         })
         # 暂时跳过 AuditEvent 创建（模型不存在，后续新增），只写日志
