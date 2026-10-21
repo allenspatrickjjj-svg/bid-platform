@@ -7,7 +7,7 @@ Bid Knowledge Center API（TASK-AI-BID-003 Phase5.2）
 - audit：审计日志记录
 - 不修改 Phase4 Workflow Contract
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
 from datetime import datetime
@@ -79,7 +79,7 @@ async def get_all_assets(
         # 权限检查：使用 RBAC 服务权限判定
         if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
                 has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问知识资产")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问知识资产")
         
         # 创建知识服务实例
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
@@ -108,9 +108,12 @@ async def get_all_assets(
         
         return results
     except PermissionError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail=str(e))
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"查询失败: {str(e)}")
 
 
 # =============================================
@@ -127,7 +130,7 @@ async def get_bid_cases(
     try:
         if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
                 has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
@@ -138,8 +141,11 @@ async def get_bid_cases(
             limit=50
         )
         return results
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.get("/templates", response_model=List[Dict[str, Any]])
@@ -152,7 +158,7 @@ async def get_solution_templates(
     try:
         if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
                 has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
@@ -162,8 +168,11 @@ async def get_solution_templates(
             limit=50
         )
         return results
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.get("/failures", response_model=List[Dict[str, Any]])
@@ -177,7 +186,7 @@ async def get_failure_cases(
     try:
         if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
                 has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
@@ -192,8 +201,11 @@ async def get_failure_cases(
             results = [r for r in results if r.get("confidence_score", 0) >= confidence_min]
         
         return results
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.get("/products", response_model=List[Dict[str, Any]])
@@ -206,7 +218,7 @@ async def get_product_knowledge(
     try:
         if not (has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read") or
                 has_permission(db, actor.tenant_id, actor.principal.id, "bid.workflow")):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问")
         
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         results = knowledge_service.search_assets(
@@ -216,8 +228,11 @@ async def get_product_knowledge(
             limit=50
         )
         return results
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 # =============================================
@@ -235,7 +250,7 @@ async def get_knowledge_quality_dashboard(
     """
     try:
         if not has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.read"):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限访问仪表板")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限访问仪表板")
         
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
         
@@ -268,8 +283,11 @@ async def get_knowledge_quality_dashboard(
         }
         
         return dashboard_data
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"获取仪表板失败: {str(e)}")
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"获取仪表板失败: {str(e)}")
 
 
 # =============================================
@@ -292,7 +310,7 @@ async def review_knowledge_asset(
     try:
         # 权限检查：需 knowledge.approve
         if not has_permission(db, actor.tenant_id, actor.principal.id, "knowledge.approve"):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限审批知识资产")
+            raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail="无权限审批知识资产")
         
         # 创建知识服务
         knowledge_service = BidKnowledgeService(db, actor.tenant_id, actor.principal)
@@ -324,8 +342,11 @@ async def review_knowledge_asset(
             "message": f"资产审批状态更新为 {status}"
         }
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail=str(e))
     except PermissionError as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+        raise HTTPException(status_code=http_status.HTTP_403_FORBIDDEN, detail=str(e))
+    except HTTPException:
+        # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
+        raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"审批失败: {str(e)}")
+        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"审批失败: {str(e)}")

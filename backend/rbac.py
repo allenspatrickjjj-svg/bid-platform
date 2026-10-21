@@ -69,6 +69,11 @@ SYSTEM_PERMISSIONS = {
     "solution.write": "编辑技术方案",
     "review.accept": "人工确认/接受 AI 结果（Human Accept）",
     "knowledge.deposit": "沉淀已确认终稿到企业知识库（Knowledge Deposit，须经人工 Accept）",
+    # 知识资产中心（bid-knowledge）：此前模块要求 knowledge.read/write/approve，
+    # 但权限表从未播种这三点 → 端点恒 403（且被宽泛 except 吞成 500）。
+    "knowledge.read": "查看投标知识资产（案例/模板/失败案例/产品质量）",
+    "knowledge.write": "创建/编辑投标知识资产",
+    "knowledge.approve": "人工审核通过知识资产（Human Accept，AI 不得自行通过）",
     # Phase 32 — canonical 域收敛：桥管理与三个新建 canonical 轻量域写权限。
     "bridge.manage": "建立/撤销 legacy↔canonical 显式映射桥（敏感写，须已绑定身份主体）",
     "product.write": "canonical 产品主数据写",
@@ -374,6 +379,10 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     "quote.read", "quote.write", "quote.review", "quote.lock", "quote.snapshot",
     "bid_assembly.read", "bid_assembly.write", "bid_assembly.review", "bid_assembly.freeze",
     "commercial.read", "commercial.write",
+    # 知识资产中心（bid-knowledge）：知识资产查看/维护/人工审核。
+    # review.accept 保留为「AI 结果人工接受」的既有语义；knowledge.approve 为
+    # 知识资产终审（Human Accept：AI 不得自行通过）。
+    "knowledge.read", "knowledge.write", "knowledge.approve",
 })
 
 
