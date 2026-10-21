@@ -432,7 +432,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                     </div>
                     <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>{a.reason}</div>
                     {/* 证据为系统内部取证信息（JSON 留痕），不向业务用户展示原文 */}
-                    {a.evidence && !a.evidence.trim().startsWith('{') && (
+                    {a.evidence && !a.evidence.trim().startsWith('{') && !/^(DEGRADED|AVAILABLE|EMPTY|UNAVAILABLE):/i.test(a.evidence) && (
                       <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>依据：{a.evidence}</div>
                     )}
                   </li>

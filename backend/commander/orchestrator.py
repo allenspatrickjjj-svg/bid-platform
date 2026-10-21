@@ -145,7 +145,7 @@ class CommanderOrchestrator:
                 actions.append(
                     NextAction(
                         command_id=command_id,
-                        reason=f"暂不可执行：{definition.fail_closed_reason.value}",
+                        reason='该命令暂不可执行（原因见右侧说明）',
                         execution_owner=definition.execution_owner,
                         availability=SourceAvailability.UNAVAILABLE,
                         human_gate=definition.human_gate,
@@ -162,10 +162,8 @@ class CommanderOrchestrator:
                 actions.append(
                     NextAction(
                         command_id=command_id,
-                        reason=(
-                            "该命令已登记但暂不可执行：所需子能力缺失"
-                            f"（{definition.fail_closed_reason.value}）"
-                        ),
+                        reason='该命令已登记但暂不可执行：所需子能力缺失',
+                        # 失败关闭原因由前端按 fail_closed_reason 单独以中文呈现
                         execution_owner=definition.execution_owner,
                         availability=SourceAvailability.UNAVAILABLE,
                         human_gate=definition.human_gate,
