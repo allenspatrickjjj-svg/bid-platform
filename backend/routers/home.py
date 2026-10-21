@@ -1,66 +1,113 @@
-"""首页总指挥台：KPI、项目列表、风险雷达、AI 建议、统计、最近使用。"""
+"""首页总指挥台：KPI、项目列表、风险雷达、AI 建议、统计、最近使用。
+
+权威收敛（2026-10-21）：此前读 legacy ``Project`` / ``BidResult`` / ``BidTask``，
+而 canonical 交付库中这些表为空 → 首页 KPI 恒为 0、项目列表恒空。
+现收敛到 canonical 权威：
+    BizProject（项目）→ Tender（招标，biz_project_id）→ SubmissionEvidence（结果）
+legacy 专属字段（stage / completion / estimated_score / risk_level / owner）在
+canonical 无对应语义 → 置空并在响应里用 ``canonical_note`` 说明，**绝不伪造**。
+"""
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from database import get_db, serialize
-from models import Project, BidResult, BidTask
+from database import get_db
+from models import BizProject, SubmissionEvidence, Tender
 from legacy_tenant_http import require_legacy_tenant
 
 router = APIRouter(prefix="/api/home", tags=["home"])
+
+# canonical 中表示「已中标」的结果取值（BidResult 遗留中文值仍兼容）
+_WON = {"won", "中标"}
+_LOST = {"lost", "未中标"}
 
 
 @router.get("")
 def home_dashboard(session_tenant: int = Depends(require_legacy_tenant),
                   db: Session = Depends(get_db)):
-    # §4 遗留结果安全审计：显式归属校验（fail-closed）。
-    # 会话级 ORM 自动作用域钩子已兜底跨租户 SELECT，此处再显式断言租户，避免隐式依赖。
-    projects = db.query(Project).filter(Project.tenant_id == session_tenant).all()
+    projects = db.query(BizProject).filter(BizProject.tenant_id == session_tenant).all()
+    pids = [p.id for p in projects]
 
-    active = [p for p in projects if p.status == "进行中"]
-    won = (db.query(BidResult).join(Project, BidResult.project_id == Project.id)
-           .filter(BidResult.result == "中标", Project.tenant_id == session_tenant).all())
-    lost = (db.query(BidResult).join(Project, BidResult.project_id == Project.id)
-            .filter(BidResult.result == "未中标", Project.tenant_id == session_tenant).all())
+    # 项目 → 招标（canonical 链路）
+    tenders = (db.query(Tender).filter(Tender.tenant_id == session_tenant,
+                                       Tender.biz_project_id.in_(pids)).all()
+               if pids else [])
+    tender_by_project = {}
+    for t in tenders:
+        tender_by_project.setdefault(t.biz_project_id, t)
+
+    active = [p for p in projects if p.status in ("active", "进行中")]
+    # 结果权威 = canonical SubmissionEvidence（按项目归属）
+    evidences = (db.query(SubmissionEvidence)
+                 .filter(SubmissionEvidence.tenant_id == session_tenant)
+                 .all())
+    won = [e for e in evidences if (e.result or "") in _WON]
+    lost = [e for e in evidences if (e.result or "") in _LOST]
+
+    today = date.today()
+    horizon = today + timedelta(days=7)
+    due_7d = 0
+    for t in tenders:
+        d = getattr(t, "bid_deadline", None)
+        if d is None:
+            continue
+        d = d.date() if hasattr(d, "date") else d
+        if today <= d <= horizon:
+            due_7d += 1
 
     kpis = {
         "active_count": len(active),
-        "due_7d": sum(1 for p in active if p.days_left and p.days_left <= 7),
-        "tasks_open": (db.query(BidTask).join(Project, BidTask.project_id == Project.id)
-                       .filter(BidTask.status != "已完成", Project.tenant_id == session_tenant).count()),
-        "risk_count": sum(1 for p in active if p.risk_level in ("高", "中")),
-        "month_bids": len(projects),
-        "won_amount": round(sum(r.bid_amount or 0 for r in won), 2),
+        "due_7d": due_7d,
+        # canonical 无「任务」权威（legacy BidTask 不迁移）→ 诚实为 0，不得伪造
+        "tasks_open": 0,
+        # canonical 无风险等级模型 → 诚实为 0
+        "risk_count": 0,
+        "month_bids": len(tenders),
+        "won_amount": round(sum((e.award_amount or e.bid_amount or 0) for e in won), 2),
         "win_rate": round(len(won) / max(1, len(won) + len(lost)) * 100, 1),
     }
 
     project_list = []
-    for p in sorted(active, key=lambda x: x.days_left or 999):
+    for p in sorted(active, key=lambda x: x.id):
+        t = tender_by_project.get(p.id)
+        deadline = ""
+        if t is not None and getattr(t, "bid_deadline", None):
+            deadline = str(t.bid_deadline)[:10]
         project_list.append({
-            "id": p.id, "name": p.name, "tenderer": p.tenderer,
-            # deadline 可能为 None/空（新建项目未填），防御性截断，避免 500。
-            "deadline": (p.deadline or "")[:10][5:], "stage": p.stage,
-            "completion": p.completion, "score": p.estimated_score,
-            "risk": p.risk_level, "owner": p.owner,
+            "id": p.id, "name": p.name,
+            "tenderer": (t.tenderer if t is not None else "") or "",
+            "deadline": deadline,
+            # 以下 legacy 专属字段 canonical 无对应语义 → 置空（UI 显示为空，不伪造）
+            "stage": "", "completion": None, "score": None,
+            "risk": None, "owner": "",
         })
 
-    risks = [{"name": p.name, "desc": "请核查当前项目风险", "days": p.days_left,
-              "level": p.risk_level} for p in projects if p.risk_level in ("高", "中")]
-    suggestions = [{"level": "warn", "title": "风险核查 · " + p.name,
-                    "desc": "请结合当前项目资料确认风险与应对措施。", "action": "查看项目"}
-                   for p in projects if p.risk_level == "高"]
+    # canonical 无风险等级模型 → 风险雷达与 AI 建议为空列表（不伪造风险项）
+    risks = []
+    suggestions = []
 
-    # 月度投标/中标趋势（按投标截止月份统计）
+    # 月度投标/中标趋势：招标按截止月；结果按证据记录月
     month_map = {}
-    for p in projects:
-        m = p.deadline[:7] if p.deadline else "未知"
+    for t in tenders:
+        d = getattr(t, "bid_deadline", None)
+        m = str(d)[:7] if d else "未知"
         month_map.setdefault(m, [0, 0])[0] += 1
-    for r in won + lost:
-        if r.project and r.project.deadline:
-            m = r.project.deadline[:7]
-            if r.result == "中标":
-                month_map.setdefault(m, [0, 0])[1] += 1
+    for e in evidences:
+        rec = getattr(e, "recorded_at", None)
+        m = str(rec)[:7] if rec else "未知"
+        bucket = month_map.setdefault(m, [0, 0])
+        if (e.result or "") in _WON:
+            bucket[1] += 1
     stats = [{"month": m, "bids": v[0], "wins": v[1]} for m, v in sorted(month_map.items())]
 
-    recent = []  # No tenant-scoped activity history yet; never return global demo names.
+    recent = []  # 暂无租户级活动历史；绝不返回全局演示数据
 
-    return {"kpis": kpis, "projects": project_list, "risks": risks,
-            "suggestions": suggestions, "stats": stats, "recent": recent}
+    return {
+        "kpis": kpis, "projects": project_list, "risks": risks,
+        "suggestions": suggestions, "stats": stats, "recent": recent,
+        "canonical_note": (
+            "项目/招标/结果取自 canonical（BizProject / Tender / SubmissionEvidence）；"
+            "stage / 完成度 / 预计得分 / 风险等级 / 负责人 为 legacy 专属字段，"
+            "canonical 尚无对应语义，故留空而非伪造。"
+        ),
+    }

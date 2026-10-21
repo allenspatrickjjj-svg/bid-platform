@@ -671,12 +671,16 @@ class TestResultEndpointTenantIsolation:
     def test_RESULT_03_home_scoped_to_tenant(self, env):
         client, db = env
         ta = _tenant(db, "re"); tb = _tenant(db, "rf")
-        _project(db, ta.id, "PA"); _project(db, tb.id, "PB")
+        # /api/home 已收敛到 canonical BizProject；仍验证租户隔离不变量
+        _biz_project(db, ta.id, "PA"); _biz_project(db, tb.id, "PB")
         ua = _user(db, "ue"); _bind(db, ua, ta, perms=("project.read",))
         auth_a = _login(client, "ue"); h_a = _hdr(auth_a, ta.id)
         r = client.get("/api/home", headers=h_a)
         assert r.status_code == 200, r.text
-        assert len(r.json()["projects"]) == 1
+        body = r.json()
+        assert len(body["projects"]) == 1
+        assert body["projects"][0]["name"] == "PA"
+        assert body["kpis"]["active_count"] == 1
 
     def test_RESULT_04_stats_scoped_to_tenant(self, env):
         client, db = env
