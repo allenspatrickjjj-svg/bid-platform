@@ -554,6 +554,91 @@ export default function BidAgentCenter() {
             </button>
           </nav>
         </div>
+
+        {/* 标签内容区 —— 原实现只有标签导航、**从未渲染任何标签内容**
+            （activeTab 仅用于按钮高亮），导致整个页面除标题外为空。
+            此处按 activeTab 渲染真实数据；无数据显示诚实空态。 */}
+        <div className="mt-6">
+          {loading && (
+            <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">加载中…</div>
+          )}
+
+          {!loading && error && (
+            <div className="bg-white shadow rounded-lg p-6 text-sm text-red-600">
+              加载失败：{error}
+            </div>
+          )}
+
+          {!loading && !error && activeTab === 'team' && (
+            agents.length === 0 ? (
+              <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">
+                暂无外部 Agent Provider 记录。Provider 需经协作任务创建后自动出现。
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {agents.map((a) => (
+                  <div key={a.id} className="bg-white shadow rounded-lg p-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-semibold text-gray-900">{a.name}</h3>
+                      <span className="text-xs px-2 py-0.5 rounded bg-gray-100 text-gray-700">{a.type}</span>
+                    </div>
+                    <div className="mt-2 text-xs text-gray-500">状态：{a.status}</div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {!loading && !error && activeTab === 'tasks' && (
+            tasks.length === 0 ? (
+              <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">
+                暂无 Agent 协作任务。
+              </div>
+            ) : (
+              <div className="bg-white shadow rounded-lg overflow-hidden">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">任务</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Provider</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-200">
+                    {tasks.map((t) => (
+                      <tr key={t.task_id ?? t.id}>
+                        <td className="px-6 py-4 text-sm text-gray-900">
+                          {t.title || t.task_type || `任务 #${t.task_id ?? t.id}`}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-gray-500">{t.status || '—'}</td>
+                        <td className="px-6 py-4 text-sm text-gray-500">{t.provider || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          )}
+
+          {!loading && !error && activeTab === 'flow' && (
+            <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">
+              执行流程：Context Package 审阅 → Gate A 审批 → 派发 → 结果验证 → Gate B 审核 → Draft 导入。
+              暂无进行中的执行记录。
+            </div>
+          )}
+
+          {!loading && !error && activeTab === 'risks' && (
+            <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">
+              暂无风险记录。canonical 侧尚未提供风险列表端点，此处不展示任何推测性风险。
+            </div>
+          )}
+
+          {!loading && !error && activeTab === 'reviews' && (
+            <div className="bg-white shadow rounded-lg p-6 text-sm text-gray-500">
+              暂无待审核记录。审核动作须由人工在 Gate A / Gate B 执行，AI 不得自行通过。
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
