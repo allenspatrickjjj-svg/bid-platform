@@ -506,6 +506,94 @@ class ProposalGenerationOrchestrator:
                 "agent_task_id": st.agent_task_id, "status": st.status,
                 "idempotent": False}
 
+    def submit_external_result(self, section_task_id: int, content: str,
+                               executor: str = "", note: str = "") -> Dict[str, Any]:
+        """外部执行端回传正文：入暂存区 → 等待人工审核（绝不写方案正文）。
+
+        对应「多执行端编写」的人机关卡：用户在 WorkBuddy / 豆包 / 其他外部 AI
+        中按平台任务包成文后把结果粘贴回平台。平台只做三件事：
+          1) 正文写入 proposal_section_drafts（PENDING）；
+          2) result_hash 锚定正文，审核时做失效检测；
+          3) 章节推进到 WAITING_HUMAN_REVIEW，由人工经 /review 裁决。
+        方案正文（SolutionContent）只在人工接受后的 Assembly 阶段落盘。
+
+        ``executor`` 仅作溯源标记（WorkBuddy / 豆包 / 中转站 / 本地模型）。
+        """
+        self._authorize("execute")
+        st = self._get_section_task(section_task_id)
+        text = (content or "").strip()
+        if not text:
+            raise OrchestratorError("回传正文为空，未写入任何内容")
+        if st.execution_mode != MODE_EXTERNAL:
+            raise OrchestratorError(
+                f"章节 {section_task_id} 执行模式为 {st.execution_mode}，"
+                f"非 external，不得接收外部执行端结果")
+
+        # READY 亦允许：手工回传（用户复制任务包去外部 AI 成文后粘贴回来）
+        # 并不经过 TASK-005 派发，不应被强制要求先点「外部发起」。
+        allowed = (STATUS_READY, STATUS_QUEUED, STATUS_GENERATING,
+                   STATUS_GENERATED, STATUS_VALIDATING,
+                   STATUS_WAITING_HUMAN_APPROVAL)
+        if st.status not in allowed:
+            raise InvalidStateTransitionError(
+                f"章节 {section_task_id} 当前状态 {st.status} 不可接收外部结果")
+
+        from models_proposal_generation import (
+            STATUS_DRAFT_PENDING,
+            ProposalSectionDraft,
+        )
+
+        content_hash = self._hash_payload({"content": text})
+        draft = ProposalSectionDraft(
+            tenant_id=self.tenant_id,
+            section_task_id=st.section_task_id,
+            content=text,
+            executor=(executor or "").strip() or None,
+            status=STATUS_DRAFT_PENDING,
+            content_hash=content_hash,
+            submitted_by=self.auth.legacy_user_id,
+        )
+        self.db.add(draft)
+        self.db.flush()
+
+        st.result_hash = content_hash
+        st.confidence = 0.6  # 外部回传基线置信度（低于内部；由 Quality Gate 聚合）
+        st.validation_findings = json.dumps(
+            {"mode": MODE_EXTERNAL, "executor": executor or "",
+             "draft_id": draft.id, "content_len": len(text),
+             "note": note or ""}, ensure_ascii=False)
+
+        while st.status not in (STATUS_WAITING_HUMAN_REVIEW,):
+            nxt = {
+                STATUS_READY: STATUS_QUEUED,
+                STATUS_QUEUED: STATUS_GENERATING,
+                STATUS_GENERATING: STATUS_GENERATED,
+                STATUS_GENERATED: STATUS_VALIDATING,
+                STATUS_VALIDATING: STATUS_WAITING_HUMAN_REVIEW,
+                STATUS_WAITING_HUMAN_APPROVAL: STATUS_QUEUED,
+            }.get(st.status)
+            if nxt is None:
+                break
+            _transition(st, nxt)
+
+        self._write_audit(
+            action="proposal_generation.section_external_result_submitted",
+            entity_type="proposal_section_task", entity_id=st.section_task_id,
+            detail=json.dumps({
+                "section_task_id": st.section_task_id,
+                "draft_id": draft.id,
+                "executor": executor or "",
+                "content_len": len(text),
+                "result_hash": content_hash,
+                "actor": self.auth.actor_username,
+                "correlation_id": self.auth.correlation_id,
+            }, ensure_ascii=False))
+        self.db.commit()
+        return {"success": True, "section_task_id": st.section_task_id,
+                "status": st.status, "draft_id": draft.id,
+                "content_len": len(text), "result_hash": content_hash,
+                "requires_human_review": True}
+
     def _build_section_context_package(self, st, task_instruction: str = "") -> Dict[str, Any]:
         """装配本章节的任务包（Task Package）作为外部执行的输入上下文。
 
@@ -690,6 +778,18 @@ class ProposalGenerationOrchestrator:
         st.reviewed_by = self.auth.legacy_user_id
         st.reviewed_at = datetime.utcnow()
         _transition(st, STATUS_ACCEPTED if approved else STATUS_REJECTED)
+        # 同步外部回传草稿状态（正文仍留在暂存区，由 Assembly 在人工接受后落盘）
+        from models_proposal_generation import (
+            STATUS_DRAFT_ACCEPTED,
+            STATUS_DRAFT_REJECTED,
+            ProposalSectionDraft,
+        )
+        for d in (self.db.query(ProposalSectionDraft)
+                  .filter(ProposalSectionDraft.tenant_id == self.tenant_id,
+                          ProposalSectionDraft.section_task_id == st.section_task_id)
+                  .all()):
+            d.status = STATUS_DRAFT_ACCEPTED if approved else STATUS_DRAFT_REJECTED
+            d.reviewed_at = datetime.utcnow()
         self._write_audit(
             action="proposal_generation.section_reviewed",
             entity_type="proposal_section_task", entity_id=st.section_task_id,

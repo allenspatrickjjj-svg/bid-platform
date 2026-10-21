@@ -125,6 +125,14 @@ class ReviewSectionRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class SubmitExternalResultRequest(BaseModel):
+    """外部执行端回传的正文（人机关卡：回传后必须人工审核）。"""
+
+    content: str = Field(..., description="外部执行端生成的正文")
+    executor: str = Field("", description="执行端标识（如 WorkBuddy / 豆包 / 中转站），仅作溯源")
+    note: str = Field("", description="备注（可选）")
+
+
 class CancelSectionRequest(BaseModel):
     reason: str = ""
 
@@ -487,6 +495,31 @@ def advance_external(
     orch = _orchestrator(db, tenant_id, current_user)
     try:
         return orch.advance_section_external(section_task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+
+@router.post("/section-tasks/{section_task_id}/submit-external-result", response_model=Dict[str, Any])
+def submit_external_result(
+    section_task_id: int,
+    payload: SubmitExternalResultRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """外部执行端结果回传：正文落为 ai_draft，进入人工审核。
+
+    对应「多执行端编写」的人机关卡：用户在 WorkBuddy / 豆包 / 其他外部 AI
+    中按平台任务包成文后，把结果粘贴回平台。平台只做两件事：
+      1) 把正文存为 **待审核草稿**（绝不直接成为正式版本）；
+      2) 推进到 WAITING_HUMAN_REVIEW，由人工经 /review 裁决。
+    人工接受后，正式方案版本由 Assembly 组装产生。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        return orch.submit_external_result(
+            section_task_id, content=payload.content,
+            executor=payload.executor, note=payload.note)
     except Exception as exc:  # noqa: BLE001
         raise _map_error(exc)
 

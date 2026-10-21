@@ -79,7 +79,19 @@ class ProposalAssembler:
                 ExternalAgentDraft.draft_id == st.external_agent_draft_id,
                 ExternalAgentDraft.tenant_id == self.tenant_id).first()
             return draft.content if draft else None
-        return None
+        # 外部执行端回传的正文（暂存区）：仅取「人工已接受」的草稿，
+        # 随后由 Assembly 写入 SolutionContent(ai_draft)。
+        # 编排器不得直接写正文，故落盘动作只发生在这里（人工接受之后）。
+        from models_proposal_generation import (
+            STATUS_DRAFT_ACCEPTED,
+            ProposalSectionDraft,
+        )
+        pd = (self.db.query(ProposalSectionDraft)
+              .filter(ProposalSectionDraft.tenant_id == self.tenant_id,
+                      ProposalSectionDraft.section_task_id == st.section_task_id,
+                      ProposalSectionDraft.status == STATUS_DRAFT_ACCEPTED)
+              .order_by(ProposalSectionDraft.id.desc()).first())
+        return pd.content if pd else None
 
     # --------------------------------------------------------------
     # 冲突 / 缺失检测

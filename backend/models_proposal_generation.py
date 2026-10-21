@@ -179,3 +179,50 @@ class ProposalSectionTask(Base):
     plan = relationship("ProposalGenerationPlan", back_populates="section_tasks")
     tenant = relationship("Tenant")
     reviewer = relationship("User", foreign_keys=[reviewed_by])
+
+# ---------------------------------------------------------------------------
+# 外部执行端回传的待审核正文（多执行端编写的暂存区）
+# ---------------------------------------------------------------------------
+
+STATUS_DRAFT_PENDING = "PENDING"
+STATUS_DRAFT_ACCEPTED = "ACCEPTED"
+STATUS_DRAFT_REJECTED = "REJECTED"
+
+
+class ProposalSectionDraft(Base):
+    """章节级外部回传正文（暂存，**不是**方案正文）。
+
+    存在的理由：平台红线要求「人工接受后才写 SolutionContent」，
+    而外部执行端（WorkBuddy / 豆包 / 中转站 / 本地模型）生成的正文
+    必须先有落脚点供人工审核。本表即该暂存区：
+
+    - 提交时写入 PENDING，绝不自动接受、绝不写入方案正文；
+    - 人工接受章节后标记 ACCEPTED；
+    - 随后由 Assembly 读取 ACCEPTED 草稿，经既有方案服务写入
+      SolutionContent(ai_draft)，形成正式方案版本的基础。
+
+    红线：本表内容**永远不直接成为 final**；final 只能由人工确认产生。
+    """
+
+    __tablename__ = "proposal_section_drafts"
+    __table_args__ = (
+        Index("ix_proposal_draft_tenant_section", "tenant_id", "section_task_id"),
+        Index("ix_proposal_draft_status", "tenant_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    section_task_id = Column(
+        Integer, ForeignKey("proposal_section_tasks.section_task_id"),
+        nullable=False, comment="所属章节任务")
+    content = Column(Text, nullable=False, comment="外部执行端回传的正文")
+    executor = Column(String, comment="执行端标识（WorkBuddy / 豆包 / 中转站 / 本地模型）")
+    status = Column(String, default=STATUS_DRAFT_PENDING,
+                    comment="PENDING / ACCEPTED / REJECTED")
+    content_hash = Column(String, comment="正文哈希；用于审核期防篡改")
+    submitted_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    submitted_at = Column(DateTime, default=datetime.utcnow)
+    reviewed_at = Column(DateTime, nullable=True)
+
+    tenant = relationship("Tenant")
+    submitter = relationship("User", foreign_keys=[submitted_by])

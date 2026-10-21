@@ -595,6 +595,10 @@ export const api = {
     request(`/api/proposal-generation/section-tasks/${stId}/task-package`),
   pgReviewSection: (stId, approved, notes = '') =>
     request(`/api/proposal-generation/section-tasks/${stId}/review`, body({ approved, notes })),
+  // 外部执行端结果回传（正文 → 待人工审核，绝不自动成为正式版本）
+  pgSubmitExternalResult: (stId, content, executor = '', note = '') =>
+    request(`/api/proposal-generation/section-tasks/${stId}/submit-external-result`,
+      body({ content, executor, note })),
   pgRetrySection: (stId) =>
     request(`/api/proposal-generation/section-tasks/${stId}/retry`, body({})),
   pgCancelSection: (stId, reason = '') =>

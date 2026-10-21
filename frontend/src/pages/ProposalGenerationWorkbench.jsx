@@ -221,6 +221,19 @@ export default function ProposalGenerationWorkbench() {
       .catch(() => notify('复制失败，请手动选择文本复制'))
   }
 
+  const submitExternalResult = async (st) => {
+    if (!pasteText.trim()) { notify('请先粘贴外部执行端生成的正文'); return }
+    try {
+      const r = await api.pgSubmitExternalResult(st.section_task_id, pasteText,
+        pasteExecutor, '')
+      notify(`已回传（${r.content_len} 字），进入人工审核；接受后才形成正式版本`)
+      setPasteFor(null); setPasteText('')
+      await loadStatus()
+    } catch (e) {
+      notify(`回传失败：${e?.message || e}`)
+    }
+  }
+
   const execInternal = async (st) => {
     const instruction = window.prompt(`内部执行章节「${SECTION_TITLES[st.section_type] || st.section_type}」\n请输入生成指令：`) || ''
     try {
@@ -277,6 +290,9 @@ export default function ProposalGenerationWorkbench() {
   }
 
   // ---- 派生数据 ----
+  const [pasteFor, setPasteFor] = useState(null)
+  const [pasteText, setPasteText] = useState('')
+  const [pasteExecutor, setPasteExecutor] = useState('WorkBuddy')
   const [taskPkg, setTaskPkg] = useState(null)
   const [pkgLoading, setPkgLoading] = useState(false)
   const sections = plan?.sections || []
@@ -449,6 +465,10 @@ export default function ProposalGenerationWorkbench() {
                           {st.execution_mode === 'external' && ['QUEUED', 'GENERATING', 'GENERATED', 'VALIDATING'].includes(st.status) && (
                             <button className="px-2 py-0.5 text-xs border rounded" onClick={() => advanceExternal(st)}>推进</button>
                           )}
+                          {st.execution_mode === 'external' && ['QUEUED', 'GENERATING', 'GENERATED', 'VALIDATING'].includes(st.status) && (
+                            <button className="px-2 py-0.5 text-xs bg-violet-500 text-white rounded"
+                              onClick={() => { setPasteFor(st.section_task_id); setPasteText('') }}>粘贴结果</button>
+                          )}
                           {REVIEWABLE.includes(st.status) && (
                             <>
                               <button className="px-2 py-0.5 text-xs bg-emerald-600 text-white rounded" onClick={() => reviewSection(st, true)}>接受</button>
@@ -469,6 +489,37 @@ export default function ProposalGenerationWorkbench() {
               </table>
             )}
           </Panel>
+
+          {/* 外部执行端结果回传 */}
+          {pasteFor && (
+            <Panel title="粘贴外部执行端结果" icon={FileText}>
+              <div className="mb-2 text-xs text-gray-500">
+                把外部执行端（WorkBuddy / 豆包 / 其他 AI）按任务包生成的正文粘贴回来。
+                平台只会存为<b>待审核草稿</b>，经人工接受后才形成正式版本。
+              </div>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-xs text-gray-500">执行端</span>
+                <select className="border rounded px-2 py-1 text-xs"
+                  value={pasteExecutor}
+                  onChange={(e) => setPasteExecutor(e.target.value)}>
+                  <option value="WorkBuddy">WorkBuddy</option>
+                  <option value="豆包">豆包</option>
+                  <option value="中转站">中转站</option>
+                  <option value="本地模型">本地模型</option>
+                </select>
+              </div>
+              <textarea className="w-full border rounded p-2 text-xs" rows={10}
+                placeholder="在此粘贴正文…"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)} />
+              <div className="flex gap-2 mt-2">
+                <button className="px-3 py-1 text-xs bg-violet-600 text-white rounded"
+                  onClick={() => submitExternalResult({ section_task_id: pasteFor })}>提交回传</button>
+                <button className="px-3 py-1 text-xs border rounded"
+                  onClick={() => { setPasteFor(null); setPasteText('') }}>取消</button>
+              </div>
+            </Panel>
+          )}
 
           {/* 章节写作任务包（多执行端共用输入依据） */}
           {taskPkg && (
