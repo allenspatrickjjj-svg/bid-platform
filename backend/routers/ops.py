@@ -6,7 +6,7 @@ TASK-027 的 backup_snapshot() / monitoring_metrics() 服务层此前无 HTTP �
 【红线】备份 / 监控属运维敏感操作，仅 admin 可调用（require_admin）；
 非 admin 一律 403，未登录 401。跨租户无关（平台级运维能力，不含业务数据）。
 """
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import require_admin
 from config.backup import backup_snapshot, monitoring_metrics
@@ -38,7 +38,12 @@ def ops_backup(target_dir: str | None = Query(None), user=Depends(require_admin)
     """触发数据库备份快照。
 
     SQLite：拷贝 bid_platform.db 到目标目录（默认 <backend>/backups）。
-    PostgreSQL：返回 pg_dump 方向指引（真实备份走 pg_dump / 托管快照）。
+    PostgreSQL：调用 pg_dump 导出 .sql（镜像已内置 postgresql-client）。
+
+    失败时**不得返回 200 + ok:false**：备份是运维关键路径，若以 2xx 返回
+    会掩盖失败（调用方/监控会误判为「备份成功」）。故失败即 500 并带原因。
     """
     r = backup_snapshot(target_dir)
+    if not r.ok:
+        raise HTTPException(status_code=500, detail=f"备份失败：{r.detail}")
     return {"ok": r.ok, "path": r.path, "created_at": r.created_at, "detail": r.detail}

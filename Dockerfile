@@ -34,6 +34,22 @@ RUN groupadd --system --gid 10001 bid-platform \
     && mkdir -p /data \
     && chown 10001:10001 /data
 
+# PostgreSQL 客户端（pg_dump / psql）：config.backup 的备份与恢复依赖它们。
+# 缺失时 backup_snapshot() 只能返回 ok=False（「pg_dump 未安装」），
+# 生产备份能力形同虚设 —— 故随镜像安装，保证备份/恢复可在容器内自足完成。
+#
+# 版本对齐（关键）：pg_dump 17 生成的文件含 `SET transaction_timeout`，
+# 导入到 PG 16 服务端会报 unrecognized configuration parameter 而**完全无法恢复**。
+# 而反向兼容（16 客户端 → 16 服务端、17 客户端 → 16 服务端）并不成立，
+# 因此这里锁定与运行中服务端一致的 16 客户端：
+# 备份文件必须能被同一大版本服务端导入，否则「备份成功」是假的安全感。
+# 若后续把 postgres 镜像升级到 17，此处必须同步改为 postgresql-client-17。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/*
+
 # AI Provider / Model / Routing 配置（packages/config）
 # 必须随镜像分发：config_loader 需要 packages/config，缺失会导致 Provider/Model 装配失败。
 # 容器内可用 BID_CONFIG_DIR 覆盖；packages/config 仅含 api_key_ref:env:... 引用，无明文密钥。
