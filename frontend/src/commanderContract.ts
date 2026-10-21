@@ -210,6 +210,61 @@ export function reasonLabel(reason: string | null | undefined): string {
   return reason
 }
 
+
+/** 执行归属 / 人工闸门 / 结果权威 → 中文（registry 元数据为英文标识）。 */
+export const EXECUTION_OWNER_LABELS: Record<string, string> = {
+  'commander application read-model': '指挥台只读投影（平台主数据）',
+  'commander application projection': '指挥台投影（由权威状态推导）',
+  'business_ai (routers/business_ai.py + ai_task_registry.py)': '平台 AI 任务体系',
+  'human_review (jobs.py / workspace.py / result_pipeline.py)': '平台人工评审流程',
+  'inquiry (models.Inquiry + routers/canonical.py)': '平台问询流程',
+  'pricing (routers/pricing.py) + routes to quote.review/quote.lock': '定价报价流程（送人工评审/锁定）',
+  'solution (models.Solution) + routes to review.accept': '技术方案流程（送人工确认）',
+  'external_dispatch (routers/external_dispatch.py + task_package.py)': '外部派发控制面',
+  'workflow (workflow_runtime.py + routers/workflow.py GET)': '流程编排运行时',
+  NONE: '无（只读）',
+}
+
+export const HUMAN_GATE_LABELS: Record<string, string> = {
+  'review.accept': '人工确认（方案接受）',
+  'quote.lock': '人工确认（报价锁定）',
+  'ai_advisory': '人工确认（分析建议）',
+  'external_dispatch': '人工确认（外部派发）',
+}
+
+export const RESULT_AUTHORITY_LABELS: Record<string, string> = {
+  'business_ai (advisory)': '平台 AI 任务体系（建议）',
+  'review.accept (human)': '人工确认结果',
+  'quote.lock/review (human)': '人工报价评审/锁定结果',
+  ExternalDispatch: '外部派发执行结果',
+}
+
+/** 执行归属等元数据 → 中文（未知值原样返回）。 */
+export function ownerLabel(v: string | null | undefined): string {
+  if (!v) return ''
+  return EXECUTION_OWNER_LABELS[v] || HUMAN_GATE_LABELS[v] || RESULT_AUTHORITY_LABELS[v] || v
+}
+
+/** 失败关闭原因码 → 中文。 */
+export const FAIL_CLOSED_LABELS: Record<string, string> = {
+  ...REASON_LABELS,
+  'source-not-wired': '数据来源尚未接入',
+  'permission-gap': '当前账号缺少所需权限',
+  'missing-tenant-scope': '缺少租户作用域',
+  'missing-project-scope': '缺少项目作用域',
+  'cross-tenant-mismatch': '跨租户不匹配（已拦截）',
+  'cross-project-mismatch': '跨项目不匹配（已拦截）',
+  'unknown-command': '未知命令',
+  'unknown-version': '未知命令版本',
+}
+
+export function failClosedLabel(v: string | null | undefined): string {
+  if (!v) return ''
+  const direct = FAIL_CLOSED_LABELS[v]
+  if (direct) return direct
+  return reasonLabel(v) || v
+}
+
 /** 项目状态码 → 中文（项目状态在数据层为英文枚举，前端负责呈现中文）。 */
 export const PROJECT_STATUS_LABELS: Record<string, string> = {
   active: '进行中',

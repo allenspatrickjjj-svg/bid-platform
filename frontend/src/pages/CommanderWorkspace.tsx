@@ -33,6 +33,8 @@ import {
   ADVISORY_COMMAND_ID,
   COMMANDER_API_COUNT,
   projectStatusLabel,
+  ownerLabel,
+  failClosedLabel,
   type SituationResponse,
   type ActionsResponse,
   type AdvisoryResponse,
@@ -451,16 +453,16 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <Tag tone="gray">{na.command_id}</Tag>
                       <Tag tone={toneOf(na.availability_view.state)}>{na.availability_view.label}</Tag>
-                      {na.is_advisory && <Tag tone="ok">advisory</Tag>}
+                      {na.is_advisory && <Tag tone="ok">分析建议</Tag>}
                     </div>
                     <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>
-                      {na.reason || '—'}
+                      {failClosedLabel(na.reason) || '—'}
                       {na.availability_view.note && (
-                        <span style={{ marginLeft: 8, color: 'var(--red)' }}>{na.availability_view.note}</span>
+                        <span style={{ marginLeft: 8, color: 'var(--red)' }}>{failClosedLabel(na.availability_view.note)}</span>
                       )}
                     </div>
                     <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>
-                      执行归属：{na.execution_owner || '—'} · 人工闸门：{na.human_gate || '—'} · 结果权威：{na.result_authority || '—'}
+                      执行归属：{ownerLabel(na.execution_owner) || '—'} · 人工闸门：{ownerLabel(na.human_gate) || '无'} · 结果权威：{ownerLabel(na.result_authority) || '—'}
                     </div>
                     {na.interactive && !readOnly && advisoryRow && (
                       <div style={{ marginTop: 8 }}>

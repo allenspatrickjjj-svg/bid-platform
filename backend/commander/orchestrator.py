@@ -84,7 +84,7 @@ class CommanderOrchestrator:
                 items.append(
                     AttentionItem(
                         source=dim,
-                        reason="authoritative source returned no data yet",
+                        reason="该能力的数据来源暂无权威记录",
                         evidence="EMPTY",
                         related_command_id="commander.situation.inspect.v1",
                         source_availability=snapshot.availability,
@@ -132,7 +132,7 @@ class CommanderOrchestrator:
                 actions.append(
                     NextAction(
                         command_id=command_id,
-                        reason=f"not executable: missing permission(s) {sorted(missing)}",
+                        reason=f"暂不可执行：缺少权限 {sorted(missing)}",
                         execution_owner=definition.execution_owner,
                         availability=SourceAvailability.UNAVAILABLE,
                         human_gate=definition.human_gate,
@@ -145,7 +145,7 @@ class CommanderOrchestrator:
                 actions.append(
                     NextAction(
                         command_id=command_id,
-                        reason=f"not executable: {definition.fail_closed_reason.value}",
+                        reason=f"暂不可执行：{definition.fail_closed_reason.value}",
                         execution_owner=definition.execution_owner,
                         availability=SourceAvailability.UNAVAILABLE,
                         human_gate=definition.human_gate,
@@ -163,8 +163,8 @@ class CommanderOrchestrator:
                     NextAction(
                         command_id=command_id,
                         reason=(
-                            "registered but not executable: required sub-capability "
-                            f"unavailable ({definition.fail_closed_reason.value})"
+                            "该命令已登记但暂不可执行：所需子能力缺失"
+                            f"（{definition.fail_closed_reason.value}）"
                         ),
                         execution_owner=definition.execution_owner,
                         availability=SourceAvailability.UNAVAILABLE,
