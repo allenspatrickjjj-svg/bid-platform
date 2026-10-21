@@ -60,6 +60,10 @@ const body = (data) => ({ method: 'POST', body: JSON.stringify(data) })
 const patch = (data) => ({ method: 'PATCH', body: JSON.stringify(data) })
 
 export const api = {
+  // ---- 通用 GET（部分页面以 api.get('/api/xxx') 直接调用）----
+  // request() 内部已统一注入 X-Tenant-ID 与鉴权头（见上方 request 实现），
+  // 因此这里只需转发，调用方无需也不能再自行拼租户参数。
+  get: (url) => request(url),
   // ---- AI Review & Audit (W2-A05) ----
   listReviews: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
