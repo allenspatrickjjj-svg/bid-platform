@@ -30,7 +30,6 @@ import {
   buildAttentionView,
   buildNextActionsView,
   buildAdvisoryPayload,
-  ADVISORY_COMMAND_ID,
   COMMANDER_API_COUNT,
   projectStatusLabel,
   ownerLabel,
@@ -154,7 +153,7 @@ function AdvisoryPanel(props: {
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <span style={{ color: 'var(--text-2)' }}>指令（可选，交由 Business AI context 处理）</span>
+              <span style={{ color: 'var(--text-2)' }}>补充说明（可选，将提供给平台 AI 作为背景信息）</span>
               <textarea
                 rows={3}
                 value={instruction}
@@ -483,7 +482,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── ADVISORY ── */}
-          <Panel title="分析建议" style={{ marginTop: 16 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
+          <Panel title="分析建议" style={{ marginTop: 16 }} extra={<Tag tone="gray">人工确收</Tag>}>
             <div id="commander-advisory">
               <AdvisoryPanel
                 readOnly={readOnly}
@@ -538,7 +537,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 14 }}>
             正式分析与确认（human-gated）请在 AnalysisCenter 完成；Commander 不会代为确认、不伪造评分或策略审批。
           </div>
-          <Panel title="分析建议" style={{ marginTop: 0 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
+          <Panel title="分析建议" style={{ marginTop: 0 }} extra={<Tag tone="gray">人工确收</Tag>}>
               <AdvisoryPanel
               readOnly={readOnly}
               executionMode={executionMode}
