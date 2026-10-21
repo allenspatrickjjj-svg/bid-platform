@@ -293,7 +293,11 @@ export function failClosedLabel(v: string | null | undefined): string {
   if (!v) return ''
   const direct = FAIL_CLOSED_LABELS[v]
   if (direct) return direct
-  return reasonLabel(v) || v
+  // 下划线/连字符两种写法都兼容（no_automated_bid_runtime 与 no-automated-bid-runtime）
+  const normalized = v.replace(/_/g, '-')
+  const byNorm = FAIL_CLOSED_LABELS[normalized]
+  if (byNorm) return byNorm
+  return reasonLabel(normalized) || v
 }
 
 /** 项目状态码 → 中文（项目状态在数据层为英文枚举，前端负责呈现中文）。 */
@@ -335,13 +339,13 @@ export function commandAvailabilityView(na: NextAction): CommandAvailabilityView
       return {
         state: 'partial',
         label: '部分可用',
-        note: na.fail_closed_reason || '受限（fail closed）',
+        note: na.fail_closed_reason || '受限（服务端安全拦截）',
       }
     case 'UNAVAILABLE':
       return {
         state: 'unavailable',
         label: '不可用',
-        note: na.fail_closed_reason || '不可用（fail closed）',
+        note: na.fail_closed_reason || '不可用（服务端安全拦截）',
       }
     default:
       return { state: 'unavailable', label: String(na.availability), note: null }
