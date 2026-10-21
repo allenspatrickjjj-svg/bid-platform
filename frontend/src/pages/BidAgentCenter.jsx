@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { api } from '../api.js'
 import { 
   Book, 
   CheckCircle, 
@@ -26,155 +27,53 @@ export default function BidAgentCenter() {
   const [tasks, setTasks] = useState([])
   const [executions, setExecutions] = useState([])
   const [risks, setRisks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   
-  // Mock data for initial development
-  const mockAgents = [
-    {
-      id: 1,
-      name: 'Bid Commander Agent',
-      type: 'commander',
-      status: 'active',
-      description: '项目整体规划、任务拆分与Agent调度',
-      currentTask: '项目阶段1任务规划'
-    },
-    {
-      id: 2,
-      name: 'Tender Analysis Agent',
-      type: 'tender',
-      status: 'active',
-      description: '招标文件解析、条款识别与风险发现',
-      currentTask: '解析最新招标文件'
-    },
-    {
-      id: 3,
-      name: 'Score Strategy Agent',
-      type: 'score',
-      status: 'idle',
-      description: '评分点分析、得分预测与策略生成',
-      currentTask: ''
-    },
-    {
-      id: 4,
-      name: 'Solution Writer Agent',
-      type: 'solution',
-      status: 'idle',
-      description: '方案章节生成、历史模板复用与评分项绑定',
-      currentTask: ''
-    },
-    {
-      id: 5,
-      name: 'Product Selection Agent',
-      type: 'product',
-      status: 'active',
-      description: '产品匹配、指标符合分析与成本影响',
-      currentTask: '产品方案匹配分析'
-    },
-    {
-      id: 6,
-      name: 'Compliance Agent',
-      type: 'compliance',
-      status: 'active',
-      description: '废标风险、合规检查与响应检查',
-      currentTask: '招标文件合规检查'
-    }
-  ]
-  
-  const mockTasks = [
-    {
-      id: 1,
-      name: '招标文件解析',
-      status: 'completed',
-      agentId: 2,
-      priority: 'high',
-      startTime: '2026-10-14 10:00',
-      endTime: '2026-10-14 10:30'
-    },
-    {
-      id: 2,
-      name: '评分策略分析',
-      status: 'in_progress',
-      agentId: 3,
-      priority: 'high',
-      startTime: '2026-10-14 10:35'
-    },
-    {
-      id: 3,
-      name: '产品选型匹配',
-      status: 'pending',
-      agentId: 5,
-      priority: 'medium',
-      startTime: ''
-    },
-    {
-      id: 4,
-      name: '合规风险检查',
-      status: 'pending',
-      agentId: 6,
-      priority: 'medium',
-      startTime: ''
-    },
-    {
-      id: 5,
-      name: '方案章节生成',
-      status: 'pending',
-      agentId: 4,
-      priority: 'low',
-      startTime: ''
-    }
-  ]
-  
-  const mockExecutions = [
-    {
-      id: 1,
-      agentId: 1,
-      agentName: 'Bid Commander Agent',
-      status: 'success',
-      startTime: '2026-10-14 09:50',
-      endTime: '2026-10-14 09:55',
-      task: '项目初始化与任务规划',
-      output: '项目阶段划分完成，共分为5个任务'
-    },
-    {
-      id: 2,
-      agentId: 2,
-      agentName: 'Tender Analysis Agent',
-      status: 'success',
-      startTime: '2026-10-14 10:00',
-      endTime: '2026-10-14 10:30',
-      task: '招标文件解析',
-      output: '解析出120条条款，发现3项风险点'
-    }
-  ]
-  
-  const mockRisks = [
-    {
-      id: 1,
-      type: 'compliance',
-      level: 'high',
-      description: '招标文件第15条要求提供近3年财务报告，可能需要补充材料',
-      relatedTask: '招标文件解析',
-      suggestedAction: '检查历史项目是否有类似要求，提前准备材料'
-    },
-    {
-      id: 2,
-      type: 'time',
-      level: 'medium',
-      description: '投标截止时间距当前还有15天，时间紧张',
-      relatedTask: '整体进度',
-      suggestedAction: '优化任务执行顺序，并行处理高优先级任务'
-    }
-  ]
-  
+  // 真实数据来源：canonical 外部 Agent 协作接口。
+  // 原实现在下方定义 4 组写死的 mock 数据（Agent 团队/任务/执行/风险）并直接
+  // 灌进 state，向用户展示完全虚构的内容 —— 正式使用属伪造数据，已全部移除：
+  // 无数据即显示空态，加载失败显示错误。
   useEffect(() => {
-    loadMockData()
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    Promise.all([
+      api.get('/api/bid-agents/providers'),
+      api.get('/api/bid-agents/tasks'),
+    ])
+      .then(([providers, taskRows]) => {
+        if (cancelled) return
+        const pl = Array.isArray(providers) ? providers : []
+        setAgents(
+          pl.map((p) => ({
+            id: p.name || p.provider || p.id,
+            name: p.name || p.provider || String(p.id),
+            type: p.type || 'external',
+            status: p.status || p.health || 'unknown',
+            capabilities: p.capabilities || [],
+          })),
+        )
+        setTasks(Array.isArray(taskRows) ? taskRows : [])
+        // 执行记录与风险：canonical 侧暂无对应列表端点 → 诚实置空，绝不回填 mock
+        setExecutions([])
+        setRisks([])
+      })
+      .catch((e) => {
+        if (cancelled) return
+        setAgents([])
+        setTasks([])
+        setExecutions([])
+        setRisks([])
+        setError(e instanceof Error ? e.message : '加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
-  
-  const loadMockData = () => {
-    setAgents(mockAgents)
-    setTasks(mockTasks)
-    setExecutions(mockExecutions)
-    setRisks(mockRisks)
-  }
   
   const getAgentIcon = (type) => {
     switch(type) {

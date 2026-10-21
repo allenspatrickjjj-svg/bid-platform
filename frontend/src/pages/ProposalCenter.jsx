@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { api } from '../api.js'
 import { 
   Book, 
   CheckCircle, 
@@ -27,140 +28,72 @@ export default function ProposalCenter() {
   const [draftResults, setDraftResults] = useState([])
   const [qualityReports, setQualityReports] = useState([])
   const [reviews, setReviews] = useState([])
-  const [workbuddyStatus, setWorkbuddyStatus] = useState('connected') // connected, connecting, disconnected, mock
+  // 未接入任何 WorkBuddy 健康探测端点时不得声称「已连接」——默认未接入（诚实）。
+  const [workbuddyStatus, setWorkbuddyStatus] = useState('disconnected') // connected, connecting, disconnected, mock
+  const [plans, setPlans] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   
-  // Mock data for initial development
-  const mockTasks = [
-    {
-      id: 1,
-      name: '招标文件解析',
-      status: 'completed',
-      agent: 'Tender Analysis Agent',
-      priority: 'high',
-      startTime: '2026-10-14 10:00',
-      endTime: '2026-10-14 10:30'
-    },
-    {
-      id: 2,
-      name: '评分策略分析',
-      status: 'completed',
-      agent: 'Score Strategy Agent',
-      priority: 'high',
-      startTime: '2026-10-14 10:35',
-      endTime: '2026-10-14 11:00'
-    },
-    {
-      id: 3,
-      name: '方案章节生成',
-      status: 'in_progress',
-      agent: 'Solution Writer Agent',
-      priority: 'high',
-      startTime: '2026-10-14 11:05'
-    },
-    {
-      id: 4,
-      name: '产品选型匹配',
-      status: 'pending',
-      agent: 'Product Selection Agent',
-      priority: 'medium'
-    },
-    {
-      id: 5,
-      name: '合规风险检查',
-      status: 'pending',
-      agent: 'Compliance Agent',
-      priority: 'medium'
-    }
-  ]
-  
-  const mockExecutionHistory = [
-    {
-      id: 1,
-      taskId: 1,
-      agent: 'Bid Commander Agent',
-      status: 'success',
-      startTime: '2026-10-14 09:50',
-      endTime: '2026-10-14 09:55',
-      output: '项目阶段划分完成，共分为5个任务'
-    },
-    {
-      id: 2,
-      taskId: 2,
-      agent: 'Tender Analysis Agent',
-      status: 'success',
-      startTime: '2026-10-14 10:00',
-      endTime: '2026-10-14 10:30',
-      output: '解析出120条条款，发现3项风险点'
-    },
-    {
-      id: 3,
-      taskId: 3,
-      agent: 'Score Strategy Agent',
-      status: 'success',
-      startTime: '2026-10-14 10:35',
-      endTime: '2026-10-14 11:00',
-      output: '评分策略分析完成，得分预测为85分'
-    }
-  ]
-  
-  const mockDraftResults = [
-    {
-      id: 1,
-      taskId: 3,
-      chapter: '技术方案',
-      status: 'draft',
-      progress: 65,
-      contentPreview: '本项目采用微服务架构，基于低代码平台构建...',
-      evidenceCount: 12,
-      relatedCases: ['智慧园区综合管控平台']
-    },
-    {
-      id: 2,
-      taskId: 3,
-      chapter: '商务方案',
-      status: 'pending',
-      progress: 0,
-      evidenceCount: 0,
-      relatedCases: []
-    }
-  ]
-  
-  const mockQualityReports = [
-    {
-      id: 1,
-      taskId: 3,
-      status: 'pending',
-      scoreCoverage: 85,
-      indicatorResponse: 90,
-      requirementCoverage: 80,
-      knowledgeIntegrity: 95,
-      forbiddenItems: 0,
-      suggestions: '建议补充3项评分点的详细论证'
-    }
-  ]
-  
-  const mockReviews = [
-    {
-      id: 1,
-      draftId: 1,
-      status: 'pending',
-      submittedAt: '2026-10-14 11:05',
-      reviewer: '项目经理',
-      comments: ''
-    }
-  ]
-  
+  // 真实数据来源：canonical 方案生成（/api/proposal-generation/*）。
+  // 原实现在此处定义 5 组写死的 mock 业务数据并直接灌进 state
+  // （任务/执行历史/草稿结果/质量报告/评审），向用户展示完全虚构的内容 ——
+  // 正式使用属伪造数据，已全部移除：无数据即显示空态。
   useEffect(() => {
-    loadMockData()
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    api
+      .get('/api/proposal-generation/plans')
+      .then((rows) => {
+        if (cancelled) return
+        const list = Array.isArray(rows) ? rows : []
+        setPlans(list)
+        // 任务视图以方案计划为权威来源（计划即一条生成任务）
+        setTasks(
+          list.map((p) => ({
+            id: p.plan_id,
+            name: `方案计划 #${p.plan_id}`,
+            status: p.status,
+            agent: p.generation_strategy === 'internal' ? '内部生成' : '外部 Agent',
+            priority: 'medium',
+            startTime: (p.created_at || '').replace('T', ' ').slice(0, 16),
+            endTime: '',
+          })),
+        )
+        // 执行历史 / 草稿结果 / 评审：canonical 侧尚无对应列表端点，
+        // 置空（诚实空态），绝不回填 mock。
+        setExecutionHistory([])
+        setDraftResults([])
+        setReviews([])
+        // 质量报告取首个计划的质量端点
+        if (list.length > 0) {
+          return api.get(`/api/proposal-generation/plans/${list[0].plan_id}/quality`)
+        }
+        return null
+      })
+      .then((q) => {
+        if (cancelled) return
+        setQualityReports(q ? [q] : [])
+      })
+      .catch((e) => {
+        if (cancelled) return
+        setPlans([])
+        setTasks([])
+        setExecutionHistory([])
+        setDraftResults([])
+        setQualityReports([])
+        setReviews([])
+        setError(e instanceof Error ? e.message : '加载失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
+
   
-  const loadMockData = () => {
-    setTasks(mockTasks)
-    setExecutionHistory(mockExecutionHistory)
-    setDraftResults(mockDraftResults)
-    setQualityReports(mockQualityReports)
-    setReviews(mockReviews)
-  }
   
   const getPriorityColor = (priority) => {
     switch(priority) {
