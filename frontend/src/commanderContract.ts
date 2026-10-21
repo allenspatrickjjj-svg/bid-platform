@@ -217,21 +217,29 @@ export const COMMAND_LABELS: Record<string, string> = {
   'commander.situation.inspect.v1': '查看作战态势',
   'commander.attention.list.v1': '查看关注事项',
   'commander.next-actions.plan.v1': '推导下一步行动',
-  'commander.advisory.reanalyze.v1': '请求分析建议',
-  'commander.human-review.request.v1': '转交人工评审',
-  'commander.inquiry.candidate-materialize.v1': '问询立项',
-  'commander.execution.observe.v1': '查看协作任务状态',
-  'commander.execution.retry.v1': '发起受治理重试',
-  'commander.workflow.observe.v1': '查看流程状态',
-  'commander.reminder.create.v1': '创建提醒',
-  'commander.external-execution.prepare.v1': '准备外部执行',
-  'commander.external-result-apply.request.v1': '申请回填外部结果',
-  'commander.commercial.pricing-flow.request.v1': '发起定价报价流程',
+  'advisory.reanalyze.v1': '请求分析建议',
+  'advisory.human-review.request.v1': '转交人工评审',
+  'inquiry.candidate.materialize.request.v1': '问询立项',
+  'automated-bid.observe.v1': '查看协作任务状态',
+  'automated-bid.retry.request.v1': '发起受治理重试',
+  'workflow.observe.v1': '查看流程状态',
+  'reminder.create.request.v1': '创建提醒',
+  'external-execution.prepare.v1': '准备外部执行',
+  'proposal.external-result-apply.request.v1': '回填外部结果（方案）',
+  'commercial.external-result-apply.request.v1': '回填外部结果（商务报价）',
 }
 
 export function commandLabel(commandId: string | null | undefined): string {
   if (!commandId) return ''
-  return COMMAND_LABELS[commandId] || commandId
+  const direct = COMMAND_LABELS[commandId]
+  if (direct) return direct
+  // 后缀匹配：版本前缀可能不同（commander.* / advisory.* 等），以稳定段为准
+  for (const [k, v] of Object.entries(COMMAND_LABELS)) {
+    const ks = k.split('.')
+    const cs = commandId.split('.')
+    if (ks.length >= 2 && cs.slice(-2).join('.') === ks.slice(-2).join('.')) return v
+  }
+  return commandId
 }
 
 /** 执行归属 / 人工闸门 / 结果权威 → 中文（registry 元数据为英文标识）。 */

@@ -168,7 +168,7 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="commercial.external-result-apply.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="Request application of an external result to commercial/pricing flow (REQUEST only).",
+        intent="申请将外部执行结果回填到商务/定价报价流程（仅为申请，需人工确认）。",
         execution_owner="pricing (routers/pricing.py) + routes to quote.review/quote.lock",
         required_permissions=frozenset({"quote.write"}),
         availability=CommandAvailability.AVAILABLE,
