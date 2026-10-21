@@ -30,7 +30,7 @@ describe('CommanderWorkspace 渲染结构', () => {
     expect(html).toContain('作战态势')
     expect(html).toContain('关注事项')
     expect(html).toContain('下一步行动')
-    expect(html).toContain('分析建议（ADVISORY）')
+    expect(html).toContain('分析建议')
   })
 
   it('loading 态渲染（未触发 effect，展示加载态）', () => {

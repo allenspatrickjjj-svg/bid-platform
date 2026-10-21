@@ -34,6 +34,7 @@ import {
   COMMANDER_API_COUNT,
   projectStatusLabel,
   ownerLabel,
+  commandLabel,
   failClosedLabel,
   type SituationResponse,
   type ActionsResponse,
@@ -147,8 +148,8 @@ function AdvisoryPanel(props: {
                 onChange={(e) => setExecutionMode(e.target.value as AdvisoryExecutionMode)}
                 style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--panel-2)', fontSize: 13, color: 'var(--text)' }}
               >
-                <option value="WORKBUDDY">WORKBUDDY（已支持）</option>
-                <option value="PLATFORM_AI">PLATFORM_AI（可能不可用：capability 未配置时服务端诚实拒绝）</option>
+                <option value="WORKBUDDY">平台内置通道（当前可用）</option>
+                <option value="PLATFORM_AI">平台 AI 通道（未配置时将明确提示不可用）</option>
               </select>
             </label>
 
@@ -451,7 +452,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                 {nextActionRows.map((na, i) => (
                   <li key={na.command_id} style={{ padding: '10px 0', borderTop: i === 0 ? 'none' : '1px solid var(--border)' }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <Tag tone="gray">{na.command_id}</Tag>
+                      <Tag tone="gray">{commandLabel(na.command_id)}</Tag>
                       <Tag tone={toneOf(na.availability_view.state)}>{na.availability_view.label}</Tag>
                       {na.is_advisory && <Tag tone="ok">分析建议</Tag>}
                     </div>
@@ -482,7 +483,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── ADVISORY ── */}
-          <Panel title="分析建议（ADVISORY）" style={{ marginTop: 16 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
+          <Panel title="分析建议" style={{ marginTop: 16 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
             <div id="commander-advisory">
               <AdvisoryPanel
                 readOnly={readOnly}
@@ -537,7 +538,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 14 }}>
             正式分析与确认（human-gated）请在 AnalysisCenter 完成；Commander 不会代为确认、不伪造评分或策略审批。
           </div>
-          <Panel title="分析建议（ADVISORY）" style={{ marginTop: 0 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
+          <Panel title="分析建议" style={{ marginTop: 0 }} extra={<Tag tone="gray">{ADVISORY_COMMAND_ID}</Tag>}>
               <AdvisoryPanel
               readOnly={readOnly}
               executionMode={executionMode}

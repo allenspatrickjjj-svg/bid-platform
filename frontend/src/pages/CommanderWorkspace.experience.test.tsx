@@ -31,7 +31,7 @@ describe('006E HOME 默认体验', () => {
     expect(html).toContain('作战态势')
     expect(html).toContain('关注事项')
     expect(html).toContain('下一步行动')
-    expect(html).toContain('分析建议（ADVISORY）')
+    expect(html).toContain('分析建议')
   })
 
   it('HOME 项目头呈现 投标截止 / 里程碑 字段', () => {
@@ -136,7 +136,7 @@ describe('006E 视图切换安全回退', () => {
   it('HOME 默认（无 query）即显示四板块', () => {
     const html = renderAt('/projects/7/commander')
     expect(html).toContain('作战态势')
-    expect(html).toContain('分析建议（ADVISORY）')
+    expect(html).toContain('分析建议')
   })
 })
 
