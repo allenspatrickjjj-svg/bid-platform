@@ -326,7 +326,9 @@ export interface CommandAvailabilityView {
 
 /** 命令可用性视图：据 availability + fail_closed_reason 区分 available/partial/unavailable。 */
 export function commandAvailabilityView(na: NextAction): CommandAvailabilityView {
-  switch (na.availability) {
+  // 与 sourceAvailabilityMeta 一致：大小写归一（后端可能返回小写值）
+  const avail = String(na.availability ?? '').toUpperCase()
+  switch (avail as NextAction['availability']) {
     case 'AVAILABLE':
       return { state: 'available', label: '可执行', note: null }
     case 'PARTIAL':

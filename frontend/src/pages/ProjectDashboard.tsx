@@ -201,7 +201,7 @@ export default function ProjectDashboard() {
       ['数据来源', '业务项目库（平台权威数据）'],
     ]
     return (
-      <Panel title="项目驾驶舱（canonical 项目）">
+      <Panel title="项目驾驶舱">
         <StatGrid cols={3}>
           {fields.map(([k, v]) => (
             <div key={k} className="kpi">
