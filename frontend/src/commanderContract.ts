@@ -196,8 +196,8 @@ export const REASON_LABELS: Record<string, string> = {
   'no-canonical-workflow-persistence': '流程编排的持久化能力尚未接入',
   'no-canonical-milestone-model': '关键里程碑模型尚未建立',
   'no-canonical-result-projection-for-project': '暂无该项目级的中标结果投影',
-  'source-capability-unavailable': '来源能力不可用（fail closed）',
-  'no_automated_bid_runtime': '无自动化投标运行时（fail closed）',
+  'source-capability-unavailable': '来源能力不可用（已安全拦截）',
+  'no_automated_bid_runtime': '暂无自动执行能力（需人工线下完成）',
 }
 
 export function reasonLabel(reason: string | null | undefined): string {
@@ -279,6 +279,9 @@ export function ownerLabel(v: string | null | undefined): string {
 /** 失败关闭原因码 → 中文。 */
 export const FAIL_CLOSED_LABELS: Record<string, string> = {
   ...REASON_LABELS,
+  'no-automated-bid-runtime': '暂无自动执行能力（该操作需人工线下完成）',
+  'no-governed-retry-owner': '暂无受治理的重试执行方',
+  'reminder-capability-not-available': '提醒能力尚未接入',
   'source-not-wired': '数据来源尚未接入',
   'permission-gap': '当前账号缺少所需权限',
   'missing-tenant-scope': '缺少租户作用域',
