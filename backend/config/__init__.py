@@ -156,6 +156,22 @@ class Settings(BaseSettings):
 
 # 进程级单例（lru_cache(maxsize=1)）。tests/conftest.py 提供 autouse fixture
 # 环境变化需显式 reload_settings()；已创建的数据库引擎需重启进程。
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def env_flag(value: str | None, *, default: bool = False) -> bool:
+    """把环境变量字符串解析为布尔（fail closed）。
+
+    部署侧对同一开关可能写 ``"1"``（docker-compose）或 ``"true"``（默认与文档），
+    此前只按 ``== "true"`` 判定，导致 compose 里的 ``OBSERVABILITY_ENABLED: "1"``
+    恒为关闭 —— 可观测性从未真正生效。这里统一兼容 1/true/yes/on（大小写不敏感），
+    空值回落 default。
+    """
+    if value is None:
+        return default
+    return str(value).strip().lower() in _TRUE_VALUES
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """获取平台配置（首次调用时构造并缓存）。"""

@@ -184,7 +184,7 @@ def restore_snapshot(snapshot_path: str) -> BackupResult:
 def monitoring_metrics() -> dict:
     """输出基础监控指标（DB 健康 + 配置）。"""
     from healthcheck import database_check
-    from config import get_settings
+    from config import env_flag, get_settings
     cfg = get_settings()
     db_ok, db_detail = database_check()
     return {
@@ -192,6 +192,6 @@ def monitoring_metrics() -> dict:
         "env": cfg.env,
         "is_production": cfg.is_production,
         "worker_ready": cfg.worker_ready,
-        "observability_enabled": cfg.observability_enabled == "true",
+        "observability_enabled": env_flag(cfg.observability_enabled),
         "timestamp": datetime.datetime.now().isoformat(),
     }

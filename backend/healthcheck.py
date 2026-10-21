@@ -34,13 +34,13 @@ def database_check() -> tuple[bool, str]:
 
 def health_status() -> HealthStatus:
     """聚合健康状态。"""
-    from config import get_settings
+    from config import env_flag, get_settings
     cfg = get_settings()
     db_ok, db_detail = database_check()
     checks = {
         "database": db_detail,
         "worker_enabled": cfg.worker_ready,
-        "observability_enabled": cfg.observability_enabled == "true",
+        "observability_enabled": env_flag(cfg.observability_enabled),
     }
     status = "ok" if db_ok else "degraded"
     return HealthStatus(status=status,
