@@ -53,6 +53,23 @@ def get_ai_platform_config(user=Depends(require_admin)):
         raise HTTPException(status_code=503, detail=str(e))
 
 
+@router.post("/ai-config/test-provider")
+def test_provider_connection(
+    body: ProviderProbeRequest, user=Depends(require_admin)
+):
+    """对指定 Provider 做一次真实连通性探测（不写任何配置）。
+
+    一次探测同时验证 **Base URL / 密钥 / 模型名** 三者是否成立，解决
+    「配置看着对但连不上」的排查盲区。密钥永不回显；``api_key`` 仅本次有效。
+    """
+    return probe_provider_connectivity(
+        provider_id=body.provider_id,
+        model=body.model,
+        base_url=body.base_url,
+        api_key=body.api_key,
+    )
+
+
 @router.post("/ai-config/{kind}")
 def update_ai_platform_config(
     kind: str, body: AIConfigWriteRequest, user=Depends(require_admin)
@@ -72,20 +89,3 @@ def update_ai_platform_config(
         raise HTTPException(status_code=400, detail=str(e))
     except PlatformConsoleError as e:
         raise HTTPException(status_code=422, detail=str(e))
-
-
-@router.post("/ai-config/test-provider")
-def test_provider_connection(
-    body: ProviderProbeRequest, user=Depends(require_admin)
-):
-    """对指定 Provider 做一次真实连通性探测（不写任何配置）。
-
-    一次探测同时验证 **Base URL / 密钥 / 模型名** 三者是否成立，解决
-    「配置看着对但连不上」的排查盲区。密钥永不回显；``api_key`` 仅本次有效。
-    """
-    return probe_provider_connectivity(
-        provider_id=body.provider_id,
-        model=body.model,
-        base_url=body.base_url,
-        api_key=body.api_key,
-    )
