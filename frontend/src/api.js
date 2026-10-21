@@ -338,6 +338,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ payload }),
     }),
+  // Provider 连通性探测（可带一次性密钥，仅验证、绝不落盘）
+  aiPlatformProbe: (body) =>
+    request('/api/platform/ai-config/test-provider', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   // Phase 11.3 告警（V1.0-57）：按窗口指标做阈值判定
   aiAlerts: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()

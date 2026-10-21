@@ -1020,3 +1020,10 @@ tr:last-child td { border-bottom: none; }
 .bl-v { font-size: 13px; color: var(--text); font-weight: 600; }
 .bl-mono { font-family: ui-monospace, monospace; font-size: 12px; color: var(--text-2); }
 .bl-note { font-size: 12px; color: var(--text-3); margin: 4px 0 0; line-height: 1.6; }
+
+/* Provider 连通性探测结果 */
+.pc-row { display: flex; gap: 6px; align-items: center; }
+.pc-probe { margin-top: 6px; font-size: 12px; line-height: 1.5; }
+.pc-probe.ok { color: var(--ok, #1a7f37); }
+.pc-probe.bad { color: var(--err, #c0392b); }
+.pc-dim { color: var(--text-2); margin-left: 4px; }

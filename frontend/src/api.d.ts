@@ -339,6 +339,7 @@ export interface ApiClient {
   getTrace(traceId: Id, tenantId?: number): Promise<UnknownRecord>
   aiPlatformConfig(): Promise<AiPlatformConfigResponse>
   aiPlatformUpdate(kind: string, payload: UnknownRecord): Promise<AiPlatformConfigResponse>
+  aiPlatformProbe(body: UnknownRecord): Promise<ProviderProbeResponse>
   aiAlerts(tenantId?: number, params?: QueryParams): Promise<AiAlertsResponse>
   aiMetrics(tenantId?: number, params?: QueryParams): Promise<AiMetricsResponse>
   listAudits(tenantId?: number, params?: QueryParams): Promise<UnknownRecord[]>
@@ -461,3 +462,16 @@ export const api: ApiClient
 
 /** 当前租户解析（运行时来自 tenant store）。Phase 35 选型工作台用于注入 tenant_id。 */
 export const defaultTenant: () => number
+
+/** Provider 连通性探测结果（不含任何密钥）。 */
+export interface ProviderProbeResponse {
+  ok: boolean
+  message: string
+  http_status?: number | null
+  latency_ms?: number | null
+  model_requested?: string | null
+  model_available?: boolean | null
+  models_count?: number | null
+  secret_source?: string
+  secret_configured?: boolean
+}

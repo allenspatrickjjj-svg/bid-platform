@@ -128,6 +128,16 @@ function GatewayTopology() {
   )
 }
 
+interface ProbeResult {
+  ok: boolean
+  message: string
+  http_status?: number | null
+  latency_ms?: number | null
+  model_available?: boolean | null
+  models_count?: number | null
+  secret_source?: string
+}
+
 export default function PlatformConsole() {
   const [data, setData] = useState<PlatformConfig | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -138,6 +148,10 @@ export default function PlatformConsole() {
   const [modelEdits, setModelEdits] = useState<Record<string, ModelEdit>>({})
   const [routingDraft, setRoutingDraft] = useState<RoutingDraft>({ default_strategy: '', default_execution_mode: '' })
   const [saving, setSaving] = useState<string | null>(null)
+  // 连通性探测：一次性密钥仅用于验证，绝不写入配置
+  const [probeKey, setProbeKey] = useState<Record<string, string>>({})
+  const [probeResult, setProbeResult] = useState<Record<string, ProbeResult>>({})
+  const [probing, setProbing] = useState<string | null>(null)
   const [editErr, setEditErr] = useState('')
 
   useEffect(() => {
@@ -169,6 +183,29 @@ export default function PlatformConsole() {
     setProviderEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
   const setModel = (id: string, patch: Partial<ModelEdit>) =>
     setModelEdits((s) => ({ ...s, [id]: { ...s[id], ...patch } }))
+
+  async function probeProvider(p: ProviderInfo) {
+    const e = providerEdits[p.provider_id] || {}
+    setProbing(p.provider_id)
+    try {
+      const r = await api.aiPlatformProbe({
+        provider_id: p.provider_id,
+        base_url: e.base_url || undefined,
+        api_key: probeKey[p.provider_id] || undefined,
+      })
+      setProbeResult((s) => ({ ...s, [p.provider_id]: r }))
+    } catch (err) {
+      setProbeResult((s) => ({
+        ...s,
+        [p.provider_id]: {
+          ok: false,
+          message: err instanceof Error ? err.message : '探测失败',
+        },
+      }))
+    } finally {
+      setProbing(null)
+    }
+  }
 
   const saveProviders = async () => {
     setSaving('providers'); setEditErr('')
@@ -288,7 +325,7 @@ export default function PlatformConsole() {
         <div className="pc-scroll">
           <table>
             <thead>
-              <tr><th>ID</th><th>名称</th><th>Base URL</th><th>密钥引用 (env:/vault:/file:)</th><th>启用</th></tr>
+              <tr><th>ID</th><th>名称</th><th>Base URL</th><th>密钥引用 (env:/vault:/file:)</th><th>启用</th><th>连通性测试</th></tr>
             </thead>
             <tbody>
               {providers.map((p) => {
@@ -315,6 +352,32 @@ export default function PlatformConsole() {
                       <input type="checkbox" checked={!!e.enabled}
                         disabled={saving === 'providers'}
                         onChange={(ev) => setProvider(p.provider_id, { enabled: ev.target.checked })} />
+                    </td>
+                    <td>
+                      <div className="pc-row">
+                        <input className="inp pc-w220" type="password"
+                          placeholder="临时密钥（仅测试，不保存）"
+                          value={probeKey[p.provider_id] || ''}
+                          onChange={(ev) => setProbeKey((s) => ({ ...s, [p.provider_id]: ev.target.value }))} />
+                        <button className="btn ghost"
+                          disabled={probing === p.provider_id}
+                          onClick={() => probeProvider(p)}>
+                          {probing === p.provider_id ? '测试中…' : '测试连接'}
+                        </button>
+                      </div>
+                      {(() => {
+                        const pr = probeResult[p.provider_id]
+                        if (!pr) return null
+                        return (
+                          <div className={`pc-probe${pr.ok ? ' ok' : ' bad'}`}>
+                            {pr.ok ? '✓ ' : '✕ '}
+                            {pr.message}
+                            {pr.latency_ms != null && (
+                              <span className="pc-dim">（耗时 {pr.latency_ms} ms）</span>
+                            )}
+                          </div>
+                        )
+                      })()}
                     </td>
                   </tr>
                 )

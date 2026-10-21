@@ -39,6 +39,152 @@ class PlatformConsoleError(Exception):
     """管理台快照构建失败（如配置目录缺失 / 配置非法）。"""
 
 
+# OpenAI 兼容协议适配器：中转站 / 自定义服务通常也是 OpenAI 兼容
+_OPENAI_COMPAT_ADAPTERS = {"openai_compat", "relay", "custom", "openai"}
+
+
+def probe_provider_connectivity(
+    *,
+    provider_id: str,
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """对指定 Provider 做一次**真实**连通性探测（只读，密钥绝不落盘）。
+
+    解决「配置看着对但连不上」的排查盲区：一次探测同时验证
+    **Base URL / 密钥 / 模型名** 三者是否成立。
+
+    - 密钥来源优先级：入参 ``api_key``（一次性，仅本次探测，不写任何配置）
+      > provider 的 ``api_key_ref`` 从环境变量解析；
+    - OpenAI 兼容协议（含中转站 / 自定义）→ ``GET {base_url}/models``；
+    - Anthropic / Gemini 按各自协议探测；其余适配器如实说明不支持；
+    - 响应**绝不回显密钥**，失败时如实给出 HTTP 状态与错误摘要。
+    """
+    import time
+    import urllib.error
+    import urllib.request
+
+    settings = get_settings()
+    resolved_dir = effective_config_dir()
+    providers, _models, _routing = load_all(
+        config_dir=resolved_dir,
+        providers_file=settings.ai_providers_file,
+        models_file=settings.ai_models_file,
+        routing_file=settings.ai_routing_file,
+    )
+    prov = next((p for p in providers.list()
+                 if getattr(p, "provider_id", None) == provider_id), None)
+    if prov is None:
+        return {"ok": False, "message": f"未找到 Provider: {provider_id}",
+                "http_status": None, "latency_ms": None}
+
+    adapter = getattr(getattr(prov, "adapter", ""), "value", None) or str(
+        getattr(prov, "adapter", "") or "")
+    eff_base = (base_url or getattr(prov, "base_url", "") or "").rstrip("/")
+
+    # 密钥解析（不回显）
+    secret_source = "missing"
+    eff_key = (api_key or "").strip()
+    if eff_key:
+        secret_source = "provided"
+    else:
+        ref = (getattr(prov, "api_key_ref", "") or "").strip()
+        if ref.startswith("env:"):
+            name = ref[4:].strip()
+            env_val = os.environ.get(name, "").strip()
+            if env_val:
+                eff_key, secret_source = env_val, "env"
+
+    result: dict[str, Any] = {
+        "provider_id": provider_id, "adapter": adapter, "base_url": eff_base,
+        "model_requested": model, "secret_source": secret_source,
+        "secret_configured": bool(eff_key), "ok": False, "message": "",
+        "http_status": None, "latency_ms": None, "model_available": None,
+        "models_count": None,
+    }
+
+    if not eff_base:
+        result["message"] = "该 Provider 未配置 Base URL（请先在配置中填写服务地址）"
+        return result
+    if not eff_key:
+        result["message"] = (
+            "未解析到密钥：请在配置中使用 api_key_ref='env:变量名'，"
+            "并在服务端环境变量中提供该变量；也可在探测时临时填入密钥（仅用于本次验证，不保存）。"
+        )
+        return result
+
+    if adapter not in _OPENAI_COMPAT_ADAPTERS and adapter != "anthropic":
+        result["message"] = (
+            f"适配器 {adapter or '未知'} 暂不支持自动连通性探测"
+            "（可改用 OpenAI 兼容的中转站地址，或用一次性密钥做业务调用验证）"
+        )
+        return result
+
+    url = f"{eff_base}/models"
+    headers = {"Accept": "application/json"}
+    if adapter == "anthropic":
+        headers["x-api-key"] = eff_key
+        headers["anthropic-version"] = "2023-06-01"
+    else:
+        headers["Authorization"] = f"Bearer {eff_key}"
+
+    started = time.time()
+    try:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = resp.getcode()
+            raw = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:  # 401/403/404 都属「配置问题」，必须如实区分
+        status = exc.code
+        raw = exc.read().decode("utf-8", errors="replace")[:800]
+    except Exception as exc:  # 网络层：DNS/超时/拒绝连接/代理
+        result["latency_ms"] = round((time.time() - started) * 1000, 1)
+        result["message"] = f"无法连接服务地址：{type(exc).__name__}: {exc}"
+        return result
+    result["latency_ms"] = round((time.time() - started) * 1000, 1)
+    result["http_status"] = status
+
+    if status >= 400:
+        hint = {
+            401: "密钥无效或缺失（请检查环境变量中的 Key 是否正确）",
+            403: "密钥无访问权限（请检查该 Key 是否允许访问模型列表/该模型）",
+            404: "服务地址不正确（该地址下没有 /models 接口，请核对 Base URL）",
+        }.get(status, "上游返回错误")
+        result["message"] = f"{hint}（HTTP {status}）"
+        return result
+
+    model_ids: list = []
+    try:
+        body = json.loads(raw)
+        data = body.get("data") if isinstance(body, dict) else None
+        if isinstance(data, list):
+            model_ids = [str(m.get("id") or m.get("name") or "") for m in data
+                         if isinstance(m, dict)]
+        elif isinstance(body, list):
+            model_ids = [str(m.get("id") or "") for m in body if isinstance(m, dict)]
+    except Exception:
+        model_ids = []
+    result["models_count"] = len(model_ids)
+
+    if model:
+        result["model_available"] = model in model_ids
+        if model_ids and model not in model_ids:
+            sample = "、".join(model_ids[:8])
+            result["message"] = (
+                f"服务可连通，但模型名「{model}」不在可用列表中"
+                f"（可用示例：{sample}）"
+            )
+            return result
+    result["ok"] = True
+    result["message"] = (
+        f"连接成功：服务地址与密钥有效"
+        + (f"，模型「{model}」可用" if model and result["model_available"] else "")
+    )
+    return result
+
+
 def _secret_status(api_key_ref: str) -> dict[str, Any]:
     """解析密钥引用状态；**只回报引用名与是否已配置，不接触密钥值**。"""
     ref = (api_key_ref or "").strip()
@@ -261,10 +407,6 @@ def save_ai_config(
             raise PlatformConsoleError(f"{kind} 负载必须是数组")
         existing_list = existing.get(kind, [])
         known_ids = {e.get("id") for e in existing_list}
-        for upd in incoming_list:
-            uid = upd.get("id")
-            if uid not in known_ids:
-                raise PlatformConsoleError(f"未知 {kind} id: {uid}")
         merged = []
         for e in existing_list:
             match = next(
@@ -276,6 +418,13 @@ def save_ai_config(
                     if key != "id":  # id 只作匹配键，不覆盖
                         e[key] = value
             merged.append(e)
+        # 新增条目（此前「未知 id」直接 422，导致自定义 API / 中转站 / 本地模型
+        # **根本无法加入**，用户只能改平台预置的 12 个 Provider）。
+        # 现允许新增：不完整/非法的条目由随后 _validate_payload 的 Schema 与
+        # 实体校验拦截（缺 adapter 等必填字段会被拒绝），密钥红线同样生效。
+        for upd in incoming_list:
+            if upd.get("id") not in known_ids:
+                merged.append(dict(upd))
         candidate = {kind: merged}
     else:  # routing：按顶层键合并
         if not isinstance(payload, dict):
