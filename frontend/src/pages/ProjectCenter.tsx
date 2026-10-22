@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type Id, type UnknownRecord } from '../api'
+import { api, type Id, type ParseBasicInfoResult, type UnknownRecord } from '../api'
 import {
   PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete,
   StatGrid, EmptyRow, type FormField,
@@ -24,6 +24,7 @@ const FIELDS: FormField[] = [
   { key: 'agency', label: '代理机构', half: true },
   { key: 'owner', label: '项目负责人', half: true },
   { key: 'budget', label: '项目预算（万元）', type: 'number', half: true, default: 0 },
+  { key: 'bid_ceiling', label: '拦标价（万元）', type: 'number', half: true },
   { key: 'risk_level', label: '风险等级', type: 'select', options: ['低', '中', '高'], half: true, default: '低' },
   { key: 'deadline', label: '投标截止时间', type: 'date', half: true, hint: '自动计算剩余天数' },
   { key: 'open_time', label: '开标时间', half: true, default: '' },
@@ -54,6 +55,11 @@ export default function ProjectCenter() {
   const [status, setStatus] = useState('全部')
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<ProjectRow | 'new' | null>(null)   // null | 'new' | project对象
+  // 智能识别：粘贴文本 → 解析 → 回填表单
+  const [smartOpen, setSmartOpen] = useState(false)
+  const [smartText, setSmartText] = useState('')
+  const [smartResult, setSmartResult] = useState<ParseBasicInfoResult | null>(null)
+  const [smartFilled, setSmartFilled] = useState<UnknownRecord | null>(null)
 
   const filtered = projects.filter((p) =>
     (status === '全部' || p.status === status) &&
@@ -64,6 +70,32 @@ export default function ProjectCenter() {
     进行中: projects.filter((p) => p.status === '进行中').length,
     中标: projects.filter((p) => p.status === '中标').length,
     未中标: projects.filter((p) => p.status === '未中标').length,
+  }
+
+  const runSmartParse = async () => {
+    if (!smartText.trim()) { notify('请先粘贴招标信息文本'); return }
+    try {
+      const r: ParseBasicInfoResult = await api.parseProjectBasicInfo(smartText)
+      setSmartResult(r)
+      if (r.ok) {
+        setSmartFilled(r.fields)
+        notify(`已识别 ${Object.keys(r.fields).length} 个字段，请核对后创建`)
+      } else {
+        notify(r.message || '未能识别出字段，请手工填写')
+      }
+    } catch (e) {
+      notify(`解析失败：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const applySmartFields = () => {
+    if (!smartFilled) return
+    setEditing('new')
+    setSmartOpen(false)
+    setSmartResult(null)
+    setSmartText('')
+    setSmartFilled(null)
+    notify('已带入识别结果，请核对后保存')
   }
 
   const save = async (form: UnknownRecord) => {
@@ -90,7 +122,7 @@ export default function ProjectCenter() {
       <PageTitle
         title="📁 项目作战中心"
         sub="管理全部投标项目，跟踪项目阶段、完成度与风险"
-        extra={<button className="btn" onClick={() => setEditing('new')}>＋ 新建项目</button>}
+        extra={<><button className="btn ghost" onClick={() => setSmartOpen(true)}>智能识别新建</button><button className="btn" onClick={() => setEditing('new')}>＋ 新建项目</button></>}
       />
       <StatGrid cols={4}>
         <StatCard label="全部项目" value={counts.全部} icon="📁" bg="var(--ic-blue)" tone="primary" />
@@ -141,11 +173,66 @@ export default function ProjectCenter() {
         </div>
       </div>
 
+      {/* 智能识别：粘贴招标文本 → 解析 → 回填 */}
+      {smartOpen && (
+        <div className="pc-modal-mask"
+          onClick={() => { setSmartOpen(false); setSmartText(''); setSmartResult(null); setSmartFilled(null) }}>
+          <div className="panel pc-modal"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="panel-h"><span className="t">智能识别 · 项目基础信息</span></div>
+            <div className="panel-b">
+              <div className="pc-sub pc-mb8">
+                把招标公告/文件里的零散信息整段粘贴进来，平台自动识别项目名称、编号、
+                开标时间、招标单位、代理单位、拦标价等字段。<b>只识别文本中真实出现的内容</b>，
+                识别不到的会如实列出，请手工补充。
+              </div>
+              <textarea className="inp pc-ta" rows={8}
+                placeholder={'例如：\n项目名称：某市智慧城市政务云平台建设项目\n项目编号：ZB-2026-0731\n招标人：某市大数据管理局\n代理机构：某招标有限责任公司\n开标时间：2026年8月15日 09:30\n拦标价：1280万元'}
+                value={smartText}
+                onChange={(e) => setSmartText(e.target.value)} />
+              <div className="pc-row pc-mt8">
+                <button className="btn primary" onClick={runSmartParse}>开始识别</button>
+                <button className="btn ghost" onClick={() => { setSmartOpen(false); setSmartText(''); setSmartResult(null); setSmartFilled(null) }}>取消</button>
+              </div>
+
+              {smartResult && smartResult.ok && (
+                <div className="pc-mt12">
+                  <div className="pc-sub pc-mb8">{smartResult.message}</div>
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-gray-500 border-b">
+                      <th className="py-1">字段</th><th>识别结果</th><th>原文依据</th>
+                    </tr></thead>
+                    <tbody>
+                      {Object.entries(smartResult.fields).map(([k, v]) => (
+                        <tr key={k} className="border-b align-top">
+                          <td className="py-1 font-medium">{(FIELDS.find((f) => f.key === k)?.label) || k}</td>
+                          <td>{String(v)}</td>
+                          <td className="text-gray-500 text-xs">{smartResult.evidence[k] || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {smartResult.missing.length > 0 && (
+                    <div className="pc-sub2 pc-mt8">未识别：{smartResult.missing.join('、')}（请手工填写）</div>
+                  )}
+                  <div className="pc-row pc-mt8">
+                    <button className="btn primary" onClick={applySmartFields}>带入新建表单</button>
+                  </div>
+                </div>
+              )}
+              {smartResult && !smartResult.ok && (
+                <div className="pc-sub2 pc-mt12">{smartResult.message || '未能识别'}</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {editing && (
         <FormModal
           title={editing === 'new' ? '新建投标项目' : `编辑项目 · ${editing.name}`}
           fields={FIELDS}
-          initial={editing === 'new' ? {} : editing}
+          initial={editing === 'new' ? (smartFilled || {}) : editing}
           onSubmit={save}
           onClose={() => setEditing(null)}
           submitText={editing === 'new' ? '创建项目' : '保存修改'}

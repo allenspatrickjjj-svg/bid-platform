@@ -198,6 +198,7 @@ class Project(LegacyTenantOwned, Base):
     tenderer = Column(String)          # 招标单位
     agency = Column(String)            # 代理机构
     budget = Column(Float)             # 项目预算（万元）
+    bid_ceiling = Column(Float)        # 拦标价 / 最高限价（万元；与预算不同，是报价上限）
     deadline = Column(String)          # 投标截止时间
     open_time = Column(String)         # 开标时间
     stage = Column(String)             # 当前阶段
@@ -2588,3 +2589,35 @@ class AIExecutionTokenUsage(Base):
     output_cost_per_1k = Column(Float, nullable=False)
     # 时间戳
     created_at = Column(String, nullable=False)
+
+class BidOpeningRecord(Base):
+    """开标结果记录（投标结束后登记各投标单位的报价与名次）。
+
+    用于竞争情报：后续可分析「哪些对手常参与、报价区间、我方名次分布」。
+    只承载人工录入的真实开标结果；绝不推测未登记的对手或报价。
+    """
+
+    __tablename__ = "bid_opening_records"
+    __table_args__ = (
+        Index("ix_bid_opening_tenant_project", "tenant_id", "project_id"),
+        Index("ix_bid_opening_tenant_tender", "tenant_id", "tender_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True,
+                        comment="所属项目（legacy 项目域）")
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True,
+                       comment="所属招标（可空：仅有项目时登记）")
+    competitor_name = Column(String, nullable=False, comment="投标单位名称")
+    quote_amount = Column(Float, nullable=True, comment="投标报价（万元）")
+    ranking = Column(Integer, nullable=True, comment="本项目开标名次（1 为第一）")
+    is_self = Column(Boolean, nullable=False, default=False,
+                     comment="是否本单位（用于区分我方与对手）")
+    remark = Column(String, comment="备注（如废标原因、联合体等）")
+    recorded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    recorded_at = Column(String, default=lambda: datetime.datetime.now().strftime(
+        "%Y-%m-%d %H:%M"))
+
+    tenant = relationship("Tenant")
+    recorder = relationship("User", foreign_keys=[recorded_by])

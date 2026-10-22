@@ -165,6 +165,16 @@ export const api = {
   getHome: () => request('/api/home'),
   getProjects: () => request('/api/projects'),
   getDashboard: (id) => request(`/api/projects/${id}/dashboard`),
+  // 项目基础信息智能解析（粘贴文本 → 抽取字段）
+  parseProjectBasicInfo: (text) =>
+    request('/api/projects/parse-basic-info', body({ text })),
+  // 开标结果登记
+  listOpeningRecords: (id, tenderId) =>
+    request(`/api/projects/${id}/opening-records${tenderId ? `?tender_id=${tenderId}` : ''}`),
+  addOpeningRecord: (id, data) =>
+    request(`/api/projects/${id}/opening-records`, body(data)),
+  deleteOpeningRecord: (id, recordId) =>
+    request(`/api/projects/${id}/opening-records/${recordId}`, { method: 'DELETE' }),
   getSampleDoc: () => request('/api/biddoc/sample'),
   getResults: () => request('/api/results'),
   getStats: () => request('/api/stats'),

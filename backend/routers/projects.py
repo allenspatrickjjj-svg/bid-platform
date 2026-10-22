@@ -1,4 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from database import get_db, serialize
 from models import Project
@@ -91,3 +94,135 @@ def project_dashboard(project_id: int,
             "项目的整体作战视图请前往「作战指挥台」查看。"
         ),
     }
+
+class ParseBasicInfoRequest(BaseModel):
+    """待解析的自由文本（招标文件/公告中的零散信息）。"""
+
+    text: str = Field(..., description="粘贴的原文文本")
+
+
+@router.post("/parse-basic-info")
+def parse_basic_info(payload: ParseBasicInfoRequest) -> dict:
+    """从粘贴文本中抽取项目基础信息（确定性解析，不推测、不臆造）。
+
+    用于「粘贴一段招标公告 → 自动回填项目表单」的场景：
+    平台只抽取文本中**真实出现**的内容，并附原文证据供人工核对；
+    抽不到的字段如实列入 missing，由人工补充。
+    纯规则实现，不调用任何 AI，结果稳定可复现、离线可用。
+    """
+    from project_basic_parser import parse_project_basic_info
+
+    result = parse_project_basic_info(payload.text or "")
+    if not result.get("ok"):
+        # 解析不出内容属输入问题，如实返回 200 + 空结果，由前端提示用户补充
+        return result
+    return result
+
+# ---------------------------------------------------------------------------
+# 开标结果登记（竞争单位分析的数据源）
+# ---------------------------------------------------------------------------
+
+
+class OpeningRecordIn(BaseModel):
+    competitor_name: str = Field(..., description="投标单位名称")
+    quote_amount: Optional[float] = Field(None, description="投标报价（万元）")
+    ranking: Optional[int] = Field(None, description="开标名次（1 为第一）")
+    is_self: bool = Field(False, description="是否本单位")
+    remark: str = Field("", description="备注")
+    tender_id: Optional[int] = Field(None, description="关联招标（可选）")
+
+
+def _opening_rows(db, tenant_id, project_id, tender_id=None):
+    from models import BidOpeningRecord
+
+    q = db.query(BidOpeningRecord).filter(
+        BidOpeningRecord.tenant_id == tenant_id,
+        BidOpeningRecord.project_id == project_id)
+    if tender_id:
+        q = q.filter(BidOpeningRecord.tender_id == tender_id)
+    return q.order_by(BidOpeningRecord.ranking.is_(None),
+                      BidOpeningRecord.ranking,
+                      BidOpeningRecord.id).all()
+
+
+def _opening_stats(rows):
+    """真实统计：无报价数据时不产出任何数字。"""
+    quotes = [r.quote_amount for r in rows if r.quote_amount is not None]
+    self_row = next((r for r in rows if r.is_self), None)
+    return {
+        "count": len(rows),
+        "quote_count": len(quotes),
+        "min_quote": min(quotes) if quotes else None,
+        "max_quote": max(quotes) if quotes else None,
+        "avg_quote": round(sum(quotes) / len(quotes), 4) if quotes else None,
+        "self_ranking": self_row.ranking if self_row else None,
+        "self_quote": self_row.quote_amount if self_row else None,
+    }
+
+
+@router.get("/{project_id}/opening-records")
+def list_opening_records(
+    project_id: int,
+    tender_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> dict:
+    """列出项目开标结果（含真实统计）。"""
+    from database import serialize
+
+    rows = _opening_rows(db, tenant_id, project_id, tender_id)
+    return {"records": [serialize(r) for r in rows],
+            "stats": _opening_stats(rows)}
+
+
+@router.post("/{project_id}/opening-records")
+def create_opening_record(
+    project_id: int,
+    payload: OpeningRecordIn,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> dict:
+    """登记一条开标结果（人工录入，不推测）。"""
+    from database import serialize
+    from models import BidOpeningRecord
+
+    name = (payload.competitor_name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="投标单位名称不能为空")
+
+    row = BidOpeningRecord(
+        tenant_id=tenant_id,
+        project_id=project_id,
+        tender_id=payload.tender_id,
+        competitor_name=name,
+        quote_amount=payload.quote_amount,
+        ranking=payload.ranking,
+        is_self=bool(payload.is_self),
+        remark=(payload.remark or "").strip() or None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    rows = _opening_rows(db, tenant_id, project_id, payload.tender_id)
+    return {"record": serialize(row), "stats": _opening_stats(rows)}
+
+
+@router.delete("/{project_id}/opening-records/{record_id}")
+def delete_opening_record(
+    project_id: int,
+    record_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> dict:
+    """删除一条开标结果（租户隔离强制）。"""
+    from models import BidOpeningRecord
+
+    row = db.query(BidOpeningRecord).filter(
+        BidOpeningRecord.id == record_id,
+        BidOpeningRecord.tenant_id == tenant_id,
+        BidOpeningRecord.project_id == project_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="记录不存在或不属于当前租户")
+    db.delete(row)
+    db.commit()
+    return {"success": True, "record_id": record_id}

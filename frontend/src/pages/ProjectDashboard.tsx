@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { api, type UnknownRecord } from '../api'
+import { api, type OpeningRecord, type OpeningStats, type UnknownRecord } from '../api'
 import { projectStatusLabel } from '../commanderContract'
 import {
   Tag, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid,
@@ -148,6 +148,14 @@ function Stepper({ stage, onPick }: StepperProps) {
   )
 }
 
+interface OpeningForm {
+  competitor_name: string
+  quote_amount: string
+  ranking: string
+  is_self: boolean
+  remark: string
+}
+
 export default function ProjectDashboard() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -165,10 +173,20 @@ export default function ProjectDashboard() {
         setDash(null)
         setDashError(e instanceof Error ? e.message : '看板加载失败')
       })
+    // 开标结果：与看板一并加载（失败不阻断看板，如实置空）
+    api.listOpeningRecords(Number(id))
+      .then((r) => { setOpeningRecords(r.records || []); setOpeningStats(r.stats || null) })
+      .catch(() => { setOpeningRecords([]); setOpeningStats(null) })
   }, [id, rk])
   const [editing, setEditing] = useState<ProjectRow | null>(null)
   const [taskEditing, setTaskEditing] = useState<TaskRow | 'new' | null>(null)
   const [resultOpen, setResultOpen] = useState(false)
+  // 开标结果登记（各投标单位/报价/名次）
+  const [openingRecords, setOpeningRecords] = useState<OpeningRecord[]>([])
+  const [openingStats, setOpeningStats] = useState<OpeningStats | null>(null)
+  const [openingForm, setOpeningForm] = useState<OpeningForm>({
+    competitor_name: '', quote_amount: '', ranking: '', is_self: false, remark: '',
+  })
 
   if (!dash) {
     // 失败态必须可见：不伪造空看板，也不无限转圈。
@@ -290,6 +308,45 @@ export default function ProjectDashboard() {
     notify('开标结果已录入，项目状态同步更新')
     setResultOpen(false)
     bump()
+  }
+
+  const loadOpening = async () => {
+    try {
+      const r = await api.listOpeningRecords(Number(id))
+      setOpeningRecords(r.records || [])
+      setOpeningStats(r.stats || null)
+    } catch (e) {
+      notify(`开标结果加载失败：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const addOpening = async () => {
+    const name = openingForm.competitor_name.trim()
+    if (!name) { notify('请填写投标单位名称'); return }
+    try {
+      await api.addOpeningRecord(Number(id), {
+        competitor_name: name,
+        quote_amount: openingForm.quote_amount === '' ? null : Number(openingForm.quote_amount),
+        ranking: openingForm.ranking === '' ? null : Number(openingForm.ranking),
+        is_self: openingForm.is_self,
+        remark: openingForm.remark.trim() || null,
+      })
+      setOpeningForm({ competitor_name: '', quote_amount: '', ranking: '', is_self: false, remark: '' })
+      notify('已登记')
+      await loadOpening()
+    } catch (e) {
+      notify(`登记失败：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const delOpening = async (rec: OpeningRecord) => {
+    if (!window.confirm(`删除「${rec.competitor_name}」的开标记录？`)) return
+    try {
+      await api.deleteOpeningRecord(Number(id), rec.id)
+      await loadOpening()
+    } catch (e) {
+      notify(`删除失败：${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   return (
@@ -472,6 +529,66 @@ export default function ProjectDashboard() {
           onSubmit={saveTask} onClose={() => setTaskEditing(null)} width={520}
         />
       )}
+
+      <Panel title="开标结果登记（竞争对手）">
+        {openingRecords.length === 0 ? (
+          <EmptyBlock>
+            尚未登记开标结果。开标后请登记各投标单位名称与报价，用于后续竞争分析。
+          </EmptyBlock>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500 border-b">
+                <th className="py-1">名次</th><th>投标单位</th><th>报价（万元）</th><th>备注</th><th />
+              </tr>
+            </thead>
+            <tbody>
+              {openingRecords.map((r) => (
+                <tr key={r.id} className="border-b">
+                  <td className="py-1">{r.ranking ?? '—'}</td>
+                  <td className="font-medium">
+                    {r.competitor_name}
+                    {r.is_self && <span className="tag ml8">本单位</span>}
+                  </td>
+                  <td>{r.quote_amount ?? '—'}</td>
+                  <td className="text-gray-500">{r.remark || '—'}</td>
+                  <td><button className="btn ghost" onClick={() => delOpening(r)}>删除</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {openingStats && openingStats.quote_count > 0 && (
+          <div className="pc-row pd-opening-stats pc-mt8">
+            <span className="pc-sub">最低报价：{openingStats.min_quote} 万元</span>
+            <span className="pc-sub">最高报价：{openingStats.max_quote} 万元</span>
+            <span className="pc-sub">平均报价：{openingStats.avg_quote} 万元</span>
+            <span className="pc-sub">本单位名次：{openingStats.self_ranking ?? '未登记'}</span>
+          </div>
+        )}
+
+        <div className="pc-row pd-opening-row pc-mt8">
+          <input className="inp" placeholder="投标单位名称"
+            value={openingForm.competitor_name}
+            onChange={(e) => setOpeningForm((f) => ({ ...f, competitor_name: e.target.value }))} />
+          <input className="inp pd-w140" placeholder="报价（万元）" type="number"
+            value={openingForm.quote_amount}
+            onChange={(e) => setOpeningForm((f) => ({ ...f, quote_amount: e.target.value }))} />
+          <input className="inp pd-w100" placeholder="名次" type="number"
+            value={openingForm.ranking}
+            onChange={(e) => setOpeningForm((f) => ({ ...f, ranking: e.target.value }))} />
+          <label className="pc-sub pd-opening-row">
+            <input type="checkbox" checked={openingForm.is_self}
+              onChange={(e) => setOpeningForm((f) => ({ ...f, is_self: e.target.checked }))} />
+            本单位
+          </label>
+          <input className="inp pd-w160" placeholder="备注（可选）"
+            value={openingForm.remark}
+            onChange={(e) => setOpeningForm((f) => ({ ...f, remark: e.target.value }))} />
+          <button className="btn primary" onClick={addOpening}>登记</button>
+        </div>
+      </Panel>
 
       {resultOpen && (
         <FormModal title="录入 / 编辑开标结果" fields={RESULT_FIELDS} initial={d.result || {}}

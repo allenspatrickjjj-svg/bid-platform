@@ -236,6 +236,10 @@ export interface ApiClient {
   getHome(): Promise<UnknownRecord>
   getProjects(): Promise<UnknownRecord[]>
   getDashboard(id: Id): Promise<UnknownRecord>
+  parseProjectBasicInfo(text: string): Promise<ParseBasicInfoResult>
+  listOpeningRecords(id: Id, tenderId?: Id): Promise<OpeningRecordsResult>
+  addOpeningRecord(id: Id, data: UnknownRecord): Promise<OpeningRecordsResult>
+  deleteOpeningRecord(id: Id, recordId: Id): Promise<UnknownRecord>
   getSampleDoc(): Promise<UnknownRecord>
   getResults(): Promise<UnknownRecord[]>
   getStats(): Promise<UnknownRecord>
@@ -474,4 +478,48 @@ export interface ProviderProbeResponse {
   models_count?: number | null
   secret_source?: string
   secret_configured?: boolean
+}
+
+/** 项目基础信息解析结果（附原文证据；缺失项不臆造）。 */
+export interface ParseBasicInfoResult {
+  ok: boolean
+  fields: Record<string, string | number>
+  evidence: Record<string, string>
+  missing: string[]
+  unmatched_sample?: string[]
+  message: string
+}
+
+/** 开标结果列表与统计（无数据时统计为 null）。 */
+export interface OpeningRecordsResult {
+  records: OpeningRecord[]
+  stats: {
+    count: number
+    quote_count: number
+    min_quote: number | null
+    max_quote: number | null
+    avg_quote: number | null
+    self_ranking: number | null
+    self_quote: number | null
+  }
+}
+
+export interface OpeningRecord {
+  id: Id
+  competitor_name: string
+  quote_amount: number | null
+  ranking: number | null
+  is_self: boolean
+  remark: string | null
+}
+
+/** 开标结果统计（无数据时为 null，不产出占位数字）。 */
+export interface OpeningStats {
+  count: number
+  quote_count: number
+  min_quote: number | null
+  max_quote: number | null
+  avg_quote: number | null
+  self_ranking: number | null
+  self_quote: number | null
 }

@@ -1027,3 +1027,18 @@ tr:last-child td { border-bottom: none; }
 .pc-probe.ok { color: var(--ok, #1a7f37); }
 .pc-probe.bad { color: var(--err, #c0392b); }
 .pc-dim { color: var(--text-2); margin-left: 4px; }
+/* --- 智能识别面板（ProjectCenter，pc-*） --- */
+.pc-modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40;
+  display: flex; align-items: center; justify-content: center; }
+.pc-modal { width: 720px; max-width: 92vw; max-height: 88vh; overflow: auto; }
+.pc-ta { width: 100%; }
+.pc-mb8 { margin-bottom: 8px; }
+.pc-mt8 { margin-top: 8px; }
+.pc-mt12 { margin-top: 12px; }
+
+/* --- 开标结果登记（ProjectDashboard，pd-*） --- */
+.pd-opening-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pd-opening-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+.pd-w140 { width: 140px; }
+.pd-w100 { width: 100px; }
+.pd-w160 { width: 160px; }
