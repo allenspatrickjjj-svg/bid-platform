@@ -529,3 +529,19 @@ export interface OpeningStats {
   self_ranking: number | null
   self_quote: number | null
 }
+
+/** 章节大纲列表。 */
+export interface OutlineListResult {
+  plan_id: Id
+  outlines: OutlineRow[]
+}
+
+export interface OutlineRow {
+  id: Id
+  section_type: string
+  section_title: string
+  score_item_ids: Id[]
+  thinking: string
+  outline: string
+  status: string
+}

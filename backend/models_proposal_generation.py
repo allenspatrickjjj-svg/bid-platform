@@ -226,3 +226,48 @@ class ProposalSectionDraft(Base):
 
     tenant = relationship("Tenant")
     submitter = relationship("User", foreign_keys=[submitted_by])
+
+# ---------------------------------------------------------------------------
+# 章节编写思路与框架大纲（人工可改、确认后作为执行端编写依据）
+# ---------------------------------------------------------------------------
+
+OUTLINE_DRAFT = "DRAFT"
+OUTLINE_CONFIRMED = "CONFIRMED"
+
+
+class ProposalOutline(Base):
+    """章节级编写思路与框架大纲。
+
+    - thinking：针对本章节相关评分点的编写思路（怎么答才能得分）；
+    - outline：本章节的框架大纲（分层标题结构）；
+    - status：DRAFT（平台生成，未确认）/ CONFIRMED（人工确认或改写后确认）。
+
+    只有 CONFIRMED 的大纲才会作为执行端（平台 AI / MCP 豆包 / WorkBuddy /
+    灵犀）编写该章节时的依据；DRAFT 仅作草稿展示，不参与任务包。
+    """
+
+    __tablename__ = "proposal_outlines"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "section_type",
+                         name="uq_proposal_outline_per_plan_section"),
+        Index("ix_proposal_outline_tenant_plan", "tenant_id", "plan_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    plan_id = Column(Integer, ForeignKey("proposal_generation_plans.plan_id"),
+                     nullable=False)
+    section_type = Column(String, nullable=False)
+    score_item_ids = Column(JSON, comment="本章节关联的评分项 id 列表")
+    thinking = Column(Text, comment="针对评分点的编写思路")
+    outline = Column(Text, comment="框架大纲（分层结构）")
+    status = Column(String, default=OUTLINE_DRAFT,
+                    comment="DRAFT / CONFIRMED")
+    generated_at = Column(DateTime, default=datetime.utcnow)
+    confirmed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow,
+                        onupdate=datetime.utcnow)
+
+    tenant = relationship("Tenant")
+    confirmer = relationship("User", foreign_keys=[confirmed_by])

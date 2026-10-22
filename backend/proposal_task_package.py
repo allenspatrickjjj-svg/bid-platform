@@ -203,6 +203,31 @@ def build_section_task_package(
 
     section_type = _safe(section_task, "section_type")
 
+    # ---- 编写思路与框架大纲（人工确认后作为执行端的编写依据）----
+    outline_block = None
+    plan_id = _safe(plan, "plan_id")
+    if plan_id is not None:
+        try:
+            from models_proposal_generation import (
+                OUTLINE_CONFIRMED,
+                ProposalOutline,
+            )
+            row = (db.query(ProposalOutline)
+                   .filter(ProposalOutline.tenant_id == tenant_id,
+                           ProposalOutline.plan_id == plan_id,
+                           ProposalOutline.section_type == section_type)
+                   .first())
+            if row is not None:
+                confirmed = (row.status == OUTLINE_CONFIRMED)
+                outline_block = {
+                    "状态": "已人工确认，按此编写" if confirmed else "草稿（未确认，仅供预览，不作为编写依据）",
+                    "编写思路": row.thinking or "",
+                    "框架大纲": row.outline or "",
+                    "关联评分项": row.score_item_ids or [],
+                }
+        except Exception:  # noqa: BLE001  大纲读取失败不得影响任务包其余内容
+            outline_block = None
+
     package: Dict[str, Any] = {
         "章节": {
             "类型": SECTION_TITLES.get(str(section_type or ""), section_type),
@@ -214,6 +239,7 @@ def build_section_task_package(
         "必须响应项": requirement_block,
         "评分项": scoring_block,
         "投标策略": strategy_block,
+        "编写思路与大纲": outline_block,
         "产品与技术指标": product_block,
         "产品选型": selection_block,
         "写作规则": WRITING_RULES,
@@ -272,6 +298,21 @@ def render_task_package_prompt(package: Dict[str, Any]) -> str:
                        ("产品与技术指标", "产品与技术指标"),
                        ("产品选型", "产品选型")):
         buf.extend(lines(title, package.get(key) or []))
+        buf.append("")
+
+    ob = package.get("编写思路与大纲")
+    if ob:
+        buf.append(f"【编写思路与大纲】{ob.get('状态') or ''}")
+        if ob.get("编写思路"):
+            buf.append(ob["编写思路"])
+        if ob.get("框架大纲"):
+            buf.append("")
+            buf.append("框架大纲：")
+            buf.append(ob["框架大纲"])
+        buf.append("")
+    else:
+        buf.append("【编写思路与大纲】本章节尚未生成或确认编写思路与大纲，"
+                   "请按通用投标方案结构编写，并显式回应评分项。")
         buf.append("")
 
     buf.append("【写作规则】")

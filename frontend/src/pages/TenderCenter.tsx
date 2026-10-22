@@ -3,7 +3,7 @@ import {
   PageTitle, Panel, Tag, StatCard, FormModal, AddButton, notify,
   StatGrid, EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
-import { api, defaultTenant, type UnknownRecord } from '../api'
+import { api, defaultTenant, type ParseBasicInfoResult, type UnknownRecord } from '../api'
 
 const TENANT = defaultTenant()
 
@@ -65,6 +65,11 @@ export default function TenderCenter() {
   const [showAdd, setShowAdd] = useState(false)
   const [detail, setDetail] = useState<TenderDetail | null>(null)
   const [detailId, setDetailId] = useState<number | null>(null)
+  // 智能识别：粘贴文本或读文档 → 解析 → 回填新建表单
+  const [smartOpen, setSmartOpen] = useState(false)
+  const [smartText, setSmartText] = useState('')
+  const [smartResult, setSmartResult] = useState<ParseBasicInfoResult | null>(null)
+  const [smartInitial, setSmartInitial] = useState<UnknownRecord | null>(null)
   const [sectionForm, setSectionForm] = useState(false)
   const [reqForm, setReqForm] = useState(false)
   const [docForm, setDocForm] = useState(false)
@@ -100,6 +105,45 @@ export default function TenderCenter() {
   }, [detailId])
 
   if (!tenders) return <LoadingBlock />
+
+  const TENDER_FIELD_MAP: Record<string, string> = {
+    name: 'title', project_code: 'code', tenderer: 'tenderer',
+    agency: 'agency', budget: 'budget', bid_ceiling: 'budget',
+    deadline: 'bid_deadline', open_time: 'open_time',
+  }
+
+  const applyParseResult = (r: ParseBasicInfoResult) => {
+    const init: UnknownRecord = {}
+    for (const [k, v] of Object.entries(r.fields || {})) {
+      const target = TENDER_FIELD_MAP[k]
+      if (target && !(target in init)) init[target] = v
+    }
+    return init
+  }
+
+  const runTenderParse = async () => {
+    if (!smartText.trim()) { notify('请先粘贴招标信息文本'); return }
+    try {
+      const r: ParseBasicInfoResult = await api.parseProjectBasicInfo(smartText)
+      setSmartResult(r)
+      if (r.ok) {
+        setSmartInitial(applyParseResult(r))
+        notify(`已识别 ${Object.keys(r.fields).length} 个字段，请核对后创建`)
+      } else {
+        notify(r.message || '未能识别出字段')
+      }
+    } catch (e) {
+      notify(`解析失败：${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+
+  const useSmartInitial = () => {
+    if (!smartInitial) return
+    setShowAdd(true)
+    setSmartOpen(false)
+    setSmartText('')
+    setSmartResult(null)
+  }
 
   const createTender = async (form: UnknownRecord) => {
     const payload: UnknownRecord = { ...form, budget: (form.budget as string) === '' ? null : form.budget }
@@ -148,7 +192,10 @@ export default function TenderCenter() {
       <PageTitle
         title="📄 招标作战中心"
         sub="招标项目建档：章节 / 资格与技术要求 / 招标文档，租户隔离；为评分拆解与方案编制提供输入"
-        extra={<AddButton onClick={() => setShowAdd(true)}>＋ 新建招标</AddButton>}
+        extra={<>
+          <button className="btn" onClick={() => setSmartOpen(true)}>智能识别新建</button>
+          <AddButton onClick={() => setShowAdd(true)}>＋ 新建招标</AddButton>
+        </>}
       />
 
       <StatGrid cols={4}>
@@ -272,8 +319,59 @@ export default function TenderCenter() {
       )}
 
       {showAdd && (
+        <>
         <FormModal title="新建招标项目" fields={TENDER_FIELDS}
-          onClose={() => setShowAdd(false)} onSubmit={createTender} submitText="创建招标" />
+          initial={smartInitial || {}}
+          onClose={() => { setShowAdd(false); setSmartInitial(null) }}
+          onSubmit={createTender} submitText="创建招标" />
+        {smartOpen && (
+          <div className="pc-modal-mask"
+            onClick={() => { setSmartOpen(false); setSmartText(''); setSmartResult(null) }}>
+            <div className="panel pc-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="panel-h"><span className="t">智能识别 · 新建招标项目</span></div>
+              <div className="panel-b">
+                <div className="pc-sub pc-mb8">
+                  把招标公告里的零散信息整段粘贴进来，平台自动识别名称、编号、
+                  招标人、代理机构、预算/拦标价、时间等字段。
+                  <b>只识别文本中真实出现的内容</b>，识别不到的请手工补充。
+                </div>
+                <textarea className="inp pc-ta" rows={8}
+                  placeholder={'例如：\n项目名称：某市智慧城市政务云平台建设项目\n项目编号：ZB-2026-0731\n招标人：某市大数据管理局\n代理机构：某招标有限责任公司\n开标时间：2026年8月15日 09:30\n最高限价：1280万元'}
+                  value={smartText}
+                  onChange={(e) => setSmartText(e.target.value)} />
+                <div className="pc-row pc-mt8">
+                  <button className="btn primary" onClick={runTenderParse}>开始识别</button>
+                  <button className="btn ghost" onClick={() => { setSmartOpen(false); setSmartText(''); setSmartResult(null) }}>取消</button>
+                </div>
+                {smartResult && smartResult.ok && (
+                  <table className="w-full text-sm pc-mt8">
+                    <thead><tr className="text-left text-gray-500 border-b">
+                      <th className="py-1">字段</th><th>识别结果</th><th>原文依据</th>
+                    </tr></thead>
+                    <tbody>
+                      {Object.entries(smartResult.fields).map(([k, v]) => (
+                        <tr key={k} className="border-b">
+                          <td className="py-1">{(TENDER_FIELDS.find((f) => f.key === (TENDER_FIELD_MAP[k] || k))?.label) || k}</td>
+                          <td>{String(v)}</td>
+                          <td className="text-gray-500 text-xs">{smartResult.evidence[k] || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {smartResult && smartResult.ok && (
+                  <div className="pc-row pc-mt8">
+                    <button className="btn primary" onClick={useSmartInitial}>带入新建表单</button>
+                  </div>
+                )}
+                {smartResult && !smartResult.ok && (
+                  <div className="pc-sub2 pc-mt12">{smartResult.message || '未能识别'}</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        </>
       )}
     </>
   )

@@ -41,8 +41,9 @@ import main  # noqa: E402,F401
 # TASK-AI-BID-003 知识资产补遗 +4（bid_cases/failure_cases/solution_templates/
 # product_knowledges）→ 119）；
 # 多执行端回传暂存区 +1（proposal_section_drafts）→ 123；
-# 开标结果登记 +1（bid_opening_records）→ 124。
-EXPECTED_HEAD_TABLES = 124
+# 开标结果登记 +1（bid_opening_records）→ 124；
+# 章节编写思路与大纲 +1（proposal_outlines）→ 125。
+EXPECTED_HEAD_TABLES = 125
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"

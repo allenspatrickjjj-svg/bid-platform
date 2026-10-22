@@ -144,6 +144,7 @@ export default function ProposalGenerationWorkbench() {
 
   useEffect(() => { loadPlans() }, [loadPlans])
   useEffect(() => { if (selectedPlanId) loadPlanDetail(selectedPlanId) }, [selectedPlanId, loadPlanDetail])
+  useEffect(() => { if (selectedPlanId) loadOutlines() }, [selectedPlanId])
 
   const refresh = () => {
     if (selectedPlanId) loadPlanDetail(selectedPlanId)
@@ -234,6 +235,38 @@ export default function ProposalGenerationWorkbench() {
     }
   }
 
+  const loadOutlines = async () => {
+    if (!selectedPlanId) return
+    try {
+      const r = await api.pgListOutlines(selectedPlanId)
+      setOutlines(r.outlines || [])
+    } catch { setOutlines([]) }
+  }
+
+  const generateOutlines = async () => {
+    if (!selectedPlanId) return
+    try {
+      const r = await api.pgGenerateOutlines(selectedPlanId)
+      notify(`已生成 ${r.generated?.length || 0} 个章节的编写思路与大纲（均为未确认草稿，请核对后确认）`)
+      await loadOutlines()
+    } catch (e) {
+      notify(`生成失败：${e?.message || e}`)
+    }
+  }
+
+  const saveOutline = async (row, confirm) => {
+    try {
+      await api.pgSaveOutline(selectedPlanId, row.section_type, {
+        thinking: row.thinking, outline: row.outline, confirm,
+      })
+      notify(confirm ? '已确认，将作为执行端编写依据' : '已保存（未确认）')
+      setOutlineEditing(null)
+      await loadOutlines()
+    } catch (e) {
+      notify(`保存失败：${e?.message || e}`)
+    }
+  }
+
   const execInternal = async (st) => {
     const instruction = window.prompt(`内部执行章节「${SECTION_TITLES[st.section_type] || st.section_type}」\n请输入生成指令：`) || ''
     try {
@@ -295,6 +328,8 @@ export default function ProposalGenerationWorkbench() {
   const [pasteExecutor, setPasteExecutor] = useState('WorkBuddy')
   const [taskPkg, setTaskPkg] = useState(null)
   const [pkgLoading, setPkgLoading] = useState(false)
+  const [outlines, setOutlines] = useState([])
+  const [outlineEditing, setOutlineEditing] = useState(null)
   const sections = plan?.sections || []
   const citations = (plan?.citation_trace) || null
 
@@ -518,6 +553,80 @@ export default function ProposalGenerationWorkbench() {
                 <button className="px-3 py-1 text-xs border rounded"
                   onClick={() => { setPasteFor(null); setPasteText('') }}>取消</button>
               </div>
+            </Panel>
+          )}
+
+
+          {/* 评分点编写思路与框架大纲（人工可改、确认后进入任务包） */}
+          {selectedPlanId && (
+            <Panel title="评分点编写思路与框架大纲" icon={Layers}>
+              <div className="mb-2 text-xs text-gray-500">
+                按真实评分项生成各章节的编写思路与框架大纲；生成后一律为<b>未确认草稿</b>，
+                请逐章节核对或改写后再确认。<b>只有确认后的大纲</b>才会进入章节任务包，
+                供平台内部或外部执行端（豆包 / WorkBuddy / 灵犀）据此编写。
+              </div>
+              <div className="flex gap-2 mb-2">
+                <button className="px-2 py-1 text-xs bg-violet-600 text-white rounded"
+                  onClick={generateOutlines}>生成编写思路与大纲</button>
+              </div>
+
+              {outlines.length === 0 ? (
+                <EmptyBlock text="尚未生成。点击上方「生成编写思路与大纲」开始" />
+              ) : (
+                outlines.map((row) => (
+                  <div key={row.id} className="border rounded p-2 mb-2">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium">
+                        {row.section_title}
+                        <span className="ml-2 text-xs text-gray-500">
+                          评分项 {row.score_item_ids?.length || 0} 个
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Tag tone={row.status === 'CONFIRMED' ? 'green' : 'gray'}>
+                          {row.status === 'CONFIRMED' ? '已确认' : '未确认'}
+                        </Tag>
+                        {outlineEditing === row.id ? (
+                          <>
+                            <button className="px-2 py-0.5 text-xs bg-emerald-600 text-white rounded"
+                              onClick={() => saveOutline(row, true)}>保存并确认</button>
+                            <button className="px-2 py-0.5 text-xs border rounded"
+                              onClick={() => saveOutline(row, false)}>仅保存</button>
+                            <button className="px-2 py-0.5 text-xs text-gray-500 border rounded"
+                              onClick={() => { setOutlineEditing(null); loadOutlines() }}>取消</button>
+                          </>
+                        ) : (
+                          <button className="px-2 py-0.5 text-xs border rounded"
+                            onClick={() => setOutlineEditing(row.id)}>修改</button>
+                        )}
+                      </div>
+                    </div>
+                    {outlineEditing === row.id ? (
+                      <div className="mt-2">
+                        <div className="text-xs text-gray-500 mb-1">编写思路</div>
+                        <textarea className="w-full border rounded p-2 text-xs" rows={8}
+                          defaultValue={row.thinking}
+                          onChange={(e) => { row.thinking = e.target.value }} />
+                        <div className="text-xs text-gray-500 mb-1 mt-2">框架大纲</div>
+                        <textarea className="w-full border rounded p-2 text-xs" rows={8}
+                          defaultValue={row.outline}
+                          onChange={(e) => { row.outline = e.target.value }} />
+                      </div>
+                    ) : (
+                      <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div>
+                          <div className="text-xs text-gray-500 mb-1">编写思路</div>
+                          <pre className="text-xs whitespace-pre-wrap max-h-48 overflow-auto border rounded p-2">{row.thinking}</pre>
+                        </div>
+                        <div>
+                          <div className="text-xs text-gray-500 mb-1">框架大纲</div>
+                          <pre className="text-xs whitespace-pre-wrap max-h-48 overflow-auto border rounded p-2">{row.outline}</pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </Panel>
           )}
 

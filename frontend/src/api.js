@@ -608,6 +608,14 @@ export const api = {
   // 章节任务包（多执行端共用的写作依据，含可直接复制的中文提示词）
   pgTaskPackage: (stId) =>
     request(`/api/proposal-generation/section-tasks/${stId}/task-package`),
+  // 章节编写思路与框架大纲
+  pgGenerateOutlines: (planId) =>
+    request(`/api/proposal-generation/plans/${planId}/outlines/generate`, body({})),
+  pgListOutlines: (planId) =>
+    request(`/api/proposal-generation/plans/${planId}/outlines`),
+  pgSaveOutline: (planId, sectionType, data) =>
+    request(`/api/proposal-generation/plans/${planId}/outlines/${encodeURIComponent(sectionType)}`,
+      { method: 'PUT', body: JSON.stringify(data) }),
   pgReviewSection: (stId, approved, notes = '') =>
     request(`/api/proposal-generation/section-tasks/${stId}/review`, body({ approved, notes })),
   // 外部执行端结果回传（正文 → 待人工审核，绝不自动成为正式版本）

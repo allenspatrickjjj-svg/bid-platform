@@ -567,3 +567,171 @@ def cancel_section(
         return orch.cancel_section(section_task_id, reason=payload.reason)
     except Exception as exc:  # noqa: BLE001
         raise _map_error(exc)
+
+# ---------------------------------------------------------------------------
+# 章节编写思路与框架大纲
+# ---------------------------------------------------------------------------
+
+
+class OutlineSaveRequest(BaseModel):
+    """人工改写后的编写思路 / 框架大纲。"""
+
+    thinking: str = Field("", description="针对评分点的编写思路")
+    outline: str = Field("", description="框架大纲")
+    confirm: bool = Field(False, description="是否同时确认为可执行依据")
+
+
+@router.post("/plans/{plan_id}/outlines/generate", response_model=Dict[str, Any])
+def generate_outlines(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """按真实评分项生成各章节的「编写思路 + 框架大纲」草稿。
+
+    平台只做结构化组织：把评分点、得分条件、得分依据整理成可执行的写作思路
+    与分层大纲，**不臆造任何得分点**。生成后一律为 DRAFT，
+    须人工核对/改写并确认（confirm）后才作为执行端的编写依据。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        orch._authorize("execute")
+        plan = orch._get_plan(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+    from models import BizScoreItem, ScoreCard
+    from models_proposal_generation import (
+        OUTLINE_DRAFT,
+        ProposalOutline,
+        ProposalSectionTask,
+    )
+    from proposal_assembler import SECTION_TITLES
+    from proposal_outline_builder import build_section_outline
+
+    cards = db.query(ScoreCard).filter(
+        ScoreCard.tender_id == plan.bid_id,
+        ScoreCard.tenant_id == tenant_id).all()
+    card_ids = [c.id for c in cards]
+    items = (db.query(BizScoreItem)
+             .filter(BizScoreItem.score_card_id.in_(card_ids),
+                     BizScoreItem.tenant_id == tenant_id).all()
+             if card_ids else [])
+
+    sections = (db.query(ProposalSectionTask)
+                .filter(ProposalSectionTask.plan_id == plan.plan_id,
+                        ProposalSectionTask.tenant_id == tenant_id)
+                .all())
+    section_types = [st.section_type for st in sections] or list(SECTION_TITLES)
+
+    generated = []
+    for stype in section_types:
+        built = build_section_outline(db, tenant_id, stype, items,
+                                      SECTION_TITLES.get(stype, stype))
+        row = (db.query(ProposalOutline)
+               .filter(ProposalOutline.tenant_id == tenant_id,
+                       ProposalOutline.plan_id == plan.plan_id,
+                       ProposalOutline.section_type == stype).first())
+        if row is None:
+            row = ProposalOutline(tenant_id=tenant_id, plan_id=plan.plan_id,
+                                  section_type=stype, status=OUTLINE_DRAFT)
+            db.add(row)
+        row.score_item_ids = built["score_item_ids"]
+        row.thinking = built["thinking"]
+        row.outline = built["outline"]
+        # 重新生成一律回到未确认态：人工必须重新核对（AI 草稿 ≠ 已批准）
+        row.status = OUTLINE_DRAFT
+        row.confirmed_by = None
+        row.confirmed_at = None
+        generated.append({"section_type": stype,
+                          "section_title": SECTION_TITLES.get(stype, stype),
+                          "score_item_count": len(built["score_item_ids"]),
+                          "missing_conditions": built["missing_conditions"]})
+    db.commit()
+
+    return {"success": True, "plan_id": plan.plan_id,
+            "score_item_total": len(items),
+            "generated": generated,
+            "requires_human_confirm": True}
+
+
+@router.get("/plans/{plan_id}/outlines", response_model=Dict[str, Any])
+def list_outlines(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """读取各章节编写思路与大纲（含确认状态）。"""
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        orch._authorize("read")
+        plan = orch._get_plan(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+    from models_proposal_generation import ProposalOutline
+    from proposal_assembler import SECTION_TITLES
+
+    rows = (db.query(ProposalOutline)
+            .filter(ProposalOutline.tenant_id == tenant_id,
+                    ProposalOutline.plan_id == plan.plan_id)
+            .order_by(ProposalOutline.id).all())
+    return {"plan_id": plan.plan_id, "outlines": [{
+        "id": r.id, "section_type": r.section_type,
+        "section_title": SECTION_TITLES.get(r.section_type, r.section_type),
+        "score_item_ids": r.score_item_ids or [],
+        "thinking": r.thinking or "", "outline": r.outline or "",
+        "status": r.status,
+    } for r in rows]}
+
+
+@router.put("/plans/{plan_id}/outlines/{section_type}", response_model=Dict[str, Any])
+def save_outline(
+    plan_id: int,
+    section_type: str,
+    payload: OutlineSaveRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """人工改写并（可选）确认某章节的编写思路与大纲。
+
+    确认后该大纲才会进入章节任务包，供平台 AI / MCP 豆包 / WorkBuddy / 灵犀
+    等执行端按此思路编写。AI 生成 ≠ 已批准：未确认的大纲不参与任务包。
+    """
+    orch = _orchestrator(db, tenant_id, current_user)
+    try:
+        orch._authorize("execute")
+        plan = orch._get_plan(plan_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_error(exc)
+
+    from datetime import datetime
+
+    from models_proposal_generation import (
+        OUTLINE_CONFIRMED,
+        OUTLINE_DRAFT,
+        ProposalOutline,
+    )
+
+    row = (db.query(ProposalOutline)
+           .filter(ProposalOutline.tenant_id == tenant_id,
+                   ProposalOutline.plan_id == plan.plan_id,
+                   ProposalOutline.section_type == section_type).first())
+    if row is None:
+        raise HTTPException(status_code=404, detail="该章节尚无大纲，请先生成")
+
+    if payload.thinking.strip():
+        row.thinking = payload.thinking
+    if payload.outline.strip():
+        row.outline = payload.outline
+    if payload.confirm:
+        row.status = OUTLINE_CONFIRMED
+        row.confirmed_by = current_user.id
+        row.confirmed_at = datetime.utcnow()
+    else:
+        row.status = row.status or OUTLINE_DRAFT
+    db.commit()
+    return {"success": True, "section_type": section_type, "status": row.status}

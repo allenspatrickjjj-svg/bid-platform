@@ -109,13 +109,28 @@ def _strip_fences(text: str) -> str:
     return t.strip()
 
 
+def _chat_url(base_url: str) -> str:
+    """规范化为完整的 chat/completions 地址。
+
+    用户常犯的错：把完整端点 http://host/v1/chat/completions 填进 Base URL，
+    平台再追加一次 /chat/completions 就 404。这里做幂等处理：
+    先去掉已有的 /chat/completions 尾巴，再统一追加一次。
+    """
+    u = (base_url or '').strip().rstrip('/')
+    for tail in ('/chat/completions', '/completions'):
+        if u.endswith(tail):
+            u = u[: -len(tail)]
+            break
+    return u + '/chat/completions'
+
+
 def chat_json(system_prompt: str, user_prompt: str, max_tokens: int = 6000, temperature: float = 0.2):
     """调用 LLM 并强制返回 JSON 对象；失败抛 LLMError。"""
     cfg = load_config()
     if not is_enabled():
         raise LLMError("LLM 未启用或未配置 API Key")
 
-    url = cfg["base_url"].rstrip("/") + "/chat/completions"
+    url = _chat_url(cfg.get("base_url") or "")
     headers = {
         "Authorization": f"Bearer {cfg['api_key']}",
         "Content-Type": "application/json",
@@ -158,3 +173,18 @@ def test_connection():
         return {"ok": True, "message": "连接成功，模型可正常返回结构化 JSON"}
     except LLMError as e:
         return {"ok": False, "message": str(e)}
+    except Exception as e:  # noqa: BLE001  网络/代理/格式等任意错误都要给出可读原因
+        kind = type(e).__name__
+        detail = str(e) or kind
+        msg = str(e).lower()
+        if 'connect' in msg or 'timed out' in msg or 'timeout' in msg:
+            hint = '（无法建立连接：请确认服务地址与端口可达、服务已启动）'
+        elif '404' in msg or 'not found' in msg:
+            hint = '（路径不存在：Base URL 通常应填到 /v1 为止，不要包含 /chat/completions）'
+        elif '401' in msg or 'unauthorized' in msg:
+            hint = '（鉴权失败：请检查 API Key）'
+        elif 'model' in msg:
+            hint = '（模型名不被服务端接受：请尝试该服务实际提供的模型名）'
+        else:
+            hint = ''
+        return {"ok": False, "message": f"连接失败[{kind}]: {detail}{hint}"}
