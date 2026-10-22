@@ -1,8 +1,32 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.0-38 AI 引擎调通 + 竞争单位分析（2026-10-22，当前权威现场）
+## V1.0-40 Phase 40 存量 CI 债务清偿（2026-10-22 17:2x，当前权威现场）
 
 Current authoritative handoff; older sections below remain historical.
+
+- **授权依据**：用户对 V1.0-38 收尾汇报中「前两项都是小改动，你点头我就动」回复「可以」= 授权修复 pg_smoke 与 ai_infra 两项存量 CI 债务（browser-e2e 33 项未授权，不动）。
+- **`.agent/ACTIVE_WRITER` 锁已刷新**：原锁停留 2026-09-28 doubao/RC-prep（head=85d42d4，「NO push」），与 10-06 后用户持续授权交付（V1.0-31~38）事实脱节；本回合按真实 Git 状态更新为 executor=workbuddy / head=b608e45→6146958 / phase=V1.0-40，note 记录 user-authorized unfreeze 依据。（007/006 历史区块中「未改锁」备注为其时点事实，此处为校准动作。）
+- **债务 1：`backend/pg_smoke.py`（test-postgres job 存量红）双根因**：
+  1. **假漂移掩盖真问题**：第 3 步只 `import models` 单文件，漏 6 个模型模块（`models_bid_knowledge` / `models_agent_collaboration` / `models_proposal_generation` + `agent_runtime.models` / `mcp_runtime.models` / `context_intelligence.models`）→ metadata 119 vs 库 125，漂移断言恒红。已补齐全部 7 个模型模块注册。
+  2. **brittle 绝对表数**：`!= 101` 每加表即红（Phase 36 已 91→101 手工同步一次）。改为结构/相对断言：下限 `>= 101`（V1.0-31 基线，容忍演进、防链路损坏）+ 第 4 步「回滚前后表集合一致」（比裸数字更强，防 downgrade/upgrade 不对称）。
+- **债务 2：`backend/tests/ai_infra/test_ai_infra_api.py`（test job 存量红）**：`main.py:313` 按 `frontend/dist` 存在性条件注册 SPA catch-all；CI `test` job 不构建前端 → POST 不存在路径得 404 而非 405。断言改双形态 `in (404, 405)`（dist 在→405；不在→404），核心语义不变：均非 200 业务执行；GET 404 两环境均成立。
+- **验证（本地，均为真实运行非推断）**：
+  - pg_smoke：Docker PG16 容器（宿主 5433）实测五步全过——`1. created：125 表`、`2. upgraded 幂等`、`3. 零漂移（125==125）`、`4. 回滚后集合与 created 一致`、`5. seed+飞轮 demo 幂等（projects=6）`，EXIT=0。
+  - ai_infra：dist 在 5/5、dist 不在（移走复现 CI 环境）5/5；全目录 81/81。
+  - 行尾/空白：两文件纯 LF、`git diff --cached --check` 干净、diff 52 增 20 删。
+- **Git**：HEAD=**6146958**（master），remote master 已核验同为 6146958，FF 推送一次成功；工作树干净。
+- **CI（run 39757162606）逐 job 终态（2026-10-22 18:0x 实测）**：`classify` success、`docs-gate` success、`frontend-test` success、**`test-postgres` success（债务 1 修复实证生效，存量红转绿）**；`test` **failure——但失败点为新解锁的存量债务 3，非本提交引入**（证据见下）；`browser-e2e` failure（33 项存量红未授权未动，`continue-on-error: true` 非阻塞）。
+  - `test` job 内部：**step 5 Full regression = success，2521 passed 全绿**（V1.0-38 时为 1 failed/2520 passed——ai_infra 断言修复实证生效）；**step 6 Strict test = failure：204 failed / 2309 passed / 8 errors**。
+  - Strict test 命令：`python -m pytest tests -W error -W "ignore::starlette..." -W "ignore:The anyio..." -W "ignore::pytest.PytestUnraisableExceptionWarning"`。失败全部为 **Python 3.13 `datetime.datetime.utcnow()` DeprecationWarning 被 `-W error` 升级为异常**（ORM Column default 触发 SQLAlchemy `schema.py:4296`；业务逻辑 utcnow 调用同样触发）。
+  - **存量证据链（非本提交 regression）**：131ef7b9（run 39735590664）与 b608e45（run 39746775682）的 test job 均为 Full regression failure → **Strict test 被 `-e` 跳过、从未真正运行**；本提交修复债务 2 后 Full regression 首次全绿，Strict test 才第一次执行并暴露下一层债务。
+- **债务 3（新暴露，未授权，待裁决）**：`datetime.utcnow()` 全仓弃用警告。规模：**34 个文件 / 100+ 处调用**（模型 Column default 21 处：agent_runtime 4 + mcp_runtime 4 + context_intelligence 2 + models_proposal_generation 8 + models_agent_collaboration 4；其余为业务逻辑调用）。修复路径 = 全面改 `datetime.utcnow()` → `datetime.now(timezone.utc)`，属**横切行为语义变更**（naive→aware 时间戳，涉及存量数据读取、naive/aware 混合比较 TypeError 风险、序列化），**显著超出本轮授权（「前两项小改动」），未代改**。备选：在 Strict test 的 `-W` 增 ignore 过滤器——**否决**（违反「不用 wrapper/filter 掩盖门禁」红线）。建议：单独 TASK 授权后执行（改完全量回归 + Strict test 双绿）。
+- **交付物**：仅 2 文件（`backend/pg_smoke.py`、`backend/tests/ai_infra/test_ai_infra_api.py`），无新增测试文件（修复的是既有断言语义）；临时验证容器与脚本已清理。
+
+---
+
+## V1.0-38 AI 引擎调通 + 竞争单位分析（2026-10-22，历史）
+
+Historical — superseded by V1.0-40 above.
 
 - 用户两项待办均已完成并部署验证：① AI 引擎设置调通；② 竞争单位分析。
 - **AI 引擎「调不通」根因（两个叠加）**：
@@ -23,7 +47,7 @@ Current authoritative handoff; older sections below remain historical.
   2. AI 引擎端到端 `ai_engine_e2e` **11/11**：PUT 回环地址 → `local_address_hint` 含 `host.docker.internal`；**`/data/llm_config.json` 确实落持久卷**、`/app` 无写入；原 base_url 已还原。
   3. 聚合数据驱动 `analysis_data_e2e` **17/17**：播种 2 项目 + 7 条开标记录，逐字段核对跨项目聚合（华信科技 participations=2 / co_bid=2 / 报价 520~590 / 中标 1 / 最好 1 / 平均 1.5 / last_seen=2026-10-12），无数据对手全 None；租户 2 看不到租户 1 数据；**清理后库表计数与 max id 精确还原**（projects 0→0、records 0→0）。
 - **环境备注**：`admin` 在生产库有 3 个已激活租户成员关系（tenant 1/2/3），故不带 `X-Tenant-ID` 调租户 scoped 端点会 403——设计内 fail-closed，非缺陷。租户 1 无 legacy `projects` 行（`list_projects` 查 legacy 表；canonical 权威已迁 `biz_projects`），故看板「竞争单位分析」面板在生产默认显空态引导文案，属既有 canonical 迁移现状。
-- **下一步建议（需架构裁决）**：① `pg_smoke.py` 101→125 或改结构断言；② `test_ai_infra_api` 405/404 断言改容错或让 CI `test` job 构建前端；③ browser-e2e 33 项存量失败清理。
+- **下一步建议（需架构裁决）**：① ~~`pg_smoke.py` 101→125 或改结构断言~~ **已于 V1.0-40 清偿（用户授权「可以」）**；② ~~`test_ai_infra_api` 405/404 断言改容错或让 CI `test` job 构建前端~~ **已于 V1.0-40 清偿（同授权）**；③ browser-e2e 33 项存量失败清理（**仍未授权，未动**）。
 
 ---
 
