@@ -1,8 +1,41 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.0-41 债务3清偿：全仓 utcnow 弃用警告修复（2026-10-22 晚，当前权威现场）
+## V1.0-42 browser-e2e 33 项存量失败清算（2026-10-22 深夜，当前权威现场；余 7 项挂起架构裁决）
 
 Current authoritative handoff; older sections below remain historical.
+
+- **授权依据**：用户对 V1.0-41 收尾汇报的待裁决项①回复「① browser-e2e 33 项存量失败清理，收到指令即按既定闭环（定位根因 → 修复 → 双门禁 → CI 逐 job 核验）推进」。
+- **`.agent/ACTIVE_WRITER` 锁**：executor=workbuddy / phase=V1.0-42（head 随提交推进）。
+- **根因定位（GitHub API 取证 + 本地复现 + 源码 triad，四簇 + 一个二次暴露层）**：
+  1. **RC1 交付租户 3 缺失（24 项，共同上游）**：f168d9f（10-20）前端默认租户收敛到交付租户 3（tenantStore.DEFAULT_TENANT_ID=3，对齐 deploy/local-prod 的 BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT=3）且 api.js request() 全局注入 X-Tenant-ID；E2E 隔离 backend 种子只建默认租户 1 → 隔离库租户 3 不存在 → 全部租户作用域请求 404。实证：/assistant 页面显「请求失败: 404 — 租户或资源不存在」；assistant-smoke 的 403 fail-closed 变 404。
+  2. **RC2 导航收敛 spec 过期（4 项）**：e42daa4（10-20）legacy 入口对**一切角色**默认隐藏（管理员经侧边栏底部 `.legacy-nav-toggle` / localStorage `bid.legacyNav` 开启诊断视图），E2E spec 仍点侧边栏 legacy 入口（点击 15s 超时）并断言「管理员双显」。
+  3. **RC3 i18n spec 过期（2 项）**：commander 面板标题去开发态英文后缀（作战态势（SITUATION）→ 作战态势），诚实披露文案重写（不建第二 AI 权威/不伪造成 ready/不伪造 AI 进度 → 不虚构 AI 进度/不会伪装成可用/不虚构评分或资料就绪状态）。
+  4. **RC4 租户口径 spec 过期（1 项）**：governance 隔离提示硬编码「租户 1」→ 页面 currentTenantId 现为 3。
+  5. **二次暴露层（首轮本地全量跑修复后显形）**：① identity-bindings POST 缺 X-Tenant-ID → admin 双租户成员关系时 403「缺少唯一有效的租户成员关系」（require_legacy_tenant fail-closed 设计正确，是 helpers + 7 个 spec 直连调用漏传头）；② ProjectCenter 新建项目 500（bid_ceiling 新列无默认值，FormModal 提交空串 → Float 列 StatementError）；③ api.js analyzeDoc 裸 fetch 不注入 X-Tenant-ID → 招标解析 403。
+- **修复（三个提交）**：
+  - `e870dac` backend：e2e_seed.ensure_e2e_delivery_tenant（幂等种入租户 3 + 三种子用户成员 + manager 治理主体；已存在整体跳过）+ test_e2e_seed.py 5 例。
+  - `014f21f` frontend 产品修复：api.js 16 处 body tenant_id:1 → defaultTenant()（f168d9f 漏网）；analyzeDoc 补 X-Tenant-ID；ProjectCenter budget/bid_ceiling '' → null coercing（TenderCenter 同款范式，修复「不填拦标价即无法建项目」真实缺陷）。
+  - `86148ea` E2E：helpers.ts DELIVERY_TENANT_ID（import 产品单一真相 src/store/tenantStore）+ assertDeliveryTenantReady；establishAuthorizedMember 固定交付租户 + bind 带头；15 个 spec 对齐（租户单一真相/mock 通配/legacy 深链/nav 契约按 e42daa4 重写/i18n 标题/治理提示插值）；global-setup.ts E2E_BACKEND_START_CONCURRENCY 信号量并发上限（默认不限=CI 不变）。
+- **验证（全部真实运行）**：后端全量回归 **2526 passed / 0 failed**（2521 存量 + 5 新增；收尾阶段沙箱拦截 pytest 临时目录清理致汇总行未打出，以进度点精确计数核验）；tsc --noEmit 0 错误；vitest **253/253**（含 E2E 结构守卫 11/11）；vite build 成功；**本地全量 E2E：72 passed / 7 failed / 15 did not run**（serial 跳过）；git diff --check 干净。
+- **本地 E2E 结果判据说明**：Windows  worker 收尾问题（PWTEST_CHILD_PROCESS_TIMEOUT）可能令 exit≠0，**以测试结果计数为准**；本地全量跑需 E2E_BACKEND_START_CONCURRENCY=4（8+ 并行会挂死单个 backend，未改代码的首轮跑即复现——本机环境既有问题，CI/Linux 不受影响）。
+- **门禁现状勘误（纠正 memory 与 V1.0-41 交接中的过时记录）**：当前 `.github/workflows/ci.yml` **已无任何 continue-on-error**——browser-e2e 是**阻塞 job**（Phase 16 移除 continue-on-error 并加 Vitest 结构守卫），其 failure 直接令 run conclusion=failure。33 项清理因此优先级高于原记录。
+
+### ⚠️ ARCHITECTURE DECISION REQUIRED — 余 7 项失败（已 STOP，待用户/Architecture Controller 裁决）
+
+33 项原始失败点的首条断言**全部修复通过**；修复后暴露 7 项更深层失败，全部同根：**legacy 项目实体在交付态已死，canonical BizProject 是唯一项目权威**。
+
+- **证据链**：b67ba68（10-20）GET /api/projects/{id}/dashboard 收敛 canonical BizProject（legacy 项目 404）；0f932e5 /api/home 收敛 canonical；987283b canonical 项目权威收敛。而 GET /api/projects（列表）仍读 legacy Project 表；ProjectCenter（legacy /projects 页）写 legacy crud。→ **legacy 页创建的 legacy 项目对 dashboard/成本/方案/寻源/风险雷达全部不可见**（/cost、/schemes、/sourcing 无合法项目时永久 LoadingBlock；/project/{id} 404；首页雷达不列）。该断裂在交付库同样存在（legacy 页面对交付租户近乎不可用），非 E2E 环境问题。
+- **7 项**：biddoc-score 步骤2（解析结果建项目→跳作战台 .p-title）、pricing 步骤2（/cost 渲染）、results 步骤2（作战台开标结果）、retrospective 步骤3（飞轮编排 toast）、risk 步骤3（风险雷达回显）、scheme 步骤1（/schemes 项目下拉）、sourcing 步骤1（/cost 项目下拉）。
+- **选项 A（产品侧完整收敛，推荐）**：GET /api/projects 列表收敛 canonical BizProject 投影 + ProjectCenter 的 create/update/delete 切 canonical 写（或对 biz_project 域开启 409 闸并在 UI 引导至 canonical「作战项目」页）。收益：legacy 页成为 canonical 只读薄壳、7 项全绿、修复交付库中 legacy 页不可用的产品缺陷；工作量中大（后端投影 + 前端写路径 + 回归）。
+- **选项 B（测试资产侧收敛）**：有 canonical 对应面且覆盖等价业务能力的 spec（pricing→phase34 报价闭环、scheme→solution/phase35）收缩为 legacy 页交付契约断言（深链可达/加载态，参照 nav-convergence 先例）；results/risk/biddoc-score 重基到 canonical 项目创建（作战项目页）。收益：不动产品；代价：部分 legacy 业务流覆盖收缩。
+- **选项 C（挂起）**：维持现状，7 项记为已知技术债务，CI browser-e2e 维持 7 failed（run conclusion failure）。
+- **本轮未动**：`routers/api_bid_workflow.py` 孤儿模块 import 断裂（V1.0-41 记录的待裁决项②，仍待授权）。
+
+---
+
+## V1.0-41 债务3清偿：全仓 utcnow 弃用警告修复（2026-10-22 晚，历史）
+
+Historical — superseded by V1.0-42 above.
 
 - **授权依据**：用户对 V1.0-40 收尾汇报的决策点回复「同意」= 授权债务 3（Strict test `-W error` 暴露的全仓 `datetime.utcnow()` DeprecationWarning，204 failed / 8 errors）。
 - **`.agent/ACTIVE_WRITER` 锁已刷新**：executor=workbuddy / head=c4d9783 / phase=V1.0-41。
