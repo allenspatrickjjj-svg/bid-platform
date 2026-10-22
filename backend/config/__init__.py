@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     llm_api_key: str = Field(default="", repr=False, alias="LLM_API_KEY")
     llm_model: str = Field(default="", alias="LLM_MODEL")
     llm_enabled: str = Field(default="", alias="LLM_ENABLED")
+    # AI 引擎配置（llm_config.json）落盘路径。留空时 llm.py 解析：
+    # 容器内（/data 持久卷存在且可写）→ /data/llm_config.json，否则 backend 目录。
+    # 显式设置优先级最高（部署层可用它把配置钉在任意持久位置）。
+    llm_config_path: str = Field(default="", alias="LLM_CONFIG_PATH")
 
     # === MCP transport（stdio）===
     mcp_auth_token: str = Field(default="", repr=False, alias="MCP_AUTH_TOKEN")

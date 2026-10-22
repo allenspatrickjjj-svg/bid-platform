@@ -5,6 +5,12 @@
 
 配置优先级：环境变量 > llm_config.json > 内置默认值。
 未配置或调用失败时，调用方应回退到规则化模拟逻辑（见 routers/biddoc.py）。
+
+配置文件落盘位置（V1.0-38 修复 Docker 生产下"调不通"）：
+1. 环境变量 LLM_CONFIG_PATH（显式指定，优先级最高）；
+2. 容器部署：/data 为持久卷（见 deploy/local-prod/docker-compose.yml）时
+   → /data/llm_config.json（容器重建不丢配置；此前落在 /app 内会被重置）；
+3. 回退：backend 目录 llm_config.json（本地开发，与历史一致）。
 """
 import json
 import os
@@ -14,7 +20,12 @@ import httpx
 from config import get_settings
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(BASE_DIR, "llm_config.json")
+_LEGACY_CONFIG_PATH = os.path.join(BASE_DIR, "llm_config.json")
+# 容器持久卷挂载点（与 deploy/local-prod/docker-compose.yml 的 local_prod_appdata:/data 对应）
+_DATA_DIR = "/data"
+# 卷上配置文件路径。用正斜杠常量而非 os.path.join：部署目标为 Linux 容器，
+# 且避免 Windows 开发机上 join 产生 "\data\..." 混合分隔符导致判定漂移。
+_DATA_CONFIG_PATH = _DATA_DIR + "/llm_config.json"
 
 DEFAULTS = {
     "provider": "deepseek",
@@ -40,14 +51,68 @@ class LLMError(Exception):
     """LLM 调用失败（配置缺失、网络错误、返回非 JSON 等）。"""
 
 
+def resolve_config_path() -> str:
+    """解析 llm_config.json 的落盘路径（见模块 docstring 的三级优先级）。"""
+    # 1) 显式环境变量（部署层钉死持久位置）
+    env_path = (os.environ.get("LLM_CONFIG_PATH") or "").strip()
+    if env_path:
+        return env_path
+    # 2) 容器持久卷：/data 存在且可写时，配置写到卷上，容器重建不丢
+    try:
+        if os.path.isdir(_DATA_DIR) and os.access(_DATA_DIR, os.W_OK):
+            return _DATA_CONFIG_PATH
+    except OSError:
+        pass
+    # 3) 本地开发：backend 目录（与历史一致）
+    return _LEGACY_CONFIG_PATH
+
+
+def is_containerized() -> bool:
+    """是否运行在容器化部署（配置写到 /data 持久卷）下。
+
+    前端据此提示：容器内 127.0.0.1/localhost 指向容器自身，
+    访问宿主机服务（如 WorkBuddyManager）必须用 host.docker.internal。
+    """
+    return resolve_config_path().startswith(_DATA_DIR + "/")
+
+
+def _is_loopback(base_url: str) -> bool:
+    u = (base_url or "").strip().lower()
+    return u.startswith(("http://127.", "https://127.", "http://localhost", "https://localhost"))
+
+
+def _loopback_hint(base_url: str) -> str:
+    """容器内填了回环地址时给出可操作的修复提示；否则返回空串。"""
+    if is_containerized() and _is_loopback(base_url):
+        return ("（后端运行在 Docker 容器内，127.0.0.1/localhost 指向容器自身；"
+                "访问宿主机上的服务请改用 http://host.docker.internal:<端口>）")
+    return ""
+
+
+def _read_config_file() -> dict:
+    """读取配置文件：优先解析路径；解析路径不存在时回退 backend 目录旧路径
+    （兼容此前容器内保存到 /app/llm_config.json 的历史配置）。
+
+    合并顺序：先旧路径后解析路径 —— 解析路径（新 canonical 位置）的值覆盖旧文件，
+    避免容器里两份文件并存时旧值反向生效。
+    """
+    seen, merged = set(), {}
+    for path in (_LEGACY_CONFIG_PATH, resolve_config_path()):
+        if path in seen:
+            continue
+        seen.add(path)
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    merged.update(json.load(f) or {})
+            except Exception:
+                pass
+    return merged
+
+
 def load_config():
     cfg = dict(DEFAULTS)
-    if os.path.isfile(CONFIG_PATH):
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                cfg.update(json.load(f) or {})
-        except Exception:
-            pass
+    cfg.update(_read_config_file())
     # V1.0-37 — 集中配置：LLM_* 由 Settings 提供（OS env 优先）
     _s = get_settings()
     env_map = {
@@ -70,7 +135,11 @@ def save_config(patch: dict):
     if isinstance(cfg.get("enabled"), str):
         cfg["enabled"] = cfg["enabled"].lower() in ("1", "true", "yes")
     # 不把环境变量值写回文件，避免覆盖优先级
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    path = resolve_config_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
     return cfg
 
@@ -89,6 +158,9 @@ def public_config():
         "api_key_masked": masked,
         "configured": bool(key.strip()),
         "presets": PRESETS,
+        # V1.0-38 — 容器化部署标志与回环地址修复提示（Docker 生产"调不通"根因）
+        "containerized": is_containerized(),
+        "local_address_hint": _loopback_hint(cfg.get("base_url", "")),
     }
 
 
@@ -150,7 +222,7 @@ def chat_json(system_prompt: str, user_prompt: str, max_tokens: int = 6000, temp
         with httpx.Client(timeout=float(cfg.get("timeout") or 120)) as client:
             r = client.post(url, headers=headers, json=payload)
     except Exception as e:
-        raise LLMError(f"无法连接大模型服务：{e}")
+        raise LLMError(f"无法连接大模型服务：{e}{_loopback_hint(cfg.get('base_url') or '')}")
 
     if r.status_code != 200:
         raise LLMError(f"大模型返回 {r.status_code}：{r.text[:200]}")

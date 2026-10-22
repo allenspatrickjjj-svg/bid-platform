@@ -180,6 +180,8 @@ export const api = {
     request(`/api/projects/${id}/opening-records`, body(data)),
   deleteOpeningRecord: (id, recordId) =>
     request(`/api/projects/${id}/opening-records/${recordId}`, { method: 'DELETE' }),
+  // 竞争单位分析（跨项目聚合，租户隔离；无数据不产数字）
+  getOpeningAnalysis: () => request('/api/projects/opening-records/analysis'),
   getSampleDoc: () => request('/api/biddoc/sample'),
   getResults: () => request('/api/results'),
   getStats: () => request('/api/stats'),

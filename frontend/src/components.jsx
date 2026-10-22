@@ -294,6 +294,15 @@ export function AISettingsModal({ onClose, onSaved }) {
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
+  // V1.0-38 — 容器化部署下，127.0.0.1/localhost 指向容器自身而非宿主机，
+  // 访问宿主机服务（如 WorkBuddyManager 本地 API）必须用 host.docker.internal。
+  // 优先用后端对已保存配置的判定（local_address_hint），再叠加表单实时判定。
+  const formLoopback = cfg?.containerized && /^https?:\/\/(127\.|localhost)/i.test(form.base_url || '')
+  const addressHint = cfg?.local_address_hint
+    || (formLoopback
+      ? '后端运行在 Docker 容器内，127.0.0.1/localhost 指向容器自身；访问宿主机上的服务请改用 http://host.docker.internal:<端口>'
+      : '')
+
   const pickPreset = (key) => {
     const p = (cfg?.presets || {})[key]
     setForm((f) => ({
@@ -357,6 +366,7 @@ export function AISettingsModal({ onClose, onSaved }) {
       <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.7, background: 'var(--panel-2)', border: '1px solid var(--border-2)', borderRadius: 10, padding: '10px 12px', marginBottom: 14 }}>
         <b style={{ color: 'var(--primary)' }}>企业投标智能中枢</b> · 当前引擎：<b>{cfg.enabled && cfg.configured ? '真实大模型' : '规则化模拟（回退模式）'}</b>
         {cfg.api_key_masked && <> · 已保存 Key：<code>{cfg.api_key_masked}</code></>}
+        {cfg.containerized && <> · 运行环境：Docker 容器（配置持久化于 /data/llm_config.json）</>}
         <br />支持任何 OpenAI 兼容接口（DeepSeek / 通义千问 / 智谱 GLM / Kimi / OpenAI / 本地部署）。未配置或调用失败时，系统自动回退到规则化模拟解析，不影响使用。
       </div>
       <div className="form-grid">
@@ -373,12 +383,15 @@ export function AISettingsModal({ onClose, onSaved }) {
         <label className="field">
           <span className="f-label">Base URL（API 地址）</span>
           <input value={form.base_url} onChange={(e) => set('base_url', e.target.value)} placeholder="https://api.deepseek.com/v1" />
+          {addressHint && (
+            <span className="f-hint" style={{ color: 'var(--red)' }}>⚠ {addressHint}</span>
+          )}
         </label>
         <label className="field">
           <span className="f-label">API Key</span>
           <input type="password" value={form.api_key} onChange={(e) => set('api_key', e.target.value)}
             placeholder={cfg.configured ? '已保存，留空表示不修改' : 'sk-...'} />
-          <span className="f-hint">仅保存在本机后端 llm_config.json，不会下发到前端明文展示</span>
+          <span className="f-hint">仅保存在后端配置文件（容器部署时位于持久卷 /data，重建不丢），不会下发到前端明文展示</span>
         </label>
         <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} style={{ width: 'auto' }} />

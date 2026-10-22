@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { api, type OpeningRecord, type OpeningStats, type UnknownRecord } from '../api'
+import { api, type OpeningRecord, type OpeningStats, type OpeningAnalysis, type UnknownRecord } from '../api'
 import { projectStatusLabel } from '../commanderContract'
 import {
   Tag, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid,
@@ -177,6 +177,10 @@ export default function ProjectDashboard() {
     api.listOpeningRecords(Number(id))
       .then((r) => { setOpeningRecords(r.records || []); setOpeningStats(r.stats || null) })
       .catch(() => { setOpeningRecords([]); setOpeningStats(null) })
+    // 竞争单位分析（跨项目聚合；失败不阻断看板，如实置空）
+    api.getOpeningAnalysis()
+      .then((a) => setOpeningAnalysis(a as unknown as OpeningAnalysis))
+      .catch(() => setOpeningAnalysis(null))
   }, [id, rk])
   const [editing, setEditing] = useState<ProjectRow | null>(null)
   const [taskEditing, setTaskEditing] = useState<TaskRow | 'new' | null>(null)
@@ -184,6 +188,8 @@ export default function ProjectDashboard() {
   // 开标结果登记（各投标单位/报价/名次）
   const [openingRecords, setOpeningRecords] = useState<OpeningRecord[]>([])
   const [openingStats, setOpeningStats] = useState<OpeningStats | null>(null)
+  // 竞争单位分析（跨项目，租户隔离；无数据不产数字）
+  const [openingAnalysis, setOpeningAnalysis] = useState<OpeningAnalysis | null>(null)
   const [openingForm, setOpeningForm] = useState<OpeningForm>({
     competitor_name: '', quote_amount: '', ranking: '', is_self: false, remark: '',
   })
@@ -588,6 +594,70 @@ export default function ProjectDashboard() {
             onChange={(e) => setOpeningForm((f) => ({ ...f, remark: e.target.value }))} />
           <button className="btn primary" onClick={addOpening}>登记</button>
         </div>
+      </Panel>
+
+      <Panel title="竞争单位分析（跨项目）">
+        {!openingAnalysis || !openingAnalysis.has_data ? (
+          <EmptyBlock>
+            尚未登记开标结果，暂无法进行竞争分析。请先在「开标结果登记」录入各投标单位报价与名次。
+          </EmptyBlock>
+        ) : (
+          <>
+            <div className="pd-analysis-self">
+              <span className="pd-analysis-chip"><b>参战项目</b>{openingAnalysis.self.participations} 个</span>
+              <span className="pd-analysis-chip"><b>中标次数</b>{openingAnalysis.self.wins} 次</span>
+              <span className="pd-analysis-chip">
+                <b>名次分布</b>
+                {Object.entries(openingAnalysis.self.ranking_distribution)
+                  .sort((x, y) => Number(x[0]) - Number(y[0]))
+                  .map(([rk, n]) => `第${rk}名 ${n} 次`).join('，') || '未登记名次'}
+              </span>
+              <span className="pd-analysis-chip">
+                <b>我方报价区间</b>
+                {openingAnalysis.self.quote_range.min === null
+                  ? '未登记报价'
+                  : `${openingAnalysis.self.quote_range.min} ~ ${openingAnalysis.self.quote_range.max} 万元（平均 ${openingAnalysis.self.quote_range.avg}）`}
+              </span>
+            </div>
+            {openingAnalysis.competitors.length === 0 ? (
+              <EmptyBlock>已登记开标结果，但暂无竞争对手数据（当前仅登记了我方）。</EmptyBlock>
+            ) : (
+              <table className="w-full text-sm pd-analysis-table">
+                <thead>
+                  <tr className="text-left text-gray-500 border-b">
+                    <th className="py-1">投标单位</th>
+                    <th>同场次数</th>
+                    <th>与我方同场</th>
+                    <th>报价区间（万元）</th>
+                    <th>平均报价</th>
+                    <th>中标次数</th>
+                    <th>最好名次</th>
+                    <th>平均名次</th>
+                    <th>最近出现</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {openingAnalysis.competitors.map((c) => (
+                    <tr key={c.name} className="border-b">
+                      <td className="py-1 font-medium">{c.name}</td>
+                      <td>{c.participations}</td>
+                      <td>{c.co_bid_count}</td>
+                      <td>{c.quote_count > 0 ? `${c.min_quote} ~ ${c.max_quote}` : '未登记报价'}</td>
+                      <td>{c.avg_quote ?? '—'}</td>
+                      <td>{c.wins}</td>
+                      <td>{c.best_ranking ?? '—'}</td>
+                      <td>{c.avg_ranking ?? '—'}</td>
+                      <td>{c.last_seen ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="pd-analysis-note">
+              仅统计人工登记的开标结果，未登记的数据不做推测；报价单位为万元。
+            </div>
+          </>
+        )}
       </Panel>
 
       {resultOpen && (

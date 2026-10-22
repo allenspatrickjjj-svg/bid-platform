@@ -160,6 +160,95 @@ def _opening_stats(rows):
     }
 
 
+def _quote_range(quotes):
+    """报价区间汇总；无报价时全 None（不产出占位数字）。"""
+    if not quotes:
+        return {"min": None, "max": None, "avg": None}
+    return {"min": min(quotes), "max": max(quotes),
+            "avg": round(sum(quotes) / len(quotes), 4)}
+
+
+def _opening_analysis(rows):
+    """竞争单位分析（跨项目聚合，租户内）。
+
+    只统计人工登记的真实开标结果；未登记的数据一律留空，绝不推测：
+    - 我方战绩：参战项目数、中标次数、名次分布、报价区间；
+    - 竞争对手画像：同场次数、报价区间、中标次数、名次区间、最近出现、与我方同场数。
+    """
+    self_rows = [r for r in rows if r.is_self]
+    rival_rows = [r for r in rows if not r.is_self]
+
+    # 我方战绩（按项目聚合：同一项目只计一次参战）
+    self_projects = {r.project_id for r in self_rows}
+    self_rankings = [r.ranking for r in self_rows if r.ranking is not None]
+    ranking_distribution: dict = {}
+    for rk in self_rankings:
+        ranking_distribution[str(rk)] = ranking_distribution.get(str(rk), 0) + 1
+    self_block = {
+        "participations": len(self_projects),
+        "wins": sum(1 for r in self_rows if r.ranking == 1),
+        "ranking_distribution": ranking_distribution,
+        "quote_range": _quote_range([r.quote_amount for r in self_rows
+                                     if r.quote_amount is not None]),
+    }
+
+    # 竞争对手画像（按单位名分组；同名即同一对手，不合并近似名）
+    groups: dict = {}
+    for r in rival_rows:
+        name = (r.competitor_name or "").strip()
+        if not name:
+            continue
+        groups.setdefault(name, []).append(r)
+
+    competitors = []
+    for name, grp in groups.items():
+        quotes = [r.quote_amount for r in grp if r.quote_amount is not None]
+        rankings = [r.ranking for r in grp if r.ranking is not None]
+        last_seen = max((r.recorded_at or "")[:10] for r in grp) or None
+        competitors.append({
+            "name": name,
+            "participations": len({r.project_id for r in grp}),
+            "quote_count": len(quotes),
+            "min_quote": min(quotes) if quotes else None,
+            "max_quote": max(quotes) if quotes else None,
+            "avg_quote": round(sum(quotes) / len(quotes), 4) if quotes else None,
+            "wins": sum(1 for r in grp if r.ranking == 1),
+            "best_ranking": min(rankings) if rankings else None,
+            "worst_ranking": max(rankings) if rankings else None,
+            "avg_ranking": round(sum(rankings) / len(rankings), 2) if rankings else None,
+            "last_seen": last_seen,
+            "co_bid_count": sum(1 for r in grp if r.project_id in self_projects),
+        })
+    competitors.sort(key=lambda c: (-c["participations"], c["name"]))
+
+    return {
+        "has_data": len(rows) > 0,
+        "record_count": len(rows),
+        "self": self_block,
+        "competitors": competitors,
+    }
+
+
+@router.get("/opening-records/analysis")
+def opening_records_analysis(
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> dict:
+    """竞争单位分析（跨项目，租户隔离）。
+
+    路由说明：本静态路径注册在 `/{project_id}/opening-records` 之前
+    （防御性；且 {project_id} 为 int 转换器，正则 [0-9]+ 本身不会
+    匹配 "opening-records"，两条路径不会互相吞并）。
+    """
+    from models import BidOpeningRecord
+
+    rows = (db.query(BidOpeningRecord)
+            .filter(BidOpeningRecord.tenant_id == tenant_id)
+            .order_by(BidOpeningRecord.project_id, BidOpeningRecord.id)
+            .all())
+    return _opening_analysis(rows)
+
+
 @router.get("/{project_id}/opening-records")
 def list_opening_records(
     project_id: int,

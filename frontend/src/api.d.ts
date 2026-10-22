@@ -242,6 +242,7 @@ export interface ApiClient {
   listOpeningRecords(id: Id, tenderId?: Id): Promise<OpeningRecordsResult>
   addOpeningRecord(id: Id, data: UnknownRecord): Promise<OpeningRecordsResult>
   deleteOpeningRecord(id: Id, recordId: Id): Promise<UnknownRecord>
+  getOpeningAnalysis(): Promise<OpeningAnalysis>
   getSampleDoc(): Promise<UnknownRecord>
   getResults(): Promise<UnknownRecord[]>
   getStats(): Promise<UnknownRecord>
@@ -528,6 +529,39 @@ export interface OpeningStats {
   avg_quote: number | null
   self_ranking: number | null
   self_quote: number | null
+}
+
+/** 报价区间（无报价时全部为 null，绝不占位）。 */
+export interface OpeningQuoteRange {
+  min: number | null
+  max: number | null
+  avg: number | null
+}
+
+/** 竞争单位分析（跨项目聚合，租户隔离）。 */
+export interface OpeningAnalysis {
+  has_data: boolean
+  record_count: number
+  self: {
+    participations: number
+    wins: number
+    ranking_distribution: Record<string, number>
+    quote_range: OpeningQuoteRange
+  }
+  competitors: Array<{
+    name: string
+    participations: number
+    quote_count: number
+    min_quote: number | null
+    max_quote: number | null
+    avg_quote: number | null
+    wins: number
+    best_ranking: number | null
+    worst_ranking: number | null
+    avg_ranking: number | null
+    last_seen: string | null
+    co_bid_count: number
+  }>
 }
 
 /** 章节大纲列表。 */
