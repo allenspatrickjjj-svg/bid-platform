@@ -616,16 +616,31 @@ def generate_outlines(
         ProposalSectionTask,
     )
     from proposal_assembler import SECTION_TITLES
-    from proposal_outline_builder import build_section_outline
+    from proposal_outline_builder import (
+        _items_for_section,
+        build_section_outline,
+        build_section_outline_llm,
+    )
 
     cards = db.query(ScoreCard).filter(
         ScoreCard.tender_id == plan.bid_id,
         ScoreCard.tenant_id == tenant_id).all()
     card_ids = [c.id for c in cards]
-    items = (db.query(BizScoreItem)
-             .filter(BizScoreItem.score_card_id.in_(card_ids),
-                     BizScoreItem.tenant_id == tenant_id).all()
-             if card_ids else [])
+    raw_items = (db.query(BizScoreItem)
+                 .filter(BizScoreItem.score_card_id.in_(card_ids),
+                         BizScoreItem.tenant_id == tenant_id).all()
+                 if card_ids else [])
+    # 同一招标可能挂多张评分表（含历史版本），会导致同名评分点重复出现。
+    # 按 (名称, 类别, 满分) 去重，保证大纲里每条评分点只出现一次。
+    items: List[Any] = []
+    seen = set()
+    for it in raw_items:
+        key = (getattr(it, "name", None), getattr(it, "category", None),
+               getattr(it, "max_score", None))
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(it)
 
     sections = (db.query(ProposalSectionTask)
                 .filter(ProposalSectionTask.plan_id == plan.plan_id,
