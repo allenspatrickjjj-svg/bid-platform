@@ -26,10 +26,9 @@
 import { test, expect } from './isolated'
 import {
   loginViaUI, reLogin, ADMIN, MANAGER, MEMBER,
-  assertSeedGovernorReady, provisionTenantUserViaGovernance,
+  assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance,
 } from './helpers'
 
-interface PlainTenant { id: number }
 interface CreatedTender { id: number }
 interface CreatedSolution { id: number }
 interface JobRow { id: number }
@@ -48,11 +47,7 @@ function auth(t: string) {
 /** 完整治理链：member 获得 tender.read + tender.write + 身份桥绑定，返回 { tenantId }。 */
 async function unlockMember(page: import('@playwright/test').Page): Promise<number> {
   await loginViaUI(page, ADMIN)
-  const tenantsResp = await page.request.get('/api/tenants', { headers: auth(await token(page)) })
-  expect(tenantsResp.ok()).toBe(true)
-  const tenants = (await tenantsResp.json()) as PlainTenant[]
-  expect(tenants.length).toBeGreaterThan(0)
-  const tenantId = tenants[0].id
+  const tenantId = await assertDeliveryTenantReady(page)
 
   await reLogin(page, MANAGER)
   await assertSeedGovernorReady(page, tenantId)
@@ -82,7 +77,7 @@ async function unlockMember(page: import('@playwright/test').Page): Promise<numb
 
   await reLogin(page, ADMIN)
   const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
-    headers: auth(await token(page)),
+    headers: { ...auth(await token(page)), 'X-Tenant-ID': String(tenantId) },
     data: { user_id: 3, tenant_user_id: tuId, actor_password: ADMIN.password, reason: 'e2e-p373-launch' },
   })
   expect(bindResp.status(), `签发绑定失败：${await bindResp.text()}`).toBe(200)

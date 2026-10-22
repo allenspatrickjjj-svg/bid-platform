@@ -16,10 +16,9 @@
 import { test, expect } from './isolated'
 import {
   loginViaUI, reLogin, ADMIN, MANAGER, MEMBER,
-  assertSeedGovernorReady, provisionTenantUserViaGovernance,
+  assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance,
 } from './helpers'
 
-interface PlainTenant { id: number }
 interface CreatedVersion { id: number; status: string; items?: Array<{ id: number; status: string }> }
 
 const TS = Date.now()
@@ -28,14 +27,9 @@ const REQ_BIZ = `E2E-商务资质要求-${TS}`
 const REQ_TECH = `E2E-技术指标要求-${TS}`
 const REQ_PRICE = `E2E-价格评分要求-${TS}`
 
-/** 以当前登录态取默认租户 id。 */
+/** 交付租户 id（与前端默认租户单一真相同源；隔离库由 E2E 种子幂等种入）。 */
 async function defaultTenantId(page: import('@playwright/test').Page): Promise<number> {
-  const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
-  const resp = await page.request.get('/api/tenants', { headers: { Authorization: `Bearer ${token}` } })
-  expect(resp.ok()).toBe(true)
-  const tenants = (await resp.json()) as PlainTenant[]
-  expect(tenants.length).toBeGreaterThan(0)
-  return tenants[0].id
+  return assertDeliveryTenantReady(page)
 }
 
 test.describe('Phase 33.6 三域分析视图 → 真实分析数据', () => {
@@ -69,7 +63,7 @@ test.describe('Phase 33.6 三域分析视图 → 真实分析数据', () => {
     // ---- 2) legacy admin 签发身份桥绑定 member → TenantUser ----
     await reLogin(page, ADMIN)
     const adminToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
-    const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
+    const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }
     const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
       headers: adminAuth,
       data: { user_id: 3, tenant_user_id: tuId, actor_password: ADMIN.password, reason: 'e2e-phase33-views' },

@@ -4,12 +4,14 @@ import { loginViaUI, ADMIN } from './helpers'
 
 test('待确认任务先展示完整来源评审和模拟，再显示人工按钮', async ({ page }) => {
   await loginViaUI(page, ADMIN)
-  await page.route('**/api/tenants/1/jobs', (route) => route.fulfill({
+  // 租户号不硬编码：前端默认租户由 tenantStore 单一真相决定（f168d9f 起为交付租户 3），
+  // mock 用通配匹配任意租户，避免租户口径变更再次令本 spec 失真。
+  await page.route(/\/api\/tenants\/\d+\/jobs/, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify([{ id: 23, job_type: 'external_task', status: 'awaiting_review',
       result: { content: '完整投标方案建议' } }]),
   }))
-  await page.route('**/api/jobs/23/assessment?tenant_id=1', (route) => route.fulfill({
+  await page.route(/\/api\/jobs\/23\/assessment\?tenant_id=\d+/, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ job_id: 23, job_status: 'awaiting_review', is_external: true,
       attempt_id: 1, ready_for_accept: true,

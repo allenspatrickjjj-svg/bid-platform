@@ -15,7 +15,7 @@
  * worker 内绝不 spawn 子进程 / 发 HTTP。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, ADMIN } from './helpers'
+import { loginViaUI, navItem, ADMIN, DELIVERY_TENANT_ID } from './helpers'
 
 test.describe('治理中心（系统治理 / 租户治理 隔离）', () => {
   test('系统治理区可见且一次性引导机制 READY（按钮存在，本轮回合不执行）', async ({ page }) => {
@@ -54,8 +54,10 @@ test.describe('治理中心（系统治理 / 租户治理 隔离）', () => {
     await navItem(page, '治理中心').click()
     await expect(page.getByText('租户治理（Tenant Administration）')).toBeVisible()
     // 全新种子库无租户治理主体 → 必须显示隔离提示，而非静默进入租户治理。
+    // 租户号取交付租户（tenantStore.DEFAULT_TENANT_ID，页面 currentTenantId 同源），
+    // 不硬编码（f168d9f 起默认租户=3）。
     await expect(
-      page.getByText(/您当前不是租户 1 的治理主体或成员/),
+      page.getByText(new RegExp(`您当前不是租户 ${DELIVERY_TENANT_ID} 的治理主体或成员`)),
     ).toBeVisible()
   })
 })

@@ -5,6 +5,30 @@
  * 用于需要已登录态的用例，避免每个用例重复表单操作样板。
  */
 import { expect, type Page } from '@playwright/test'
+import { DEFAULT_TENANT_ID } from '../src/store/tenantStore'
+
+/**
+ * 交付租户 id —— 与产品单一真相 tenantStore.DEFAULT_TENANT_ID 同源（f168d9f：
+ * 前端默认租户收敛到交付租户 3，request() 全局注入 X-Tenant-ID）。
+ *
+ * E2E 隔离 backend 由 backend/e2e_seed.ensure_e2e_delivery_tenant 幂等种入
+ * 同一租户拓扑（租户存在 + 种子用户成员关系 + manager 治理主体）。
+ * 治理链必须落在该租户，否则「租户 1 授权、租户 3 操作」错位 → RBAC/越权 404。
+ */
+export const DELIVERY_TENANT_ID = DEFAULT_TENANT_ID
+
+/** 确认交付租户在隔离 backend 中就绪并返回其 id（fail-fast；替代 tenants[0].id）。 */
+export async function assertDeliveryTenantReady(page: Page): Promise<number> {
+  const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  const resp = await page.request.get('/api/tenants', { headers: { Authorization: `Bearer ${token}` } })
+  expect(resp.ok(), `读取租户列表失败：${resp.status()} ${await resp.text()}`).toBe(true)
+  const tenants = (await resp.json()) as { id: number }[]
+  expect(
+    tenants.some((t) => t.id === DELIVERY_TENANT_ID),
+    `交付租户 ${DELIVERY_TENANT_ID} 未就绪（E2E 种子 ensure_e2e_delivery_tenant 未生效？）；实际租户：${JSON.stringify(tenants)}`,
+  ).toBe(true)
+  return DELIVERY_TENANT_ID
+}
 
 export interface Account {
   username: string
@@ -174,6 +198,9 @@ export async function reLogin(page: Page, account: Account): Promise<void> {
  * 治理链严格走现有端点：manager(治理主体) → member TenantUser → role/permissions
  * → admin 签发 Identity Bridge → member 登录。调用方须按本 spec 的真实业务动作传入
  * 最小权限集合；本辅助不赋 platform_admin，也不绕过 tenant/RBAC/identity 门禁。
+ *
+ * 租户作用域固定为【交付租户】（DELIVERY_TENANT_ID，与前端默认租户同源）：
+ * UI 侧 request() 全局注入 X-Tenant-ID，治理链若建在其它租户将全链路错位。
  */
 export async function establishAuthorizedMember(
   page: Page,
@@ -188,8 +215,11 @@ export async function establishAuthorizedMember(
   const tenantsResp = await page.request.get('/api/tenants', { headers: adminAuth })
   expect(tenantsResp.ok(), `读取租户失败：${await tenantsResp.text()}`).toBe(true)
   const tenants = (await tenantsResp.json()) as { id: number }[]
-  expect(tenants.length).toBeGreaterThan(0)
-  const tenantId = tenants[0].id
+  expect(
+    tenants.some((t) => t.id === DELIVERY_TENANT_ID),
+    `交付租户 ${DELIVERY_TENANT_ID} 未就绪（E2E 种子 ensure_e2e_delivery_tenant 未生效？）；实际租户：${JSON.stringify(tenants)}`,
+  ).toBe(true)
+  const tenantId = DELIVERY_TENANT_ID
 
   await reLogin(page, MANAGER)
   await assertSeedGovernorReady(page, tenantId)
@@ -232,8 +262,15 @@ export async function establishAuthorizedMember(
 
   await reLogin(page, ADMIN)
   const signerToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+  // X-Tenant-ID 必传：require_legacy_tenant 以该头解析租户；admin 持多租户成员
+  // 关系时缺头即 403「缺少唯一有效的租户成员关系」（fail closed，与 api.js 的
+  // request() 全局注入行为一致）。
   const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
-    headers: { Authorization: `Bearer ${signerToken}`, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${signerToken}`,
+      'Content-Type': 'application/json',
+      'X-Tenant-ID': String(tenantId),
+    },
     data: {
       user_id: targetUserId,
       tenant_user_id: tenantUserId,

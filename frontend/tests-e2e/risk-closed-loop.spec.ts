@@ -20,7 +20,9 @@ test.describe.configure({ mode: 'serial' })
 test.describe('P16 风险闭环', () => {
   test('前置：项目中心新建项目并设风险等级=高', async ({ page }) => {
     await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    // 「项目作战中心」为 REPLACED legacy 入口，侧边栏默认隐藏（e42daa4）；
+    // 本 spec 测试 ProjectCenter 页面本身（路由保留，非破坏性）→ 深链直达。
+    await page.goto('/projects')
 
     await page.getByRole('button', { name: /新建项目/ }).click()
     await expect(page.getByText('新建投标项目')).toBeVisible()
@@ -38,7 +40,7 @@ test.describe('P16 风险闭环', () => {
 
   test('项目中心风险列真实回显「高」', async ({ page }) => {
     await loginViaUI(page, ADMIN)
-    await navItem(page, '项目作战中心').click()
+    await page.goto('/projects')
     const row = page.locator('tr', { hasText: PROJECT })
     await expect(row).toBeVisible()
     await expect(row.getByText('高', { exact: true })).toBeVisible()

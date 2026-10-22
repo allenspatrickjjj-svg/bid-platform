@@ -24,7 +24,7 @@ import { test, expect } from './isolated'
 import type { Page } from '@playwright/test'
 import {
   loginViaUI, reLogin, ADMIN, MANAGER, MEMBER,
-  assertSeedGovernorReady, provisionTenantUserViaGovernance,
+  assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance,
 } from './helpers'
 
 const TS = Date.now()
@@ -57,11 +57,7 @@ async function setupGovernance(page: Page): Promise<Ctx> {
   await loginViaUI(page, MANAGER)
   const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
   const mgrAuth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-  const tenantsResp = await page.request.get('/api/tenants', { headers: mgrAuth })
-  expect(tenantsResp.ok()).toBe(true)
-  const tenants = (await tenantsResp.json()) as { id: number }[]
-  expect(tenants.length).toBeGreaterThan(0)
-  const tenantId = tenants[0].id
+  const tenantId = await assertDeliveryTenantReady(page)
 
   await assertSeedGovernorReady(page, tenantId)
   const tuId = await provisionTenantUserViaGovernance(page, tenantId, 3, MANAGER.password)
@@ -89,7 +85,7 @@ async function setupGovernance(page: Page): Promise<Ctx> {
   await reLogin(page, ADMIN)
   const adminToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
   const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) },
     data: { user_id: 3, tenant_user_id: tuId, actor_password: ADMIN.password,
             reason: 'e2e-phase35-selection' },
   })

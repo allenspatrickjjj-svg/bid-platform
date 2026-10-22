@@ -1,6 +1,6 @@
 /** Phase 36 real browser/HTTP assembly → validation → human freeze → DOCX. */
 import { test, expect } from './isolated'
-import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, provisionTenantUserViaGovernance } from './helpers'
+import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance } from './helpers'
 
 const TS = Date.now()
 const PERMS = [
@@ -12,7 +12,7 @@ test('canonical bid package produces a verified DOCX and preserves frozen author
   await loginViaUI(page, MANAGER)
   const managerToken = await page.evaluate(() => localStorage.getItem('token') || '')
   const mgr = { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }
-  const tenantId = ((await (await page.request.get('/api/tenants', { headers: mgr })).json()) as {id:number}[])[0].id
+  const tenantId = await assertDeliveryTenantReady(page)
   await assertSeedGovernorReady(page, tenantId)
   const principalId = await provisionTenantUserViaGovernance(page, tenantId, 3, MANAGER.password)
   const role = await page.request.post(`/api/governance/tenants/${tenantId}/roles`, { headers: mgr, data: { code: `assembly_${TS}`, name: '投标文件冻结岗', actor_password: MANAGER.password } })
@@ -24,7 +24,7 @@ test('canonical bid package produces a verified DOCX and preserves frozen author
   expect((await page.request.post(`/api/governance/tenants/${tenantId}/principals/${principalId}/roles`, { headers: mgr, data: { role_id: roleId, actor_password: MANAGER.password } })).status()).toBe(200)
   await reLogin(page, ADMIN)
   const adminToken = await page.evaluate(() => localStorage.getItem('token') || '')
-  const binding = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, { headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }, data: { user_id: 3, tenant_user_id: principalId, actor_password: ADMIN.password, reason: 'phase36-e2e' } })
+  const binding = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, { headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }, data: { user_id: 3, tenant_user_id: principalId, actor_password: ADMIN.password, reason: 'phase36-e2e' } })
   expect(binding.status(), await binding.text()).toBe(200)
   await reLogin(page, MEMBER)
   const token = await page.evaluate(() => localStorage.getItem('token') || '')

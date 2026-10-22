@@ -54,7 +54,9 @@ test.describe('P2-B7 知识沉淀 → 检索召回 → 解析引用闭环', () =
 
   test('步骤3：知识来源选择器召回该文档 — 不勾选则「未选择则不召回」（授权红线）', async ({ page }) => {
     await loginViaUI(page, ADMIN)
-    await navItem(page, '招标文件中心').click()
+    // 「招标文件中心」为 REPLACED legacy 入口，侧边栏默认隐藏（e42daa4）；
+    // 本 spec 测试 BidDocAnalysis 页面本身（路由保留，非破坏性）→ 深链直达。
+    await page.goto('/biddoc')
 
     // KnowledgeSourcePicker 真实列出沉淀的复盘文档（getAIKnowledgeSources）
     const picker = page.locator('.knowledge-source-picker')
@@ -69,7 +71,7 @@ test.describe('P2-B7 知识沉淀 → 检索召回 → 解析引用闭环', () =
 
   test('步骤4：勾选授权 + 一键解析 → RAG 召回生成 reference_summary 引用溯源（闭环合拢）', async ({ page }) => {
     await loginViaUI(page, ADMIN)
-    await navItem(page, '招标文件中心').click()
+    await page.goto('/biddoc')
 
     // 勾选复盘文档（显式授权 allowed_document_ids）
     const item = page.locator('.knowledge-source-item', { hasText: RETRO_DOC })

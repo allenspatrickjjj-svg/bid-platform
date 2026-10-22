@@ -38,6 +38,43 @@ const FRONTEND_DIR = path.resolve(__dirname, '..')
 const REPO_ROOT = path.resolve(FRONTEND_DIR, '..')
 const BACKEND_DIR = path.join(REPO_ROOT, 'backend')
 
+/**
+ * backend 启动并发上限（env 覆盖；默认不限，CI 行为不变）。
+ *
+ * Windows 本地实测：8+ 个 uvicorn + Alembic 冷启动并发时，某个 backend 会
+ * 卡在启动窗口（日志为空、进程存活）直至 120s 超时——本机环境既有问题
+ * （未改任何代码的首轮全量跑即复现；4 并发双轮稳定 8.3s）。与 CI（Linux）
+ * 无关。本地可用 E2E_BACKEND_START_CONCURRENCY=4 缓解；生产/CI 不设该变量，
+ * 保持全并行（31 个 spec 的启动 burst 在 Linux runner 上实测无此问题）。
+ */
+const START_CONCURRENCY = Number(process.env.E2E_BACKEND_START_CONCURRENCY || 0)
+
+// 启动信号量（进程内单例；globalSetup 每进程只跑一次）。
+let _active = 0
+const _queue: Array<() => void> = []
+
+function _acquire(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (START_CONCURRENCY <= 0 || _active < START_CONCURRENCY) {
+      _active += 1
+      resolve()
+    } else {
+      _queue.push(() => { _active += 1; resolve() })
+    }
+  })
+}
+
+function _release(): void {
+  _active -= 1
+  const next = _queue.shift()
+  if (next) next()
+}
+
+/** 取信号量槽位后执行启动任务（limit<=0 时直通，语义与原全并行一致）。 */
+function withStartSlot<T>(task: () => Promise<T>): Promise<T> {
+  return _acquire().then(() => task().finally(() => { _release() }))
+}
+
 // 映射文件固定路径：worker 侧无需依赖 env 传递即可定位（同一机器上并发跑会互相覆盖，
 // 当前工作流不存在该场景；若将来需要，改为 globalSetup 注入 env 即可，env 优先）。
 export const BACKEND_MAP_PATH = path.join(os.tmpdir(), 'bid-e2e-backend-map.json')
@@ -73,7 +110,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const externalUrl = externalRuntimeUrl()
   const backends: Backend[] = externalUrl
     ? specFiles.map((f) => externalBackend(path.resolve(__dirname, f), externalUrl))
-    : await Promise.all(specFiles.map((f) => startBackend(path.resolve(__dirname, f))))
+    : await Promise.all(specFiles.map((f) => withStartSlot(() => startBackend(path.resolve(__dirname, f)))))
 
   const map: Record<string, string> = {}
   for (const b of backends) map[path.resolve(b.key)] = b.url

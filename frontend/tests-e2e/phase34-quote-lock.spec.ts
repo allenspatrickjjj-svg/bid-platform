@@ -17,10 +17,9 @@
 import { test, expect } from './isolated'
 import {
   loginViaUI, reLogin, ADMIN, MANAGER, MEMBER,
-  assertSeedGovernorReady, provisionTenantUserViaGovernance,
+  assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance,
 } from './helpers'
 
-interface PlainTenant { id: number }
 
 const TS = Date.now()
 const TENDER_TITLE = `E2E-Phase34-报价招标-${TS}`
@@ -30,12 +29,7 @@ const QUOTE_PERMS = ['quote.read', 'quote.write', 'quote.review', 'quote.lock', 
 const ANALYSIS_PERMS = ['analysis.read', 'analysis.edit', 'analysis.confirm']
 
 async function defaultTenantId(page: import('@playwright/test').Page): Promise<number> {
-  const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
-  const resp = await page.request.get('/api/tenants', { headers: { Authorization: `Bearer ${token}` } })
-  expect(resp.ok()).toBe(true)
-  const tenants = (await resp.json()) as PlainTenant[]
-  expect(tenants.length).toBeGreaterThan(0)
-  return tenants[0].id
+  return assertDeliveryTenantReady(page)
 }
 
 /** 切换到 /pricing 并选中本 spec 的招标。 */
@@ -82,7 +76,7 @@ test.describe('Phase 34 报价锁定闭环', () => {
     await reLogin(page, ADMIN)
     const adminToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
     const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) },
       data: { user_id: 3, tenant_user_id: tuId, actor_password: ADMIN.password,
               reason: 'e2e-phase34-quote' },
     })

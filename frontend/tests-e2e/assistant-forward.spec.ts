@@ -14,9 +14,8 @@
  * - 前端 token 存于 localStorage，page.request 需手动附带 Authorization 头。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, provisionTenantUserViaGovernance } from './helpers'
+import { loginViaUI, reLogin, ADMIN, MANAGER, MEMBER, assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance } from './helpers'
 
-interface PlainTenant { id: number }
 
 /**
  * 治理门禁（V1.0）后的正向解锁链路。
@@ -34,11 +33,7 @@ test('管理员签发身份桥绑定后，member 登录可见工具目录（正�
   const adminAuth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }
 
   // 2) 取默认租户 id（动态，避免硬编码）
-  const tenantsResp = await page.request.get('/api/tenants', { headers: adminAuth })
-  expect(tenantsResp.ok()).toBe(true)
-  const tenants = (await tenantsResp.json()) as PlainTenant[]
-  expect(tenants.length).toBeGreaterThan(0)
-  const tenantId = tenants[0].id
+  const tenantId = await assertDeliveryTenantReady(page)
 
   // 3) 切到种子治理主体 manager：确认治理端点就绪，为 member（id=3）开通租户身份。
   await reLogin(page, MANAGER)
@@ -71,7 +66,7 @@ test('管理员签发身份桥绑定后，member 登录可见工具目录（正�
   // 7) 切回 legacy admin：签发绑定 member(id=3) → 该 TenantUser
   await reLogin(page, ADMIN)
   const adminToken2 = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
-  const adminAuth2 = { Authorization: `Bearer ${adminToken2}`, 'Content-Type': 'application/json' }
+  const adminAuth2 = { Authorization: `Bearer ${adminToken2}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }
   const bindResp = await page.request.post(`/api/tenants/${tenantId}/identity-bindings`, {
     headers: adminAuth2,
     data: {

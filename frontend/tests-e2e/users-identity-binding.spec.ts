@@ -1,7 +1,6 @@
 import { test, expect } from './isolated'
-import { ADMIN, MANAGER, loginViaUI, reLogin, assertSeedGovernorReady, provisionTenantUserViaGovernance } from './helpers'
+import { ADMIN, MANAGER, loginViaUI, reLogin, assertSeedGovernorReady, assertDeliveryTenantReady, provisionTenantUserViaGovernance } from './helpers'
 
-interface TokenTenant { id: number }
 
 // 真实浏览器 + 真实 HTTP 验证「用户管理 → 身份桥绑定管理」面板闭环。
 // 不 mock：TenantUser 经真实治理序列开通、绑定经真实端点签发、状态经真实端点回读。
@@ -12,11 +11,7 @@ test.describe('用户管理 · 身份桥绑定管理面板', () => {
     await loginViaUI(page, ADMIN)
 
     // 取默认租户 id（动态，避免硬编码）
-    const token = await page.evaluate(() => localStorage.getItem('token'))
-    expect(token).toBeTruthy()
-    const tenants = (await (await page.request.get('/api/tenants', { headers: { Authorization: `Bearer ${token}` } })).json()) as TokenTenant[]
-    expect(tenants.length).toBeGreaterThan(0)
-    const tenantId = tenants[0].id
+    const tenantId = await assertDeliveryTenantReady(page)
 
     // 切到种子治理主体 manager：确认治理端点就绪，为 member（id=3）开通租户身份。
     await reLogin(page, MANAGER)
