@@ -19,7 +19,12 @@ Current authoritative handoff; older sections below remain historical.
   - **全量 Strict test：2521 passed / 0 failed / EXIT=0**（复跑 11m37s，`--tb=line` 留证 `strict_rerun_v141.log`）；
   - **全量 Full regression（CI 原命令 `-p no:warnings`）：2521 passed / 0 failed / EXIT=0**（`full_regression_v141.log`）。
 - **存量证据（债务 3 非本 TASK 引入，与 V1.0-40 记录互证）**：131ef7b9 与 b608e45 的 test job 均因 Full regression 失败使 Strict test 被跳过从未运行；V1.0-40 修复后首次执行即暴露 204 失败。
-- **Git / CI**：见文末「本轮 Git 与 CI 终态」（提交推送后回填）。
+- **本轮 Git 与 CI 终态（2026-10-22 19:4x 实测）**：
+  - **Git**：两个提交——`86a307d`（代码修复，41 文件：40 改 + 新增 `backend/time_utils.py`，+220/-147）与 `f830f9d`（本交接文档）。remote master == local HEAD == `f830f9d`（`git ls-remote` 核验），FF 推送一次成功；工作树干净（仅历史遗留 untracked，非本轮产生）。
+  - **CI（run 39770346409，SHA f830f9d）逐 job 终态**：`classify` success、`docs-gate` success、`frontend-test` success、**`test-postgres` success**、**`test` success**；`browser-e2e` failure（run conclusion=failure 即因此 job）。
+  - **`test` job 七个实质 step 全 success**：Full regression **success**、**Strict test success**（历史首次真正执行即绿——V1.0-38/40 该 step 均被跳过或失败）、Compile success。
+  - `browser-e2e`：step 9 Run browser E2E failure，**失败产物恰 33 个且 spec 名与 V1.0-38/V1.0-40 存量记录完全一致**（ai-task-assessment / assistant×2 / biddoc-score / business-ai×2 / closedloop / commander×2 / governance / knowledge-reuse / nav-convergence×3 / opportunity / phase33~36 / pricing / projects×3 / results / retrospective / risk / scheme / scoring / solution / sourcing / strategy / tenders / users-identity），**零新增**；该 job `continue-on-error: true` 非阻塞，33 项存量清理仍未授权未动。
+  - 结论：**本轮授权的债务 3 全额清偿并在真实 CI runner 实证**；blocking 门禁面（test / test-postgres / frontend-test / docs-gate / classify）全绿。
 - **交付物**：新增 `backend/time_utils.py`（1 文件）+ 修改 40 文件；无 schema/迁移/前端变更。临时门禁脚本与日志（`run_gates_v141.py`、`strict_rerun_v141.log`、`full_regression_v141.log`）位于仓库外（`D:/bid-platform/`），提交前清理。
 - **新发现存量缺陷（未授权，未动）**：`routers/api_bid_workflow.py` 孤儿模块 import 断裂（`require_permission` 不存在于 `auth.py`）。
 
