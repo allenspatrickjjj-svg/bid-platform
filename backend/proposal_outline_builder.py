@@ -190,3 +190,128 @@ def build_section_outline(db, tenant_id: int, section_type: str,
         "outline": outline,
         "missing_conditions": missing_conditions,
     }
+
+# ---------------------------------------------------------------------------
+# 大模型起草（可选）：生成更丰富的编写思路与大纲初稿
+# ---------------------------------------------------------------------------
+
+LLM_SYSTEM_PROMPT = """你是投标方案编写顾问。基于给定的真实评分点与项目信息，
+起草该章节的「编写思路」与「框架大纲」。
+
+严格约束：
+1. 只能使用输入中提供的真实评分点、得分条件与项目信息；
+2. 严禁虚构任何评分点、得分条件、业绩、资质、参数或时间；
+3. 输入中缺失的信息，写「需在编制时补充」，不得自行补全；
+4. 输出必须是 JSON 对象，含 thinking（编写思路）与 outline（框架大纲）两个字符串字段；
+5. 大纲使用「一、（一）1.」分层结构，且每条大纲标注其回应的评分点。"""
+
+LLM_USER_TEMPLATE = """章节：{title}
+
+本项目真实的评分点如下（只可基于这些点编写）：
+{score_points}
+
+项目概况：
+{context}
+
+请输出 JSON：{{"thinking": "编写思路…", "outline": "框架大纲…"}}"""
+
+
+def _score_points_text(db, tenant_id: int, items) -> str:
+    """把真实评分点渲染成提示词片段（含得分条件；缺失如实标注）。"""
+    lines = []
+    for it in items:
+        name = getattr(it, "name", None) or "未命名评分点"
+        meta = []
+        if getattr(it, "max_score", None) is not None:
+            meta.append(f"满分 {it.max_score}")
+        if getattr(it, "weight", None) is not None:
+            meta.append(f"权重 {it.weight}")
+        head = f"- {name}" + (f"（{'，'.join(meta)}）" if meta else "")
+        lines.append(head)
+        conds = _requirement_lines(db, tenant_id, it)
+        if conds:
+            for c in conds:
+                lines.append(f"    {c}")
+        else:
+            lines.append("    得分条件：输入中未提供，请勿虚构")
+        note = getattr(it, "evidence_note", None)
+        if note:
+            lines.append(f"    得分依据：{note}")
+    return "\n".join(lines) if lines else "（本项目暂无评分点数据）"
+
+
+def build_section_outline_llm(db, tenant_id: int, section_type: str,
+                              score_items, section_title: str = "",
+                              context: str = "",
+                              llm_caller=None):
+    """用大模型起草章节编写思路与大纲；失败返回 None（由调用方回退）。
+
+    返回的 dict 与 build_section_outline 同构，并额外带 source="llm"。
+    """
+    picked = _items_for_section(score_items, section_type)
+    prompt = LLM_USER_TEMPLATE.format(
+        title=section_title or section_type,
+        score_points=_score_points_text(db, tenant_id, picked),
+        context=context or "（未提供项目概况）",
+    )
+
+    caller = llm_caller
+    if caller is None:
+        try:
+            from ai.service import AIServiceError, get_service
+            from llm import chat_json
+
+            def _default(system_prompt: str, user_prompt: str) -> dict:
+                return get_service().generate_with_fallback(
+                    "proposal_outline_draft",
+                    system_prompt=system_prompt, user_prompt=user_prompt,
+                    legacy_chat_json=chat_json)
+        except Exception:  # noqa: BLE001
+            return None
+        caller = _default
+
+    try:
+        raw = caller(LLM_SYSTEM_PROMPT, prompt)
+    except Exception:  # noqa: BLE001  任何失败都如实回退，不中断流程
+        return None
+
+    # 兼容：服务返回的可能是 dict 或 JSON 字符串
+    data = raw
+    if isinstance(raw, str):
+        import json as _json
+        try:
+            data = _json.loads(raw)
+        except Exception:  # noqa: BLE001
+            return None
+    if not isinstance(data, dict):
+        return None
+    # 部分通道会把正文包在 content / text 字段中
+    if "thinking" not in data:
+        for key in ("content", "text", "result"):
+            inner = data.get(key)
+            if isinstance(inner, dict) and "thinking" in inner:
+                data = inner
+                break
+            if isinstance(inner, str):
+                import json as _json
+                try:
+                    parsed = _json.loads(inner)
+                    if isinstance(parsed, dict) and "thinking" in parsed:
+                        data = parsed
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+
+    thinking = str(data.get("thinking") or "").strip()
+    outline = str(data.get("outline") or "").strip()
+    if not thinking and not outline:
+        return None
+
+    return {
+        "score_item_ids": [getattr(it, "id", None) for it in picked
+                           if getattr(it, "id", None) is not None],
+        "thinking": thinking,
+        "outline": outline,
+        "missing_conditions": [],
+        "source": "llm",
+    }

@@ -243,11 +243,15 @@ export default function ProposalGenerationWorkbench() {
     } catch { setOutlines([]) }
   }
 
-  const generateOutlines = async () => {
+  const generateOutlines = async (useLlm = false) => {
     if (!selectedPlanId) return
     try {
-      const r = await api.pgGenerateOutlines(selectedPlanId)
-      notify(`已生成 ${r.generated?.length || 0} 个章节的编写思路与大纲（均为未确认草稿，请核对后确认）`)
+      const r = await api.pgGenerateOutlines(selectedPlanId, useLlm, outlineContext)
+      const n = r.generated?.length || 0
+      const fell = (r.generated || []).filter((g) => g.fallback_reason).length
+      let msg = `已生成 ${n} 个章节的编写思路与大纲（未确认草稿，请核对后确认）`
+      if (useLlm && fell > 0) msg += `；其中 ${fell} 个因大模型不可用已回退规则生成`
+      notify(msg)
       await loadOutlines()
     } catch (e) {
       notify(`生成失败：${e?.message || e}`)
@@ -565,9 +569,18 @@ export default function ProposalGenerationWorkbench() {
                 请逐章节核对或改写后再确认。<b>只有确认后的大纲</b>才会进入章节任务包，
                 供平台内部或外部执行端（豆包 / WorkBuddy / 灵犀）据此编写。
               </div>
+              <div className="mb-2">
+                <div className="text-xs text-gray-500 mb-1">项目概况（可选，供 AI 起草时使用）</div>
+                <textarea className="w-full border rounded p-2 text-xs" rows={3}
+                  placeholder="例如：本项目为某市智慧城市政务云平台建设，含基础设施、数据中台、应用集成三大部分…"
+                  value={outlineContext}
+                  onChange={(e) => setOutlineContext(e.target.value)} />
+              </div>
               <div className="flex gap-2 mb-2">
                 <button className="px-2 py-1 text-xs bg-violet-600 text-white rounded"
-                  onClick={generateOutlines}>生成编写思路与大纲</button>
+                  onClick={() => generateOutlines(false)}>规则生成</button>
+                <button className="px-2 py-1 text-xs bg-emerald-600 text-white rounded"
+                  onClick={() => generateOutlines(true)}>用 AI 起草</button>
               </div>
 
               {outlines.length === 0 ? (

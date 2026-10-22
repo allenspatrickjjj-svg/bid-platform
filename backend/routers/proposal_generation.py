@@ -573,6 +573,13 @@ def cancel_section(
 # ---------------------------------------------------------------------------
 
 
+class OutlineGenerateRequest(BaseModel):
+    """生成编写思路与大纲（可选由大模型起草初稿）。"""
+
+    use_llm: bool = Field(False, description="是否由大模型起草初稿（失败自动回退规则生成）")
+    context: str = Field("", description="项目概况等补充背景（供大模型起草时使用）")
+
+
 class OutlineSaveRequest(BaseModel):
     """人工改写后的编写思路 / 框架大纲。"""
 
@@ -584,6 +591,7 @@ class OutlineSaveRequest(BaseModel):
 @router.post("/plans/{plan_id}/outlines/generate", response_model=Dict[str, Any])
 def generate_outlines(
     plan_id: int,
+    payload: OutlineGenerateRequest = None,
     db: Session = Depends(get_db),
     tenant_id: int = Depends(require_legacy_tenant),
     current_user: User = Depends(get_current_user),
@@ -625,10 +633,27 @@ def generate_outlines(
                 .all())
     section_types = [st.section_type for st in sections] or list(SECTION_TITLES)
 
+    use_llm = bool(payload and payload.use_llm)
+    context = (payload.context if payload else "") or ""
+
     generated = []
     for stype in section_types:
-        built = build_section_outline(db, tenant_id, stype, items,
-                                      SECTION_TITLES.get(stype, stype))
+        title = SECTION_TITLES.get(stype, stype)
+        built = None
+        source = "deterministic"
+        fallback_reason = ""
+        picked_items = _items_for_section(items, stype) if use_llm else None
+        if use_llm:
+            llm_built = build_section_outline_llm(
+                db, tenant_id, stype, items, section_title=title,
+                context=context)
+            if llm_built is None:
+                fallback_reason = "大模型不可用或返回非法，已回退规则生成"
+            else:
+                built = llm_built
+                source = "llm"
+        if built is None:
+            built = build_section_outline(db, tenant_id, stype, items, title)
         row = (db.query(ProposalOutline)
                .filter(ProposalOutline.tenant_id == tenant_id,
                        ProposalOutline.plan_id == plan.plan_id,
@@ -644,14 +669,15 @@ def generate_outlines(
         row.status = OUTLINE_DRAFT
         row.confirmed_by = None
         row.confirmed_at = None
-        generated.append({"section_type": stype,
-                          "section_title": SECTION_TITLES.get(stype, stype),
+        generated.append({"section_type": stype, "section_title": title,
                           "score_item_count": len(built["score_item_ids"]),
-                          "missing_conditions": built["missing_conditions"]})
+                          "missing_conditions": built["missing_conditions"],
+                          "source": source,
+                          "fallback_reason": fallback_reason})
     db.commit()
 
     return {"success": True, "plan_id": plan.plan_id,
-            "score_item_total": len(items),
+            "score_item_total": len(items), "use_llm": use_llm,
             "generated": generated,
             "requires_human_confirm": True}
 

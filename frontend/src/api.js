@@ -609,8 +609,9 @@ export const api = {
   pgTaskPackage: (stId) =>
     request(`/api/proposal-generation/section-tasks/${stId}/task-package`),
   // 章节编写思路与框架大纲
-  pgGenerateOutlines: (planId) =>
-    request(`/api/proposal-generation/plans/${planId}/outlines/generate`, body({})),
+  pgGenerateOutlines: (planId, useLlm = false, context = '') =>
+    request(`/api/proposal-generation/plans/${planId}/outlines/generate`,
+      body({ use_llm: useLlm, context })),
   pgListOutlines: (planId) =>
     request(`/api/proposal-generation/plans/${planId}/outlines`),
   pgSaveOutline: (planId, sectionType, data) =>
