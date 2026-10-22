@@ -50,12 +50,15 @@ def test_models_endpoint_rejects_unknown_capability():
 def test_infra_endpoints_do_not_expose_business_ai():
     """基础设施端点只读；业务 AI 执行端点不存在（WAVE2-A 不开放）。
 
-    注意：main.py 尾部注册了 SPA catch-all（GET /{full_path:path}），
-    因此对不存在路径发 POST 得到 405（路径被 GET catch-all 匹配、
-    方法不匹配）而非 404；无论如何都不是 200 业务执行。
+    注意：main.py 尾部【按 frontend/dist 是否存在条件注册】SPA catch-all
+    （GET /{full_path:path}）。因此对不存在路径发 POST 有两种合法形态：
+      - dist 在（本地/单端口部署）→ 405（路径被 GET catch-all 匹配、方法不匹配）
+      - dist 不在（CI test job 不构建前端）→ 404（无路由匹配）
+    两种都不是 200 业务执行——本断言的核心语义。
     """
     c = _client()
-    assert c.post("/api/ai/execute").status_code == 405
-    assert c.post("/api/ai/generate").status_code == 405
-    # GET 不存在的业务子路径 → SPA fallback 对 api/ 前缀显式 404
+    assert c.post("/api/ai/execute").status_code in (404, 405)
+    assert c.post("/api/ai/generate").status_code in (404, 405)
+    # GET 不存在的业务子路径：两种环境均 404
+    # （catch-all 在 → SPA fallback 对 api/ 前缀显式 404；不在 → 无路由 404）
     assert c.get("/api/ai/execute").status_code == 404

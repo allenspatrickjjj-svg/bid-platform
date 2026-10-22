@@ -4,18 +4,20 @@
 前置：环境变量 DATABASE_URL 指向一个【空的】PostgreSQL 库（可连通、有建表权限）。
 
 逐项验证（任一失败即非零退出）：
-  1. init_db() 在全新 PG 上 -> "created"，建出 101 张业务表 + alembic_version；
+  1. init_db() 在全新 PG 上 -> "created"，建出业务表（数量 ≥ 基线 101）+ alembic_version；
   2. 再次 init_db() -> "upgraded"（受管库幂等）；
   3. 迁移 schema 与 ORM metadata 零漂移（表集合一致）；
-  4. downgrade base -> 业务表清空；re-upgrade -> 101 表（回滚路径真实成立）；
+  4. downgrade base -> 业务表清空；re-upgrade -> 表集合与 created 完全一致（回滚路径真实成立）；
   5. PG 强制外键下，种子/演示数据可在空库重建（seed.seed 幂等 + 飞轮 demo）。
 
 本脚本【只】操作 DATABASE_URL 指定的库，不读取、不触碰任何 SQLite 开发库。
 
-【Phase 40 债务（保留记录）】下述「101 张业务表」为**硬编码绝对表数断言**，每加一张表
-都要手工同步（Phase 36: 91→101），属于 brittle 断言。理想形态是改为
-**结构/相对断言**（断言「迁移后表集合 == ORM metadata 表集合」+「本次新增表存在」），
-该重构归入 Phase 40 横切治理收口，不在本 Phase 执行。
+【Phase 40 债务 — 已清偿（V1.0-40）】原「!= 101」绝对表数断言为 brittle 断言
+（每加表即红，Phase 36 已 91→101 手工同步一次）。现按结构/相对断言重写：
+  - 数量下限 ≥ 101（V1.0-31 基线；低于基线说明迁移/建表链路损坏，高于基线为正常演进）；
+  - 表集合 == ORM metadata（第 3 步；此前只 import models 单文件，漏 6 个模型模块
+    导致 119 vs 125 假漂移、断言恒红，现补齐全部 7 个模型模块的注册）；
+  - 回滚前后表集合一致（第 4 步；比裸数字更强，防 downgrade/upgrade 不对称）。
 沙箱/本地联调可用无凭据容器：
   docker run -d --name bidpg -e POSTGRES_PASSWORD=bid -e POSTGRES_DB=bid \
     -e POSTGRES_HOST_AUTH_METHOD=trust -p 5432:5432 postgres:16
@@ -36,6 +38,21 @@ def _biz_tables(eng) -> set[str]:
     return {t for t in inspect(eng).get_table_names()
             if t != "alembic_version" and not t.startswith("sqlite_")
             and not t.startswith("pg_")}
+
+
+# V1.0-31 建表基线（当时 101 张业务表，后续演进至 125）。schema 只会增长，
+# 此处作【下限】断言：低于基线说明迁移/建表链路损坏；高于基线为正常演进。
+# （V1.0-40：原「!= 101」绝对断言每加表即红，已按结构/相对断言重写。）
+_MIN_BIZ_TABLES = 101
+
+
+def _check_biz_tables(eng, stage: str) -> set[str]:
+    """业务表数量下限断言；返回当前业务表集合供调用方做集合级比对。"""
+    tables = _biz_tables(eng)
+    if len(tables) < _MIN_BIZ_TABLES:
+        _fail(f"{stage}：业务表数 {len(tables)} 低于基线 {_MIN_BIZ_TABLES}"
+              f"（迁移/建表链路异常）：{sorted(tables)[:5]}...")
+    return tables
 
 
 def main() -> None:
@@ -60,9 +77,7 @@ def main() -> None:
     insp = inspect(eng)
     if not insp.has_table("alembic_version"):
         _fail("created 后缺少 alembic_version 表")
-    tables = _biz_tables(eng)
-    if len(tables) != 101:
-        _fail(f"created 后应建 101 张业务表，实际 {len(tables)}：{sorted(tables)[:5]}...")
+    tables = _check_biz_tables(eng, "created 后")
     print(f"[PG-SMOKE] 1. 全新库 created：{len(tables)} 表 + alembic_version OK")
 
     # --- 2. 受管库 upgraded（幂等） ---
@@ -72,7 +87,16 @@ def main() -> None:
     print("[PG-SMOKE] 2. 受管库 upgraded（幂等）OK")
 
     # --- 3. schema 与 metadata 零漂移（表集合） ---
-    import models  # noqa: F401  注册全部 ORM
+    # 注册全部 ORM（V1.0-40 修复）：models.py + 3 个 models_* 分文件
+    # + 3 个 runtime 子包。此前只 import models 单文件，漏 6 个模型模块
+    # → metadata 119 vs 库 125 假漂移，第 3 步断言恒红、掩盖真实 schema 问题。
+    import models  # noqa: F401
+    import models_bid_knowledge  # noqa: F401
+    import models_agent_collaboration  # noqa: F401
+    import models_proposal_generation  # noqa: F401
+    import agent_runtime.models  # noqa: F401
+    import mcp_runtime.models  # noqa: F401
+    import context_intelligence.models  # noqa: F401
     meta_tables = set(database.Base.metadata.tables.keys())
     if tables != meta_tables:
         only_db = tables - meta_tables
@@ -80,16 +104,21 @@ def main() -> None:
         _fail(f"表集合漂移：仅库有={sorted(only_db)} 仅ORM有={sorted(only_meta)}")
     print(f"[PG-SMOKE] 3. PG schema 与 ORM metadata 表集合零漂移（{len(meta_tables)} 表）OK")
 
-    # --- 4. downgrade base -> 空；re-upgrade -> 84（回滚路径） ---
+    # --- 4. downgrade base -> 空；re-upgrade -> 表集合与 created 一致（回滚路径） ---
     from alembic import command
     cfg = database._alembic_config(eng)
     command.downgrade(cfg, "base")
     if _biz_tables(eng):
         _fail("downgrade base 后业务表未清空")
     command.upgrade(cfg, "head")
-    if len(_biz_tables(eng)) != 101:
-        _fail("downgrade 后 re-upgrade 未恢复 101 表")
-    print("[PG-SMOKE] 4. downgrade base 清空 + re-upgrade 重建 OK（回滚路径成立）")
+    rebuilt = _check_biz_tables(eng, "re-upgrade 后")
+    if rebuilt != tables:
+        only_before = tables - rebuilt
+        only_after = rebuilt - tables
+        _fail(f"回滚前后表集合不一致：仅created有={sorted(only_before)} "
+              f"仅re-upgrade有={sorted(only_after)}")
+    print(f"[PG-SMOKE] 4. downgrade base 清空 + re-upgrade 重建 OK"
+          f"（{len(rebuilt)} 表，集合与 created 一致，回滚路径成立）")
 
     # --- 5. PG 强制外键下种子/演示数据可重建（幂等） ---
     import seed as seed_module
