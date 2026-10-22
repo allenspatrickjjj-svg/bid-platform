@@ -41,10 +41,20 @@ def _aliases_regex(aliases: List[str]) -> str:
     return "|".join(re.escape(a) for a in ordered)
 
 
+# 键名前允许的噪声：编号（1. / （1）/ 一、）或项目符号、全角空格。
+# 注意：**不能带 ^ 锚点**（未启用 MULTILINE 时 ^ 只匹配字符串开头，
+# 会导致除首行外的所有行都匹配不到 —— 这是踩过的真实 bug）。
+_LINE_PREFIX = r"[\s\u3000]*(?:[（(]?\d+[)）.][\s、.]*|[-•·*][\s]*)?"
+# 键名后允许的分隔符：全角/半角冒号、等号、空格、制表符
+_KEY_GAP = r"[：:=\s\u3000\t]*"
+
+
 def _clean_value(raw: str) -> str:
     v = raw.strip()
     v = v.strip("。;；,，、")
-    # 去掉行尾多余的说明性括号内容？保留，避免误删有效信息
+    # 去掉值中残留的行首编号/符号（如「1. 某公司」→「某公司」）
+    v = re.sub(r"^[\s\u3000]*[（(]?\d+[)）.][\s]*", "", v)
+    v = re.sub(r"[\s\u3000]+", " ", v)
     return v.strip()
 
 
@@ -101,8 +111,10 @@ def parse_project_basic_info(text: str) -> Dict[str, Any]:
         }
 
     for key, _label, aliases in FIELD_SPECS:
+        # 允许键名出现在行首噪声（编号/符号）之后，适配整份文档的排版
         pattern = re.compile(
-            r"(?:%s)%s([^\n\r]+)" % (_aliases_regex(aliases), _KEY_GAP))
+            r"(?:%s)(?:%s)%s([^\n\r]+)"
+            % (_LINE_PREFIX, _aliases_regex(aliases), _KEY_GAP))
         m = pattern.search(src)
         if not m:
             continue

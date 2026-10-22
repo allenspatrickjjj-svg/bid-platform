@@ -237,6 +237,8 @@ export interface ApiClient {
   getProjects(): Promise<UnknownRecord[]>
   getDashboard(id: Id): Promise<UnknownRecord>
   parseProjectBasicInfo(text: string): Promise<ParseBasicInfoResult>
+  parseFromDocument(documentId: Id, tenderId?: Id): Promise<ParseBasicInfoResult>
+  listTenderDocuments(tenderId: Id): Promise<UnknownRecord[]>
   listOpeningRecords(id: Id, tenderId?: Id): Promise<OpeningRecordsResult>
   addOpeningRecord(id: Id, data: UnknownRecord): Promise<OpeningRecordsResult>
   deleteOpeningRecord(id: Id, recordId: Id): Promise<UnknownRecord>
@@ -488,6 +490,10 @@ export interface ParseBasicInfoResult {
   missing: string[]
   unmatched_sample?: string[]
   message: string
+  document_id?: Id
+  document_title?: string
+  tender_id?: Id
+  text_length?: number
 }
 
 /** 开标结果列表与统计（无数据时统计为 null）。 */

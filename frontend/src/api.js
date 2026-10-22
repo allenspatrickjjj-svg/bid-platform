@@ -168,6 +168,11 @@ export const api = {
   // 项目基础信息智能解析（粘贴文本 → 抽取字段）
   parseProjectBasicInfo: (text) =>
     request('/api/projects/parse-basic-info', body({ text })),
+  // 从已上传招标文件原文解析（整份文档，无需手工整理）
+  parseFromDocument: (documentId, tenderId) =>
+    request('/api/projects/parse-from-document', body({ document_id: documentId, tender_id: tenderId })),
+  // 可选文档来源（按招标列出）
+  listTenderDocuments: (tenderId) => request(`/api/tenders/${tenderId}/documents`),
   // 开标结果登记
   listOpeningRecords: (id, tenderId) =>
     request(`/api/projects/${id}/opening-records${tenderId ? `?tender_id=${tenderId}` : ''}`),

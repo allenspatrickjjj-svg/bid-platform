@@ -226,3 +226,54 @@ def delete_opening_record(
     db.delete(row)
     db.commit()
     return {"success": True, "record_id": record_id}
+
+class ParseFromDocumentRequest(BaseModel):
+    document_id: int = Field(..., description="招标文件文档 id")
+    tender_id: Optional[int] = Field(None, description="所属招标（可选，用于校验归属）")
+
+
+@router.post("/parse-from-document")
+def parse_from_document(
+    payload: ParseFromDocumentRequest,
+    db: Session = Depends(get_db),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> dict:
+    """从已上传的招标文件原文解析项目基础信息（整份文档，无需手工整理）。
+
+    平台保存了招标文件提取文本，本端点直接在其上运行确定性解析器，
+    因此可处理**乱序、跨行、带编号前缀**的真实文档排版，
+    用户不必先把信息整理成「键：值」一行一条。
+
+    只读取文档内容，不修改任何文档；抽不到的字段如实列入 missing。
+    """
+    from models import TenderDocument, TenderSection
+    from project_basic_parser import parse_project_basic_info
+
+    doc = db.query(TenderDocument).filter(
+        TenderDocument.id == payload.document_id,
+        TenderDocument.tenant_id == tenant_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在或不属于当前租户")
+    if payload.tender_id and doc.tender_id != payload.tender_id:
+        raise HTTPException(status_code=400, detail="文档不属于指定招标")
+
+    # 原文：文档提取文本优先；为空时拼接章节文本
+    text = (doc.content or "").strip()
+    if not text:
+        secs = (db.query(TenderSection)
+                .filter(TenderSection.document_id == doc.id,
+                        TenderSection.tenant_id == tenant_id)
+                .order_by(TenderSection.id).all())
+        text = "\n".join((sc.content or "") for sc in secs).strip()
+    if not text:
+        return {"ok": False, "fields": {}, "evidence": {},
+                "missing": [], "document_title": doc.title,
+                "text_length": 0,
+                "message": "该文档尚未提取到文本内容，无法解析（请先完成文档解析/上传原文）"}
+
+    result = parse_project_basic_info(text)
+    result["document_id"] = doc.id
+    result["document_title"] = doc.title
+    result["tender_id"] = doc.tender_id
+    result["text_length"] = len(text)
+    return result

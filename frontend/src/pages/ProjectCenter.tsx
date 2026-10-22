@@ -48,6 +48,17 @@ interface ProjectRow extends UnknownRecord {
   risk_level: string
 }
 
+interface DocRow {
+  id: Id
+  title: string
+  status?: string
+}
+
+interface TenderRow {
+  id: Id
+  title: string
+}
+
 export default function ProjectCenter() {
   const [rk, bump] = useReload()
   const projects = useProjects(rk) as unknown as ProjectRow[]
@@ -60,6 +71,9 @@ export default function ProjectCenter() {
   const [smartText, setSmartText] = useState('')
   const [smartResult, setSmartResult] = useState<ParseBasicInfoResult | null>(null)
   const [smartFilled, setSmartFilled] = useState<UnknownRecord | null>(null)
+  const [docTenderId, setDocTenderId] = useState<string>('')
+  const [docList, setDocList] = useState<DocRow[]>([])
+  const [tenders, setTenders] = useState<TenderRow[]>([])
 
   const filtered = projects.filter((p) =>
     (status === '全部' || p.status === status) &&
@@ -70,6 +84,39 @@ export default function ProjectCenter() {
     进行中: projects.filter((p) => p.status === '进行中').length,
     中标: projects.filter((p) => p.status === '中标').length,
     未中标: projects.filter((p) => p.status === '未中标').length,
+  }
+
+  const loadTenders = async () => {
+    try {
+      const r = await api.listTenders()
+      setTenders(Array.isArray(r) ? (r as unknown as TenderRow[]) : [])
+    } catch { setTenders([]) }
+  }
+
+  const loadDocs = async (tenderId: Id) => {
+    try {
+      const r = await api.listTenderDocuments(tenderId)
+      setDocList(Array.isArray(r) ? (r as unknown as DocRow[]) : [])
+    } catch (e) {
+      notify(`文档列表加载失败：${e instanceof Error ? e.message : String(e)}`)
+      setDocList([])
+    }
+  }
+
+  const runParseFromDocument = async (documentId: Id) => {
+    try {
+      const r: ParseBasicInfoResult = await api.parseFromDocument(
+        documentId, docTenderId === '' ? undefined : Number(docTenderId))
+      setSmartResult(r)
+      if (r.ok) {
+        setSmartFilled(r.fields)
+        notify(`已从文档解析出 ${Object.keys(r.fields).length} 个字段，请核对`)
+      } else {
+        notify(r.message || '该文档未能解析出字段')
+      }
+    } catch (e) {
+      notify(`解析失败：${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   const runSmartParse = async () => {
@@ -194,6 +241,41 @@ export default function ProjectCenter() {
                 <button className="btn primary" onClick={runSmartParse}>开始识别</button>
                 <button className="btn ghost" onClick={() => { setSmartOpen(false); setSmartText(''); setSmartResult(null); setSmartFilled(null) }}>取消</button>
               </div>
+
+              <div className="pc-sub pc-mt12">
+                或者：直接从平台已上传的<b>招标文件原文</b>解析（无需手工复制粘贴，
+                可处理乱序、跨行、带编号的整份文档）。
+              </div>
+              <div className="pc-row pc-mt8">
+                <select className="inp" value={docTenderId}
+                  onChange={(e) => { setDocTenderId(e.target.value); loadDocs(Number(e.target.value)) }}
+                  onFocus={() => { if (tenders.length === 0) loadTenders() }}>
+                  <option value="">选择招标…</option>
+                  {tenders.map((t) => (
+                    <option key={String(t.id)} value={String(t.id)}>{String(t.title)}</option>
+                  ))}
+                </select>
+              </div>
+              {docList.length > 0 && (
+                <table className="w-full text-sm pc-mt8">
+                  <thead><tr className="text-left text-gray-500 border-b">
+                    <th className="py-1">文档</th><th>状态</th><th />
+                  </tr></thead>
+                  <tbody>
+                    {docList.map((d) => (
+                      <tr key={String(d.id)} className="border-b">
+                        <td className="py-1">{String(d.title)}</td>
+                        <td className="text-gray-500">{String(d.status || '—')}</td>
+                        <td><button className="btn ghost"
+                          onClick={() => runParseFromDocument(d.id)}>解析此文档</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {docTenderId !== '' && docList.length === 0 && (
+                <div className="pc-sub2 pc-mt8">该招标下暂无已上传文档</div>
+              )}
 
               {smartResult && smartResult.ok && (
                 <div className="pc-mt12">
