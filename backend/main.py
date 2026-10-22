@@ -107,10 +107,13 @@ async def lifespan(_app: FastAPI):
     # 一次性系统引导（不提升任何用户为 platform_admin），改以【测试种子治理主体】
     # 打通正常治理链路（provision/角色/授权/绑定）。生产绝不注入（双 env 门控）。
     if os.environ.get("BID_E2E_SEED_GOVERNOR") == "1" and not get_settings().is_production:
-        from e2e_seed import ensure_e2e_governor
+        from e2e_seed import ensure_e2e_delivery_tenant, ensure_e2e_governor
         gov_db = SessionLocal()
         try:
             ensure_e2e_governor(gov_db)
+            # 交付租户口径（f168d9f）：前端默认租户=3 且全局注入 X-Tenant-ID，
+            # 隔离库必须种入同一租户拓扑，否则全部租户作用域请求 404。
+            ensure_e2e_delivery_tenant(gov_db)
         finally:
             gov_db.close()
 

@@ -57,3 +57,54 @@ def ensure_e2e_governor(db: Session, *, tenant_id: int = 1,
             tenant_id=tenant_id, user_id=actor.id, created_at=_now_iso()))
 
     db.commit()
+
+
+def ensure_e2e_delivery_tenant(db: Session, *, tenant_id: int = 3,
+                               code: str = "local-delivery-biz",
+                               name: str = "Local Delivery Business Tenant") -> None:
+    """幂等确保【交付租户】存在，且种子用户可在其上完整工作。重复调用安全。
+
+    为何需要
+    --------
+    f168d9f 起前端默认租户收敛到交付租户（tenantStore.DEFAULT_TENANT_ID=3，
+    与 deploy/local-prod 的 BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT=3 对齐），
+    且 api.js 的 request() 对所有请求统一注入 X-Tenant-ID。而 E2E 隔离
+    backend 的种子只建默认租户 1（ensure_default_users），导致隔离库里
+    租户 3 不存在 → 全部租户作用域请求 404「租户或资源不存在」，
+    治理链（ tenants 1）与 UI 租户（3）错位。本函数把隔离库拓扑对齐交付库。
+
+    语义（与生产 provisioning 分离，仅测试环境）
+    ------------------------------------------
+    - 租户存在性按 id 幂等判定：已存在（如 dev 库租户 3 已建）则整体跳过，
+      绝不改建名/状态；不存在则以显式 id 落库（不依赖自增顺序，保证与
+      DEFAULT_TENANT_ID 精确对齐）。
+    - admin / manager / member 三个种子用户均获得该租户成员关系
+      （require_legacy_tenant 的 resolve_tenant_for_user 只信服务端成员关系）。
+    - manager 获得该租户治理主体授权（与租户 1 的 governor 种子同模式），
+      使治理链（provision/角色/授权/绑定）可在交付租户上真实跑通。
+
+    安全边界：仅当 BID_E2E_SEED_GOVERNOR=1 且 APP_ENV 非 prod 时由 main.py
+    调用；只影响 E2E 隔离临时库，不写真实开发库、不进生产。
+    """
+    tenant = db.query(Tenant).filter_by(id=tenant_id).first()
+    if tenant is None:
+        db.add(Tenant(id=tenant_id, code=code, name=name, status="active"))
+        db.flush()
+
+    for username in ("admin", "manager", "member"):
+        user = db.query(User).filter_by(username=username).first()
+        if user is None:
+            continue  # 种子用户尚未就绪
+        if db.query(LegacyUserMembership.id).filter_by(
+                tenant_id=tenant_id, user_id=user.id).first() is None:
+            db.add(LegacyUserMembership(
+                user_id=user.id, tenant_id=tenant_id, role_code="member"))
+    db.flush()
+
+    governor = db.query(User).filter_by(username="manager").first()
+    if governor is not None and db.query(TenantGovernanceGrant.id).filter_by(
+            tenant_id=tenant_id, user_id=governor.id).first() is None:
+        db.add(TenantGovernanceGrant(
+            tenant_id=tenant_id, user_id=governor.id, created_at=_now_iso()))
+
+    db.commit()
