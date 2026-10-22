@@ -27,6 +27,7 @@ Exposes (10 类端点，权限全部委托服务层 Orchestrator/Assembler/Quali
 - 本层不写 SolutionContent.final、不自动审批、不绕过 TASK-005 Gateway。
 """
 from __future__ import annotations
+from time_utils import utcnow
 
 import logging
 from typing import Any, Dict, List, Optional
@@ -771,7 +772,7 @@ def save_outline(
     if payload.confirm:
         row.status = OUTLINE_CONFIRMED
         row.confirmed_by = current_user.id
-        row.confirmed_at = datetime.utcnow()
+        row.confirmed_at = utcnow()
     else:
         row.status = row.status or OUTLINE_DRAFT
     db.commit()

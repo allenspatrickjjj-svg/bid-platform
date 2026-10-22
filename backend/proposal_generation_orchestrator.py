@@ -21,7 +21,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from time_utils import utcnow
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -128,7 +128,7 @@ def assert_transition(current: str, nxt: str) -> None:
 def _transition(entity, nxt: str) -> None:
     assert_transition(entity.status, nxt)
     entity.status = nxt
-    entity.updated_at = datetime.utcnow()
+    entity.updated_at = utcnow()
 
 
 # ----------------------------------------------------------------------
@@ -776,7 +776,7 @@ class ProposalGenerationOrchestrator:
                 "re-execution required")
 
         st.reviewed_by = self.auth.legacy_user_id
-        st.reviewed_at = datetime.utcnow()
+        st.reviewed_at = utcnow()
         _transition(st, STATUS_ACCEPTED if approved else STATUS_REJECTED)
         # 同步外部回传草稿状态（正文仍留在暂存区，由 Assembly 在人工接受后落盘）
         from models_proposal_generation import (
@@ -789,7 +789,7 @@ class ProposalGenerationOrchestrator:
                           ProposalSectionDraft.section_task_id == st.section_task_id)
                   .all()):
             d.status = STATUS_DRAFT_ACCEPTED if approved else STATUS_DRAFT_REJECTED
-            d.reviewed_at = datetime.utcnow()
+            d.reviewed_at = utcnow()
         self._write_audit(
             action="proposal_generation.section_reviewed",
             entity_type="proposal_section_task", entity_id=st.section_task_id,

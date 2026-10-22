@@ -33,6 +33,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Any
 
 from datetime import datetime
+from time_utils import utcnow
 
 from enum import Enum
 
@@ -392,7 +393,7 @@ class AgentGovernanceManager:
 
             "new_state": new_state.value,
 
-            "transitioned_at": datetime.utcnow().isoformat(),
+            "transitioned_at": utcnow().isoformat(),
 
             "reason": reason,
 

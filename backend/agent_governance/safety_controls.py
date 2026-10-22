@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
 from datetime import datetime, timedelta
+from time_utils import utcnow
 from enum import Enum
 
 
@@ -140,7 +141,7 @@ class ProductionSafetyControls:
         Violations trigger WAITING_HUMAN state requiring Human Gate review.
         """
         # Check execution duration
-        elapsed = (datetime.utcnow() - start_time).total_seconds()
+        elapsed = (utcnow() - start_time).total_seconds()
         if elapsed > self.max_execution_duration:
             return SafetyState.WAITING_HUMAN
         

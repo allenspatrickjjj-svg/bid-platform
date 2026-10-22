@@ -6,7 +6,7 @@
 """
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime, Boolean, JSON, Float
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from time_utils import utcnow
 from models import Base, Tenant, User
 
 class BidContextPackage(Base):
@@ -41,7 +41,7 @@ class BidContextPackage(Base):
 
     # 审计字段
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     schema_version = Column(String, default="1.0")
     content_hash = Column(String, comment="上下文包哈希，用于幂等判断与重复提交检测")
 
@@ -82,7 +82,7 @@ class ExternalAgentTask(Base):
     approved_context_hash = Column(String, comment="Gate A 审批时 Context Package 的 content_hash；context 变化后审批自动失效")
 
     # 执行时间
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
 
@@ -119,7 +119,7 @@ class ExternalAgentResult(Base):
     validation_findings = Column(Text, comment="验证发现问题")
 
     # 审核与 Human Gate B
-    received_at = Column(DateTime, default=datetime.utcnow)
+    received_at = Column(DateTime, default=utcnow)
     reviewed_by = Column(Integer, ForeignKey("users.id"))
     reviewed_at = Column(DateTime)
     accepted = Column(Boolean, comment="是否通过 Human Gate B 审核")
@@ -155,7 +155,7 @@ class ExternalAgentDraft(Base):
     status = Column(String, default="DRAFT", comment="草稿态（DRAFT；不进入正式 Proposal）")
     idempotency_key = Column(String, unique=True, comment="幂等键：import-draft-{task_id}-{result_id}")
     imported_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    imported_at = Column(DateTime, default=datetime.utcnow)
+    imported_at = Column(DateTime, default=utcnow)
 
     # 关系
     tenant = relationship("Tenant")

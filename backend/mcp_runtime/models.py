@@ -8,7 +8,7 @@ strictly adhering to security constraints:
 """
 from __future__ import annotations
 
-import datetime
+from time_utils import utcnow
 from typing import Optional
 from sqlalchemy import (
     Column,
@@ -55,8 +55,8 @@ class MCPTool(Base):
     enabled = Column(Boolean, default=True)
     
     # Audit fields
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     tenant = relationship("Tenant", backref="mcp_tools")
@@ -100,8 +100,8 @@ class MCPExecution(Base):
     result_summary = Column(Text)
     
     # Audit fields
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     tenant = relationship("Tenant", backref="mcp_executions")

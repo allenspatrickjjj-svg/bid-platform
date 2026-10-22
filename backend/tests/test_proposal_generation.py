@@ -84,7 +84,7 @@ class TestModelAndStateMachine:
         sol = _mk_solution(db, tid)
         r = _mk_plan(db, orch, sol)
         assert r["success"] and not r["idempotent"]
-        plan = db.query(ProposalGenerationPlan).get(r["plan_id"])
+        plan = db.get(ProposalGenerationPlan, r["plan_id"])
         assert plan.status == STATUS_PENDING
         assert plan.content_hash and len(plan.content_hash) == 64
         assert plan.bid_id == sol.tender_id and plan.tenant_id == tid
@@ -334,7 +334,7 @@ class TestExternalPath:
             ProposalSectionTask.plan_id == plan_id).first()
         orch.execute_section_external(st.section_task_id)
         # 模拟 TASK-005 全链完成：Gate A + dispatch + result + Gate B accept
-        at = db.query(ExternalAgentTask).get(st.agent_task_id)
+        at = db.get(ExternalAgentTask, st.agent_task_id)
         at.status = "ACCEPTED"
         res = ExternalAgentResult(
             task_id=at.task_id, tenant_id=tid, provider="workbuddy",

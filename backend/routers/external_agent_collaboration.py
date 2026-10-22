@@ -27,7 +27,7 @@ Security:
 from __future__ import annotations
 
 from typing import Dict, Any, Optional, List
-from datetime import datetime
+from time_utils import utcnow
 import hashlib
 import uuid
 import logging
@@ -662,7 +662,7 @@ def get_provider_health(
         "status": health.get("status", "unknown"),
         "health_status": health.get("status", "unknown"),
         "latency_ms": health.get("latency_ms"),
-        "last_check": datetime.utcnow().isoformat(),
+        "last_check": utcnow().isoformat(),
         "capabilities": [t.capability for t in db.query(ExternalAgentTask).filter(
             ExternalAgentTask.provider == provider,
             ExternalAgentTask.tenant_id == tenant_id,

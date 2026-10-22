@@ -40,7 +40,7 @@ from typing import Dict, List, Optional, Any
 
 from dataclasses import dataclass, field
 
-from datetime import datetime
+from time_utils import utcnow
 
 from uuid import UUID
 
@@ -71,7 +71,7 @@ class CostReport:
     token_distribution: Dict[str, int]
     cost_saving_opportunities: List[str]
     confidence: float
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: utcnow().isoformat())
     is_ai_generated: bool = True
 
 

@@ -46,7 +46,7 @@ from typing import Dict, List, Optional, Any
 
 from dataclasses import dataclass, field
 
-from datetime import datetime
+from time_utils import utcnow
 
 from uuid import UUID
 
@@ -82,7 +82,7 @@ class OptimizationSuggestion:
     confidence: float
     estimated_improvement: Dict[str, float]
     requires_human_review: bool = True
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: utcnow().isoformat())
     is_ai_generated: bool = True
 
 

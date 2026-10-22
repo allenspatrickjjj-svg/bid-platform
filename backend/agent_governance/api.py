@@ -31,6 +31,7 @@ Security:
 
 
 from __future__ import annotations
+from time_utils import utcnow
 
 
 
@@ -454,7 +455,7 @@ def get_governance_metrics(
 
         "tenant_id": tenant_id,
 
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": utcnow().isoformat(),
 
         "audit_statistics": audit_stats,
 

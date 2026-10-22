@@ -356,7 +356,7 @@ class TestWorkBuddyLaunch:
         
         # 6) Verify AIJob is linked to current tenant
         # 实际返回的字段是"job_id"而不是"created_job_id"
-        job = db.query(AIJob).get(data["job_id"])
+        job = db.get(AIJob, data["job_id"])
         assert job is not None
         assert job.tenant_id == tenant.id
 

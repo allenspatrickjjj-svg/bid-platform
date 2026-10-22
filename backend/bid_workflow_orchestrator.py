@@ -10,6 +10,7 @@ from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from uuid import uuid4
 from datetime import datetime
+from time_utils import utcnow
 from models import User, Tenant
 from models_bid_knowledge import BidCase, SolutionTemplate, FailureCase
 from bid_case_retriever import BidCaseRetriever
@@ -35,8 +36,8 @@ class WorkflowExecution:
         self.tender_input = tender_input
         self.current_step = current_step
         self.status = status  # AI_GENERATED / WAITING_HUMAN / APPROVED / REJECTED
-        self.created_at = created_at or datetime.utcnow()
-        self.updated_at = updated_at or datetime.utcnow()
+        self.created_at = created_at or utcnow()
+        self.updated_at = updated_at or utcnow()
         self.step_history: List[Dict[str, Any]] = []
         self.artifacts: Dict[str, Any] = {}
 
@@ -44,12 +45,12 @@ class WorkflowExecution:
         """记录工作流步骤，带审计信息"""
         self.step_history.append({
             "step": step_name,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "result": result,
             "status": "SUCCESS"
         })
         self.current_step = step_name
-        self.updated_at = datetime.utcnow()
+        self.updated_at = utcnow()
 
 
 class BidWorkflowOrchestrator:
@@ -170,7 +171,7 @@ class BidWorkflowOrchestrator:
                     "execution_id": execution_id,
                     "current_status": execution.status}
         execution.status = "APPROVED"
-        execution.updated_at = datetime.utcnow()
+        execution.updated_at = utcnow()
         # 审计事件（append-only，不影响状态权威）
         self.persistence.log_human_review(
             execution_id=execution_id,
@@ -193,7 +194,7 @@ class BidWorkflowOrchestrator:
                     "execution_id": execution_id,
                     "current_status": execution.status}
         execution.status = "REJECTED"
-        execution.updated_at = datetime.utcnow()
+        execution.updated_at = utcnow()
         self.persistence.log_human_review(
             execution_id=execution_id,
             tenant_id=self.tenant_id,

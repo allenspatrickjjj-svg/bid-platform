@@ -44,7 +44,8 @@ from typing import Dict, List, Optional, Any
 
 from dataclasses import dataclass, field
 
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utcnow
 
 from uuid import UUID
 
@@ -84,7 +85,7 @@ class FailureInsight:
     affected_steps: List[str]
     recommendations: List[str]
     risk_level: str = ""
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: utcnow().isoformat())
     is_ai_generated: bool = True
     requires_human_review: bool = True
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 import time
-from datetime import datetime
+from time_utils import utcnow
 
 
 class RetryPolicy:
@@ -106,7 +106,7 @@ class RetryPolicy:
             "attempt": attempt,
             "reason": reason,
             "delay_seconds": self.calculate_delay(attempt),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "max_retry_exceeded": not self.can_retry(attempt),
         }
 

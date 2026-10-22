@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Set, Any
 
-from datetime import datetime
+from time_utils import utcnow
 
 from uuid import uuid4
 
@@ -134,7 +134,7 @@ class ExecutionCheckpoint:
 
             "tenant_id": self._tenant_id,
 
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": utcnow().isoformat(),
 
             "completed_nodes": completed_nodes,
 
@@ -198,7 +198,7 @@ class ExecutionCheckpoint:
 
             "failed_nodes": {},
 
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": utcnow().isoformat(),
 
         }
 
@@ -274,7 +274,7 @@ class ExecutionCheckpoint:
 
             "in_progress_steps": steps,
 
-            "recovery_timestamp": datetime.utcnow().isoformat(),
+            "recovery_timestamp": utcnow().isoformat(),
 
         }
 

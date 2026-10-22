@@ -11,7 +11,7 @@
 - 状态只能由服务层（ProposalGenerationOrchestrator）按状态机流转；
   客户端不得直接设置服务端状态。
 """
-from datetime import datetime
+from time_utils import utcnow
 
 from sqlalchemy import (Column, DateTime, Float, ForeignKey, Index, Integer,
                         String, Text, UniqueConstraint)
@@ -117,8 +117,8 @@ class ProposalGenerationPlan(Base):
     content_hash = Column(String, comment="计划输入哈希；输入变化后既有结果失效")
     version = Column(Integer, default=1, comment="计划版本（输入变化重建递增）")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     tenant = relationship("Tenant")
     creator = relationship("User", foreign_keys=[created_by])
@@ -173,8 +173,8 @@ class ProposalSectionTask(Base):
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     version = Column(Integer, default=1, comment="章节任务版本")
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     plan = relationship("ProposalGenerationPlan", back_populates="section_tasks")
     tenant = relationship("Tenant")
@@ -221,7 +221,7 @@ class ProposalSectionDraft(Base):
                     comment="PENDING / ACCEPTED / REJECTED")
     content_hash = Column(String, comment="正文哈希；用于审核期防篡改")
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    submitted_at = Column(DateTime, default=datetime.utcnow)
+    submitted_at = Column(DateTime, default=utcnow)
     reviewed_at = Column(DateTime, nullable=True)
 
     tenant = relationship("Tenant")
@@ -263,11 +263,11 @@ class ProposalOutline(Base):
     outline = Column(Text, comment="框架大纲（分层结构）")
     status = Column(String, default=OUTLINE_DRAFT,
                     comment="DRAFT / CONFIRMED")
-    generated_at = Column(DateTime, default=datetime.utcnow)
+    generated_at = Column(DateTime, default=utcnow)
     confirmed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     confirmed_at = Column(DateTime, nullable=True)
-    updated_at = Column(DateTime, default=datetime.utcnow,
-                        onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utcnow,
+                        onupdate=utcnow)
 
     tenant = relationship("Tenant")
     confirmer = relationship("User", foreign_keys=[confirmed_by])

@@ -9,7 +9,7 @@
 """
 from typing import Optional, List, Dict, Any
 from sqlalchemy.orm import Session
-from datetime import datetime
+from time_utils import utcnow
 from models import User, Tenant
 from models_bid_knowledge import BidCase, FailureCase, SolutionTemplate, ProductKnowledge
 from knowledge_traceability import _ensure_tenant_scope, _get_owned_trace, KnowledgeTraceReferenceError
@@ -130,7 +130,7 @@ class BidKnowledgeService:
             elif status == "APPROVED":
                 asset.human_approval_state = "APPROVED"
                 asset.approved_by = self.user.id
-                asset.last_verified_at = datetime.utcnow()
+                asset.last_verified_at = utcnow()
             elif status == "REJECTED":
                 asset.human_approval_state = "REJECTED"
             elif status == "ACTIVE":
@@ -289,7 +289,7 @@ class BidKnowledgeService:
             "quality_score": round(score.get("f1_score", 0) if score else 0, 4),
             "precision": round(score.get("precision", 0) if score else 0, 4),
             "recall": round(score.get("recall", 0) if score else 0, 4),
-            "updated_at": datetime.utcnow().isoformat()
+            "updated_at": utcnow().isoformat()
         }
 
     # ------------------------------

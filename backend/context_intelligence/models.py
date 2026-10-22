@@ -8,7 +8,7 @@ Strictly follows all security rules:
 """
 from __future__ import annotations
 
-import datetime
+from time_utils import utcnow
 from sqlalchemy import (
     Column,
     Integer,
@@ -59,8 +59,8 @@ class AgentContextSnapshot(Base):
     is_archived = Column(Boolean, default=False)
     
     # Timestamps
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     tenant = relationship("Tenant", backref="context_snapshots")

@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional, Any
 
-from datetime import datetime
+from time_utils import utcnow
 
 
 
@@ -134,7 +134,7 @@ class NodeExecutor:
 
         """
 
-        node.started_at = datetime.utcnow().isoformat()
+        node.started_at = utcnow().isoformat()
 
         
 
@@ -188,7 +188,7 @@ class NodeExecutor:
 
         finally:
 
-            node.completed_at = datetime.utcnow().isoformat()
+            node.completed_at = utcnow().isoformat()
 
     
 

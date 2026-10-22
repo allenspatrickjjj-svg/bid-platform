@@ -22,7 +22,8 @@ import pytest
 
 from unittest.mock import Mock, MagicMock
 
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utcnow
 
 
 
@@ -372,7 +373,7 @@ class TestGraphScheduler:
 
                 node.status = NodeStatus.COMPLETED
 
-            node.completed_at = datetime.utcnow().isoformat()
+            node.completed_at = utcnow().isoformat()
 
 
 
@@ -630,7 +631,7 @@ class TestExecutionCheckpoint:
 
             "paused": False,
 
-            "started_at": datetime.utcnow().isoformat(),
+            "started_at": utcnow().isoformat(),
 
         }
 

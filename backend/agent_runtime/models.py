@@ -13,7 +13,7 @@
 """
 from __future__ import annotations
 
-import datetime
+from time_utils import utcnow
 from typing import Optional
 from sqlalchemy import (
     Column,
@@ -64,8 +64,8 @@ class AgentDefinition(Base):
     enabled = Column(Boolean, default=True)
     
     # 审计字段
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     tenant = relationship("Tenant", backref="agent_definitions")
@@ -106,7 +106,7 @@ class AgentTask(Base):
     output_summary = Column(Text)  # 结果摘要（安全格式，无敏感数据）
     
     # 时间统计
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
     duration_ms = Column(Integer)  # 执行耗时（毫秒）
@@ -152,7 +152,7 @@ class AgentExecutionStep(Base):
     result_metadata = Column(JSON)  # 额外结果元数据
     
     # 时间统计
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
     duration_ms = Column(Integer)

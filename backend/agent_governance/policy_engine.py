@@ -14,7 +14,7 @@ Execution Location: BEFORE Agent Execution Runtime starts.
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
-from datetime import datetime
+from time_utils import utcnow
 
 from sqlalchemy.orm import Session
 
@@ -119,7 +119,7 @@ class PolicyEnforcementEngine:
             "allowed": True,
             "agent_id": agent_id,
             "tenant_id": self._tenant_id,
-            "validation_time": datetime.utcnow().isoformat(),
+            "validation_time": utcnow().isoformat(),
             "checks": {
                 "tenant_isolation": "pass",
                 "agent_state": "pass",

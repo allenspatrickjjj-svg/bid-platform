@@ -4,7 +4,7 @@
 from sqlalchemy.orm import Session
 from typing import Dict, Any, Optional, List
 import logging
-from datetime import datetime
+from time_utils import utcnow
 import time
 
 from mcp_runtime import ToolRegistry, ToolExecutor
@@ -65,7 +65,7 @@ class MCPAgentConnector:
                 "status": "healthy",
                 "provider": self.provider,
                 "fake_mode": True,
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": utcnow().isoformat()
             }
         
         # 真实健康检查
@@ -75,14 +75,14 @@ class MCPAgentConnector:
                 "status": "healthy",
                 "provider": self.provider,
                 "tool_count": len(tools),
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": utcnow().isoformat()
             }
         except Exception as e:
             return {
                 "status": "unhealthy",
                 "provider": self.provider,
                 "error": str(e),
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": utcnow().isoformat()
             }
     
     def list_capabilities(self) -> List[Dict[str, Any]]:

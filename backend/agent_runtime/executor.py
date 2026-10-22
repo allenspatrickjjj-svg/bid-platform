@@ -31,6 +31,7 @@ Security Constraints:
 """
 
 from __future__ import annotations
+from time_utils import utcnow
 
 
 
@@ -364,7 +365,7 @@ class AgentExecutor:
 
             status="CREATED",
 
-            created_at=datetime.datetime.utcnow(),
+            created_at=utcnow(),
 
         )
 
@@ -398,7 +399,7 @@ class AgentExecutor:
 
         if new_status == "RUNNING":
 
-            task.started_at = datetime.datetime.utcnow()
+            task.started_at = utcnow()
 
         self._db.commit()
 
@@ -414,7 +415,7 @@ class AgentExecutor:
 
         task.status = "FAILED"
 
-        task.completed_at = datetime.datetime.utcnow()
+        task.completed_at = utcnow()
 
         task.error_code = type(error).__name__
 
@@ -422,7 +423,7 @@ class AgentExecutor:
 
         if task.started_at:
 
-            task.duration_ms = int((datetime.datetime.utcnow() - task.started_at).total_seconds() * 1000)
+            task.duration_ms = int((utcnow() - task.started_at).total_seconds() * 1000)
 
         self._db.commit()
 
@@ -446,7 +447,7 @@ class AgentExecutor:
 
             status="created",
 
-            created_at=datetime.datetime.utcnow(),
+            created_at=utcnow(),
 
         )
 
@@ -466,7 +467,7 @@ class AgentExecutor:
 
         step.status = "completed"
 
-        step.completed_at = datetime.datetime.utcnow()
+        step.completed_at = utcnow()
 
         # W2-B03 P0 修复：原 ``result.get("result", str(result))[:500]`` 在
         # ``result["result"]`` 为 dict/list 时对容器做切片（Python 3.12+ slice
@@ -496,7 +497,7 @@ class AgentExecutor:
 
         step.status = "failed"
 
-        step.completed_at = datetime.datetime.utcnow()
+        step.completed_at = utcnow()
 
         step.error_code = type(error).__name__
 

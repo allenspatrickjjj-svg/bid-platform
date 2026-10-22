@@ -17,7 +17,7 @@ import hashlib
 import json
 import logging
 import uuid
-from datetime import datetime
+from time_utils import utcnow
 
 from fastapi import HTTPException
 
@@ -204,7 +204,7 @@ class ExternalAgentGateway:
                 requested_sections=requested_sections,
                 provider=self.mcp_connector.get_default_provider(),
                 status="WAITING_HUMAN_APPROVAL",  # Human Gate A 前置状态
-                correlation_id=f"corr-{datetime.utcnow().timestamp()}",
+                correlation_id=f"corr-{utcnow().timestamp()}",
                 idempotency_key=idempotency_key,
                 requested_by=self.auth_context.legacy_user_id
             )
@@ -373,11 +373,11 @@ class ExternalAgentGateway:
 
             # 人工审核更新
             result.reviewed_by = self.auth_context.legacy_user_id
-            result.reviewed_at = datetime.utcnow()
+            result.reviewed_at = utcnow()
             result.accepted = accept
 
             # 更新任务状态
-            task = self.db.query(ExternalAgentTask).get(result.task_id)
+            task = self.db.get(ExternalAgentTask, result.task_id)
             if accept:
                 task.status = "ACCEPTED"
                 # 可选择导入为 Draft，或关联到 Bid Draft
@@ -479,7 +479,7 @@ class ExternalAgentGateway:
                     detail="Context package changed after prior approval; re-approval required",
                 )
         task.human_gate_a_approved = True
-        task.human_gate_a_approved_at = datetime.utcnow()
+        task.human_gate_a_approved_at = utcnow()
         task.human_gate_a_approved_by = self.auth_context.legacy_user_id
         if context_package and context_package.content_hash:
             task.approved_context_hash = context_package.content_hash
@@ -545,7 +545,7 @@ class ExternalAgentGateway:
                     detail="Context package changed after Gate A approval; approval invalidated, re-approval required",
                 )
         task.status = "QUEUED"
-        task.started_at = datetime.utcnow()
+        task.started_at = utcnow()
         self._write_audit(
             action="external_agent.task_dispatched",
             entity_type="external_agent_task",
@@ -579,7 +579,7 @@ class ExternalAgentGateway:
                 detail=f"Task cannot be cancelled (current status: {task.status})",
             )
         task.status = "CANCELLED"
-        task.completed_at = datetime.utcnow()
+        task.completed_at = utcnow()
         self._write_audit(
             action="external_agent.task_cancelled",
             entity_type="external_agent_task",
@@ -687,7 +687,7 @@ class ExternalAgentGateway:
                 detail="Result content changed after prior review; re-review required",
             )
         result.reviewed_by = self.auth_context.legacy_user_id
-        result.reviewed_at = datetime.utcnow()
+        result.reviewed_at = utcnow()
         result.accepted = approved
         result.reviewed_result_hash = current_hash
         if approved:
@@ -696,7 +696,7 @@ class ExternalAgentGateway:
         else:
             task.status = "REJECTED"
             message = "Result rejected by Gate B"
-        task.completed_at = datetime.utcnow()
+        task.completed_at = utcnow()
         self._write_audit(
             action="external_agent.result_reviewed",
             entity_type="external_agent_result",

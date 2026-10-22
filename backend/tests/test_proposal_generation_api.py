@@ -173,7 +173,7 @@ class TestTenantIsolationAndRBAC:
         plan = _mk_plan_via_api(client, headers_admin, tender, sol)
         # 篡改计划租户归属 → admin 读取 → 404（不泄露存在性）
         from models_proposal_generation import ProposalGenerationPlan
-        p = db.query(ProposalGenerationPlan).get(plan["plan_id"])
+        p = db.get(ProposalGenerationPlan, plan["plan_id"])
         p.tenant_id = tid + 999
         db.commit()
         r = client.get(f"{BASE}/plans/{plan['plan_id']}", headers=headers_admin)
@@ -201,7 +201,7 @@ class TestTenantIsolationAndRBAC:
         _gen_sections(client, headers, plan["plan_id"])
         st = _first_section(client, headers, plan["plan_id"])
         # 直接推进到待审核态（绕过执行，专注审核权限边界）
-        task = db.query(ProposalSectionTask).get(st["section_task_id"])
+        task = db.get(ProposalSectionTask, st["section_task_id"])
         task.status = STATUS_WAITING_HUMAN_REVIEW
         task.result_hash = None
         db.commit()
@@ -324,7 +324,7 @@ class TestSectionReview:
         plan = _mk_plan_via_api(client, headers_admin, tender, sol, strategy="internal")
         _gen_sections(client, headers_admin, plan["plan_id"])
         st = _first_section(client, headers_admin, plan["plan_id"])
-        task = db.query(ProposalSectionTask).get(st["section_task_id"])
+        task = db.get(ProposalSectionTask, st["section_task_id"])
         task.status = STATUS_WAITING_HUMAN_REVIEW
         task.result_hash = None
         db.commit()
@@ -432,7 +432,7 @@ class TestTimeoutAndRetry:
         assert st["execution_mode"] == "external"
 
         # 直接构造 TASK-005 task 并关联（advance 路径只读取该权威状态）
-        task = db.query(ProposalSectionTask).get(st["section_task_id"])
+        task = db.get(ProposalSectionTask, st["section_task_id"])
         agent = ExternalAgentTask(
             tenant_id=tid, bid_id=tender.id, context_package_id=1,
             provider="workbuddy", capability="solution_design",

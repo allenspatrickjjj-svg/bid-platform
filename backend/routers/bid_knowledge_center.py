@@ -10,7 +10,7 @@ Bid Knowledge Center API（TASK-AI-BID-003 Phase5.2）
 from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from time_utils import utcnow
 
 from database import get_db
 from auth import get_current_user
@@ -97,7 +97,7 @@ async def get_all_assets(
         import logging
         logger = logging.getLogger("bid-knowledge-center")
         logger.info("KNOWLEDGE_ASSET_QUERY", extra={
-            "event_id": f"audit-asset-query-{datetime.utcnow().isoformat()[:10]}",
+            "event_id": f"audit-asset-query-{utcnow().isoformat()[:10]}",
             "tenant_id": actor.tenant_id,
             "asset_types": asset_types,
             "status": status,
@@ -278,7 +278,7 @@ async def get_knowledge_quality_dashboard(
             "avg_reuse_rate": round(avg_reuse_rate, 4),
             "approval_rate": round(approval_rate, 4),
             "pending_review_count": pending_count,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "tenant_id": actor.tenant_id
         }
         
@@ -322,7 +322,7 @@ async def review_knowledge_asset(
         import logging
         logger = logging.getLogger("bid-knowledge-center")
         logger.info("KNOWLEDGE_ASSET_REVIEW", extra={
-            "event_id": f"audit-knowledge-review-{datetime.utcnow().isoformat()[:10]}",
+            "event_id": f"audit-knowledge-review-{utcnow().isoformat()[:10]}",
             "asset_id": asset_id,
             "asset_type": asset_type,
             "new_status": status,

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from sqlalchemy.orm import Session
 from typing import Dict, Any, List, Optional
 from uuid import UUID
-from datetime import datetime
+from time_utils import utcnow
 from auth import get_current_user, require_permission
 from database import get_db
 from models import User
@@ -51,7 +51,7 @@ async def start_bid_workflow(
         "user_id": current_user.id,
         "tenant_id": current_user.tenant_id,
         "bid_id": bid_id,
-        "timestamp": datetime.utcnow().isoformat()
+        "timestamp": utcnow().isoformat()
     })
     db.commit()
     
@@ -146,7 +146,7 @@ async def approve_workflow_execution(
         "user_id": current_user.id,
         "tenant_id": current_user.tenant_id,
         "notes": notes,
-        "timestamp": datetime.utcnow().isoformat()
+        "timestamp": utcnow().isoformat()
     })
     db.commit()
     
@@ -186,7 +186,7 @@ async def reject_workflow_execution(
         "user_id": current_user.id,
         "tenant_id": current_user.tenant_id,
         "notes": notes,
-        "timestamp": datetime.utcnow().isoformat()
+        "timestamp": utcnow().isoformat()
     })
     db.commit()
     

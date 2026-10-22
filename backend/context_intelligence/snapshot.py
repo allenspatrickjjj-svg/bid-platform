@@ -15,7 +15,7 @@ Security Constraints:
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
-from datetime import datetime
+from time_utils import utcnow
 from sqlalchemy.orm import Session
 import hashlib
 
@@ -79,7 +79,7 @@ class ContextSnapshotManager:
             snapshot_id=snapshot_id,
             source_versions=source_versions or {},
             context_hash=context_hash,
-            created_at=datetime.utcnow(),
+            created_at=utcnow(),
             is_complete=True,
         )
         
@@ -161,7 +161,7 @@ class ContextSnapshotManager:
             snapshot.source_versions = {}
         snapshot.source_versions.update(source_versions)
         
-        snapshot.updated_at = datetime.utcnow()
+        snapshot.updated_at = utcnow()
         self._db.commit()
         self._db.refresh(snapshot)
         

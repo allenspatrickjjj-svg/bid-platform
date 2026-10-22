@@ -10,7 +10,8 @@
 from sqlalchemy.orm import Session
 from typing import Dict, Any, Optional, List
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
+from time_utils import utcnow
 import random
 
 from models_agent_collaboration import ExternalAgentTask
@@ -91,7 +92,7 @@ class AgentTaskDispatcher:
         
         # 4. 提交到队列
         task.status = "QUEUED"
-        task.created_at = datetime.utcnow()
+        task.created_at = utcnow()
         
         self.db.add(task)
         self.db.flush()
@@ -131,7 +132,7 @@ class AgentTaskDispatcher:
             
             # 3. 检查超时（如果已排队过久）
             if task.created_at:
-                queue_time = (datetime.utcnow() - task.created_at).total_seconds()
+                queue_time = (utcnow() - task.created_at).total_seconds()
                 if queue_time > TASK_TIMEOUT:
                     task.status = "TIMED_OUT"
                     task.failure_code = "QUEUE_TIMEOUT"
@@ -145,7 +146,7 @@ class AgentTaskDispatcher:
             
             # 4. 更新状态到 RUNNING
             task.status = "RUNNING"
-            task.started_at = datetime.utcnow()
+            task.started_at = utcnow()
             
             self.db.commit()
             
@@ -189,12 +190,12 @@ class AgentTaskDispatcher:
             # 更新状态
             if success:
                 task.status = "SUCCEEDED"
-                task.completed_at = datetime.utcnow()
+                task.completed_at = utcnow()
                 task.failure_code = None
                 task.failure_message = None
             else:
                 task.status = "FAILED"
-                task.completed_at = datetime.utcnow()
+                task.completed_at = utcnow()
                 task.retry_count += 1
             
             self.db.commit()
@@ -241,7 +242,7 @@ class AgentTaskDispatcher:
             
             # 更新状态
             task.status = "CANCELLED"
-            task.completed_at = datetime.utcnow()
+            task.completed_at = utcnow()
             
             self.db.commit()
             

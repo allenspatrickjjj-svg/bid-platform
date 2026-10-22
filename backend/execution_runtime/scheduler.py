@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Set, Any
 
-from datetime import datetime
+from time_utils import utcnow
 
 from uuid import uuid4
 
@@ -160,7 +160,7 @@ class GraphScheduler:
 
             "status": "RUNNING",
 
-            "started_at": datetime.utcnow().isoformat(),
+            "started_at": utcnow().isoformat(),
 
             "completed_nodes": set(),
 
@@ -269,7 +269,7 @@ class GraphScheduler:
 
 
 
-            state["completed_at"] = datetime.utcnow().isoformat()
+            state["completed_at"] = utcnow().isoformat()
 
 
 
@@ -376,7 +376,7 @@ class GraphScheduler:
 
         """Execute a single node based on its type."""
 
-        node.started_at = datetime.utcnow().isoformat()
+        node.started_at = utcnow().isoformat()
 
 
 
@@ -416,7 +416,7 @@ class GraphScheduler:
 
             node.status = NodeStatus.COMPLETED
 
-            node.completed_at = datetime.utcnow().isoformat()
+            node.completed_at = utcnow().isoformat()
 
 
 

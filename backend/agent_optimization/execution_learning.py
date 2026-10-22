@@ -41,6 +41,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Any
 
 from datetime import datetime
+from time_utils import utcnow
 
 from uuid import UUID
 
@@ -114,7 +115,7 @@ class LearningPattern:
 
         self.recommendations = recommendations
 
-        self.discovered_at = datetime.utcnow().isoformat()
+        self.discovered_at = utcnow().isoformat()
 
         self.is_ai_generated = True
 

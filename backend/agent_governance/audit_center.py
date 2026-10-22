@@ -18,7 +18,7 @@ Security Constraints:
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
-from datetime import datetime
+from time_utils import utcnow
 from enum import Enum
 from uuid import uuid4
 
@@ -65,7 +65,7 @@ class AuditRecord:
         actor: Optional[str] = None,
     ):
         self.audit_id = str(uuid4())
-        self.timestamp = datetime.utcnow().isoformat()
+        self.timestamp = utcnow().isoformat()
         self.tenant_id = tenant_id
         self.agent_id = agent_id
         self.execution_id = execution_id

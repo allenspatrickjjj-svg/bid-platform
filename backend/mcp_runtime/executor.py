@@ -17,6 +17,7 @@ Responsible for:
 """
 
 from __future__ import annotations
+from time_utils import utcnow
 
 
 
@@ -310,7 +311,7 @@ class ToolExecutor:
 
             status="running",
 
-            started_at=datetime.datetime.utcnow(),
+            started_at=utcnow(),
 
         )
 
@@ -330,7 +331,7 @@ class ToolExecutor:
 
         execution.status = "success"
 
-        execution.completed_at = datetime.datetime.utcnow()
+        execution.completed_at = utcnow()
 
         execution.duration_ms = self._calculate_duration(execution.started_at, execution.completed_at)
 
@@ -350,7 +351,7 @@ class ToolExecutor:
 
         execution.status = "failed"
 
-        execution.completed_at = datetime.datetime.utcnow()
+        execution.completed_at = utcnow()
 
         execution.duration_ms = self._calculate_duration(execution.started_at, execution.completed_at)
 

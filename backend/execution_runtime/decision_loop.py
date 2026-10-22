@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
 
-from datetime import datetime
+from time_utils import utcnow
 
 import time
 
@@ -144,7 +144,7 @@ class AgentDecisionLoop:
 
         self._total_tokens = 0
 
-        self._start_time = datetime.utcnow()
+        self._start_time = utcnow()
 
         self._loop_history: List[str] = []
 
@@ -747,7 +747,7 @@ class AgentDecisionLoop:
 
         """
 
-        elapsed = (datetime.utcnow() - self._start_time).total_seconds()
+        elapsed = (utcnow() - self._start_time).total_seconds()
 
         if elapsed > self._max_seconds:
 

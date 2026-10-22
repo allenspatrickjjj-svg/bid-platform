@@ -49,6 +49,7 @@ from typing import Dict, List, Optional, Any
 from dataclasses import dataclass, field
 
 from datetime import datetime, timedelta
+from time_utils import utcnow
 
 from uuid import UUID
 
@@ -89,7 +90,7 @@ class OptimizationReport:
     cost_estimate: float
     recommendations: List[str]
     is_ai_generated: bool = True
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: utcnow().isoformat())
 
 
 
