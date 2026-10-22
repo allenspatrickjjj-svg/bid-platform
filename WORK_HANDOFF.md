@@ -1,8 +1,33 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.0-40 Phase 40 存量 CI 债务清偿（2026-10-22 17:2x，当前权威现场）
+## V1.0-41 债务3清偿：全仓 utcnow 弃用警告修复（2026-10-22 晚，当前权威现场）
 
 Current authoritative handoff; older sections below remain historical.
+
+- **授权依据**：用户对 V1.0-40 收尾汇报的决策点回复「同意」= 授权债务 3（Strict test `-W error` 暴露的全仓 `datetime.utcnow()` DeprecationWarning，204 failed / 8 errors）。
+- **`.agent/ACTIVE_WRITER` 锁已刷新**：executor=workbuddy / head=c4d9783 / phase=V1.0-41。
+- **核心设计决策（语义保持型修复，非时区现代化）**：新增 `backend/time_utils.py`，`utcnow()` 返回 **naive UTC**（`datetime.now(timezone.utc).replace(tzinfo=None)`）。全仓既有语义即 naive UTC（SQLite/PG `DateTime` 列存 naive、API isoformat 无 `+00:00`、时间戳减法/比较依赖 naive），aware 化是独立重构（需 schema 变更 + 存量数据迁移 + naive/aware 混比 TypeError 风险），**明确不做**。本 TASK 只还「弃用告警」债：零 schema 变更、零数据迁移、零序列化变化。
+- **规模**：36 文件 101 处。脚本化替换 `datetime.utcnow` / `datetime.datetime.utcnow` → `utcnow`（含 `default=` / `onupdate=` / `default_factory=` 可调用引用）；`from datetime import datetime` 在不再引用时移除（`timedelta` 等同文件其他名字保留）。
+- **修复后 Strict 204 → 10；剩余 10 项为下一层存量（均非 utcnow，全部修复）**：
+  1. **`Query.get()` LegacyAPIWarning**（8 处：生产代码 `external_agent_gateway.py:380` + 7 处测试）→ 改 `db.get(Model, id)`（`Session.get()`，SQLAlchemy 2.0 现代形式，语义等价）；
+  2. **`test_gateway_simple.py::test_imports` PytestReturnNotNoneWarning**（测试函数 return 列表）→ 重写为 `_collect_gateway_checks()` + 断言化 pytest 入口。顺带修了一个真问题：原 `os.path.join("backend", path)` 相对路径在 pytest（cwd=backend）下**恒不存在**，文件/安全检查从未真正生效；改为 `__file__` 推导 `BACKEND_DIR`，cwd 无关。试算 15/15 全过后才断言化，未引入新失败；
+  3. **2 个备份测试（test_ops / test_production）首轮 AssertionError → 级联污染定性**：二者孤立/双文件跑均过；首轮全量 strict 中失败系上游 10 个失败测试的全局状态级联（失败测试的告警栈处理亦使首轮耗时 24m vs 复跑 11m37s）。上游全修后全量复跑即过，非独立缺陷。
+- **验证（全部真实运行）**：
+  - 36 个改动模块逐个 import：**35/36 通过**；唯一失败 `routers.api_bid_workflow`（`ImportError: cannot import name 'require_permission' from 'auth'`）——**存量孤儿模块**（HEAD 同样失败、全仓无任何引用、`auth.py` 只有 `require_role`），越权不修，已记录待裁决；
+  - `compileall` 全仓 exit 0；`git diff --check` 干净；40 文件纯 LF；
+  - focused strict（原 10 个失败文件）：45/45；
+  - **全量 Strict test：2521 passed / 0 failed / EXIT=0**（复跑 11m37s，`--tb=line` 留证 `strict_rerun_v141.log`）；
+  - **全量 Full regression（CI 原命令 `-p no:warnings`）：2521 passed / 0 failed / EXIT=0**（`full_regression_v141.log`）。
+- **存量证据（债务 3 非本 TASK 引入，与 V1.0-40 记录互证）**：131ef7b9 与 b608e45 的 test job 均因 Full regression 失败使 Strict test 被跳过从未运行；V1.0-40 修复后首次执行即暴露 204 失败。
+- **Git / CI**：见文末「本轮 Git 与 CI 终态」（提交推送后回填）。
+- **交付物**：新增 `backend/time_utils.py`（1 文件）+ 修改 40 文件；无 schema/迁移/前端变更。临时门禁脚本与日志（`run_gates_v141.py`、`strict_rerun_v141.log`、`full_regression_v141.log`）位于仓库外（`D:/bid-platform/`），提交前清理。
+- **新发现存量缺陷（未授权，未动）**：`routers/api_bid_workflow.py` 孤儿模块 import 断裂（`require_permission` 不存在于 `auth.py`）。
+
+---
+
+## V1.0-40 Phase 40 存量 CI 债务清偿（2026-10-22 17:2x，历史）
+
+Historical — superseded by V1.0-41 above.
 
 - **授权依据**：用户对 V1.0-38 收尾汇报中「前两项都是小改动，你点头我就动」回复「可以」= 授权修复 pg_smoke 与 ai_infra 两项存量 CI 债务（browser-e2e 33 项未授权，不动）。
 - **`.agent/ACTIVE_WRITER` 锁已刷新**：原锁停留 2026-09-28 doubao/RC-prep（head=85d42d4，「NO push」），与 10-06 后用户持续授权交付（V1.0-31~38）事实脱节；本回合按真实 Git 状态更新为 executor=workbuddy / head=b608e45→6146958 / phase=V1.0-40，note 记录 user-authorized unfreeze 依据。（007/006 历史区块中「未改锁」备注为其时点事实，此处为校准动作。）
@@ -19,7 +44,7 @@ Current authoritative handoff; older sections below remain historical.
   - `test` job 内部：**step 5 Full regression = success，2521 passed 全绿**（V1.0-38 时为 1 failed/2520 passed——ai_infra 断言修复实证生效）；**step 6 Strict test = failure：204 failed / 2309 passed / 8 errors**。
   - Strict test 命令：`python -m pytest tests -W error -W "ignore::starlette..." -W "ignore:The anyio..." -W "ignore::pytest.PytestUnraisableExceptionWarning"`。失败全部为 **Python 3.13 `datetime.datetime.utcnow()` DeprecationWarning 被 `-W error` 升级为异常**（ORM Column default 触发 SQLAlchemy `schema.py:4296`；业务逻辑 utcnow 调用同样触发）。
   - **存量证据链（非本提交 regression）**：131ef7b9（run 39735590664）与 b608e45（run 39746775682）的 test job 均为 Full regression failure → **Strict test 被 `-e` 跳过、从未真正运行**；本提交修复债务 2 后 Full regression 首次全绿，Strict test 才第一次执行并暴露下一层债务。
-- **债务 3（新暴露，未授权，待裁决）**：`datetime.utcnow()` 全仓弃用警告。规模：**34 个文件 / 100+ 处调用**（模型 Column default 21 处：agent_runtime 4 + mcp_runtime 4 + context_intelligence 2 + models_proposal_generation 8 + models_agent_collaboration 4；其余为业务逻辑调用）。修复路径 = 全面改 `datetime.utcnow()` → `datetime.now(timezone.utc)`，属**横切行为语义变更**（naive→aware 时间戳，涉及存量数据读取、naive/aware 混合比较 TypeError 风险、序列化），**显著超出本轮授权（「前两项小改动」），未代改**。备选：在 Strict test 的 `-W` 增 ignore 过滤器——**否决**（违反「不用 wrapper/filter 掩盖门禁」红线）。建议：单独 TASK 授权后执行（改完全量回归 + Strict test 双绿）。
+- **债务 3（新暴露，未授权，待裁决）**：`datetime.utcnow()` 全仓弃用警告。规模：**34 个文件 / 100+ 处调用**（模型 Column default 21 处：agent_runtime 4 + mcp_runtime 4 + context_intelligence 2 + models_proposal_generation 8 + models_agent_collaboration 4；其余为业务逻辑调用）。修复路径 = 全面改 `datetime.utcnow()` → `datetime.now(timezone.utc)`，属**横切行为语义变更**（naive→aware 时间戳，涉及存量数据读取、naive/aware 混合比较 TypeError 风险、序列化），**显著超出本轮授权（「前两项小改动」），未代改**。备选：在 Strict test 的 `-W` 增 ignore 过滤器——**否决**（违反「不用 wrapper/filter 掩盖门禁」红线）。建议：单独 TASK 授权后执行（改完全量回归 + Strict test 双绿）。→ **已于 V1.0-41 清偿（用户授权「同意」）**：实际采用语义保持型修复（naive UTC 助手 `time_utils.utcnow()`），未走 aware 化路径；连带清偿下一层 `Query.get()` / PytestReturnNotNone 存量，Full regression + Strict test 双绿（2521/2521）。
 - **交付物**：仅 2 文件（`backend/pg_smoke.py`、`backend/tests/ai_infra/test_ai_infra_api.py`），无新增测试文件（修复的是既有断言语义）；临时验证容器与脚本已清理。
 
 ---
