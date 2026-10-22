@@ -1,8 +1,78 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.2.0 RC SEALED — LOCAL RELEASE GATE GREEN (2026-10-06)
+## V1.0-38 AI 引擎调通 + 竞争单位分析（2026-10-22，当前权威现场）
 
 Current authoritative handoff; older sections below remain historical.
+
+- 用户两项待办均已完成并部署验证：① AI 引擎设置调通；② 竞争单位分析。
+- **AI 引擎「调不通」根因（两个叠加）**：
+  1. **配置落盘位置错误**：容器内 `/app` 不在持久卷，重建即丢 → 用户每次重填，表现为「加不上/连不上」。已改为三级优先级 `env LLM_CONFIG_PATH > /data/llm_config.json（容器持久卷）> backend 目录`；`/data` 存在且可写才走卷分支（`resolve_config_path()` + `is_containerized()`）。
+  2. **回环地址在容器内指向自身**：用户填 `127.0.0.1:7864`（WorkBuddyManager 本地 API）时，容器内该地址是容器自己 → 连接必然失败。`public_config()` 现暴露 `containerized` + `local_address_hint`；前端 AI 设置弹窗在检测到回环地址时给出可操作提示（改用 `http://host.docker.internal:<端口>`），`chat_json` 连接失败消息同样附带。
+  3. 附带修 `_read_config_file` 合并顺序 bug：先 legacy 后解析路径，避免容器内两份配置并存时旧值反向生效。
+- **竞争单位分析（跨项目，租户隔离）**：`GET /api/projects/opening-records/analysis`。我方参战/中标/名次分布/报价区间 + 对手画像（同场次数、与我方同场、报价区间、平均报价、中标次数、最好名次、平均名次、最近出现）。**红线保持**：只统计人工登记的真实开标结果，未登记一律留空（None / `未登记报价` / `—`），绝不产出占位或推测数字。路由安全：静态路径注册在 `/{project_id}/opening-records` 之前，且 int 转换器正则 `[0-9]+` 本身不匹配 `opening-records`（双向防互吞）。前端 ProjectDashboard 新增「竞争单位分析（跨项目）」面板（`pd-analysis-*`，加载失败不阻断看板）。
+- **门禁**：后端全量 **2521 passed / 0 failed / 0 error**；前端 vitest 253/253、`tsc --noEmit`、`vite build` 均通过。新增测试 24 例（llm 配置路径 9 + 开标分析 7 + 前端面板 8）。
+- **Git**：HEAD=**e93db83**（master），remote master 已核验同为 e93db83，FF 推送成功。本轮精确提交 11 文件（8 M + 3 A）；`M WORK_HANDOFF.md` 属 2026-10-16 TASK-AI-BID-007 现场，未纳入本轮提交。
+- **CI（run 39746775682）逐 job 实况 —— 不得宣称整仓全绿**：
+  - `frontend-test` **success**、`docs-gate` **success**、`classify` success。
+  - `test`：**1 failed / 2520 passed**。失败项 `tests/ai_infra/test_ai_infra_api.py::test_infra_endpoints_do_not_expose_business_ai`（`assert 404 == 405`）——**存量环境依赖缺陷，与本提交无关**：`main.py:313` 仅在 `frontend/dist` 存在时注册 SPA catch-all，CI `test` job 不构建前端 → dist 不存在 → catch-all 未注册 → 404。本地复现证实（移走 dist 即现同一失败）。先前提交 131ef7b9 同为该失败（1 failed / 2497 passed），本提交净增 23 个通过。
+  - `test-postgres`：**failure**。`pg_smoke.py` 硬编码「101 张业务表」而 schema 已 125 张（多出 agent_*/mcp_* 等，为此前工作流所建）。该脚本 docstring 自述为「Phase 40 债务」，理想形态是改结构/相对断言。**存量失败**：2026-10-21 以来每次真实运行均红。
+  - `browser-e2e`：**33 failed / 16 passed**，与先前提交 131ef7b9 / d114565b **完全一致**（该 job `continue-on-error: true` 非阻塞）。
+  - 结论：**本提交零新增失败**；上述三项红均为存量债务，修复需改他人工作流测试资产，属架构决策项，未代改。
+- **部署验证（本地 local-prod，端口 18080）**：镜像 `bid-platform:local-prod` 已用 e93db83 重建，api 容器已重启，`/api/ready` = `status ok / database ok / env prod`。生产实测三组全过：
+  1. 端点面 `prod_smoke` **14/14**：`/api/ai/config` 返回 `containerized=true`；分析端点形状/空态无占位数字；伪造 `X-Tenant-ID:9102` → 404；多成员关系不选租户 → 403（fail closed）；未登录 → 401。
+  2. AI 引擎端到端 `ai_engine_e2e` **11/11**：PUT 回环地址 → `local_address_hint` 含 `host.docker.internal`；**`/data/llm_config.json` 确实落持久卷**、`/app` 无写入；原 base_url 已还原。
+  3. 聚合数据驱动 `analysis_data_e2e` **17/17**：播种 2 项目 + 7 条开标记录，逐字段核对跨项目聚合（华信科技 participations=2 / co_bid=2 / 报价 520~590 / 中标 1 / 最好 1 / 平均 1.5 / last_seen=2026-10-12），无数据对手全 None；租户 2 看不到租户 1 数据；**清理后库表计数与 max id 精确还原**（projects 0→0、records 0→0）。
+- **环境备注**：`admin` 在生产库有 3 个已激活租户成员关系（tenant 1/2/3），故不带 `X-Tenant-ID` 调租户 scoped 端点会 403——设计内 fail-closed，非缺陷。租户 1 无 legacy `projects` 行（`list_projects` 查 legacy 表；canonical 权威已迁 `biz_projects`），故看板「竞争单位分析」面板在生产默认显空态引导文案，属既有 canonical 迁移现状。
+- **下一步建议（需架构裁决）**：① `pg_smoke.py` 101→125 或改结构断言；② `test_ai_infra_api` 405/404 断言改容错或让 CI `test` job 构建前端；③ browser-e2e 33 项存量失败清理。
+
+---
+
+## TASK-AI-BID-007 项目整合与发布就绪（2026-10-16，历史）
+
+Current authoritative handoff; older sections below remain historical.
+
+- 任务书：TASK-AI-BID-007-PROJECT-INTEGRATION-AND-RELEASE-READINESS（8 阶段，不新增业务功能，禁 commit/push/tag/deploy/reset/clean/删用户数据/伪造成功；完成后停在人工提交审查门禁）。
+- 阶段交付：P1 工作区与所有权治理（OWNERSHIP-MAP）→ P2 测试资产治理（收集错误 6→0）→ P3 前端静态检查 → P4 测试确定性与网络隔离（conftest 出口阻断 fixture）→ P5 运行时数据清理与审计（E2E-DATA-INVENTORY）→ P6 Provider 依赖隔离（PROVIDER-DEPENDENCY-ISOLATION）→ P7 文档统一 → P8 最终门禁。
+- **测试计数口径统一（取代下方 006 口径）**：后端 pytest `--collect-only` 收集错误 **6→0**、可收集 2202→**2246**（+44 恰为 6 修复文件恢复用例数）；完整运行（根 cwd `backend` scope）= **2231 passed / 15 failed / 0 error**，15 失败全部 **OWNER_BLOCKED**（TASK-003/W2-C02 陈旧 fixture + W2-A05/A01 陈旧断言 + agent_optimization cwd 依赖），本任务不代改他人现场。**不得将本状态描述为「整仓全绿」**；006 报告的「2202/2202 FAILED=0」为排除 6 文件口径，非整仓。
+- 前端：vitest 244/244 ✅、design-system 84/84 ✅、vite build exit=0 ✅；tsc 9 错全部 OWNER_BLOCKED（2 截断死文件 page.tsx/ProductCenter.jsx）；lint 无配置（如实记录）。
+- Alembic：14/14 ✅，single-head **139007**；122 业务表零漂移（Phase 5 实测 123 含 alembic_version）。
+- 安全回归：TASK-005 135/135 ✅、TASK-006 proposal 43/43 ✅、Phase5 12/12 ✅、Alembic 14/14 ✅。
+- Phase 4 网络隔离：conftest autouse 出口阻断 fixture（13 Provider 密钥 + 4 代理变量 monkeypatch 清除）；v2 抓到 3 次真实违规、v3 复跑 0 违规；conftest CRLF→LF 已由本任务修复（本任务自身引入）。
+- Provider：旗标 `EXTERNAL_PROVIDER_VALIDATION_PENDING=YES`；凭据核验 host VOLCARK=ABSENT、api 容器 STARSEA=SET 但端点 503/VOLCARK/DEEPSEEK 未透传；fail-closed 四要件链核验成立；外部验收留凭据后恢复点（注入 VOLCARK_API_KEY 重跑 e2e_18080_part2.py）。
+- Phase 5 删除记录：2 条 membership 残留（user3/4 的 tenant1 membership，原 id 6/8）人工 SQL 精准删除（`tenant_user_id IS NULL` 条件）已完整记录（精确目标/原因/前后/仅本轮/审计/防歧义）+ 序列取证互证（seq last_value=9 / 现存 7 行）。
+- **最终旗标**：CODE_AND_TEST_GOVERNANCE_COMPLETE=YES、FULL_REPOSITORY_TEST_COLLECTION_COMPLETE=YES、EXTERNAL_PROVIDER_VALIDATION_PENDING=YES、RELEASE_READY_FOR_HUMAN_COMMIT_REVIEW=YES。
+- **停止点：人工提交审查门禁**（未自动 commit/push）。待处置清单见 `TASK-AI-BID-007-RELEASE-READINESS-REPORT.md` §六（App.jsx 重复路由 / provider_integration.py CRLF / 陈旧测试语义修复 / agent_optimization cwd 依赖 / 2 截断死文件 / 锁账实 / nul 文件）。
+- 交付物：WORKTREE-OWNERSHIP-MAP（P1）、E2E-DATA-INVENTORY（P5）、PROVIDER-DEPENDENCY-ISOLATION（P6）、RELEASE-READINESS-REPORT（P7/8）。
+- Git：HEAD=35a4880（领先 remote d869b00 共 24 提交，FF 可推未推）；本轮全部产物未 commit/push/tag/deploy；工作树 dirty（含他人现场，禁 reset/clean）。
+- 治理账实备注（未自行处置）：`.agent/ACTIVE_WRITER` 停留 2026-09-28 doubao/RC-prep（head=85d42d4），与实际执行不符，留待 Architecture Controller 校准；本回合未改锁。
+
+---
+
+## TASK-AI-BID-006 完成 + TASK-E/TASK-006 18080 真实环境联调（2026-10-15，历史）
+
+Historical — superseded by the 2026-10-16 TASK-AI-BID-007 entry above; numbers below use the 006-era collection scope (6 w2 files excluded). Older sections below remain historical.
+
+- 授权链：用户决策菜单选项 2 = 重建 18080 Docker 镜像 + 跑通 TASK-E 与 TASK-AI-BID-006 真实环境端到端联调（闭环两个 COMPLETE 旗标）。TASK-AI-BID-006 第五/六阶段（#452/#453）先期完成：API 测试 14→16，实施报告 + tracker + 恢复点齐备。
+- 18080 重建与联调（用户授权 rebuild，属联调必需，非绕过禁令）：
+  - 镜像 `bid-platform:local-prod` 重建（compose 项目 bid-platform-local-prod：nginx 18080 + api + PG16，卷 bid-platform-local-prod-pgdata 保留）；compose 唯一 diff = `STARSEA_API_KEY: ${STARSEA_API_KEY:-}` 透传（空值 fail-closed，不伪造生成）。
+  - 迁移 upgraded → head 139007；PG 122 业务表零漂移；13 新权限点幂等注册（不授权）。
+  - Part1 17/17：治理授权 13 权限点（口令二次确认）；三身份建号 + 强制改密全链；身份桥显式绑定 user3→TU3 / user4→TU4（provision 不建桥，桥必须显式绑）。
+  - Part2 21/21：TASK-006 建计划→8 章节→内部执行诚实失败 502（本地无可用 AI Provider：starsea 503 / 方舟 401 / deepseek 空）→FAILED 不可审核 409→retry 恢复→组装零写入不写 final→Quality Gate auto_approved=False→失效检测→跨租户 404；TASK-005 Context Package→Gate A 自审批 403 红线→第三方 approve→dispatch→import-draft 400 诚实错误。
+  - PG 终态零伪造：ai_draft 零新增（3 行均 10-07 历史）、final=0、审计链完整（14+4 行）。
+- 联调实证的真实缺陷修复：`proposal_generation_orchestrator` 调 `launch_business_ai` 缺 db/tenant_id/principal_id 三个 positional → 502 TypeError；API 测试宽断言 `in (500,502)` 曾掩盖 → 收紧为诚实失败关键词；9 处测试 stub 签名统一 `(*args, **kw)`。
+- 门禁终态（修复后回归）：proposal 43/43；全量后端 2202/2202 FAILED=0（排除 6 个 HEAD 既有 w2 收集错误文件 = 治理债务，不得宣称整仓全绿）；前端 vitest 244/244；design-system 84/84；Alembic head=139007 + 122 表零漂移；E2E 17/17 + 21/21。
+- Git：remote master=d869b00（10-06 v1.2.0 local release seal docs），本地 HEAD=35a4880 严格领先 24 个提交未推（Louka，10-07~10-15：Wave-1 canonical project/iam/biz_admin/commercial → WAVE2 A01/A02/B01/B02-R3/B03/A06+A07/migrations/C01/C02 → TASK-AI-BID-005 Phase3）；FF 可推，push 属本轮禁令未执行。本轮全部产物未 commit/push/tag/deploy；工作树 dirty（含他人 003 现场未跟踪文件，禁 reset/clean）。全仓 git diff --check 不干净仅 2 文件且均非本任务范围：backend/agent_governance/provider_integration.py（i/lf w/crlf，365 行）与 frontend/src/pages/PricingCenter.jsx（1 行尾空格），他人现场未代改，提交前必须处置。
+- Tracker：TASK_AI_BID_005_IMPLEMENTATION_COMPLETE=YES；TASK-AI-BID-006 CODE_IMPLEMENTATION_COMPLETE=YES。剩余 EXTERNAL_DEPENDENCY：① 有效 AI Provider 密钥（VOLCARK_API_KEY）→ 重跑 Part2 验真实生成→接受→组装；② 在线外部 Agent → Gate B→import-draft 真实闭环。精确恢复点见 tracker 与 TASK-E-006-18080-E2E-REPORT.md。
+- 交付物：TASK-AI-BID-006-IMPLEMENT-REPORT.md（八/九/十节）、TASK-E-006-18080-E2E-REPORT.md、e2e_18080_part1.py、e2e_18080_part2.py（可重跑资产）。
+- **停止点：PRODUCT DECISION REQUIRED**。仓库无 TASK-AI-BID-007 正式定义（全仓 md 零命中、无 roadmap 指针，与 006 启动前同态）→ 按 37.2.2 铁律 STOP；决策菜单已交用户（定义 007 / 承接剩余 EXTERNAL_DEPENDENCY / 治理债务 / 其他），不替用户或 Architecture Controller 决策。
+- 治理账实备注（未自行处置）：`.agent/ACTIVE_WRITER` 停留 2026-09-28 doubao/RC-prep（head=85d42d4），与 10-06 后实际执行（Louka 会话 24 提交）不符，留待 Architecture Controller 校准；本回合未改锁。
+- 环境备注：仓库根 0 字节未跟踪文件 `nul`（Windows 保留名，本日重定向误建）在本沙箱删不掉（rm/os.remove 走 trash 对设备名失败；DeleteFileW 被过滤器 ACCESS_DENIED）；仅影响无 glob 的全仓 rg 扫描（传 glob 如 `*.md` 规避）。宿主侧删除：`cmd /c del \\?\D:\bid-platform\bid-platform\nul`。
+
+---
+
+## V1.2.0 RC SEALED — LOCAL RELEASE GATE GREEN (2026-10-06)
+
+Historical — superseded by the 2026-10-15 entry above; older sections below remain historical.
 
 - Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
 - Correction baseline is E2E/test-only; production/backend/backend-test/migration/dependency/lockfile/tracked-Docker-config changes: `0`.
