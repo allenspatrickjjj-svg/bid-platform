@@ -146,11 +146,19 @@ export default function ProjectCenter() {
   }
 
   const save = async (form: UnknownRecord) => {
+    // 与 TenderCenter.createTender 同款 coercing：FormModal 对未填的 number 字段
+    // 提交空串 ''，直写 Float 列会触发 SQLAlchemy StatementError → HTTP 500
+    // （真实缺陷：不填「拦标价」即无法新建/编辑项目）。
+    const payload: UnknownRecord = {
+      ...form,
+      budget: form.budget === '' ? null : form.budget,
+      bid_ceiling: form.bid_ceiling === '' ? null : form.bid_ceiling,
+    }
     if (editing === 'new') {
-      await api.create('project', form)
+      await api.create('project', payload)
       notify('项目已创建')
     } else if (editing) {
-      await api.update('project', editing.id, form)
+      await api.update('project', editing.id, payload)
       notify('项目已更新')
     }
     setEditing(null)
