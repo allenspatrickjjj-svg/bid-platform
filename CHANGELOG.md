@@ -14,6 +14,100 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   Entity Mapping Matrix first; Legacy = read compatibility, Canonical = single future
   write authority; NO dual-write / NO guessed mapping / NO ID-equality inference).
 
+## [1.2.1] - 2026-10-23
+
+> Post-`v1.2.0` local delivery wave closure + V1.2.1 delivery security items
+> D2①–③ (user-adjudicated 2026-10-23). The `v1.2.0` tag pointed 94 commits
+> behind master (immutable release artifact — never re-tagged); per release
+> strategy decision A the version is bumped to `1.2.1` and re-released.
+> Covers the 95 commits `v1.2.0..2b09fb1` by theme.
+
+### Added
+
+- Frontend full Chinese localization (i18n): command IDs rendered with Chinese
+  names, fail-closed reason codes mapped (underscore/hyphen dual compatibility),
+  evidence traces no longer surfaced, development-state traces removed
+  (`ef4cbd2`~`99f766b`).
+- AI engine & configuration baseline: LLM config persistence under Docker with
+  loopback address hints (`e93db83`); cross-project competitive-unit analysis;
+  proposal AI drafting (score points / writing approach / framework outline)
+  with rule-based fallback (`783e306`, `131ef7b`, `d114565`); project basics
+  intelligent parsing from tender text + bid-result registration (`9eb27bb`,
+  `1d1abed`); custom AI Provider support with per-provider connectivity probe
+  (`9b38db0`); formal configuration baseline anchored in git (`5835fdf`
+  ~`35d8195`).
+- Wave-2 AI Gateway runtime: provider dual-channel configuration
+  (starsea/volcark), knowledge traceability + quality evaluation runtimes,
+  external AI runtime extended to module_rewrite / bid_doc_parse capabilities
+  (`fc732ed`~`93f22dd`).
+- Proposal center: section-writing task packages as unified input for multiple
+  executors (`ef390b2`) + external-executor result return via staging area
+  (`d9ea7c4`).
+- Deployment self-coherence: local production deployment config + route
+  examples committed so deployment is reproducible from HEAD (`62f92eb`,
+  `31f0df9`).
+
+### Security
+
+- bidops tenant member enforcement on ALL endpoints (D2③, `2b09fb1`): service
+  layer cross-tenant assertions only proved "resource belongs to the declared
+  tenant", not "caller belongs to that tenant" — any authenticated user could
+  read/write across tenants by passing an arbitrary tenant_id. All endpoints
+  (including GET) now enforce `resolve_tenant_for_user` (fail-closed; requested
+  tenant_id is only a selector, membership derives from the server session;
+  non-member → 404 without existence disclosure). Detail endpoints without
+  tenant_id validate against the resource's own tenant. `_err` now passes
+  HTTPException through unchanged (404/403 never degraded to 500).
+  Regression: 6 new cases (path/query/body/detail/multi-member positive/
+  members endpoints); full backend suite 2550 passed / 0 failed.
+- V1.0-42 legacy→canonical write gate (user decision A, `7a488b2`): legacy
+  collection writes targeting canonical BizProject now return 409
+  `LEGACY_PROJECT_CANONICAL` + frontend error surface (`e4ae47d`) + e2e
+  alignment (`86148ea`, `8e5e751`); CI browser-e2e baseline 6 failed → 0.
+- Multi-tenant convergence fixes: default tenant unified to delivery tenant 3
+  with 11 hardcoded TENANT=1 eliminated (`f168d9f`); request() globally
+  injects X-Tenant-ID fixing 403s (`e787bae`); product retrieval converged to
+  canonical + cross-tenant leak fixed (`1468954`); three residual
+  multi-tenant defects fixed (`014f21f`).
+
+### Fixed
+
+- Cross-tenant / 500-class defects: home KPI no longer always zero
+  (`0f932e5`); `/api/home` 500 from string bid_deadline (`5b3de54`);
+  bid-knowledge identity/tenant resolution (`5cb8755`, `4d1814e`); dashboard
+  converged to canonical BizProject eliminating 404 downgrades (`b67ba68`);
+  commander workspace wired to canonical data source (`db066f9`).
+- Mock removal: proposal center / project agent center / knowledge assets
+  consume real APIs (`0a0d05b`, `8c05619`); sidebar fake count badge removed
+  (`c122cfc`); unimplemented tender_ops steps no longer fake success —
+  fail closed (`93b9672`).
+- utcnow deprecation debt cleared repo-wide (`86a307d`); pg_smoke structure
+  and relative assertions hardened (`6146958`); AI drafting 500 and duplicate
+  score points fixed from production exposure (`783e306`); probe route moved
+  ahead of `/ai-config/{kind}` shadowing (`9ee16d7`); backup image ships
+  pg_dump 16 client and no longer returns 200 on failure (`e9a6b88`);
+  unified boolean env parsing fixing observability never taking effect
+  (`7993181`).
+
+### Changed
+
+- TD-13 inline-style convergence: CommanderWorkspace / CommercialCenter /
+  BidAssemblyWorkspace route pages moved inline styles to `cw-*` / `cc-*` /
+  `baw-*` semantic classes (`b3dc29a`, `20fa5ea`); zero-reference dead code
+  and dev scaffolding removed, tsc full-pass for the first time (`3cf1cd3`).
+- Legacy diagnostic entry hidden by default with admin toggle (`e42daa4`).
+
+### Removed
+
+- Orphan dead-code cluster (7 files) + import-broken
+  `routers/api_bid_workflow.py` module (D2①②, user-adjudicated, `5c4fdca`):
+  AIReviewCenter.jsx / AIAuditTimeline.jsx + AIReviewCard / AIOutputViewer /
+  ApprovalDialog / RejectDialog / AuditTimeline components (no route, no
+  reference, importing uninstalled `@arco-design/web-react`, absent from the
+  build graph); `api_bid_workflow.py` imported a nonexistent `require_permission`
+  symbol from auth (module crashed on import) and was never mounted —
+  superseded by the V1.0-45 workflow engine.
+
 ## [1.2.0] - 2026-10-07
 
 > Phase 32–37 — Canonical Business Domain Convergence (local delivery wave). Version
