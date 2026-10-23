@@ -9,6 +9,14 @@ TASK-007~017 新增的投标作战核心域此前只有服务层 + MCP 工具暴
   assert 归属；跨租户一律拒绝，返回 404 不暴露存在性）。
 - 纯新增 router，不触碰 MCP 安全边界 / 现有业务 Router。
 
+租户成员校验（V1.2.1 交付安全项 D2③，2026-10-23 用户裁决「发布前补齐」）：
+- 上述服务层 assert 只证明「资源属于被声明的租户」，不证明「调用方属于
+  该租户」——任意登录用户可传任意 tenant_id 跨租户读写。
+- 全部端点（含 GET）现按 canonical 授权链补 ``resolve_tenant_for_user``：
+  请求中的 tenant_id（path/query/body）只能作为「选择项」，成员关系只信
+  服务端会话推导；非成员 → 404 不泄露存在性（无 tenant_id 的详情端点按
+  资源自身租户校验）。
+
 端点（Phase 1）：
   Enterprise
     GET    /api/tenants/{tid}/enterprises          列出租户企业
@@ -67,7 +75,14 @@ router = APIRouter(prefix="/api", tags=["bidops"])
 
 
 def _err(e: Exception) -> HTTPException:
-    """把企业/招标域错误映射为 HTTP 错误（跨租户 → 404 不暴露存在性）。"""
+    """把企业/招标域错误映射为 HTTP 错误（跨租户 → 404 不暴露存在性）。
+
+    HTTPException 原样穿透：成员校验（resolve_tenant_for_user）与 canonical
+    写闸抛出的 HTTPException 经 except 捕获后由这里原样再抛，状态码/详情
+    不被降级为 500。
+    """
+    if isinstance(e, HTTPException):
+        return e
     if isinstance(e, (EnterpriseNotFoundError, TenderNotFoundError)):
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, (EntCrossTenant,)):
@@ -80,7 +95,9 @@ def _err(e: Exception) -> HTTPException:
 # ---------------------------------------------------------------- Enterprise
 
 @router.get("/tenants/{tenant_id}/enterprises")
-def list_enterprise_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_enterprise_api(tenant_id: int, db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(e) for e in list_enterprises(db, tenant_id)]
     except Exception as e:
@@ -89,7 +106,9 @@ def list_enterprise_api(tenant_id: int, db: Session = Depends(get_db)):
 
 @router.post("/tenants/{tenant_id}/enterprises")
 def create_enterprise_api(tenant_id: int, payload: dict = Body(...),
-                          db: Session = Depends(get_db)):
+                          db: Session = Depends(get_db),
+                          user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         ent = create_enterprise(
             db, tenant_id,
@@ -105,9 +124,13 @@ def create_enterprise_api(tenant_id: int, payload: dict = Body(...),
 
 
 @router.get("/enterprises/{enterprise_id}")
-def get_enterprise_api(enterprise_id: int, db: Session = Depends(get_db)):
+def get_enterprise_api(enterprise_id: int, db: Session = Depends(get_db),
+                       user=Depends(require_password_current)):
+    """企业详情（D2③：无 tenant_id，按资源自身租户校验调用方成员关系）。"""
     try:
-        return serialize(get_enterprise(db, enterprise_id))
+        ent = get_enterprise(db, enterprise_id)
+        resolve_tenant_for_user(db, user.id, ent.tenant_id)
+        return serialize(ent)
     except Exception as e:
         raise _err(e)
 
@@ -117,7 +140,9 @@ def get_enterprise_api(enterprise_id: int, db: Session = Depends(get_db)):
 @router.get("/tenants/{tenant_id}/projects")
 def list_biz_project_api(tenant_id: int,
                          enterprise_id: int | None = Query(None),
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(p) for p in list_biz_projects(db, tenant_id,
                                                         enterprise_id=enterprise_id)]
@@ -127,7 +152,9 @@ def list_biz_project_api(tenant_id: int,
 
 @router.post("/tenants/{tenant_id}/projects")
 def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
-                           db: Session = Depends(get_db)):
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         p = create_biz_project(
             db, tenant_id,
@@ -143,9 +170,13 @@ def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
 
 
 @router.get("/projects/{project_id}")
-def get_biz_project_api(project_id: int, db: Session = Depends(get_db)):
+def get_biz_project_api(project_id: int, db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
+    """项目详情（D2③：无 tenant_id，按资源自身租户校验调用方成员关系）。"""
     try:
-        return serialize(get_biz_project(db, project_id))
+        p = get_biz_project(db, project_id)
+        resolve_tenant_for_user(db, user.id, p.tenant_id)
+        return serialize(p)
     except Exception as e:
         raise _err(e)
 
@@ -188,7 +219,9 @@ def delete_biz_project_api(tenant_id: int, project_id: int,
 
 @router.get("/projects/{project_id}/members")
 def list_project_members_api(project_id: int, tenant_id: int = Query(...),
-                             db: Session = Depends(get_db)):
+                             db: Session = Depends(get_db),
+                             user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(m) for m in list_project_members(db, tenant_id, project_id)]
     except Exception as e:
@@ -197,7 +230,9 @@ def list_project_members_api(project_id: int, tenant_id: int = Query(...),
 
 @router.post("/projects/{project_id}/members")
 def add_project_member_api(project_id: int, payload: dict = Body(...),
-                           db: Session = Depends(get_db)):
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
     try:
         m = add_project_member(
             db, payload.get("tenant_id"),
@@ -213,7 +248,9 @@ def add_project_member_api(project_id: int, payload: dict = Body(...),
 # ---------------------------------------------------------------- Tender
 
 @router.get("/tenants/{tenant_id}/tenders")
-def list_tender_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_tender_api(tenant_id: int, db: Session = Depends(get_db),
+                    user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(t) for t in list_tenders(db, tenant_id)]
     except Exception as e:
@@ -222,7 +259,9 @@ def list_tender_api(tenant_id: int, db: Session = Depends(get_db)):
 
 @router.post("/tenants/{tenant_id}/tenders")
 def create_tender_api(tenant_id: int, payload: dict = Body(...),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         t = create_tender(
             db, tenant_id,
@@ -241,16 +280,22 @@ def create_tender_api(tenant_id: int, payload: dict = Body(...),
 
 
 @router.get("/tenders/{tender_id}")
-def get_tender_api(tender_id: int, db: Session = Depends(get_db)):
+def get_tender_api(tender_id: int, db: Session = Depends(get_db),
+                   user=Depends(require_password_current)):
+    """招标详情（D2③：无 tenant_id，按资源自身租户校验调用方成员关系）。"""
     try:
-        return serialize(get_tender(db, tender_id))
+        t = get_tender(db, tender_id)
+        resolve_tenant_for_user(db, user.id, t.tenant_id)
+        return serialize(t)
     except Exception as e:
         raise _err(e)
 
 
 @router.get("/tenders/{tender_id}/sections")
 def list_tender_sections_api(tender_id: int, tenant_id: int = Query(...),
-                             db: Session = Depends(get_db)):
+                             db: Session = Depends(get_db),
+                             user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         from models import TenderSection
         # 校验招标归属（跨租户 → 404）
@@ -268,7 +313,9 @@ def list_tender_sections_api(tender_id: int, tenant_id: int = Query(...),
 
 @router.post("/tenders/{tender_id}/sections")
 def add_tender_section_api(tender_id: int, payload: dict = Body(...),
-                           db: Session = Depends(get_db)):
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
     try:
         sec = add_tender_section(
             db, payload.get("tenant_id"), tender_id,
@@ -284,7 +331,9 @@ def add_tender_section_api(tender_id: int, payload: dict = Body(...),
 
 @router.get("/tenders/{tender_id}/requirements")
 def list_tender_requirements_api(tender_id: int, tenant_id: int = Query(...),
-                                 db: Session = Depends(get_db)):
+                                 db: Session = Depends(get_db),
+                                 user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(r) for r in list_requirements(db, tenant_id, tender_id)]
     except Exception as e:
@@ -293,7 +342,9 @@ def list_tender_requirements_api(tender_id: int, tenant_id: int = Query(...),
 
 @router.post("/tenders/{tender_id}/requirements")
 def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
-                               db: Session = Depends(get_db)):
+                               db: Session = Depends(get_db),
+                               user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
     try:
         r = add_requirement(
             db, payload.get("tenant_id"), tender_id,
@@ -311,7 +362,9 @@ def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
 
 @router.get("/tenders/{tender_id}/documents")
 def list_tender_documents_api(tender_id: int, tenant_id: int = Query(...),
-                              db: Session = Depends(get_db)):
+                              db: Session = Depends(get_db),
+                              user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(d) for d in list_tender_documents(db, tenant_id, tender_id)]
     except Exception as e:
@@ -320,7 +373,9 @@ def list_tender_documents_api(tender_id: int, tenant_id: int = Query(...),
 
 @router.post("/tenders/{tender_id}/documents")
 def add_tender_document_api(tender_id: int, payload: dict = Body(...),
-                            db: Session = Depends(get_db)):
+                            db: Session = Depends(get_db),
+                            user=Depends(require_password_current)):
+    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
     try:
         d = add_tender_document(
             db, payload.get("tenant_id"), tender_id,
