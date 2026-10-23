@@ -11,9 +11,9 @@ export function Bar({ value, tone = '', style }) {
   return <div className={`bar ${tone}`} style={{ flex: 1, ...style }}><i style={{ width: `${Math.min(100, Math.max(0, value))}%` }} /></div>
 }
 
-export function Panel({ title, extra, children, style }) {
+export function Panel({ title, extra, children, style, className }) {
   return (
-    <div className="panel" style={style}>
+    <div className={`panel ${className || ''}`.trim()} style={style}>
       <div className="panel-h"><span className="t">{title}</span>{extra && <span className="more">{extra}</span>}</div>
       <div className="panel-b">{children}</div>
     </div>

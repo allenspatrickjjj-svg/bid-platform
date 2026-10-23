@@ -20,6 +20,8 @@
  *   （TenderCenter / DocumentsCenter / BidDocAnalysis / AnalysisCenter），不建第二资料/分析引擎，
  *   不伪造完整度或 draft/confirmed。
  * - Advisory 抽取为可复用 AdvisoryPanel，HOME 与 ANALYSIS 共用（ANALYSIS 仅「呈现」该能力）。
+ *
+ * TD-13：内联样式已收敛至 styles.css 的 cw-* 语义类（design-system 守卫 CONVERGED 清单内）。
  */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
@@ -63,7 +65,7 @@ function ReadinessSummary({ rows }: { rows: SituationRow[] }) {
     ['UNAVAILABLE', '不可用'],
   ]
   return (
-    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '4px 0 12px' }}>
+    <div className="cw-readiness-row">
       {items.map(([k, label]) => (
         <Tag key={k} tone={k === 'AVAILABLE' ? 'ok' : k === 'UNAVAILABLE' ? 'error' : 'gray'}>
           {label}：{counts[k] ?? 0}
@@ -76,22 +78,10 @@ function ReadinessSummary({ rows }: { rows: SituationRow[] }) {
 /** 既有权威工作台导航卡（SUMMARY + STATUS + NAVIGATION，非第二权威）。 */
 function NavCard({ to, title, desc }: { to: string; title: string; desc: string }) {
   return (
-    <Link
-      to={to}
-      style={{
-        display: 'block',
-        padding: '12px 14px',
-        borderRadius: 10,
-        border: '1px solid var(--border)',
-        background: 'var(--panel-2)',
-        textDecoration: 'none',
-        color: 'var(--text)',
-        flex: '1 1 220px',
-      }}
-    >
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>{title}</div>
-      <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.5, marginBottom: 8 }}>{desc}</div>
-      <div style={{ fontSize: 13, color: 'var(--accent, #2f7cf6)' }}>前往 →</div>
+    <Link to={to} className="cw-nav-card">
+      <div className="cw-nav-card-title">{title}</div>
+      <div className="cw-nav-card-desc">{desc}</div>
+      <div className="cw-nav-card-go">前往 →</div>
     </Link>
   )
 }
@@ -128,48 +118,48 @@ function AdvisoryPanel(props: {
   return (
     <div>
       {note && (
-        <div style={{ fontSize: 12.5, color: 'var(--text-2)', marginBottom: 12, lineHeight: 1.6 }}>{note}</div>
+        <div className="cw-advisory-note">{note}</div>
       )}
       {readOnly ? (
         <EmptyBlock>只读 / 归档项目，不开放分析建议提交</EmptyBlock>
       ) : (
         <>
-          <div style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 12, lineHeight: 1.6 }}>
+          <div className="cw-advisory-intro">
             在此提交的「分析建议」仅为请求，实际分析由平台既有的 AI 任务体系执行，且需要人工确认后才会生效。
-        本页不直接执行分析，也不会绕过平台权限。
+            本页不直接执行分析，也不会绕过平台权限。
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 640 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <span style={{ color: 'var(--text-2)' }}>执行通道</span>
+          <div className="cw-advisory-form">
+            <label className="cw-advisory-label">
+              <span className="cw-advisory-label-text">执行通道</span>
               <select
                 value={executionMode}
                 onChange={(e) => setExecutionMode(e.target.value as AdvisoryExecutionMode)}
-                style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--panel-2)', fontSize: 13, color: 'var(--text)' }}
+                className="cw-advisory-input"
               >
                 <option value="WORKBUDDY">平台内置通道（当前可用）</option>
                 <option value="PLATFORM_AI">平台 AI 通道（未配置时将明确提示不可用）</option>
               </select>
             </label>
 
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <span style={{ color: 'var(--text-2)' }}>补充说明（可选，将提供给平台 AI 作为背景信息）</span>
+            <label className="cw-advisory-label">
+              <span className="cw-advisory-label-text">补充说明（可选，将提供给平台 AI 作为背景信息）</span>
               <textarea
                 rows={3}
                 value={instruction}
                 placeholder="例如：请基于当前招标与评分，给出差异化报价与风险应对建议"
                 onChange={(e) => setInstruction(e.target.value)}
-                style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--panel-2)', fontSize: 13, color: 'var(--text)', resize: 'vertical' }}
+                className="cw-advisory-input cw-advisory-textarea"
               />
             </label>
 
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-              <span style={{ color: 'var(--text-2)' }}>幂等键（可选）</span>
+            <label className="cw-advisory-label">
+              <span className="cw-advisory-label-text">幂等键（可选）</span>
               <input
                 value={idempotencyKey}
                 placeholder="留空由服务端生成"
                 onChange={(e) => setIdempotencyKey(e.target.value)}
-                style={{ padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--panel-2)', fontSize: 13, color: 'var(--text)' }}
+                className="cw-advisory-input"
               />
             </label>
 
@@ -178,22 +168,21 @@ function AdvisoryPanel(props: {
                 className="btn"
                 onClick={onSubmit}
                 disabled={submitting}
-                style={{ opacity: submitting ? 0.6 : 1 }}
               >
                 {submitting ? '提交中…' : '请求分析建议'}
               </button>
             </div>
 
             {advisoryError && (
-              <div style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid var(--red)', color: 'var(--red)', fontSize: 12.5 }}>
+              <div className="cw-advisory-error">
                 {advisoryError}
               </div>
             )}
 
             {advisoryResult && (
-              <div style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--panel-2)', fontSize: 12.5 }}>
-                <div style={{ fontWeight: 600, marginBottom: 8 }}>请求已受理（只读回执，非最终结果）</div>
-                <div style={{ color: 'var(--text-2)', lineHeight: 1.7 }}>
+              <div className="cw-advisory-result">
+                <div className="cw-advisory-result-title">请求已受理（只读回执，非最终结果）</div>
+                <div className="cw-advisory-result-body">
                   <div>命令：{advisoryResult.command_id}</div>
                   <div>映射任务：{advisoryResult.business_task_type}</div>
                   <div>执行 ID：{advisoryResult.execution_id}</div>
@@ -202,7 +191,7 @@ function AdvisoryPanel(props: {
                   <div>结果权威：{advisoryResult.result_authority}</div>
                   {advisoryResult.created_job_id != null && <div>Job ID：{advisoryResult.created_job_id}</div>}
                   {advisoryResult.created_attempt_id != null && <div>Attempt ID：{advisoryResult.created_attempt_id}</div>}
-                  <div style={{ marginTop: 6, color: 'var(--text-2)' }}>{advisoryResult.note}</div>
+                  <div className="cw-advisory-result-note">{advisoryResult.note}</div>
                 </div>
               </div>
             )}
@@ -318,7 +307,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
   }
 
   return (
-    <div style={{ padding: '20px 24px', maxWidth: 1180, margin: '0 auto' }}>
+    <div className="cw-page">
       <PageTitle
         title="项目作战指挥台"
         sub={
@@ -334,23 +323,18 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       />
 
       {error && (
-        <div style={{ marginBottom: 16, padding: '10px 14px', borderRadius: 10, background: 'var(--panel-2)', border: '1px solid var(--red)', color: 'var(--red)', fontSize: 13 }}>
+        <div className="cw-error-banner">
           {error}
         </div>
       )}
 
       {/* ── 006E-R 体验模式切换（同 canonical 项目 Commander 作用域，不新增全局路由）── */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+      <div className="cw-view-row">
         {([['home', '作战主页'], ['intake', '资料入口'], ['analysis', '分析中心']] as Array<[CommanderView, string]>).map(([v, label]) => (
           <button
             key={v}
-            className="btn"
+            className={view === v ? 'btn cw-view-btn cw-view-btn-on' : 'btn cw-view-btn'}
             onClick={() => switchView(v)}
-            style={{
-              opacity: view === v ? 1 : 0.7,
-              borderColor: view === v ? 'var(--accent, #2f7cf6)' : 'var(--border)',
-              fontWeight: view === v ? 600 : 400,
-            }}
           >
             {label}
           </button>
@@ -361,7 +345,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       {view === 'home' && (
         <>
           <Panel title="项目指挥入口" extra={<Tag tone="gray">{headerName || `项目 #${projectId}`}</Tag>}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+            <div className="cw-field-grid">
               <Field label="项目" value={headerName || `项目 #${projectId}`} loading={loading} />
               <Field label="状态" value={headerStatus} loading={loading} degraded={dashboardState === 'degraded'} />
               <Field label="当前阶段" value={headerStage} loading={loading} degraded={dashboardState === 'degraded'} />
@@ -379,34 +363,34 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
                 degraded={dashboardState === 'degraded'}
               />
             </div>
-            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-2)' }}>
+            <div className="cw-home-note">
               本页是单个项目的作战入口；数据全部来自平台权威数据，仅呈现当前项目，不跨项目聚合、不虚构数据。
             </div>
           </Panel>
 
           {/* ── SITUATION ── */}
-          <Panel title="作战态势" extra={<Tag tone="gray">{situationRows.length} 维度</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="作战态势" extra={<Tag tone="gray">{situationRows.length} 维度</Tag>} className="cw-panel-gap">
             {loading ? (
               <LoadingBlock />
             ) : situationRows.length === 0 ? (
               <EmptyBlock>暂无态势维度</EmptyBlock>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <table className="cw-situation-table">
                 <thead>
-                  <tr style={{ textAlign: 'left', color: 'var(--text-2)' }}>
-                    <th style={{ padding: '8px 10px' }}>维度</th>
-                    <th style={{ padding: '8px 10px' }}>权威源</th>
-                    <th style={{ padding: '8px 10px' }}>可用性</th>
-                    <th style={{ padding: '8px 10px' }}>说明</th>
+                  <tr>
+                    <th>维度</th>
+                    <th>权威源</th>
+                    <th>可用性</th>
+                    <th>说明</th>
                   </tr>
                 </thead>
                 <tbody>
                   {situationRows.map((r) => (
-                    <tr key={r.key} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td style={{ padding: '8px 10px', fontWeight: 600 }}>{r.label}</td>
-                      <td style={{ padding: '8px 10px', color: 'var(--text-2)' }}>{r.source || '—'}</td>
-                      <td style={{ padding: '8px 10px' }}><Tag tone={r.meta.tone}>{r.meta.label}</Tag></td>
-                      <td style={{ padding: '8px 10px', color: 'var(--text-2)' }}>{r.reason || '—'}</td>
+                    <tr key={r.key}>
+                      <td>{r.label}</td>
+                      <td className="cw-cell-muted">{r.source || '—'}</td>
+                      <td><Tag tone={r.meta.tone}>{r.meta.label}</Tag></td>
+                      <td className="cw-cell-muted">{r.reason || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -415,24 +399,24 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── ATTENTION ── */}
-          <Panel title="关注事项" extra={<Tag tone="gray">{attentionRows.length} 项</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="关注事项" extra={<Tag tone="gray">{attentionRows.length} 项</Tag>} className="cw-panel-gap">
             {loading ? (
               <LoadingBlock />
             ) : attentionRows.length === 0 ? (
               <EmptyBlock>暂无关注事项</EmptyBlock>
             ) : (
-              <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+              <ul className="cw-plain-list">
                 {attentionRows.map((a, i) => (
-                  <li key={i} style={{ padding: '10px 0', borderTop: i === 0 ? 'none' : '1px solid var(--border)' }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <li key={i}>
+                    <div className="cw-attention-head">
                       <Tag tone={a.source_meta ? a.source_meta.tone : 'gray'}>{a.severity}</Tag>
-                      <span style={{ fontWeight: 600 }}>{a.source}</span>
+                      <span className="cw-attention-source">{a.source}</span>
                       {a.related_command_id && <Tag tone="gray">→ 关联命令</Tag>}
                     </div>
-                    <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>{a.reason}</div>
+                    <div className="cw-attention-reason">{a.reason}</div>
                     {/* 证据为系统内部取证信息（JSON 留痕），不向业务用户展示原文 */}
                     {a.evidence && !a.evidence.trim().startsWith('{') && !/^(DEGRADED|AVAILABLE|EMPTY|UNAVAILABLE):/i.test(a.evidence) && (
-                      <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>依据：{a.evidence}</div>
+                      <div className="cw-attention-evidence">依据：{a.evidence}</div>
                     )}
                   </li>
                 ))}
@@ -441,35 +425,35 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── NEXT ACTIONS ── */}
-          <Panel title="下一步行动" extra={<Tag tone="gray">{nextActionRows.length} 命令</Tag>} style={{ marginTop: 16 }}>
+          <Panel title="下一步行动" extra={<Tag tone="gray">{nextActionRows.length} 命令</Tag>} className="cw-panel-gap">
             {loading ? (
               <LoadingBlock />
             ) : nextActionRows.length === 0 ? (
               <EmptyBlock>暂无行动建议</EmptyBlock>
             ) : (
-              <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-                {nextActionRows.map((na, i) => (
-                  <li key={na.command_id} style={{ padding: '10px 0', borderTop: i === 0 ? 'none' : '1px solid var(--border)' }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <ul className="cw-plain-list">
+                {nextActionRows.map((na) => (
+                  <li key={na.command_id}>
+                    <div className="cw-action-head">
                       <Tag tone="gray">{commandLabel(na.command_id)}</Tag>
                       <Tag tone={toneOf(na.availability_view.state)}>{na.availability_view.label}</Tag>
                       {na.is_advisory && <Tag tone="ok">分析建议</Tag>}
                     </div>
-                    <div style={{ marginTop: 6, color: 'var(--text-2)', fontSize: 12.5 }}>
+                    <div className="cw-action-reason">
                       {failClosedLabel(na.reason) || '—'}
                       {na.availability_view.note && (
-                        <span style={{ marginLeft: 8, color: 'var(--red)' }}>{failClosedLabel(na.availability_view.note)}</span>
+                        <span className="cw-action-warn">{failClosedLabel(na.availability_view.note)}</span>
                       )}
                     </div>
-                    <div style={{ marginTop: 4, color: 'var(--text-2)', fontSize: 12 }}>
+                    <div className="cw-action-owner">
                       执行归属：{ownerLabel(na.execution_owner) || '—'} · 人工闸门：{ownerLabel(na.human_gate) || '无'} · 结果权威：{ownerLabel(na.result_authority) || '—'}
                     </div>
                     {na.interactive && !readOnly && advisoryRow && (
-                      <div style={{ marginTop: 8 }}>
+                      <div className="cw-action-link-wrap">
                         <a
                           href={`#/projects/${projectId}/commander#advisory`}
                           onClick={(e) => { e.preventDefault(); document.getElementById('commander-advisory')?.scrollIntoView({ behavior: 'smooth' }) }}
-                          style={{ color: 'var(--accent, #2f7cf6)', fontSize: 13 }}
+                          className="cw-action-link"
                         >
                           前往「分析建议」提交 →
                         </a>
@@ -482,7 +466,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
           </Panel>
 
           {/* ── ADVISORY ── */}
-          <Panel title="分析建议" style={{ marginTop: 16 }} extra={<Tag tone="gray">人工确收</Tag>}>
+          <Panel title="分析建议" className="cw-panel-gap" extra={<Tag tone="gray">人工确收</Tag>}>
             <div id="commander-advisory">
               <AdvisoryPanel
                 readOnly={readOnly}
@@ -505,17 +489,17 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       {/* ── INTAKE（资料入口）：SUMMARY + STATUS + NAVIGATION，不建第二资料权威 ── */}
       {view === 'intake' && (
         <Panel title="资料入口">
-          <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 12 }}>
+          <div className="cw-view-intro">
             本视图为项目级资料入口编排，连接既有权威工作台。Commander <b>不持有</b>资料上传 / 解析 / 就绪度权威，
             亦不建第二文档系统。源就绪度以服务端态势为准（DEGRADED 表示权威源尚未接线）。
           </div>
           <ReadinessSummary rows={situationRows} />
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '8px 0 14px' }}>
+          <div className="cw-nav-row">
             <NavCard to="/tenders" title="招标中心" desc="维护招标 / 采购元数据、标段、资质要求与招标文档（TenderCenter）。" />
             <NavCard to="/documents" title="资料中心" desc="管理项目资料与源文件（DocumentsCenter）。" />
             <NavCard to="/biddoc" title="标书解析" desc="上传并解析招标文件，生成结构化来源（BidDocAnalysis）。" />
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.6 }}>
+          <div className="cw-view-note">
             缺失的招标 / 资料请前往上述权威工作台处理；Commander 不判定资料就绪度，也不展示「已齐全 / 已分析 / 待确认」等伪造状态。
           </div>
         </Panel>
@@ -524,21 +508,21 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
       {/* ── ANALYSIS（分析中心）：连接既有 Tender Analysis 权威，不持有分析确认/评分权威 ── */}
       {view === 'analysis' && (
         <Panel title="分析中心">
-          <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 12 }}>
+          <div className="cw-view-intro">
             本视图为项目级分析编排，连接既有 Tender Analysis 权威（商务 / 技术 / 价格）。Commander <b>不持有</b>
             分析确认 / 版本 / 评分权威；draft 与 confirmed 由 AnalysisCenter 区分，AI 建议 ≠ 正式分析。
           </div>
           <ReadinessSummary rows={situationRows} />
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '8px 0 14px' }}>
+          <div className="cw-nav-row">
             <NavCard to="/analysis/business" title="商务分析" desc="资质、业绩、售后等商务条款解读与响应（AnalysisCenter）。" />
             <NavCard to="/analysis/technical" title="技术分析" desc="技术方案、指标、自主可控等评审内容解读（AnalysisCenter）。" />
             <NavCard to="/analysis/price" title="价格分析" desc="报价评分办法解读、价格策略与测算（AnalysisCenter）。" />
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.6, marginBottom: 14 }}>
+          <div className="cw-view-note-tail">
             正式分析与确认（human-gated）请在 AnalysisCenter 完成；Commander 不会代为确认、不伪造评分或策略审批。
           </div>
-          <Panel title="分析建议" style={{ marginTop: 0 }} extra={<Tag tone="gray">人工确收</Tag>}>
-              <AdvisoryPanel
+          <Panel title="分析建议" extra={<Tag tone="gray">人工确收</Tag>}>
+            <AdvisoryPanel
               readOnly={readOnly}
               executionMode={executionMode}
               setExecutionMode={setExecutionMode}
@@ -556,7 +540,7 @@ export default function CommanderWorkspace({ readOnly = false }: { readOnly?: bo
         </Panel>
       )}
 
-      <div style={{ marginTop: 18, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.6 }}>
+      <div className="cw-footer-note">
         本页为只读作战投影：全部数据来自平台权威数据源，各项能力的可用状态如实呈现
         （「降级」表示该能力的数据来源尚未接入，不会伪装成可用）。
         本页不虚构 AI 进度、在线状态与成本，也不虚构评分或资料就绪状态。
@@ -571,9 +555,9 @@ function Field({ label, value, loading, degraded }: { label: string; value: stri
   if (loading) display = '加载中'
   else if (degraded) display = '降级（源未接线）'
   return (
-    <div style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--panel-2)', border: '1px solid var(--border)' }}>
-      <div style={{ fontSize: 11.5, color: 'var(--text-2)' }}>{label}</div>
-      <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 4 }}>{display}</div>
+    <div className="cw-field">
+      <div className="cw-field-label">{label}</div>
+      <div className="cw-field-value">{display}</div>
     </div>
   )
 }

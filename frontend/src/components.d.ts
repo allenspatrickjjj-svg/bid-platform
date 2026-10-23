@@ -26,6 +26,7 @@ export interface PanelProps {
   extra?: ReactNode
   children?: ReactNode
   style?: CSSProperties
+  className?: string
 }
 export function Panel(props: PanelProps): ReactElement
 
