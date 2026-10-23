@@ -47,11 +47,18 @@ async function request(path, options = {}) {
   }
   if (!res.ok) {
     let detail = ''
+    let errorCode = ''
     try {
       const j = await res.json()
       detail = j.detail ? ` — ${j.detail}` : ''
+      errorCode = j.error_code || ''
     } catch { /* 忽略解析失败 */ }
-    throw new Error(`请求失败: ${res.status}${detail}`)
+    // V1.0-42：错误对象携带 status/errorCode，前端写路径据此识别 409 语义
+    // （如 LEGACY_PROJECT_CANONICAL）并给出页面级指引，而非裸的「请求失败: 409」。
+    const err = new Error(`请求失败: ${res.status}${detail}`)
+    err.status = res.status
+    if (errorCode) err.errorCode = errorCode
+    throw err
   }
   return res.json()
 }
@@ -253,6 +260,10 @@ export const api = {
   listBidProjects: (tenantId = defaultTenant(), enterpriseId = null) =>
     request(`/api/tenants/${tenantId}/projects${enterpriseId ? `?enterprise_id=${enterpriseId}` : ''}`),
   createBidProject: (tenantId, data) => request(`/api/tenants/${tenantId}/projects`, body(data)),
+  updateBidProject: (tenantId, projectId, data) =>
+    request(`/api/tenants/${tenantId}/projects/${projectId}`, patch(data)),
+  deleteBidProject: (tenantId, projectId) =>
+    request(`/api/tenants/${tenantId}/projects/${projectId}`, { method: 'DELETE' }),
   getBidProject: (id) => request(`/api/projects/${id}`),
 
   listTenders: (tenantId = defaultTenant()) => request(`/api/tenants/${tenantId}/tenders`),

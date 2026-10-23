@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Id, type UnknownRecord } from '../api'
+import { writeFailureMessage } from '../writeErrors'
 import CitationText, { type CitationItem } from '../CitationText'
 import KnowledgeSourcePicker from '../KnowledgeSourcePicker'
 import {
@@ -83,28 +84,42 @@ export default function SchemeCenter() {
 
   const save = async (form: UnknownRecord) => {
     const payload = { ...form, project_id: id, progress: Math.max(0, Math.min(100, Number(form.progress) || 0)) }
-    if (editing === 'new') {
-      await api.create('scheme', payload)
-      notify('方案模块已新增')
-    } else if (editing) {
-      await api.update('scheme', editing.id, payload)
-      notify('方案模块已更新')
+    try {
+      if (editing === 'new') {
+        await api.create('scheme', payload)
+        notify('方案模块已新增')
+      } else if (editing) {
+        await api.update('scheme', editing.id, payload)
+        notify('方案模块已更新')
+      }
+      setEditing(null)
+      bump()
+    } catch (e: unknown) {
+      // V1.0-42：写失败必须可见（canonical 靶 409 指引至「作战项目」页），
+      // 且保持弹窗打开以便修正后重试
+      notify(writeFailureMessage(editing === 'new' ? '新增方案模块' : '更新方案模块', e), 'err')
     }
-    setEditing(null)
-    bump()
   }
 
   const del = async (s: SchemeModule) => {
     if (!confirmDelete(s.name)) return
-    await api.remove('scheme', s.id)
-    notify('方案模块已删除')
-    bump()
+    try {
+      await api.remove('scheme', s.id)
+      notify('方案模块已删除')
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('删除方案模块', e), 'err')
+    }
   }
 
   const setProgress = async (s: SchemeModule, v: number) => {
-    await api.update('scheme', s.id, { progress: v })
-    notify(`「${s.name}」进度已更新为 ${v}%`)
-    bump()
+    try {
+      await api.update('scheme', s.id, { progress: v })
+      notify(`「${s.name}」进度已更新为 ${v}%`)
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage(`更新「${s.name}」进度`, e), 'err')
+    }
   }
 
   const avg = d.schemes.length ? Math.round(d.schemes.reduce((a, s) => a + s.progress, 0) / d.schemes.length) : 0
@@ -164,9 +179,13 @@ export default function SchemeCenter() {
               </span>
               <button className="btn ghost" onClick={() => setRw(null)}>关闭</button>
               <button className="btn" onClick={async () => {
-                await api.update('scheme', rw.module.id, { progress: 100 })
-                notify(`「${rw.module.name}」已标记完成`)
-                setRw(null); bump()
+                try {
+                  await api.update('scheme', rw.module.id, { progress: 100 })
+                  notify(`「${rw.module.name}」已标记完成`)
+                  setRw(null); bump()
+                } catch (e: unknown) {
+                  notify(writeFailureMessage(`标记「${rw.module.name}」完成`, e), 'err')
+                }
               }}>标记为已完成</button>
             </>
           }

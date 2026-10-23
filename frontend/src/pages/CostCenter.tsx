@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Id, type UnknownRecord } from '../api'
+import { writeFailureMessage } from '../writeErrors'
 import {
   PageTitle, Panel, useProjects, useProjectParam, useDashboard, ProjectSelect,
   useReload, FormModal, Modal, notify, confirmDelete, StatGrid, LoadingBlock, EmptyRow,
@@ -56,30 +57,45 @@ export default function CostCenter() {
 
   const save = async (form: UnknownRecord) => {
     const payload = { ...form, project_id: id }
-    if (editing === 'new') {
-      await api.create('product', payload)
-      notify('产品已新增，成本与毛利已重算')
-    } else if (editing) {
-      await api.update('product', editing.id, payload)
-      notify('产品已更新，成本与毛利已重算')
+    try {
+      if (editing === 'new') {
+        await api.create('product', payload)
+        notify('产品已新增，成本与毛利已重算')
+      } else if (editing) {
+        await api.update('product', editing.id, payload)
+        notify('产品已更新，成本与毛利已重算')
+      }
+      setEditing(null)
+      bump()
+    } catch (e: unknown) {
+      // V1.0-42：写失败必须可见（canonical 靶 409 指引至「作战项目」页），
+      // 且保持弹窗打开以便修正后重试
+      notify(writeFailureMessage(editing === 'new' ? '新增产品' : '更新产品', e), 'err')
     }
-    setEditing(null)
-    bump()
   }
 
   const del = async (p: Product) => {
     if (!confirmDelete(p.name)) return
-    await api.remove('product', p.id)
-    notify('产品已删除')
-    bump()
+    try {
+      await api.remove('product', p.id)
+      notify('产品已删除')
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('删除产品', e), 'err')
+    }
   }
 
   const doImport = async () => {
     // d 已非空 ⇒ id 必然已解析（useDashboard 对未解析 id 返回 null）
-    const r = (await api.importProducts(id as Id, csv, mode)) as unknown as ImportResult
-    notify(`导入成功，新增 ${r.created} 条产品记录`)
-    setImporting(false)
-    bump()
+    try {
+      const r = (await api.importProducts(id as Id, csv, mode)) as unknown as ImportResult
+      notify(`导入成功，新增 ${r.created} 条产品记录`)
+      setImporting(false)
+      bump()
+    } catch (e: unknown) {
+      // 保持导入弹窗打开，便于修正 CSV 后重试
+      notify(writeFailureMessage('导入产品', e), 'err')
+    }
   }
 
   const doExport = async () => {

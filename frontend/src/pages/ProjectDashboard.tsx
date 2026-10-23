@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { api, type OpeningRecord, type OpeningStats, type OpeningAnalysis, type UnknownRecord } from '../api'
+import { writeFailureMessage } from '../writeErrors'
 import { projectStatusLabel } from '../commanderContract'
 import {
   Tag, useReload, FormModal, notify, confirmDelete, toneOf, StatGrid,
@@ -269,51 +270,77 @@ export default function ProjectDashboard() {
   const doneTasks = d.tasks.filter((t) => t.status === '已完成').length
 
   const saveProject = async (form: UnknownRecord) => {
-    await api.update('project', p.id, form)
-    notify('项目信息已保存')
-    setEditing(null)
-    bump()
+    try {
+      await api.update('project', p.id, form)
+      notify('项目信息已保存')
+      setEditing(null)
+      bump()
+    } catch (e: unknown) {
+      // V1.0-42：写失败必须可见；保持弹窗打开以便修正后重试
+      notify(writeFailureMessage('保存项目信息', e), 'err')
+    }
   }
 
   const gotoStage = async (stage: string) => {
     if (stage === p.stage) return
-    await api.update('project', p.id, { stage })
-    notify(`项目阶段已推进到「${stage}」`)
-    bump()
+    try {
+      await api.update('project', p.id, { stage })
+      notify(`项目阶段已推进到「${stage}」`)
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('推进项目阶段', e), 'err')
+    }
   }
 
   const saveTask = async (form: UnknownRecord) => {
     const payload: UnknownRecord = { ...form, project_id: Number(id) }
-    if (taskEditing === 'new') {
-      await api.create('task', payload)
-      notify('任务已新增，项目完成度已重算')
-    } else if (taskEditing) {
-      await api.update('task', taskEditing.id, payload)
-      notify('任务已更新')
+    try {
+      if (taskEditing === 'new') {
+        await api.create('task', payload)
+        notify('任务已新增，项目完成度已重算')
+      } else if (taskEditing) {
+        await api.update('task', taskEditing.id, payload)
+        notify('任务已更新')
+      }
+      setTaskEditing(null)
+      bump()
+    } catch (e: unknown) {
+      // canonical 靶 409 指引至「作战项目」页；保持弹窗打开以便修正后重试
+      notify(writeFailureMessage(taskEditing === 'new' ? '新增任务' : '更新任务', e), 'err')
     }
-    setTaskEditing(null)
-    bump()
   }
 
   const cycleTask = async (t: TaskRow) => {
     const next = TASK_FLOW[(TASK_FLOW.indexOf(t.status) + 1) % TASK_FLOW.length]
-    await api.update('task', t.id, { status: next })
-    notify(`「${t.name}」→ ${next}`)
-    bump()
+    try {
+      await api.update('task', t.id, { status: next })
+      notify(`「${t.name}」→ ${next}`)
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage(`切换「${t.name}」任务状态`, e), 'err')
+    }
   }
 
   const delTask = async (t: TaskRow) => {
     if (!confirmDelete(t.name)) return
-    await api.remove('task', t.id)
-    notify('任务已删除')
-    bump()
+    try {
+      await api.remove('task', t.id)
+      notify('任务已删除')
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('删除任务', e), 'err')
+    }
   }
 
   const saveResult = async (form: UnknownRecord) => {
-    await api.saveResult(p.id, form)
-    notify('开标结果已录入，项目状态同步更新')
-    setResultOpen(false)
-    bump()
+    try {
+      await api.saveResult(p.id, form)
+      notify('开标结果已录入，项目状态同步更新')
+      setResultOpen(false)
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('录入开标结果', e), 'err')
+    }
   }
 
   const loadOpening = async () => {

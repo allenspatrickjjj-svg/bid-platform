@@ -831,6 +831,7 @@ tr:last-child td { border-bottom: none; }
 .pc-sub { font-size: 12px; color: var(--text-2); }
 .pc-sub2 { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 .pc-row-pad { font-size: 12px; color: var(--text-2); padding: 3px 0; }
+.pc-note { font-size: 12px; color: var(--text-2); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-bottom: 14px; line-height: 1.6; }
 
 /* TD-13 batch6: StrategyWorkspace(swk) / BidDocAnalysis(bda) / Observability(obv) */
 .bda-bg20 { background: var(--ic-red); }

@@ -1,36 +1,29 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type Id, type ParseBasicInfoResult, type UnknownRecord } from '../api'
+import { api, defaultTenant, type Id, type ParseBasicInfoResult, type UnknownRecord } from '../api'
 import {
   PageTitle, StatCard, Tag, Bar, useProjects, useReload, FormModal, notify, confirmDelete,
   StatGrid, EmptyRow, type FormField,
 } from '../components'
 
-const stageTag: Record<string, string> = {
-  '获取招标文件': 'gray', '招标分析': 'gray', '评审分析': 'blue', '投标策略': 'blue',
-  '产品寻源': 'purple', '产品选型': 'purple', '方案编制': 'blue', '成本报价': 'amber',
-  '文件编制': 'amber', '内部审核': 'gray', '正式投标': 'gray', '开标结果': 'gray',
+// canonical 写收敛（V1.0-42）：本页（REPLACED legacy 页）经 canonical 端点读写
+// BizProject； TENANT 与产品单一真相（tenantStore）同源。
+const TENANT = defaultTenant()
+
+// 智能识别弹窗的字段标签（解析器输出全集，与表单字段解耦：表单只保留 canonical 字段）。
+const PARSE_FIELD_LABELS: Record<string, string> = {
+  name: '项目名称', project_code: '项目编号', tenderer: '招标单位', agency: '代理机构',
+  owner: '负责人', budget: '预算（万元）', bid_ceiling: '拦标价（万元）',
+  deadline: '投标截止时间', open_time: '开标时间', risk_level: '风险等级',
+  stage: '当前阶段', scale: '建设规模',
 }
-const riskTag: Record<string, string> = { '高': 'red', '中': 'amber', '低': 'green' }
-const statusTag: Record<string, string> = { '中标': 'green', '未中标': 'red', '进行中': 'blue', '已暂停': 'gray' }
 
-const STAGES = ['获取招标文件', '招标分析', '评审分析', '投标策略', '产品寻源', '产品选型', '方案编制', '成本报价', '文件编制', '内部审核', '正式投标', '开标结果']
-const STATUSES = ['进行中', '中标', '未中标', '已暂停']
-
+// canonical BizProject 字段集（V1.0-42）：legacy 专属字段（风险等级/阶段/完成度/
+// 招标单位/预算/截止等）在 canonical 无对应概念——招标类元数据请维护在招标域
+// （Tender），完整项目管理请前往 canonical「作战项目」页。
 const FIELDS: FormField[] = [
   { key: 'name', label: '项目名称', required: true, placeholder: '如：某市智慧城市政务云平台建设项目' },
   { key: 'project_code', label: '项目编号', half: true },
-  { key: 'tenderer', label: '招标单位', half: true },
-  { key: 'agency', label: '代理机构', half: true },
-  { key: 'owner', label: '项目负责人', half: true },
-  { key: 'budget', label: '项目预算（万元）', type: 'number', half: true, default: 0 },
-  { key: 'bid_ceiling', label: '拦标价（万元）', type: 'number', half: true },
-  { key: 'risk_level', label: '风险等级', type: 'select', options: ['低', '中', '高'], half: true, default: '低' },
-  { key: 'deadline', label: '投标截止时间', type: 'date', half: true, hint: '自动计算剩余天数' },
-  { key: 'open_time', label: '开标时间', half: true, default: '' },
-  { key: 'stage', label: '当前阶段', type: 'select', options: STAGES, half: true, default: '获取招标文件' },
-  { key: 'status', label: '项目状态', type: 'select', options: STATUSES, half: true, default: '进行中' },
-  { key: 'scale', label: '建设规模', half: true },
   { key: 'description', label: '建设内容概况', type: 'textarea', rows: 3, placeholder: '简述本次建设内容，用于跨项目检索与 AI 方案生成' },
 ]
 
@@ -137,28 +130,35 @@ export default function ProjectCenter() {
 
   const applySmartFields = () => {
     if (!smartFilled) return
+    // canonical 字段集映射：解析出的招标类元数据（招标单位/代理/预算/截止等）
+    // 属于 Tender 域，本表单只带入 canonical 项目字段（名称/编号）；
+    // 完整识别结果（含原文依据）已在上方表格展示。
+    const f = smartFilled as UnknownRecord
     setEditing('new')
     setSmartOpen(false)
     setSmartResult(null)
     setSmartText('')
-    setSmartFilled(null)
-    notify('已带入识别结果，请核对后保存')
+    setSmartFilled({
+      name: (f.name as string) || '',
+      project_code: (f.project_code as string) || '',
+    })
+    notify('已带入识别结果（名称/编号），请核对后保存')
   }
 
   const save = async (form: UnknownRecord) => {
-    // 与 TenderCenter.createTender 同款 coercing：FormModal 对未填的 number 字段
-    // 提交空串 ''，直写 Float 列会触发 SQLAlchemy StatementError → HTTP 500
-    // （真实缺陷：不填「拦标价」即无法新建/编辑项目）。
-    const payload: UnknownRecord = {
-      ...form,
-      budget: form.budget === '' ? null : form.budget,
-      bid_ceiling: form.bid_ceiling === '' ? null : form.bid_ceiling,
+    // canonical 写收敛（V1.0-42）：项目唯一权威 = BizProject。legacy 专属字段
+    // （风险等级/阶段/完成度/招标单位/预算/截止等）在 canonical 无对应概念，
+    // 表单已裁剪；招标类元数据请在「招标作战中心」维护。
+    const payload = {
+      name: form.name as string,
+      code: (form.project_code as string) || '',
+      description: (form.description as string) || '',
     }
     if (editing === 'new') {
-      await api.create('project', payload)
+      await api.createBidProject(TENANT, payload)
       notify('项目已创建')
     } else if (editing) {
-      await api.update('project', editing.id, payload)
+      await api.updateBidProject(TENANT, editing.id, payload)
       notify('项目已更新')
     }
     setEditing(null)
@@ -167,7 +167,7 @@ export default function ProjectCenter() {
 
   const del = async (p: ProjectRow) => {
     if (!confirmDelete(p.name)) return
-    await api.remove('project', p.id)
+    await api.deleteBidProject(TENANT, p.id)
     notify('项目已删除')
     bump()
   }
@@ -176,9 +176,14 @@ export default function ProjectCenter() {
     <>
       <PageTitle
         title="📁 项目作战中心"
-        sub="管理全部投标项目，跟踪项目阶段、完成度与风险"
+        sub="管理全部投标项目（canonical 项目权威读视图）"
         extra={<><button className="btn ghost" onClick={() => setSmartOpen(true)}>智能识别新建</button><button className="btn" onClick={() => setEditing('new')}>＋ 新建项目</button></>}
       />
+      <div className="pc-note">
+        项目主数据已收敛至 canonical（BizProject）：招标单位 / 代理机构 / 预算 / 拦标价 /
+        截止时间等元数据请在「招标作战中心」维护；阶段 / 完成度 / 风险等级等 legacy 字段
+        已随收敛停用（不展示、不伪造）。完整项目管理请前往「作战项目」。
+      </div>
       <StatGrid cols={4}>
         <StatCard label="全部项目" value={counts.全部} icon="📁" bg="var(--ic-blue)" tone="primary" />
         <StatCard label="进行中" value={counts.进行中} icon="🔄" bg="var(--ic-neutral)" />
@@ -205,13 +210,13 @@ export default function ProjectCenter() {
               {filtered.map((p) => (
                 <tr className="hover-row" key={p.id}>
                   <td><span className="proj-name" onClick={() => navigate(`/project/${p.id}`)}>{p.name}</span></td>
-                  <td>{p.tenderer}</td>
-                  <td>{p.agency}</td>
-                  <td>{(p.deadline || '').slice(0, 10)}</td>
-                  <td><Tag tone={stageTag[p.stage] || 'gray'}>{p.stage}</Tag></td>
-                  <td className="pj-minw-100"><div className="progress-line"><Bar value={p.completion} /><span className="pct">{p.completion}%</span></div></td>
-                  <td><Tag tone={riskTag[p.risk_level] || 'gray'}>{p.risk_level}</Tag></td>
-                  <td><Tag tone={statusTag[p.status] || 'gray'}>{p.status}</Tag></td>
+                  <td>{p.tenderer || '—'}</td>
+                  <td>{p.agency || '—'}</td>
+                  <td>{(p.deadline || '').slice(0, 10) || '—'}</td>
+                  <td>{p.stage ? <Tag tone="gray">{p.stage}</Tag> : '—'}</td>
+                  <td className="pj-minw-100"><div className="progress-line"><Bar value={p.completion ?? 0} /><span className="pct">{p.completion ?? 0}%</span></div></td>
+                  <td>{p.risk_level ? <Tag tone="gray">{p.risk_level}</Tag> : '—'}</td>
+                  <td><Tag tone={p.status === '已暂停' ? 'gray' : 'blue'}>{p.status}</Tag></td>
                   <td>
                     <div className="row-ops">
                       <span className="op" onClick={() => setEditing(p)}>编辑</span>
@@ -295,7 +300,7 @@ export default function ProjectCenter() {
                     <tbody>
                       {Object.entries(smartResult.fields).map(([k, v]) => (
                         <tr key={k} className="border-b align-top">
-                          <td className="py-1 font-medium">{(FIELDS.find((f) => f.key === k)?.label) || k}</td>
+                          <td className="py-1 font-medium">{PARSE_FIELD_LABELS[k] || k}</td>
                           <td>{String(v)}</td>
                           <td className="text-gray-500 text-xs">{smartResult.evidence[k] || '—'}</td>
                         </tr>

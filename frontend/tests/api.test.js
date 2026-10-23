@@ -101,6 +101,42 @@ describe('错误语义', () => {
     }))
     await expect(api.aiPlatformConfig()).rejects.toThrow('请求失败: 503')
   })
+
+  // V1.0-42：错误对象携带 status/errorCode，前端写路径据此识别 409 语义
+  // （LEGACY_PROJECT_CANONICAL）并给出「作战项目」页指引。
+  it('非 2xx 错误对象携带 status 与 errorCode（409 canonical 闸可识别）', async () => {
+    stubFetch(() => jsonResponse(
+      {
+        detail: '项目 7 是 canonical BizProject，legacy 集合不可作为其子键',
+        error_code: 'LEGACY_PROJECT_CANONICAL',
+        project_id: 7,
+      },
+      { status: 409 },
+    ))
+    let caught = null
+    try {
+      await api.aiMetrics(1)
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect(caught.status).toBe(409)
+    expect(caught.errorCode).toBe('LEGACY_PROJECT_CANONICAL')
+    expect(caught.message).toContain('请求失败: 409')
+    expect(caught.message).toContain('canonical BizProject')
+  })
+
+  it('非 2xx 无 error_code 时不挂 errorCode 字段', async () => {
+    stubFetch(() => jsonResponse({ detail: 'bad request' }, { status: 400 }))
+    let caught = null
+    try {
+      await api.aiMetrics(1)
+    } catch (e) {
+      caught = e
+    }
+    expect(caught.status).toBe(400)
+    expect(caught.errorCode).toBeUndefined()
+  })
 })
 
 describe('Agent 对话契约', () => {

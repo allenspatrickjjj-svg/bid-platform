@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Id, type UnknownRecord } from '../api'
+import { writeFailureMessage } from '../writeErrors'
 import {
   PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
   useReload, FormModal, notify, confirmDelete, toneOf, LoadingBlock, EmptyRow, type FormField,
@@ -53,29 +54,43 @@ export default function SourcingCenter() {
 
   const saveSpec = async (form: UnknownRecord) => {
     if (!editing) return
-    if (editing.spec) {
-      await api.update('spec', editing.spec.id, form)
-      notify('指标核对已更新')
-    } else {
-      await api.create('spec', { ...form, product_id: editing.product.id })
-      notify('指标已新增')
+    try {
+      if (editing.spec) {
+        await api.update('spec', editing.spec.id, form)
+        notify('指标核对已更新')
+      } else {
+        await api.create('spec', { ...form, product_id: editing.product.id })
+        notify('指标已新增')
+      }
+      setEditing(null)
+      bump()
+    } catch (e: unknown) {
+      // V1.0-42：写失败必须可见（canonical 靶 409 指引至「作战项目」页），
+      // 且保持弹窗打开以便修正后重试
+      notify(writeFailureMessage(editing.spec ? '更新指标' : '新增指标', e), 'err')
     }
-    setEditing(null)
-    bump()
   }
 
   const delSpec = async (s: Spec) => {
     if (!confirmDelete(s.spec_name)) return
-    await api.remove('spec', s.id)
-    notify('指标已删除')
-    bump()
+    try {
+      await api.remove('spec', s.id)
+      notify('指标已删除')
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage('删除指标', e), 'err')
+    }
   }
 
   const cycleSourcing = async (p: Product) => {
     const next = SOURCING_FLOW[(SOURCING_FLOW.indexOf(p.sourcing_status) + 1) % SOURCING_FLOW.length]
-    await api.update('product', p.id, { sourcing_status: next })
-    notify(`「${p.name}」寻源状态 → ${next}`)
-    bump()
+    try {
+      await api.update('product', p.id, { sourcing_status: next })
+      notify(`「${p.name}」寻源状态 → ${next}`)
+      bump()
+    } catch (e: unknown) {
+      notify(writeFailureMessage(`切换「${p.name}」寻源状态`, e), 'err')
+    }
   }
 
   return (

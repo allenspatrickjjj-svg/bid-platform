@@ -279,6 +279,8 @@ export interface ApiClient {
   listBidProjects(tenantId?: number, enterpriseId?: Id | null): Promise<UnknownRecord[]>
   createBidProject(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
   getBidProject(id: Id): Promise<UnknownRecord>
+  updateBidProject(tenantId: number, projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  deleteBidProject(tenantId: number, projectId: Id): Promise<UnknownRecord>
   listTenders(tenantId?: number): Promise<UnknownRecord[]>
   createTender(tenantId: number, data: UnknownRecord): Promise<UnknownRecord>
   // Business AI Context Preview（Phase 37.2.1，只读）
