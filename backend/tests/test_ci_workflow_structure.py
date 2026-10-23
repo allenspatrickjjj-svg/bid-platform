@@ -8,6 +8,7 @@
   - 每个非 classify job 都 needs classify（不能绕过门禁）；
   - concurrency 存在且 cancel-in-progress=true（SUPERSEDED_BRANCH_CI_WASTE=0）；
   - 没有用 continue-on-error 掩盖质量门禁；
+  - browser-e2e 缓存 Playwright 浏览器且 timeout-minutes 有界覆盖下载方差；
   - release.yml 不被降级（仍校验全部 5 个 required check，failure 永不放行）。
 
 只读校验（PyYAML 已在 backend requirements 中），不执行任何 CI。
@@ -121,6 +122,48 @@ def test_docker_build_concurrency():
     doc = _load("docker-build.yml")
     conc = doc.get("concurrency", {}) or {}
     assert conc.get("cancel-in-progress") is True
+
+
+# --- browser-e2e 防抖：Playwright 缓存 + 有界超时（CI-OPT-001.3）--------------
+def test_ci_browser_e2e_caches_playwright_browsers():
+    """browser-e2e 必须缓存 Playwright 浏览器（~/.cache/ms-playwright）。
+
+    无缓存时慢 runner 下载最坏实测 12m38s（94ac6b2 手动 FULL 首轮即因此被
+    cancel），快者 ~75s——~10 倍方差是作业超时被击穿的主因。缓存 key 必须
+    绑定 package-lock.json（Playwright 浏览器版本由 lockfile 决定，版本变化
+    即换 key；install 步骤仍补齐缺失浏览器，不会静默用错版本）。
+    """
+    jobs = _jobs(_load("ci.yml"))
+    job = jobs["browser-e2e"]
+    cache_steps = [
+        s for s in (job.get("steps") or [])
+        if "actions/cache" in str(s.get("uses", ""))
+    ]
+    assert cache_steps, (
+        "browser-e2e 缺少 actions/cache 步骤（Playwright 浏览器必须缓存，"
+        "否则慢 runner 下载方差会击穿作业超时）")
+    for step in cache_steps:
+        with_cfg = step.get("with") or {}
+        path = str(with_cfg.get("path", ""))
+        assert "ms-playwright" in path, (
+            f"缓存 path 必须覆盖 ms-playwright: {path!r}")
+        key = str(with_cfg.get("key", ""))
+        assert "hashFiles('frontend/package-lock.json')" in key, (
+            f"缓存 key 必须绑定 package-lock.json（Playwright 版本来源）: {key!r}")
+
+
+def test_ci_browser_e2e_timeout_covers_download_variance():
+    """browser-e2e 的 timeout-minutes 必须 >= 30（有界上调，非无限放宽）。
+
+    实测最坏分解：Playwright 下载 12m38s + E2E ~5.6m + 其余步骤 ~2m ≈ 20.3m。
+    15 分钟不足以覆盖慢 runner 方差（历史上已被击穿两次，job 被 cancel）。
+    30 = 最坏实测 + ~50% headroom。
+    """
+    jobs = _jobs(_load("ci.yml"))
+    timeout = jobs["browser-e2e"].get("timeout-minutes")
+    assert isinstance(timeout, int), f"timeout-minutes 必须是整数: {timeout!r}"
+    assert timeout >= 30, (
+        f"browser-e2e timeout-minutes 必须 >= 30（最坏实测 ~20.3m）: {timeout}")
 
 
 # --- release.yml 不降级 + exact-SHA FULL-Gate proof（CI-OPT-001.1）------------

@@ -224,7 +224,11 @@ jobs:
   # 最昂贵，只在 FULL GATE 跑。retries=0，不以重试掩盖 flake。任一失败阻塞合并。
   browser-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 15→30：Playwright chromium-headless-shell 下载（~114MiB）在慢 runner 上
+    # 最坏实测 12m38s（94ac6b2 手动 FULL 首轮 39925631904 即因此击穿 15 分钟
+    # 作业超时被 cancel）。最坏分解：下载 12m38s + E2E ~5.6m + 其余 ~2m ≈ 20.3m。
+    # 30 = 最坏实测 + ~50% headroom，属有界上调（根因修复见下方缓存步骤）。
+    timeout-minutes: 30
     needs: classify
     if: needs.classify.outputs.run_full_gate == 'true'
     steps:
@@ -257,6 +261,19 @@ jobs:
       - name: Build frontend (dist)
         working-directory: frontend
         run: npm run build
+
+      # 缓存 Playwright 浏览器（~/.cache/ms-playwright，chromium-headless-shell
+      # ~114MiB）：无缓存时慢 runner 下载最坏 12m38s、快者 ~75s（~10 倍方差），
+      # 是作业超时被击穿的主因。key 绑定 package-lock.json——Playwright 浏览器
+      # 版本由 lockfile 里的 @playwright/test 版本决定，版本变化即换 key，
+      # install 步骤仍会补齐缺失/不匹配的浏览器，不存在静默用错版本。
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
 
       - name: Install Playwright Chromium
         working-directory: frontend
