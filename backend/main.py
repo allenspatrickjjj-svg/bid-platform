@@ -240,6 +240,9 @@ from routers import governance as governance_router
 PROTECTED.append(governance_router)
 from routers import bid_commander as bid_commander_router
 PROTECTED.append(bid_commander_router)
+# Phase 38 — 项目时间控制 + 提醒（里程碑 CRUD/倒排/扫描）
+from routers import milestones as milestones_router
+PROTECTED.append(milestones_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 

@@ -30,6 +30,7 @@ import datetime
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -38,11 +39,22 @@ from sqlalchemy.pool import StaticPool
 from alembic import command
 from alembic.config import Config
 
+import main as app_main
 import milestone_service as ms
 import models
 import rbac as rbac_service
+import seed as seed_mod
 import tenant as tenant_service
-from database import Base
+from auth import hash_password
+from database import Base, get_db
+from models import (
+    LegacyUserMembership,
+    Membership,
+    Organization,
+    Role,
+    TenantUser,
+    User,
+)
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -689,3 +701,217 @@ class TestMilestoneCrud:
 
         with pytest.raises(ms.MilestoneTenancyError):
             ms.get_milestone(db, t2.id, 1)
+
+
+# ======================================================================
+# F. HTTP 面（Phase 38.3）：认证 / 权限 / 跨租户 / 状态机绕过拒绝 / 审计
+# ======================================================================
+
+@pytest.fixture()
+def api_env(monkeypatch):
+    """独立内存库 + 依赖覆盖 + 已登录主会话（绝不触碰真实库）。"""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    db = Session()
+    monkeypatch.setattr(seed_mod, "SessionLocal", Session)
+    seed_mod.ensure_default_users()
+    rbac_service.ensure_system_rbac(db)
+    app_main.app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app_main.app) as client:
+        yield client, db
+    app_main.app.dependency_overrides.pop(get_db, None)
+    db.close()
+    engine.dispose()
+
+
+def _setup_actor(api_env, code="p38api",
+                 perms=("milestone.read", "milestone.write")):
+    """已认证 admin + Identity Bridge + 租户内自定义角色授权（服务端身份链）。"""
+    client, db = api_env
+    auth = client.post("/api/auth/login",
+                       json={"username": "admin", "password": "123456"}).json()
+    tenant = tenant_service.create_tenant(db, code, code.upper())
+    principal = TenantUser(tenant_id=tenant.id, username=f"{code}#u", name="U",
+                           password_hash=hash_password("pw"), status="active")
+    db.add(principal)
+    db.commit()
+    db.refresh(principal)
+
+    user = db.query(User).filter_by(username="admin").first()
+    db.add(LegacyUserMembership(user_id=user.id, tenant_id=tenant.id,
+                                tenant_user_id=principal.id, role_code="member"))
+    role = Role(tenant_id=tenant.id, code=f"{code}-ops", name=code, is_system=False)
+    db.add(role)
+    db.commit()
+    db.refresh(role)
+    for perm in set(perms):
+        rbac_service.assign_permission_to_role(db, role.id, perm)
+    org = Organization(tenant_id=tenant.id, code=f"{code}-org", name=code)
+    db.add(org)
+    db.commit()
+    db.refresh(org)
+    db.add(Membership(tenant_id=tenant.id, organization_id=org.id,
+                      user_id=principal.id, role_code=role.code))
+    db.commit()
+    headers = {"Authorization": f"Bearer {auth['token']}",
+               "X-Tenant-ID": str(tenant.id)}
+    return client, db, tenant, headers
+
+
+def _make_tender(db, tenant_id, deadline="2026-11-05 09:00", code="T-API"):
+    row = models.Tender(tenant_id=tenant_id, code=code, title=f"招标{code}",
+                        bid_deadline=deadline)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+class TestMilestoneApi:
+
+    def test_requires_authentication(self, api_env):
+        client, _ = api_env
+        assert client.get("/api/milestones").status_code in (401, 403)
+        assert client.post("/api/milestones", json={}).status_code in (401, 403)
+
+    def test_create_and_list_with_server_identity(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env)
+        tender = _make_tender(db, tenant.id)
+
+        r = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "submit", "tender_id": tender.id,
+            "planned_at": "2026-11-05 09:00",
+            # 伪造字段：服务端必须忽略
+            "created_by": "hacker", "status": "done", "actual_at": "2020-01-01",
+        })
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["created_by"] == "admin"
+        assert body["status"] == "pending"
+        assert body["actual_at"] is None
+        assert body["title"] == ms.MILESTONE_LABELS["submit"]
+
+        r2 = client.get("/api/milestones", headers=headers,
+                        params={"tender_id": tender.id})
+        assert r2.status_code == 200
+        assert r2.json()["total"] == 1
+
+    def test_permission_denied_is_403(self, api_env):
+        client, db, tenant, headers = _setup_actor(
+            api_env, code="p38noperm", perms=("milestone.read",))
+        tender = _make_tender(db, tenant.id)
+        r = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "submit", "tender_id": tender.id})
+        assert r.status_code == 403
+        assert "milestone.write" in r.json()["detail"]
+
+    def test_patch_rejects_state_bypass(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38bypass")
+        tender = _make_tender(db, tenant.id)
+        mid = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "print", "tender_id": tender.id}).json()["id"]
+
+        for bad in ({"status": "done"}, {"actual_at": "2026-11-01 00:00"}):
+            r = client.patch(f"/api/milestones/{mid}", headers=headers, json=bad)
+            assert r.status_code == 400, r.text
+
+        r = client.patch(f"/api/milestones/{mid}", headers=headers,
+                         json={"planned_at": "2026-11-03 10:00",
+                               "location": "打印店"})
+        assert r.status_code == 200, r.text
+        assert r.json()["planned_at"] == "2026-11-03 10:00"
+        assert r.json()["location"] == "打印店"
+
+    def test_complete_and_cancel_flow(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38flow")
+        tender = _make_tender(db, tenant.id)
+        mid = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "depart", "tender_id": tender.id}).json()["id"]
+
+        r = client.post(f"/api/milestones/{mid}/complete", headers=headers, json={})
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "done" and r.json()["actual_at"]
+
+        # 二次完成 → 409（不回退历史证据）
+        assert client.post(f"/api/milestones/{mid}/complete",
+                           headers=headers, json={}).status_code == 409
+
+        mid2 = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "upload", "tender_id": tender.id}).json()["id"]
+        r = client.post(f"/api/milestones/{mid2}/cancel", headers=headers, json={})
+        assert r.status_code == 200 and r.json()["status"] == "cancelled"
+
+    def test_backplan_endpoint_and_idempotency(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38bp")
+        tender = _make_tender(db, tenant.id)
+
+        r = client.post("/api/milestones/backplan", headers=headers,
+                        json={"tender_id": tender.id})
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert out["created"] == 7 and out["replanned"] is True
+        assert [x["milestone_type"] for x in out["milestones"]] == \
+            list(ms.BACKPLAN_CHAIN)
+
+        r2 = client.post("/api/milestones/backplan", headers=headers,
+                         json={"tender_id": tender.id})
+        assert r2.status_code == 200
+        assert r2.json()["created"] == 0 and r2.json()["skipped"] == 7
+
+    def test_backplan_rejects_missing_deadline_400(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38nodead")
+        tender = _make_tender(db, tenant.id, deadline=None)
+        r = client.post("/api/milestones/backplan", headers=headers,
+                        json={"tender_id": tender.id})
+        assert r.status_code == 400
+        assert "bid_deadline" in r.json()["detail"]
+
+    def test_cross_tenant_tender_is_404(self, api_env):
+        client, db, tenant_a, headers = _setup_actor(api_env, code="p38ta")
+        tb = tenant_service.create_tenant(db, "p38tb", "P38TB")
+        tender_b = _make_tender(db, tb.id, code="T-B")
+
+        r = client.post("/api/milestones", headers=headers,
+                        json={"milestone_type": "submit", "tender_id": tender_b.id})
+        assert r.status_code == 404, r.text
+
+        r2 = client.post("/api/milestones/backplan", headers=headers,
+                         json={"tender_id": tender_b.id})
+        assert r2.status_code == 404, r2.text
+
+    def test_missing_milestone_is_404(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38gone")
+        r = client.post("/api/milestones/999999/complete", headers=headers, json={})
+        assert r.status_code == 404
+
+    def test_invalid_payload_shapes_are_400(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38bad")
+        tender = _make_tender(db, tenant.id)
+
+        assert client.post("/api/milestones", headers=headers,
+                           json=["not-an-object"]).status_code == 400
+        assert client.post("/api/milestones", headers=headers,
+                           json={"milestone_type": "sign",
+                                 "tender_id": tender.id}).status_code == 400
+        assert client.post("/api/milestones", headers=headers,
+                           json={"milestone_type": "submit"}).status_code == 400
+        assert client.post("/api/milestones/backplan", headers=headers,
+                           json={"tender_id": "abc"}).status_code == 400
+        assert client.post("/api/milestones/backplan", headers=headers,
+                           json={"tender_id": tender.id,
+                                 "buffer_overrides": [1, 2]}).status_code == 400
+
+    def test_audit_rows_written(self, api_env):
+        client, db, tenant, headers = _setup_actor(api_env, code="p38audit")
+        tender = _make_tender(db, tenant.id)
+        client.post("/api/milestones/backplan", headers=headers,
+                    json={"tender_id": tender.id})
+        rows = db.execute(text(
+            "SELECT entity_type, action FROM audit_logs WHERE tenant_id=:t"),
+            {"t": tenant.id}).fetchall()
+        assert any(r[1] == "backplan" for r in rows), rows
