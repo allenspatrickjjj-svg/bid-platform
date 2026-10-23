@@ -33,7 +33,7 @@ from auth import hash_password
 from database import Base, get_db
 from models import (
     AuditLog, BizProject, CanonicalEntityLink, CanonicalProduct, LegacyUserMembership,
-    Membership, Organization, Project, Role, TenantUser, User,
+    Membership, Organization, Product, Project, Role, SchemeModule, TenantUser, User,
 )
 import main as app_main
 
@@ -377,7 +377,6 @@ class TestWriteCutover:
         """10) NO dual-write → PASS：任一时刻只有一侧写入生效。"""
         c, db = client
         auth, t, _p = _setup(c, db, ("bridge.manage", "product.write"))
-        from models import Product
 
         c.put("/api/canonical/cutover/product",
               json={"tenant_id": t.id, "enabled": True}, headers=_hdr(auth, t.id))
@@ -402,6 +401,129 @@ class TestWriteCutover:
         assert db.query(Product).filter(Product.tenant_id == t.id).count() == legacy_before + 1
         assert db.query(CanonicalProduct).filter(
             CanonicalProduct.tenant_id == t.id).count() == canon_before + 1
+
+
+# ----------------------------------------------------------------------
+# 交付态收敛：legacy 集合写靶 canonical 项目 → 409（替代静默 500）
+# ----------------------------------------------------------------------
+
+class TestLegacyProjectTargetGate:
+    """集合表外键锁死 projects.id：canonical-only project_id 作父键 → 409 指引。
+
+    覆盖面（对应 E2E 5 个 legacy 闭环 spec 的二次根因）：
+    - create 集合实体（product/scheme）靶 canonical 项目 → 409 + error_code；
+    - update 改父键指向 canonical 项目 → 409 且行不被改动；
+    - legacy 靶 / None 靶 / id 两表碰撞 → 放行（不误伤合法写）；
+    - 跨租户 canonical 靶 → 409（FK 全局失败面，不按租户放宽）；
+    - entity=project 不归本闸（归 cutover 旗标管辖）。
+    """
+
+    def test_create_collection_canonical_target_409(self, client):
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        bp = _biz_project(db, t.id)
+        bpid = bp.id
+        r = c.post("/api/crud/product",
+                   json={"tenant_id": t.id, "name": "canonical 靶产品",
+                         "project_id": bpid}, headers=_hdr(auth, t.id))
+        assert r.status_code == 409, r.text
+        body = r.json()
+        assert body["error_code"] == "LEGACY_PROJECT_CANONICAL"
+        assert body["project_id"] == bpid
+        assert body["canonical_write_endpoint"]
+        assert db.query(Product).filter(Product.project_id == bpid).count() == 0
+
+    def test_create_scheme_canonical_target_409(self, client):
+        """scheme（solution 域集合）同一闸面——E2E scheme-closed-loop 步骤2 根因。"""
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        bp = _biz_project(db, t.id)
+        bpid = bp.id
+        r = c.post("/api/crud/scheme",
+                   json={"tenant_id": t.id, "name": "技术方案模块",
+                         "project_id": bpid}, headers=_hdr(auth, t.id))
+        assert r.status_code == 409, r.text
+        assert r.json()["error_code"] == "LEGACY_PROJECT_CANONICAL"
+        assert db.query(SchemeModule).filter(
+            SchemeModule.project_id == bpid).count() == 0
+
+    def test_update_reparent_to_canonical_409(self, client):
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        p = _legacy_project(db, t.id)
+        pid = p.id
+        created = c.post("/api/crud/product",
+                         json={"tenant_id": t.id, "name": "待搬迁产品",
+                               "project_id": pid}, headers=_hdr(auth, t.id))
+        assert created.status_code == 200, created.text
+        prod_id = created.json()["id"]
+        # 显式取与 legacy projects 序列不碰撞的 id（两表各自独立自增，默认会同为 1）
+        bp = BizProject(id=9001, tenant_id=t.id, name="canonical 项目", status="active")
+        db.add(bp)
+        db.commit()
+        bpid = bp.id
+        r = c.patch(f"/api/crud/product/{prod_id}",
+                    json={"project_id": bpid}, headers=_hdr(auth, t.id))
+        assert r.status_code == 409, r.text
+        assert r.json()["project_id"] == bpid
+        row = db.query(Product).filter(Product.id == prod_id).first()
+        assert row is not None and row.project_id == pid, "闸必须在改动前拦截"
+
+    def test_create_collection_legacy_target_pass(self, client):
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        p = _legacy_project(db, t.id)
+        pid = p.id
+        r = c.post("/api/crud/product",
+                   json={"tenant_id": t.id, "name": "legacy 靶产品",
+                         "project_id": pid}, headers=_hdr(auth, t.id))
+        assert r.status_code == 200, r.text
+        assert r.json()["project_id"] == pid
+
+    def test_null_project_target_pass(self, client):
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        r = c.post("/api/crud/product",
+                   json={"tenant_id": t.id, "name": "无靶产品",
+                         "project_id": None}, headers=_hdr(auth, t.id))
+        assert r.status_code == 200, r.text
+
+    def test_id_collision_both_tables_pass(self, client):
+        """biz_projects 与 projects 同 id（序列碰撞）→ 放行：FK 指向 projects.id。"""
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        coll = 4242
+        db.add(Project(id=coll, tenant_id=t.id, name="碰撞历史项目", status="进行中"))
+        db.add(BizProject(id=coll, tenant_id=t.id, name="碰撞 canonical 项目"))
+        db.commit()
+        r = c.post("/api/crud/product",
+                   json={"tenant_id": t.id, "name": "碰撞靶产品",
+                         "project_id": coll}, headers=_hdr(auth, t.id))
+        assert r.status_code == 200, r.text
+        assert r.json()["project_id"] == coll
+
+    def test_cross_tenant_canonical_target_409(self, client):
+        """他租户 canonical id 作靶同样开闸：FK 全局失败面不按租户放宽。"""
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        other = _tenant(db, "t-canon-other")
+        foreign = _biz_project(db, other.id, "他人 canonical 项目")
+        fid = foreign.id
+        r = c.post("/api/crud/product",
+                   json={"tenant_id": t.id, "name": "跨租户靶产品",
+                         "project_id": fid}, headers=_hdr(auth, t.id))
+        assert r.status_code == 409, r.text
+        assert r.json()["project_id"] == fid
+        assert db.query(Product).filter(Product.project_id == fid).count() == 0
+
+    def test_project_entity_not_gated(self, client):
+        """entity=project 不归本闸（legacy 项目壳归 cutover 旗标管辖）。"""
+        c, db = client
+        auth, t, _p = _setup(c, db)
+        r = c.post("/api/crud/project",
+                   json={"tenant_id": t.id, "name": "legacy 新建项目"},
+                   headers=_hdr(auth, t.id))
+        assert r.status_code == 200, r.text
 
 
 # ----------------------------------------------------------------------

@@ -20,7 +20,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from auth import require_write
-from canonical_cutover import is_enabled as cutover_enabled, require_legacy_write_for_entity
+from canonical_cutover import (is_enabled as cutover_enabled,
+                               require_legacy_project_target,
+                               require_legacy_write_for_entity)
 from database import get_db, serialize
 from legacy_tenant_http import require_legacy_tenant
 from models import (
@@ -140,6 +142,10 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
     model = _resolve(entity)
     # Phase 32：该域已切到 canonical 写权威 → 409 LEGACY_WRITE_DISABLED（可逆）。
     require_legacy_write_for_entity(db, session_tenant, entity)
+    # 交付态收敛：集合表外键锁死 projects.id，canonical 项目 id 作父键只会
+    # FK IntegrityError → 静默 500；开闸返回 409 + canonical 指引。
+    if entity in PARENT_KEY:
+        require_legacy_project_target(db, (payload or {}).get("project_id"))
     obj = model()
     _apply(model, obj, payload)
 
@@ -173,6 +179,9 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
     require_legacy_write_for_entity(db, session_tenant, entity)
+    # 同 create_entity：改父键指向 canonical 项目同样开闸（409 指引，替代 500）。
+    if entity in PARENT_KEY:
+        require_legacy_project_target(db, (payload or {}).get("project_id"))
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")

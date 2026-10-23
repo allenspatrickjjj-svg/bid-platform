@@ -25,6 +25,7 @@ from database import Base, get_db
 from legacy_tenant_access import LegacyTenantDenied, bind_tenant
 from legacy_tenant_migration import LEGACY_CODE, MigrationConflict, backfill, verify
 from models import (
+    BizProject,
     LegacyUserMembership,
     Project,
     Role,
@@ -202,6 +203,14 @@ def scoped_db():
         Project(name="tenant one", tenant_id=t1.id),
         Project(name="tenant two", tenant_id=t2.id),
     ])
+    # V1.0-42 canonical 收敛：/api/projects 列表唯一权威 = canonical BizProject
+    # （未桥接的 legacy Project 不投影，Phase 32 SPEC §3）。HTTP 层用例断言
+    # 列表内容，故按 canonical 权威播种同名 BizProject；legacy Project 行保留
+    # 供 ORM 层 scoped-session 用例（test_scoped_session_*）使用，两表互不干扰。
+    db.add_all([
+        BizProject(name="tenant one", tenant_id=t1.id, status="active", code="BP-t1-one"),
+        BizProject(name="tenant two", tenant_id=t2.id, status="active", code="BP-t2-two"),
+    ])
     db.commit()
     yield db, engine, t1, t2, user
     db.close()
@@ -226,6 +235,9 @@ def test_scoped_session_filters_reads_and_validates_writes(scoped_db):
 
 
 def test_http_tenant_membership_selects_scope_and_denies_other_tenant(scoped_db):
+    # V1.0-42 canonical 收敛：列表权威 = canonical BizProject（fixture 已播种
+    # 同名 BizProject）。本用例验证的租户选择/隔离不变量不变：单成员自动定向、
+    # 多成员须显式选择、非成员 404、歧义 403。
     db, _engine, t1, t2, user = scoped_db
     token = create_session(db, user.id)
     app_main.app.dependency_overrides[get_db] = lambda: db

@@ -14,10 +14,11 @@ import datetime
 
 from sqlalchemy.orm import Session
 
-from models import CanonicalCutoverFlag
+from models import BizProject, CanonicalCutoverFlag, Project
 
 
 LEGACY_WRITE_DISABLED = "LEGACY_WRITE_DISABLED"
+LEGACY_PROJECT_CANONICAL = "LEGACY_PROJECT_CANONICAL"
 
 DOMAINS = (
     "biz_project",   # 项目壳（legacy: crud/project）
@@ -66,6 +67,25 @@ class LegacyWriteDisabled(Exception):
         self.error_code = LEGACY_WRITE_DISABLED
 
 
+class LegacyProjectCanonical(Exception):
+    """legacy 集合写靶项目是 canonical BizProject（集合表外键锁死 ``projects.id``）。
+
+    交付态 legacy 项目实体已收敛（列表/详情走 canonical BizProject 投影），
+    而 legacy 集合表（score_items / products / bid_tasks / inquiries /
+    scheme_modules）外键仍引用 ``projects.id``：SQLite ``PRAGMA foreign_keys=ON``
+    下 canonical id 无法作为集合父键，直写只会得到 FK IntegrityError → 静默 500
+    （前端无 toast、表格空、KPI 全零）。本闸把静默失败换成 409 + canonical 指引。
+
+    开闸条件（缺一不可，避免误伤 id 数字碰撞场景）：
+    ``project_id`` 在 ``biz_projects`` 存在 **且** 在 legacy ``projects`` 不存在。
+    """
+
+    def __init__(self, project_id: int):
+        super().__init__(f"项目 {project_id} 是 canonical BizProject，legacy 集合不可作为其子键")
+        self.project_id = project_id
+        self.error_code = LEGACY_PROJECT_CANONICAL
+
+
 def is_enabled(db: Session, tenant_id: int, domain: str) -> bool:
     """该租户该域是否已切到 canonical 写权威（无记录 = OFF，fail safe）。"""
     if domain not in DOMAINS:
@@ -110,6 +130,28 @@ def require_legacy_write_for_entity(db: Session, tenant_id: int, entity: str) ->
     if domain is None:
         return
     require_legacy_write(db, tenant_id, domain)
+
+
+def require_legacy_project_target(db: Session, project_id) -> None:
+    """集合写靶项目必须是 legacy ``Project``；canonical-only id 抛闸（409）。
+
+    判定不按租户过滤：legacy 集合表外键直接引用 ``projects.id`` 主键，
+    任何租户的 canonical-only id 作为父键都会触发 FK IntegrityError，
+    因此闸按「id 在 biz_projects 存在且 projects 不存在」全局判定。
+
+    id 两表都存在（序列碰撞）时放行——FK 指向 projects.id，legacy 写本就成功，
+    开闸反而会误伤合法写入。
+    """
+    if project_id is None:
+        return
+    try:
+        pid = int(project_id)
+    except (TypeError, ValueError):
+        return
+    if db.query(Project).filter(Project.id == pid).first() is not None:
+        return
+    if db.query(BizProject).filter(BizProject.id == pid).first() is not None:
+        raise LegacyProjectCanonical(pid)
 
 
 def flags_for_tenant(db: Session, tenant_id: int) -> dict[str, bool]:

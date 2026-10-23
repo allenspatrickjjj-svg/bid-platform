@@ -3,12 +3,12 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from database import get_db, serialize
-from models import Project
+from database import get_db
 from auth import require_password_current
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant, resolve_tenant_for_user
 from canonical_project import resolve_biz_project_for_user
+from canonical_view import project_view
 import rbac as rbac_service
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -18,18 +18,52 @@ router = APIRouter(prefix="/api/projects", tags=["projects"])
 def list_projects(session_tenant: int = Depends(require_legacy_tenant),
                   user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
-    """列出当前服务端解析出的授权租户下的项目。
+    """列出当前授权租户下的项目（canonical 权威投影，V1.0-42 收敛）。
 
-    安全模型（对齐 legacy tenant auth + canconical 语义）：
+    安全模型（对齐 legacy tenant auth + canonical 语义）：
     - 授权租户由 ``require_legacy_tenant`` 服务端解析（X-Tenant-ID 仅为选择项，
       且必须经 ``LegacyUserMembership`` 成员关系校验，绝不允许客户端自由声明）。
-    - 列表严格按 ``Project.tenant_id == session_tenant`` 过滤，杜绝跨租户泄露。
-    - 普通租户用户永远只看到自己被授权的那个租户的项目。
+    - 数据取自 ``canonical_view.project_view``：canonical BizProject + **已显式
+      桥接**的 legacy Project 投影；未桥接的 legacy 行不投影（不猜测、不按 ID
+      相等凑数，Phase 32 SPEC §3）。
+    - canonical 没有对应概念的 legacy 字段（tenderer / risk_level / completion
+      等）显式留空，**绝不伪造值**；legacy 页消费形态映射（status 词汇表转换）。
+
+    权威收敛（§6）：项目唯一业务权威 = BizProject / biz_projects；本端点是
+    legacy 页（/projects 及 /cost /schemes /sourcing 等项目下拉）的读收敛面。
     """
-    projects = (db.query(Project)
-                .filter(Project.tenant_id == session_tenant)
-                .order_by(Project.days_left).all())
-    return [serialize(p) for p in projects]
+    rows = project_view(db, session_tenant)
+    return [_legacy_page_row(r) for r in rows]
+
+
+# canonical BizProject.status → legacy 页状态词汇表（仅展示映射，不落库）。
+_LEGACY_STATUS_LABEL = {"active": "进行中", "archived": "已暂停", "closed": "已暂停"}
+
+
+def _legacy_page_row(r: dict) -> dict:
+    """canonical 项目视图行 → legacy 页消费形态（缺概念字段留空，不伪造）。"""
+    return {
+        "id": r["biz_project_id"],
+        "name": r["name"],
+        "project_code": r.get("code") or "",
+        "tenderer": "",
+        "agency": "",
+        "owner": "",
+        "budget": None,
+        "bid_ceiling": None,
+        "risk_level": None,
+        "deadline": r.get("deadline"),
+        "open_time": "",
+        "stage": r.get("stage") or "",
+        "status": _LEGACY_STATUS_LABEL.get(r.get("status"), "进行中"),
+        "completion": None,
+        "estimated_score": 0.0,
+        "days_left": None,
+        "scale": "",
+        "description": "",
+        "source": "canonical:biz_projects",
+        "tender_count": r.get("tender_count", 0),
+    }
 
 
 @router.get("/{project_id}/dashboard")

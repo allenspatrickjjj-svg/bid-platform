@@ -33,6 +33,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from database import get_db, serialize
+from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 from enterprise import (
     EnterpriseError,
     EnterpriseNotFoundError,
@@ -40,11 +42,13 @@ from enterprise import (
     add_project_member,
     create_biz_project,
     create_enterprise,
+    delete_biz_project,
     get_biz_project,
     get_enterprise,
     list_biz_projects,
     list_enterprises,
     list_project_members,
+    update_biz_project,
 )
 from tender import (
     TenderError,
@@ -142,6 +146,42 @@ def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
 def get_biz_project_api(project_id: int, db: Session = Depends(get_db)):
     try:
         return serialize(get_biz_project(db, project_id))
+    except Exception as e:
+        raise _err(e)
+
+
+@router.patch("/tenants/{tenant_id}/projects/{project_id}")
+def update_biz_project_api(tenant_id: int, project_id: int, payload: dict = Body(...),
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    """更新 canonical BizProject 基础字段（V1.0-42 legacy 页写收敛面）。
+
+    调用方必须是该租户成员（``resolve_tenant_for_user`` fail closed：非成员
+    404 不泄露存在性）——bidops 既有端点缺此校验（见交付安全项），本端点
+    及同批 delete 按 canonical 授权链补齐。
+    """
+    resolve_tenant_for_user(db, user.id, tenant_id)
+    try:
+        p = update_biz_project(
+            db, tenant_id, project_id,
+            name=payload.get("name"),
+            code=payload.get("code"),
+            description=payload.get("description"),
+        )
+        return serialize(p)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.delete("/tenants/{tenant_id}/projects/{project_id}")
+def delete_biz_project_api(tenant_id: int, project_id: int,
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    """删除 canonical BizProject（调用方租户成员校验，同 update）。"""
+    resolve_tenant_for_user(db, user.id, tenant_id)
+    try:
+        delete_biz_project(db, tenant_id, project_id)
+        return {"deleted": True, "project_id": project_id}
     except Exception as e:
         raise _err(e)
 

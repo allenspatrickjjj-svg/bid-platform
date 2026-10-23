@@ -145,7 +145,12 @@ def _bind(db, user, tenant, perms=()):
 
 
 def _project(db, tenant_id, name="P"):
-    """legacy Project（仅供仍以 legacy 表为权威的端点，如 /api/projects 列表）。"""
+    """legacy Project（仅供仍以 legacy 表为权威的端点，如 legacy 结果写入）。
+
+    V1.0-42 起 /api/projects 列表已收敛到 canonical BizProject 投影（未桥接的
+    legacy 行不投影，Phase 32 SPEC §3）——列表可见性断言一律改用 _biz_project；
+    本夹具仅用于 legacy 专属写路径（如 PUT /projects/{id}/result）。
+    """
     p = Project(tenant_id=tenant_id, name=name, status="进行中")
     db.add(p)
     db.commit()
@@ -227,7 +232,7 @@ class TestProjectAuth:
     def test_PROJECT_01_unauthenticated_denied(self, env):
         client, db = env
         t = _tenant(db, "pa")
-        _project(db, t.id, "pa")
+        _biz_project(db, t.id, "pa")  # canonical 权威种子（401 断言先于任何列表投影）
         r = client.get("/api/projects")
         assert r.status_code == 401
 
@@ -236,8 +241,9 @@ class TestProjectAuth:
         u = _user(db, "ua")
         ta = _tenant(db, "ta")
         _bind(db, u, ta, perms=("project.read",))
-        _project(db, ta.id, "pa")
-        _project(db, ta.id, "pa2")
+        # V1.0-42 canonical 收敛：列表权威 = BizProject；租户内可见性不变量不变
+        _biz_project(db, ta.id, "pa")
+        _biz_project(db, ta.id, "pa2")
         auth = _login(client, "ua")
         r = client.get("/api/projects", headers=_hdr(auth, ta.id))
         assert r.status_code == 200
@@ -249,8 +255,9 @@ class TestProjectAuth:
         u = _user(db, "ua")
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=("project.read",))
-        _project(db, ta.id, "pa")
-        _project(db, tb.id, "pb")  # 其他租户，用户非成员
+        # 跨租户项目以 canonical 权威播种；「非成员租户项目不可见」红线不变
+        _biz_project(db, ta.id, "pa")
+        _biz_project(db, tb.id, "pb")  # 其他租户，用户非成员
         auth = _login(client, "ua")
         r = client.get("/api/projects", headers=_hdr(auth, ta.id))
         assert r.status_code == 200
@@ -378,8 +385,10 @@ class TestProjectAuth:
         ta = _tenant(db, "ta"); tb = _tenant(db, "tb")
         _bind(db, u, ta, perms=("project.read",))
         _bind(db, u, tb, perms=("project.read",))
-        _project(db, ta.id, "pa")
-        _project(db, tb.id, "pb")
+        # V1.0-42 canonical 收敛：多租户选择按 canonical 权威播种，
+        # 「X-Tenant-ID 选择哪 Tenant 就见哪 Tenant 项目」不变量不变
+        _biz_project(db, ta.id, "pa")
+        _biz_project(db, tb.id, "pb")
         auth = _login(client, "ua")
         r1 = client.get("/api/projects", headers={**auth, "X-Tenant-ID": str(ta.id)})
         assert r1.status_code == 200 and [p["name"] for p in r1.json()] == ["pa"]

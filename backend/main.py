@@ -248,7 +248,8 @@ async def legacy_tenant_denied(request, exc):
     return SafeJSONResponse(status_code=404, content={"detail": "资源不存在或不属于当前租户"})
 
 # Phase 32 — legacy 写切换拦截：409 + LEGACY_WRITE_DISABLED（可逆，端点不删）。
-from canonical_cutover import LegacyWriteDisabled, LEGACY_WRITE_DISABLED
+from canonical_cutover import (LegacyProjectCanonical, LegacyWriteDisabled,
+                               LEGACY_PROJECT_CANONICAL, LEGACY_WRITE_DISABLED)
 
 @app.exception_handler(LegacyWriteDisabled)
 async def legacy_write_disabled(request, exc):
@@ -257,6 +258,17 @@ async def legacy_write_disabled(request, exc):
         "error_code": LEGACY_WRITE_DISABLED,
         "domain": exc.domain,
         "canonical_write_endpoint": "/api/canonical/...",
+    })
+
+# Phase 32 交付态收敛 — legacy 集合写靶项目是 canonical BizProject → 409 指引
+# （替代 SQLite FK IntegrityError 静默 500；端点不删、数据不删，可恢复）。
+@app.exception_handler(LegacyProjectCanonical)
+async def legacy_project_canonical(request, exc):
+    return SafeJSONResponse(status_code=409, content={
+        "detail": str(exc),
+        "error_code": LEGACY_PROJECT_CANONICAL,
+        "project_id": exc.project_id,
+        "canonical_write_endpoint": "/api/tenants/{tenant_id}/projects",
     })
 
 LEGACY_ROUTERS = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]

@@ -18,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from database import Base, get_db
+from models import LegacyUserMembership, User
 import tenant as tenant_service
 import main as app_main
 
@@ -143,6 +144,66 @@ class TestBizProjectApi:
         rb = c.get(f"/api/tenants/{t2.id}/projects", headers=auth)
         assert rb.status_code == 200
         assert all(p["tenant_id"] == t2.id for p in rb.json())
+
+    # ---- V1.0-42：canonical update / delete（legacy 页写收敛面） ----
+
+    def _bind_admin(self, db, tenant):
+        """把演示账号 admin 绑到指定租户（member 桥只证明身份，不授权）。"""
+        admin = db.query(User).filter_by(username="admin").first()
+        db.add(LegacyUserMembership(user_id=admin.id, tenant_id=tenant.id,
+                                    role_code="member"))
+        db.commit()
+
+    def test_update_and_delete_project(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db, "upd")
+        self._bind_admin(db, t)
+        pid = c.post(f"/api/tenants/{t.id}/projects", json={"name": "原名"},
+                     headers=auth).json()["id"]
+        r = c.patch(f"/api/tenants/{t.id}/projects/{pid}",
+                    json={"name": "新名", "code": "ZB-9", "description": "描述"},
+                    headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["name"] == "新名" and r.json()["code"] == "ZB-9"
+        r2 = c.delete(f"/api/tenants/{t.id}/projects/{pid}", headers=auth)
+        assert r2.status_code == 200, r2.text
+        assert r2.json()["deleted"] is True
+        # 删除后：列表不再含该项目；GET 单项目按 bidops 既有错误契约返回
+        # 400（BizProjectNotFoundError ⊂ EnterpriseError → _err 400）。
+        rl = c.get(f"/api/tenants/{t.id}/projects", headers=auth)
+        assert all(p["id"] != pid for p in rl.json())
+        r3 = c.get(f"/api/projects/{pid}", headers=auth)
+        assert r3.status_code == 400
+
+    def test_update_project_non_member_404(self, client):
+        """调用方非该租户成员 → 404（不泄露资源存在性）。"""
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db, "nomem")
+        # 故意不绑 membership；admin 对 t 无成员关系
+        pid = c.post(f"/api/tenants/{t.id}/projects", json={"name": "P"},
+                     headers=auth).json()["id"]
+        r = c.patch(f"/api/tenants/{t.id}/projects/{pid}",
+                    json={"name": "越权"}, headers=auth)
+        assert r.status_code == 404, r.text
+
+    def test_delete_project_non_member_404(self, client):
+        c, db = client
+        auth = _login(c)
+        t = _make_tenant(db, "nomem2")
+        pid = c.post(f"/api/tenants/{t.id}/projects", json={"name": "P"},
+                     headers=auth).json()["id"]
+        r = c.delete(f"/api/tenants/{t.id}/projects/{pid}", headers=auth)
+        assert r.status_code == 404, r.text
+
+    def test_update_project_unauthenticated_401(self, client):
+        c, db = client
+        t = _make_tenant(db, "noauth")
+        r = c.patch(f"/api/tenants/{t.id}/projects/1", json={"name": "x"})
+        assert r.status_code == 401
+        r2 = c.delete(f"/api/tenants/{t.id}/projects/1")
+        assert r2.status_code == 401
 
 
 # =====================================================================

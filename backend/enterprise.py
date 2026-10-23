@@ -138,6 +138,37 @@ def _assert_project_tenant(db, tenant_id: int, project_id: int) -> BizProject:
     return p
 
 
+def update_biz_project(db: Session, tenant_id: int, project_id: int,
+                       name: str | None = None, code: str | None = None,
+                       description: str | None = None) -> BizProject:
+    """更新 canonical BizProject 的基础字段（租户归属 fail closed）。
+
+    只允许改 canonical 模型自身字段（name / code / description）；
+    legacy 专属字段（stage / risk_level / completion 等）在 canonical 无对应
+    概念，不接受写入（调用方传了也忽略——不猜测、不落 legacy 语义）。
+    """
+    p = _assert_project_tenant(db, tenant_id, project_id)
+    if name is not None:
+        name = (name or "").strip()
+        if not name:
+            raise EnterpriseError("项目名称不能为空")
+        p.name = name
+    if code is not None:
+        p.code = code or ""
+    if description is not None:
+        p.description = description
+    db.commit()
+    db.refresh(p)
+    return p
+
+
+def delete_biz_project(db: Session, tenant_id: int, project_id: int) -> None:
+    """删除 canonical BizProject（租户归属 fail closed；级联由 ORM 关系处理）。"""
+    p = _assert_project_tenant(db, tenant_id, project_id)
+    db.delete(p)
+    db.commit()
+
+
 # ----------------------------------------------------------------------
 # ProjectMember（项目成员）
 # ----------------------------------------------------------------------

@@ -101,6 +101,50 @@ class TestBizProject:
         assert len(ent_service.list_biz_projects(db, ta.id)) == 1
         assert len(ent_service.list_biz_projects(db, tb.id)) == 1
 
+    # ---- V1.0-42：legacy 页写收敛（update / delete canonical 面） ----
+
+    def test_update_project_canonical_fields(self, db):
+        t = _make_tenant(db)
+        p = ent_service.create_biz_project(db, t.id, "旧名称", code="C1", description="旧描述")
+        u = ent_service.update_biz_project(db, t.id, p.id,
+                                           name="新名称", code="C2", description="新描述")
+        assert u.name == "新名称" and u.code == "C2" and u.description == "新描述"
+        # 不传的字段保持原值（None = 不改，不是清空）
+        u2 = ent_service.update_biz_project(db, t.id, p.id, name="再改一次")
+        assert u2.name == "再改一次" and u2.code == "C2"
+
+    def test_update_project_empty_name_rejected(self, db):
+        t = _make_tenant(db)
+        p = ent_service.create_biz_project(db, t.id, "项目")
+        with pytest.raises(ent_service.EnterpriseError):
+            ent_service.update_biz_project(db, t.id, p.id, name="   ")
+
+    def test_update_project_cross_tenant_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        p_a = ent_service.create_biz_project(db, ta.id, "P-A")
+        with pytest.raises(ent_service.CrossTenantError):
+            ent_service.update_biz_project(db, tb.id, p_a.id, name="越权改名")
+
+    def test_update_project_not_found(self, db):
+        t = _make_tenant(db)
+        with pytest.raises(ent_service.BizProjectNotFoundError):
+            ent_service.update_biz_project(db, t.id, 999999, name="x")
+
+    def test_delete_project(self, db):
+        t = _make_tenant(db)
+        p = ent_service.create_biz_project(db, t.id, "待删除")
+        ent_service.delete_biz_project(db, t.id, p.id)
+        with pytest.raises(ent_service.BizProjectNotFoundError):
+            ent_service.get_biz_project(db, p.id)
+
+    def test_delete_project_cross_tenant_rejected(self, db):
+        ta = _make_tenant(db, "ta")
+        tb = _make_tenant(db, "tb")
+        p_a = ent_service.create_biz_project(db, ta.id, "P-A")
+        with pytest.raises(ent_service.CrossTenantError):
+            ent_service.delete_biz_project(db, tb.id, p_a.id)
+
 
 # =====================================================================
 # ProjectMember
