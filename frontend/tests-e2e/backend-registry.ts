@@ -38,6 +38,44 @@ const MANAGED_PY = 'C:/Users/louka/.workbuddy/binaries/python/envs/default/Scrip
 const E2E_BOOTSTRAP_TOKEN =
   process.env.E2E_BOOTSTRAP_TOKEN || 'e2e-governance-bootstrap-token-0123456789abcdef-0123456789'
 
+/**
+ * E2E 确定性铁律：per-spec backend 一律【不带真实 AI 提供方密钥】启动。
+ *
+ * 实证（2026-10-23，V1.0-42 #565 收口）：
+ *  - CI browser-e2e job 不注入任何 AI 密钥 → ai platform is_available()=False →
+ *    Ops Loop 各步走业务内置 simulated 降级（solution/scoring spec 头部契约：
+ *    「AI 不设密钥（simulated）」），飞轮编排毫秒级完成，retrospective spec 通过。
+ *  - 本机 shell 一旦 export 了 STARSEA_API_KEY 等提供方密钥，子进程经
+ *    ...process.env 继承后 is_available()=True（providers 配置中 starsea/deepseek
+ *    enabled=true，api_key_ref=env:*）→ retrospective 飞轮编排的「策略/方案」两步
+ *    会发真实外部 HTTP（provider 超时 60s/步）；全量 31 个 backend 并发负载下
+ *    单步 Toast 超过默认 10s expect 超时 → 假失败（隔离单跑 4/4、CI 基线通过，
+ *    均证明非产品回归，而是环境差异）。
+ *  - E2E 职责是 UI/编排链路/门禁红线，不断言 AI 生成内容（真实 AI 集成由 backend
+ *    单测 + business-ai-launch 的离线 echo（BID_AI_E2E_ECHO）覆盖）。故默认剥离
+ *    提供方密钥 = 与权威门禁（CI）环境对齐，非弱化覆盖。
+ *
+ * 确需 AI 的 spec 显式按 spec 注入（如 BID_AI_E2E_ECHO 离线 echo，零网络），
+ * 不受本默认影响。LLM_API_KEY 同属 legacy llm.py 通道密钥，一并剥离以保证
+ * getAIConfig().configured 在本机与 CI 一致（false）。
+ */
+const AI_SECRET_ENV_KEYS = [
+  'STARSEA_API_KEY',
+  'VOLCARK_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
+  'ARK_API_KEY',
+  'DASHSCOPE_API_KEY',
+  'ZHIPU_API_KEY',
+  'MOONSHOT_API_KEY',
+  'LINGXI_API_KEY',
+  'AI_RELAY_API_KEY',
+  'PRIVATE_MODEL_API_KEY',
+  'LLM_API_KEY',
+]
+
 export function resolvePython(): string {
   if (process.env.E2E_PYTHON && fs.existsSync(process.env.E2E_PYTHON)) {
     return process.env.E2E_PYTHON
@@ -125,13 +163,18 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
   const logPath = path.join(tmpDir, 'backend.log')
   const logFd = fs.openSync(logPath, 'w')
 
+  // 子进程环境：继承父环境 → 覆盖隔离项 → 剥离 AI 提供方密钥（见 AI_SECRET_ENV_KEYS 注释）。
+  // 顺序不可换：先复制再删，避免误删调用方显式注入的 spec 级变量。
+  const childEnv: NodeJS.ProcessEnv = { ...process.env }
+  for (const k of AI_SECRET_ENV_KEYS) delete childEnv[k]
+
   const proc = spawn(
     resolvePython(),
     ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', String(port)],
     {
       cwd: BACKEND_DIR,
       env: {
-        ...process.env,
+        ...childEnv,
         DATABASE_URL: dbUrl,
         PORT: String(port),
         HOST: '127.0.0.1',
