@@ -43,6 +43,7 @@ import main as app_main
 import milestone_service as ms
 import models
 import rbac as rbac_service
+import reminder_service as rs
 import seed as seed_mod
 import tenant as tenant_service
 from auth import hash_password
@@ -915,3 +916,306 @@ class TestMilestoneApi:
             "SELECT entity_type, action FROM audit_logs WHERE tenant_id=:t"),
             {"t": tenant.id}).fetchall()
         assert any(r[1] == "backplan" for r in rows), rows
+
+
+# ======================================================================
+# G. 提醒与到期扫描（Phase 38.4）
+# ======================================================================
+
+class TestReminderService:
+
+    def _milestone(self, db, tenant_id, planned_at="2026-11-05 09:00",
+                   mtype="submit"):
+        t = _seed_tenant(db, f"r38-{tenant_id}")
+        tender = models.Tender(tenant_id=t.id, code=f"RT-{tenant_id}",
+                               title="提醒招标", bid_deadline=planned_at)
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type=mtype,
+                                tender_id=tender.id, planned_at=planned_at)
+        db.commit()
+        return t, tender, m
+
+    def test_create_from_lead_minutes(self, db):
+        t = _seed_tenant(db, "r38a")
+        tender = models.Tender(tenant_id=t.id, code="R1", title="T",
+                               bid_deadline="2026-11-05 09:00")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type="submit",
+                                tender_id=tender.id, planned_at="2026-11-05 09:00")
+        db.commit()
+
+        r = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               lead_minutes=1440)
+        db.commit()
+        assert r.remind_at == "2026-11-04 09:00"
+        assert r.lead_minutes == 1440
+        assert r.channel == "in_app" and r.status == "pending" and r.sent_at is None
+        assert "递交投标文件" in r.message
+
+    def test_create_requires_planned_at_or_explicit_time(self, db):
+        t = _seed_tenant(db, "r38b")
+        tender = models.Tender(tenant_id=t.id, code="R2", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type="print",
+                                tender_id=tender.id)   # planned_at=None
+        db.commit()
+        with pytest.raises(rs.ReminderValidationError):
+            rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id)
+
+        r = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               remind_at="2026-11-01 08:00")
+        db.commit()
+        assert r.remind_at == "2026-11-01 08:00"
+
+    @pytest.mark.parametrize("bad_lead", [-1, "abc"])
+    def test_create_rejects_invalid_lead(self, db, bad_lead):
+        t = _seed_tenant(db, "r38c")
+        tender = models.Tender(tenant_id=t.id, code="R3", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type="print",
+                                tender_id=tender.id, planned_at="2026-11-01 08:00")
+        db.commit()
+        with pytest.raises(rs.ReminderValidationError):
+            rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               lead_minutes=bad_lead)
+
+    def test_create_rejects_cross_tenant_milestone(self, db):
+        t1 = _seed_tenant(db, "r38d1")
+        t2 = _seed_tenant(db, "r38d2")
+        tender = models.Tender(tenant_id=t1.id, code="R4", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t1.id, actor="user:1", milestone_type="print",
+                                tender_id=tender.id, planned_at="2026-11-01 08:00")
+        db.commit()
+        with pytest.raises(ms.MilestoneTenancyError):
+            rs.create_reminder(db, t2.id, actor="user:2", milestone_id=m.id)
+
+    def test_scan_is_idempotent_and_only_advances_pending(self, db):
+        t = _seed_tenant(db, "r38e")
+        tender = models.Tender(tenant_id=t.id, code="R5", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type="upload",
+                                tender_id=tender.id, planned_at="2026-11-10 09:00")
+        db.commit()
+        due = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                                 remind_at="2026-11-01 08:00")
+        future = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                                    remind_at="2026-12-01 08:00")
+        cancelled = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                                       remind_at="2026-11-01 07:00")
+        db.commit()
+        rs.cancel_reminder(db, t.id, cancelled.id, actor="user:1")
+        db.commit()
+
+        fired = rs.scan_due_reminders(db, t.id, now="2026-11-02 00:00")
+        db.commit()
+        assert [x["id"] for x in fired] == [due.id]
+        assert due.status == "sent" and due.sent_at == "2026-11-02 00:00"
+        assert future.status == "pending"
+        assert cancelled.status == "cancelled"
+
+        # 幂等：再扫一次不重复发送
+        assert rs.scan_due_reminders(db, t.id, now="2026-11-03 00:00") == []
+
+    def test_scan_is_tenant_scoped(self, db):
+        t1 = _seed_tenant(db, "r38f1")
+        t2 = _seed_tenant(db, "r38f2")
+        for t in (t1, t2):
+            tender = models.Tender(tenant_id=t.id, code=f"R-{t.id}", title="T")
+            db.add(tender)
+            db.commit()
+            db.refresh(tender)
+            m = ms.create_milestone(db, t.id, actor="user:1",
+                                    milestone_type="submit", tender_id=tender.id,
+                                    planned_at="2026-11-05 09:00")
+            db.commit()
+            rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               remind_at="2026-11-01 08:00")
+            db.commit()
+
+        fired = rs.scan_due_reminders(db, t1.id, now="2026-11-02 00:00")
+        db.commit()
+        assert len(fired) == 1
+        # t2 的提醒不受影响
+        assert len(rs.list_reminders(db, t2.id, status="pending")) == 1
+
+    def test_mark_overdue_only_pending_without_actual(self, db):
+        t = _seed_tenant(db, "r38g")
+        tender = models.Tender(tenant_id=t.id, code="R6", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        late = ms.create_milestone(db, t.id, actor="user:1", milestone_type="print",
+                                   tender_id=tender.id, planned_at="2026-11-01 08:00")
+        done = ms.create_milestone(db, t.id, actor="user:1", milestone_type="finalize",
+                                   tender_id=tender.id, planned_at="2026-11-01 08:00")
+        future = ms.create_milestone(db, t.id, actor="user:1", milestone_type="submit",
+                                     tender_id=tender.id, planned_at="2026-12-01 08:00")
+        db.commit()
+        ms.complete_milestone(db, t.id, done.id, actor="user:1")
+        db.commit()
+
+        assert rs.mark_overdue_milestones(db, t.id, now="2026-11-02 00:00") == 1
+        db.commit()
+        assert late.status == "missed"
+        assert done.status == "done"
+        assert future.status == "pending"
+
+        # missed 仍可事后补登（保留迟到事实）
+        ms.complete_milestone(db, t.id, late.id, actor="user:1",
+                              actual_at="2026-11-02 10:00")
+        db.commit()
+        assert late.status == "done" and late.actual_at == "2026-11-02 10:00"
+
+    def test_scan_all_tenants_aggregates(self, db):
+        for i, code in enumerate(("r38h1", "r38h2")):
+            t = _seed_tenant(db, code)
+            tender = models.Tender(tenant_id=t.id, code=f"RA-{i}", title="T")
+            db.add(tender)
+            db.commit()
+            db.refresh(tender)
+            m = ms.create_milestone(db, t.id, actor="user:1",
+                                    milestone_type="submit", tender_id=tender.id,
+                                    planned_at="2026-11-01 08:00")
+            db.commit()
+            rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               remind_at="2026-11-01 07:00")
+            db.commit()
+
+        out = rs.scan_all_tenants(db, now="2026-11-02 00:00")
+        assert out["sent"] == 2 and out["missed"] == 2
+        assert out["tenants"] >= 2
+        assert rs.scan_all_tenants(db, now="2026-11-02 00:00")["sent"] == 0
+
+    def test_cancel_and_dismiss_state_rules(self, db):
+        t = _seed_tenant(db, "r38i")
+        tender = models.Tender(tenant_id=t.id, code="R7", title="T")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        m = ms.create_milestone(db, t.id, actor="user:1", milestone_type="submit",
+                                tender_id=tender.id, planned_at="2026-11-05 09:00")
+        db.commit()
+        r = rs.create_reminder(db, t.id, actor="user:1", milestone_id=m.id,
+                               remind_at="2026-11-01 08:00")
+        db.commit()
+        rs.scan_due_reminders(db, t.id, now="2026-11-02 00:00")
+        db.commit()
+
+        # 已发送 → 不可取消，可忽略
+        with pytest.raises(rs.ReminderLifecycleError):
+            rs.cancel_reminder(db, t.id, r.id, actor="user:1")
+        rs.dismiss_reminder(db, t.id, r.id, actor="user:1")
+        db.commit()
+        assert r.status == "dismissed"
+        with pytest.raises(rs.ReminderLifecycleError):
+            rs.dismiss_reminder(db, t.id, r.id, actor="user:1")
+
+
+class TestReminderApi:
+
+    def _seed(self, client, db, tenant, headers, planned_at="2026-11-05 09:00"):
+        tender = _make_tender(db, tenant.id, deadline=planned_at)
+        mid = client.post("/api/milestones", headers=headers, json={
+            "milestone_type": "submit", "tender_id": tender.id,
+            "planned_at": planned_at}).json()["id"]
+        return tender, mid
+
+    def test_create_list_and_scan_flow(self, api_env):
+        client, db, tenant, headers = _setup_actor(
+            api_env, code="r38api",
+            perms=("milestone.read", "milestone.write",
+                   "reminder.read", "reminder.write"))
+        tender, mid = self._seed(client, db, tenant, headers)
+
+        r = client.post("/api/reminders", headers=headers, json={
+            "milestone_id": mid, "lead_minutes": 60,
+            "created_by": "hacker"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["remind_at"] == "2026-11-05 08:00"
+        assert body["status"] == "pending" and body["created_by"] == "admin"
+        assert body["milestone_title"]
+
+        lst = client.get("/api/reminders", headers=headers,
+                         params={"milestone_id": mid})
+        assert lst.status_code == 200 and lst.json()["total"] == 1
+
+        # 手动触发扫描（now 显式晚于提醒时间）→ 幂等发送一次
+        sc = client.post("/api/reminders/scan", headers=headers,
+                         json={"now": "2026-11-06 00:00"})
+        assert sc.status_code == 200, sc.text
+        assert sc.json()["sent"] == 1
+        assert sc.json()["missed"] >= 1     # submit 计划时间已过且未完成
+
+        sc2 = client.post("/api/reminders/scan", headers=headers,
+                          json={"now": "2026-11-06 00:00"})
+        assert sc2.json()["sent"] == 0
+
+    def test_reminder_requires_write_permission(self, api_env):
+        client, db, tenant, headers = _setup_actor(
+            api_env, code="r38ro", perms=("milestone.read", "milestone.write",
+                                          "reminder.read"))
+        _, mid = self._seed(client, db, tenant, headers)
+        assert client.post("/api/reminders", headers=headers,
+                           json={"milestone_id": mid}).status_code == 403
+        assert client.get("/api/reminders",
+                          headers=headers).status_code == 200
+
+    def test_cancel_dismiss_and_cross_tenant(self, api_env):
+        client, db, tenant, headers = _setup_actor(
+            api_env, code="r38cc",
+            perms=("milestone.read", "milestone.write",
+                   "reminder.read", "reminder.write"))
+        _, mid = self._seed(client, db, tenant, headers)
+        rid = client.post("/api/reminders", headers=headers,
+                          json={"milestone_id": mid,
+                                "lead_minutes": 30}).json()["id"]
+
+        assert client.post(f"/api/reminders/{rid}/cancel", headers=headers,
+                           json={}).json()["status"] == "cancelled"
+        assert client.post(f"/api/reminders/{rid}/cancel", headers=headers,
+                           json={}).status_code == 409
+
+        rid2 = client.post("/api/reminders", headers=headers,
+                           json={"milestone_id": mid,
+                                 "lead_minutes": 10}).json()["id"]
+        assert client.post(f"/api/reminders/{rid2}/dismiss", headers=headers,
+                           json={}).json()["status"] == "dismissed"
+
+        # 其它租户主体访问本租户提醒 → 404
+        other = tenant_service.create_tenant(db, "r38other", "OTHER")
+        tender_other = _make_tender(db, other.id, code="T-O")
+        r = client.post("/api/reminders", headers=headers, json={
+            "milestone_id": mid, "remind_at": "2026-11-01 00:00",
+            "tenant_id": other.id})
+        assert r.status_code in (403, 404), r.text
+        assert tender_other.id  # 保留引用，避免未使用告警
+
+    def test_invalid_reminder_payloads(self, api_env):
+        client, db, tenant, headers = _setup_actor(
+            api_env, code="r38bad",
+            perms=("milestone.read", "milestone.write",
+                   "reminder.read", "reminder.write"))
+        _, mid = self._seed(client, db, tenant, headers)
+        assert client.post("/api/reminders", headers=headers,
+                           json={"milestone_id": mid,
+                                 "lead_minutes": -1}).status_code == 400
+        assert client.post("/api/reminders", headers=headers,
+                           json={}).status_code == 400
+        assert client.post("/api/reminders", headers=headers,
+                           json={"milestone_id": 999999}).status_code == 404
+        assert client.post("/api/reminders/999999/cancel", headers=headers,
+                           json={}).status_code == 404

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 import milestone_service as svc
 import rbac as rbac_service
+import reminder_service as rsvc
 from auth import require_password_current
 from database import get_db
 from identity_bridge import resolve_principal
@@ -268,3 +269,132 @@ def backplan(payload: Any = Body(default=None),
            detail=f"created={out['created']} updated={out['updated']} "
                   f"skipped={out['skipped']} anchor={out['anchor']}")
     return out
+
+
+# ----------------------------------------------------------------------
+# 提醒（Phase 38.4）：站内通知面板数据源 + 到期扫描触发
+# ----------------------------------------------------------------------
+
+def _map_reminder_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, (rsvc.ReminderTenancyError, svc.MilestoneTenancyError)):
+        return HTTPException(status_code=404, detail="资源不存在或不属于当前租户")
+    if isinstance(exc, rsvc.ReminderNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, rsvc.ReminderLifecycleError):
+        return HTTPException(status_code=409, detail=str(exc))
+    if isinstance(exc, (rsvc.ReminderValidationError, svc.MilestoneValidationError)):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=400, detail="提醒请求未通过服务端校验")
+
+
+@router.post("/api/reminders")
+def create_reminder(payload: Any = Body(default=None),
+                    session_tenant: int = Depends(require_legacy_tenant),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    """为里程碑建站内提醒（remind_at 或 planned_at − lead_minutes）。"""
+    body = _body(payload)
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id") or session_tenant, "reminder.write")
+    _require(tenant_id, principal, allowed, "reminder.write")
+
+    milestone_id = _int(body.get("milestone_id"), "milestone_id")
+    try:
+        row = rsvc.create_reminder(
+            db, tenant_id, actor=_operator(db, user),
+            milestone_id=milestone_id,
+            remind_at=body.get("remind_at"),
+            lead_minutes=body.get("lead_minutes"),
+            message=body.get("message"))
+        db.commit()
+    except (rsvc.ReminderError, svc.MilestoneError) as exc:
+        raise _map_reminder_error(exc) from exc
+    _audit(db, tenant_id, action="create", principal=principal,
+           entity_id=row.id, entity_type="reminder",
+           detail=f"milestone={milestone_id} remind_at={row.remind_at}")
+    return rsvc.reminder_dicts(db, tenant_id, [row])[0]
+
+
+@router.get("/api/reminders")
+def list_reminders(status: str = Query(default=None),
+                   milestone_id: int = Query(default=None),
+                   tenant_id: int = Query(default=None),
+                   session_tenant: int = Depends(require_legacy_tenant),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    """站内通知面板数据源（按提醒时间升序）。"""
+    tid, principal, allowed = _actor(
+        db, user, tenant_id or session_tenant, "reminder.read")
+    _require(tid, principal, allowed, "reminder.read")
+    rows = rsvc.list_reminders(db, tid, status=status, milestone_id=milestone_id)
+    return {"items": rsvc.reminder_dicts(db, tid, rows), "total": len(rows)}
+
+
+@router.post("/api/reminders/scan")
+def scan_reminders(payload: Any = Body(default=None),
+                   tenant_id: int = Query(default=None),
+                   session_tenant: int = Depends(require_legacy_tenant),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    """手动触发本租户扫描（幂等：仅推进到期 pending → sent）。"""
+    tid, principal, allowed = _actor(
+        db, user, tenant_id or session_tenant, "reminder.write")
+    _require(tid, principal, allowed, "reminder.write")
+    body = _body(payload)
+    now = body.get("now")
+    try:
+        fired = rsvc.scan_due_reminders(db, tid, now=now)
+        missed = rsvc.mark_overdue_milestones(db, tid, now=now)
+        db.commit()
+    except (rsvc.ReminderError, svc.MilestoneError) as exc:
+        raise _map_reminder_error(exc) from exc
+    _audit(db, tid, action="scan", principal=principal, entity_type="reminder",
+           detail=f"sent={len(fired)} missed={missed}")
+    return {"sent": len(fired), "missed": missed,
+            "items": fired}
+
+
+@router.post("/api/reminders/{reminder_id}/cancel")
+def cancel_reminder(reminder_id: int,
+                    payload: Any = Body(default=None),
+                    tenant_id: int = Query(default=None),
+                    session_tenant: int = Depends(require_legacy_tenant),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    """取消提醒（pending → cancelled）。"""
+    tid, principal, allowed = _actor(
+        db, user, tenant_id or session_tenant, "reminder.write")
+    _require(tid, principal, allowed, "reminder.write")
+    _body(payload)
+    try:
+        row = rsvc.cancel_reminder(db, tid, reminder_id,
+                                   actor=_operator(db, user))
+        db.commit()
+    except rsvc.ReminderError as exc:
+        raise _map_reminder_error(exc) from exc
+    _audit(db, tid, action="cancel", principal=principal,
+           entity_id=row.id, entity_type="reminder", detail="cancelled")
+    return rsvc.reminder_dicts(db, tid, [row])[0]
+
+
+@router.post("/api/reminders/{reminder_id}/dismiss")
+def dismiss_reminder(reminder_id: int,
+                     payload: Any = Body(default=None),
+                     tenant_id: int = Query(default=None),
+                     session_tenant: int = Depends(require_legacy_tenant),
+                     user=Depends(require_password_current),
+                     db: Session = Depends(get_db)):
+    """忽略/已读提醒（pending/sent → dismissed）。"""
+    tid, principal, allowed = _actor(
+        db, user, tenant_id or session_tenant, "reminder.write")
+    _require(tid, principal, allowed, "reminder.write")
+    _body(payload)
+    try:
+        row = rsvc.dismiss_reminder(db, tid, reminder_id,
+                                    actor=_operator(db, user))
+        db.commit()
+    except rsvc.ReminderError as exc:
+        raise _map_reminder_error(exc) from exc
+    _audit(db, tid, action="dismiss", principal=principal,
+           entity_id=row.id, entity_type="reminder", detail="dismissed")
+    return rsvc.reminder_dicts(db, tid, [row])[0]

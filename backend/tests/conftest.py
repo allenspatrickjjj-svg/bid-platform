@@ -36,6 +36,12 @@ _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="bid-pytest-db-"))
 TEST_DB_PATH = _TEST_DB_DIR / "test.db"
 os.environ["DATABASE_URL"] = "sqlite:///" + TEST_DB_PATH.as_posix()
 
+# Phase 38.4 — 提醒到期扫描的后台循环在测试进程内显式关闭：
+# 后台协程会在任意时刻独立提交事务，与"断言 pending/sent 状态"的用例存在竞态。
+# 扫描语义由 tests/test_phase38_milestones.py 的服务层用例与
+# POST /api/reminders/scan 端点用例确定性覆盖（不是跳过覆盖）。
+os.environ.setdefault("BID_REMINDER_SCAN_DISABLED", "1")
+
 
 def _dev_db_fingerprint(path=None):
     """开发库只读指纹：存在性 / mtime / 字节 sha256 / schema / 各表行数。

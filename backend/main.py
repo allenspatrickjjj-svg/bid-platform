@@ -1,4 +1,5 @@
 """FastAPI 主应用：挂载路由、CORS、认证保护、静态前端（构建产物）。"""
+import asyncio
 import os
 import logging
 import time
@@ -42,6 +43,33 @@ from structured_logging import (
 # JSON sink. The lifespan call remains as an idempotent guard for embedded apps.
 configure_structured_logging(get_settings().log_level)
 logger = logging.getLogger("app")
+
+
+async def _reminder_scan_loop(interval_seconds: int) -> None:
+    """Phase 38.4 — 提醒到期扫描后台循环（幂等、失败不致命）。
+
+    每 ``interval_seconds`` 秒对全租户执行一次 ``scan_all_tenants``：
+    到期 pending 提醒推进为 sent，计划时间已过的 pending 节点标记 missed。
+    首次 tick 在 interval 之后 —— 避免与启动期迁移/种子写入竞争。
+    单次失败只记 warning 并回滚，不会终止循环（提醒不是强一致事务）。
+    """
+    import reminder_service as _reminder_svc
+    while True:
+        await asyncio.sleep(interval_seconds)
+        scan_db = SessionLocal()
+        try:
+            out = _reminder_svc.scan_all_tenants(scan_db)
+            if out["sent"] or out["missed"]:
+                logger.info("reminder scan completed", extra={
+                    "event": "reminder.scan", **out})
+        except Exception as scan_err:  # noqa: BLE001
+            scan_db.rollback()
+            logger.warning("reminder scan failed", extra={
+                "event": "reminder.scan_failed",
+                "error_code": type(scan_err).__name__,
+            })
+        finally:
+            scan_db.close()
 
 
 @asynccontextmanager
@@ -142,7 +170,27 @@ async def lifespan(_app: FastAPI):
                 "event": "startup.demo_skipped",
                 "error_code": type(demo_err).__name__,
             })
+
+    # Phase 38.4 — 提醒到期扫描后台循环（默认 60s；BID_REMINDER_SCAN_DISABLED=1
+    # 关闭，BID_REMINDER_SCAN_INTERVAL_SECONDS<=0 亦关闭）。测试环境由 conftest 显式
+    # 关闭以保证确定性；扫描本身由服务层单测与 POST /api/reminders/scan 覆盖。
+    _scan_task = None
+    try:
+        _scan_interval = int(
+            os.environ.get("BID_REMINDER_SCAN_INTERVAL_SECONDS", "60"))
+    except ValueError:
+        _scan_interval = 60
+    if _scan_interval > 0 and os.environ.get("BID_REMINDER_SCAN_DISABLED") != "1":
+        _scan_task = asyncio.create_task(_reminder_scan_loop(_scan_interval))
+        logger.info("reminder scan loop started", extra={
+            "event": "startup.reminder_scan", "interval_seconds": _scan_interval})
     yield
+    if _scan_task is not None:
+        _scan_task.cancel()
+        try:
+            await _scan_task
+        except asyncio.CancelledError:
+            pass
 
 app = FastAPI(
     title="投标作战管控大数据一张图平台",
