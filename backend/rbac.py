@@ -107,6 +107,13 @@ SYSTEM_PERMISSIONS = {
     # Phase 37 — Commercial Terms：最小 canonical 商务域（per tender 唯一）。
     "commercial.read": "查看投标商务条款（付款/交付/质保/风险/说明）",
     "commercial.write": "保存/提交/批准投标商务条款（批准服务端身份派生，AI 不得直接批准）",
+    # Phase 38 — 项目时间控制 + 提醒/通知基础设施：四个独立权限点（最小授权）。
+    # milestone.write 覆盖节点建改、完成回填（actual_at 仅服务端身份写入）与重算倒排；
+    # reminder.write 覆盖建/取消提醒与触发到期扫描（不提供直接改 status 的通道）。
+    "milestone.read": "查看项目里程碑与倒排计划（计划 vs 实际）",
+    "milestone.write": "创建/编辑项目里程碑、回填实际完成时间、重算倒排计划",
+    "reminder.read": "查看提醒与站内通知",
+    "reminder.write": "创建/取消提醒、触发到期提醒扫描",
     # TASK-AI-BID-005 — External Agent Collaboration：外部 Agent 协同域六个独立
     # 权限点（最小授权）。Gate A（approve）与 Gate B（review）职责分离、相互独立；
     # platform_admin 为系统级、不自动获得租户 agent 权限（同 analysis.confirm）。
@@ -379,6 +386,8 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     "quote.read", "quote.write", "quote.review", "quote.lock", "quote.snapshot",
     "bid_assembly.read", "bid_assembly.write", "bid_assembly.review", "bid_assembly.freeze",
     "commercial.read", "commercial.write",
+    # Phase 38 — 项目时间控制 + 提醒/通知（防漏节点、防错过 deadline 的核心能力）。
+    "milestone.read", "milestone.write", "reminder.read", "reminder.write",
     # 知识资产中心（bid-knowledge）：知识资产查看/维护/人工审核。
     # review.accept 保留为「AI 结果人工接受」的既有语义；knowledge.approve 为
     # 知识资产终审（Human Accept：AI 不得自行通过）。

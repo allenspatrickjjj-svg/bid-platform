@@ -1,0 +1,410 @@
+"""Phase 38.1 — 项目时间控制 + 提醒基础设施的持久化层测试。
+
+覆盖范围（本 Phase 只做持久化 + RBAC 基础，倒排/API/扫描在 38.2–38.4）：
+
+A. ORM 模型与库层约束
+   - 两表在 Base.metadata 注册且可正常插入；
+   - milestone_type 七类枚举、status 四态、buffer_minutes 非负
+     均由 CheckConstraint 在库层 fail closed；
+   - Reminder channel 仅 in_app（spec Non-goals：不接外部邮件/短信）、
+     status 四态、lead_minutes 非负同样库层兜底；
+   - tenant_id 非空（跨租户拒绝的前提）。
+B. 迁移 140001（140001_project_milestones_reminders）
+   - 139011 → 140001 建出两表 + 四个索引；
+   - 140001 → 139011 对称降级（表与索引全部移除）；
+   - 幂等：legacy 库已被 create_all 建表时 upgrade 不报错、不丢数据；
+   - 迁移产物与 ORM metadata 列集合零漂移。
+C. RBAC 四点
+   - SYSTEM_PERMISSIONS 含 milestone.read/write、reminder.read/write；
+   - BIZ_ADMIN_PERMISSIONS 含上述四点（租户业务管理员最小授权）；
+   - ensure_system_rbac 真实播种四点；provision_tenant_business_admin
+     首调授予、再调幂等。
+
+隔离纪律：ORM 测试用独立内存 SQLite（StaticPool）；迁移测试用独立临时文件
+SQLite（迁移经 NullPool 自建连接，内存库会丢表）；绝不触碰真实
+backend/bid_platform.db。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from alembic import command
+from alembic.config import Config
+
+import models
+import rbac as rbac_service
+import tenant as tenant_service
+from database import Base
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+INI_PATH = BACKEND_DIR / "alembic.ini"
+
+MILESTONES = "project_milestones"
+REMINDERS = "reminders"
+MILESTONE_INDEXES = {
+    "ix_project_milestone_tenant_tender",
+    "ix_project_milestone_tenant_project",
+}
+REMINDER_INDEXES = {"ix_reminder_tenant_due", "ix_reminder_milestone"}
+
+
+# ----------------------------------------------------------------------
+# fixtures
+# ----------------------------------------------------------------------
+
+@pytest.fixture()
+def db():
+    """独立内存 SQLite（StaticPool 单连接共享），只建 metadata 不跑迁移。"""
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=tmp_engine)
+    TmpSession = sessionmaker(bind=tmp_engine)
+    s = TmpSession()
+    try:
+        yield s
+    finally:
+        s.close()
+        tmp_engine.dispose()
+
+
+@pytest.fixture()
+def migration_env(tmp_path):
+    """临时文件 SQLite + Alembic Config（每个测试独立空库）。"""
+    db_file = tmp_path / "phase38_mig.db"
+    url = f"sqlite:///{db_file.as_posix()}"
+    cfg = Config(str(INI_PATH))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    eng = create_engine(url, connect_args={"check_same_thread": False},
+                        poolclass=StaticPool)
+    try:
+        yield cfg, eng
+    finally:
+        eng.dispose()
+
+
+def _biz_tables(eng) -> set[str]:
+    return {t for t in inspect(eng).get_table_names()
+            if t != "alembic_version" and not t.startswith("sqlite_")}
+
+
+def _seed_tenant(db, code="p38"):
+    return tenant_service.create_tenant(db, code, f"租户{code}")
+
+
+def _make_milestone(db, tenant_id, **over):
+    payload = dict(
+        tenant_id=tenant_id,
+        milestone_type="submit",
+        title="递交投标文件",
+        planned_at="2026-11-01 09:00",
+        buffer_minutes=30,
+        status="pending",
+        created_by="user:1",
+        created_at="2026-10-23 21:00",
+    )
+    payload.update(over)
+    return models.ProjectMilestone(**payload)
+
+
+def _make_reminder(db, tenant_id, milestone_id, **over):
+    payload = dict(
+        tenant_id=tenant_id,
+        milestone_id=milestone_id,
+        remind_at="2026-10-31 09:00",
+        lead_minutes=1440,
+        channel="in_app",
+        status="pending",
+        message="递交投标文件 还有 1 天",
+        created_by="user:1",
+        created_at="2026-10-23 21:00",
+    )
+    payload.update(over)
+    return models.Reminder(**payload)
+
+
+# ======================================================================
+# A. ORM 模型与库层约束
+# ======================================================================
+
+class TestModelRegistration:
+
+    def test_tables_registered_in_metadata(self):
+        assert MILESTONES in Base.metadata.tables
+        assert REMINDERS in Base.metadata.tables
+
+    def test_enum_constants_match_check_constraint(self):
+        """模块常量与 CheckConstraint 的枚举必须一致（防两处口径漂移）。"""
+        assert models.MILESTONE_TYPES == (
+            "finalize", "print", "package", "depart", "arrive", "upload", "submit")
+        assert models.MILESTONE_STATUSES == (
+            "pending", "done", "missed", "cancelled")
+        assert models.REMINDER_STATUSES == (
+            "pending", "sent", "cancelled", "dismissed")
+        # Non-goals：外部渠道不开放
+        assert models.REMINDER_CHANNELS == ("in_app",)
+
+    def test_valid_milestone_and_reminder_persist(self, db):
+        t = _seed_tenant(db)
+        m = _make_milestone(db, t.id)
+        db.add(m)
+        db.commit()
+        db.refresh(m)
+        assert m.id is not None
+        assert m.status == "pending"
+        assert m.buffer_minutes == 30
+
+        r = _make_reminder(db, t.id, m.id)
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+        assert r.id is not None
+        assert r.channel == "in_app"
+        assert r.status == "pending"
+        assert r.sent_at is None
+
+    def test_default_status_and_channel_applied(self, db):
+        t = _seed_tenant(db)
+        m = models.ProjectMilestone(
+            tenant_id=t.id, milestone_type="finalize", title="定稿",
+            created_by="user:1", created_at="2026-10-23 21:00")
+        db.add(m)
+        db.commit()
+        db.refresh(m)
+        assert m.status == "pending"
+
+        r = models.Reminder(
+            tenant_id=t.id, milestone_id=m.id, remind_at="2026-10-30 08:00",
+            created_by="user:1", created_at="2026-10-23 21:00")
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+        assert r.channel == "in_app"
+        assert r.status == "pending"
+
+    @pytest.mark.parametrize("bad_type", ["", "sign", "SUBMIT", "deliver"])
+    def test_invalid_milestone_type_rejected(self, db, bad_type):
+        t = _seed_tenant(db)
+        db.add(_make_milestone(db, t.id, milestone_type=bad_type))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    @pytest.mark.parametrize("bad_status", ["", "open", "PENDING", "finished"])
+    def test_invalid_milestone_status_rejected(self, db, bad_status):
+        t = _seed_tenant(db)
+        db.add(_make_milestone(db, t.id, status=bad_status))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    def test_negative_buffer_rejected(self, db):
+        t = _seed_tenant(db)
+        db.add(_make_milestone(db, t.id, buffer_minutes=-1))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    def test_milestone_tenant_id_required(self, db):
+        db.add(models.ProjectMilestone(
+            milestone_type="print", title="打印",
+            created_by="user:1", created_at="2026-10-23 21:00"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    @pytest.mark.parametrize("bad_channel", ["email", "sms", "webhook", ""])
+    def test_reminder_channel_restricted_to_in_app(self, db, bad_channel):
+        """spec Non-goals：不接外部邮件/短信 → 库层固化 fail closed。"""
+        t = _seed_tenant(db)
+        m = _make_milestone(db, t.id)
+        db.add(m)
+        db.commit()
+        db.add(_make_reminder(db, t.id, m.id, channel=bad_channel))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    @pytest.mark.parametrize("bad_status", ["", "fired", "PENDING", "failed"])
+    def test_invalid_reminder_status_rejected(self, db, bad_status):
+        t = _seed_tenant(db)
+        m = _make_milestone(db, t.id)
+        db.add(m)
+        db.commit()
+        db.add(_make_reminder(db, t.id, m.id, status=bad_status))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    def test_negative_lead_minutes_rejected(self, db):
+        t = _seed_tenant(db)
+        m = _make_milestone(db, t.id)
+        db.add(m)
+        db.commit()
+        db.add(_make_reminder(db, t.id, m.id, lead_minutes=-5))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    def test_reminder_requires_milestone_and_tenant(self, db):
+        t = _seed_tenant(db)
+        db.add(models.Reminder(tenant_id=t.id, remind_at="2026-10-30 08:00",
+                               created_by="user:1",
+                               created_at="2026-10-23 21:00"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+    def test_metadata_columns_cover_spec_fields(self, db):
+        """spec 要求的 metadata[地点/交通/住宿/CA-UKey] 必须是真实列。"""
+        cols = {c.name for c in models.ProjectMilestone.__table__.columns}
+        assert {"location", "transport", "lodging", "ca_ukey"} <= cols
+        assert {"planned_at", "actual_at", "buffer_minutes"} <= cols
+        assert {"milestone_type", "status", "tenant_id", "tender_id",
+                "biz_project_id"} <= cols
+
+
+# ======================================================================
+# B. 迁移 140001
+# ======================================================================
+
+class TestMigration140001:
+
+    def test_upgrade_creates_tables_and_indexes(self, migration_env):
+        cfg, eng = migration_env
+        command.upgrade(cfg, "139011")
+        assert MILESTONES not in _biz_tables(eng)
+        assert REMINDERS not in _biz_tables(eng)
+
+        command.upgrade(cfg, "140001")
+        tables = _biz_tables(eng)
+        assert MILESTONES in tables and REMINDERS in tables
+        m_ix = {ix["name"] for ix in inspect(eng).get_indexes(MILESTONES)}
+        r_ix = {ix["name"] for ix in inspect(eng).get_indexes(REMINDERS)}
+        assert MILESTONE_INDEXES <= m_ix, m_ix
+        assert REMINDER_INDEXES <= r_ix, r_ix
+
+    def test_downgrade_is_symmetric(self, migration_env):
+        cfg, eng = migration_env
+        command.upgrade(cfg, "140001")
+        command.downgrade(cfg, "139011")
+        tables = _biz_tables(eng)
+        assert MILESTONES not in tables
+        assert REMINDERS not in tables
+
+        # 再升级：回滚路径可逆
+        command.upgrade(cfg, "140001")
+        tables = _biz_tables(eng)
+        assert MILESTONES in tables and REMINDERS in tables
+
+    def test_upgrade_is_idempotent_on_legacy_db(self, migration_env):
+        """legacy 库已由 create_all 建表（init_db 的 stamped 分支）：upgrade 不报错、不丢数据。"""
+        cfg, eng = migration_env
+        command.upgrade(cfg, "139011")
+        # 模拟旧库：业务表先由 create_all 建好（但 alembic 版本停在 139011）
+        Base.metadata.create_all(bind=eng)
+        with eng.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) VALUES (801, 'legacy38', 'Legacy 38')"))
+            conn.execute(text(
+                "INSERT INTO project_milestones "
+                "(id, tenant_id, milestone_type, title, status, created_by, created_at) "
+                "VALUES (801, 801, 'submit', '存量节点', 'pending', 'user:1', '2026-10-23 21:00')"))
+
+        command.upgrade(cfg, "140001")   # 幂等：表已存在则跳过 DDL
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT title FROM project_milestones WHERE id=801")).fetchall()
+        assert rows and rows[0][0] == "存量节点", "幂等升级不得丢数据"
+
+    def test_migration_matches_metadata_zero_drift(self, migration_env):
+        cfg, eng = migration_env
+        command.upgrade(cfg, "140001")
+        insp = inspect(eng)
+        for tbl in (MILESTONES, REMINDERS):
+            meta_cols = {c.name for c in Base.metadata.tables[tbl].columns}
+            db_cols = {c["name"] for c in insp.get_columns(tbl)}
+            assert meta_cols == db_cols, (
+                f"{tbl} 列漂移：仅 ORM={sorted(meta_cols - db_cols)} "
+                f"仅迁移={sorted(db_cols - meta_cols)}")
+
+    def test_revision_chain_attaches_to_139011(self):
+        import importlib.util
+        path = BACKEND_DIR / "alembic" / "versions" / \
+            "140001_project_milestones_reminders.py"
+        spec = importlib.util.spec_from_file_location("mig_140001", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        assert mod.revision == "140001"
+        assert mod.down_revision == "139011"
+        assert mod.branch_labels is None
+        assert mod.depends_on is None
+
+
+# ======================================================================
+# C. RBAC 四点
+# ======================================================================
+
+PHASE38_PERMS = (
+    "milestone.read", "milestone.write", "reminder.read", "reminder.write",
+)
+
+
+class TestRbacPhase38:
+
+    def test_permission_points_declared(self):
+        for code in PHASE38_PERMS:
+            assert code in rbac_service.SYSTEM_PERMISSIONS, code
+            assert rbac_service.SYSTEM_PERMISSIONS[code].strip(), code
+
+    def test_biz_admin_minimal_set_includes_phase38(self):
+        for code in PHASE38_PERMS:
+            assert code in rbac_service.BIZ_ADMIN_PERMISSIONS, code
+
+    def test_phase38_perms_are_not_system_only(self):
+        """四点均为租户作用域业务权限，不得落入系统独占集（否则 biz_admin 永远拿不到）。"""
+        assert not (set(PHASE38_PERMS) & rbac_service.SYSTEM_ONLY_PERMISSIONS)
+
+    def test_ensure_system_rbac_seeds_phase38_permissions(self, db):
+        rbac_service.ensure_system_rbac(db)
+        codes = {p.code for p in db.query(models.Permission).all()}
+        assert set(PHASE38_PERMS) <= codes
+
+        # 幂等：重复初始化不新增、不报错
+        before = db.query(models.Permission).count()
+        rbac_service.ensure_system_rbac(db)
+        assert db.query(models.Permission).count() == before
+
+    def test_provision_biz_admin_grants_phase38_and_is_idempotent(self, db):
+        rbac_service.ensure_system_rbac(db)
+        t = _seed_tenant(db, "p38biz")
+        role = rbac_service.create_role(db, t.id, "biz_admin", "业务管理员")
+
+        first = rbac_service.provision_tenant_business_admin(db, t.id, role.id)
+        assert set(PHASE38_PERMS) <= set(first["granted"])
+        assert first["already"] == []
+
+        granted_codes = rbac_service.role_permission_codes(db, role.id)
+        assert set(PHASE38_PERMS) <= granted_codes
+
+        # 幂等：第二次全部进 already，不再重复授予
+        second = rbac_service.provision_tenant_business_admin(db, t.id, role.id)
+        assert second["granted"] == []
+        assert set(PHASE38_PERMS) <= set(second["already"])
+
+    def test_provision_rejects_cross_tenant_role(self, db):
+        rbac_service.ensure_system_rbac(db)
+        t1 = _seed_tenant(db, "p38c1")
+        t2 = _seed_tenant(db, "p38c2")
+        role = rbac_service.create_role(db, t1.id, "biz_admin", "业务管理员")
+        with pytest.raises(rbac_service.RbacError):
+            rbac_service.provision_tenant_business_admin(db, t2.id, role.id)

@@ -2621,3 +2621,113 @@ class BidOpeningRecord(Base):
 
     tenant = relationship("Tenant")
     recorder = relationship("User", foreign_keys=[recorded_by])
+
+
+# =====================================================================
+# Phase 38 — 项目时间控制 + 提醒/通知基础设施（P1）
+# =====================================================================
+# 支撑 spec：docs/phase-31-v1.2-product-gap-discovery.md §Phase 38
+#   Goal：建立 ProjectMilestone + Reminder，覆盖投标全过程时间节点与主动提醒；
+#   Acceptance：可由 bid_deadline 倒排各里程碑并主动提醒；计划 vs 实际可视。
+#
+# 设计约束（与全库既有范式对齐）：
+# - 时间列一律文本 "%Y-%m-%d %H:%M"（与 Tender.bid_deadline / created_at 一致，
+#   避免方言差异；倒排解析在服务层集中处理，模型层不做隐式转换）。
+# - 全部携带 tenant_id（FK tenants.id），跨租户默认拒绝（服务层 tenant guard）。
+# - 类型/状态枚举用 CheckConstraint 在库层兜底 fail closed，服务层仍做前置校验。
+# - spec 要求的 metadata[地点/交通/住宿/CA-UKey] 落为四个显式列而非 JSON blob：
+#   可检索、可约束、可审计，且与既有 BidOpeningRecord 的列式风格一致。
+# - Reminder 的 channel 仅允许 in_app（spec Non-goals：不接外部邮件/短信硬件），
+#   CheckConstraint 固化该边界，新增外部通道必须走新迁移而非数据写入。
+
+MILESTONE_TYPES = ("finalize", "print", "package", "depart", "arrive", "upload", "submit")
+MILESTONE_STATUSES = ("pending", "done", "missed", "cancelled")
+REMINDER_STATUSES = ("pending", "sent", "cancelled", "dismissed")
+REMINDER_CHANNELS = ("in_app",)
+
+
+class ProjectMilestone(Base):
+    """投标全过程时间节点（倒排计划的最小单元；planned vs actual）。
+
+    七类节点按投标实际作业顺序固定：定稿 → 打印 → 封装 → 出发 → 到达 → 上传 → 递交。
+    ``buffer_minutes`` 是该节点相对其**后继节点**需要预留的提前量（分钟）；
+    倒排服务从 ``Tender.bid_deadline`` 出发，沿链路逐级回退得到 ``planned_at``。
+    人工可覆盖 ``planned_at``（真实排程优先），倒排仅在缺失或显式 replan 时写入。
+    """
+
+    __tablename__ = "project_milestones"
+    __table_args__ = (
+        CheckConstraint(
+            "milestone_type IN ('finalize', 'print', 'package', "
+            "'depart', 'arrive', 'upload', 'submit')",
+            name="ck_project_milestone_type"),
+        CheckConstraint(
+            "status IN ('pending', 'done', 'missed', 'cancelled')",
+            name="ck_project_milestone_status"),
+        CheckConstraint(
+            "buffer_minutes IS NULL OR buffer_minutes >= 0",
+            name="ck_project_milestone_buffer_non_negative"),
+        Index("ix_project_milestone_tenant_tender", "tenant_id", "tender_id"),
+        Index("ix_project_milestone_tenant_project", "tenant_id", "biz_project_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    # 靶关联二选一（通常二者皆有；仅登记项目时可无 tender）。
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True)
+    milestone_type = Column(String, nullable=False)      # 七类枚举（库层 CheckConstraint）
+    title = Column(String, nullable=False)               # 展示名（默认按类型取中文名，可人工改）
+    planned_at = Column(String)                          # 计划时间（倒排生成 or 人工设定）
+    actual_at = Column(String)                            # 实际完成时间（complete 端点回填）
+    buffer_minutes = Column(Integer, default=0)           # 相对后继节点的预留提前量（分钟）
+    # spec 显式要求的随行元信息（递交/出发场景承载真实作业安排）
+    location = Column(String)                             # 地点（递交地点 / 集合点等）
+    transport = Column(String)                            # 交通安排
+    lodging = Column(String)                              # 住宿安排
+    ca_ukey = Column(String)                              # CA / UKey 安排
+    status = Column(String, nullable=False, default="pending",
+                    server_default="pending")             # pending/done/missed/cancelled
+    created_by = Column(String, nullable=False)           # 服务端身份，绝不取请求体
+    created_at = Column(String, nullable=False,
+                        default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    updated_at = Column(String)
+
+
+class Reminder(Base):
+    """主动提醒（站内通知；由定时扫描 job 触发，pending → sent 幂等只发一次）。
+
+    - ``remind_at`` 为**绝对触发时间**（由 lead_minutes 相对 milestone.planned_at 折算后落库），
+      扫描 job 只比较该列，不重复做时间折算——口径单一、可复算。
+    - ``channel`` 仅 ``in_app``（spec Non-goals：不接外部邮件/短信）。
+    - ``status`` 取值 pending / sent / cancelled / dismissed；扫描只推进 pending → sent，
+      其余状态仅由人工取消/忽略驱动（不提供回退，避免重复打扰）。
+    """
+
+    __tablename__ = "reminders"
+    __table_args__ = (
+        CheckConstraint("channel IN ('in_app')", name="ck_reminder_channel"),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'cancelled', 'dismissed')",
+            name="ck_reminder_status"),
+        CheckConstraint(
+            "lead_minutes IS NULL OR lead_minutes >= 0",
+            name="ck_reminder_lead_non_negative"),
+        Index("ix_reminder_tenant_due", "tenant_id", "status", "remind_at"),
+        Index("ix_reminder_milestone", "tenant_id", "milestone_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    milestone_id = Column(Integer, ForeignKey("project_milestones.id"), nullable=False)
+    remind_at = Column(String, nullable=False)            # 绝对触发时间（扫描依据）
+    lead_minutes = Column(Integer, default=0)              # 相对 planned_at 的提前量（分钟）
+    channel = Column(String, nullable=False, default="in_app",
+                     server_default="in_app")              # 仅 in_app
+    status = Column(String, nullable=False, default="pending",
+                    server_default="pending")              # pending/sent/cancelled/dismissed
+    message = Column(String)                               # 通知文案（含里程碑与时间）
+    sent_at = Column(String)                               # 实际发送时间（scan 回填）
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False,
+                        default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
