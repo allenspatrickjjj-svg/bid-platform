@@ -14,6 +14,22 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   Entity Mapping Matrix first; Legacy = read compatibility, Canonical = single future
   write authority; NO dual-write / NO guessed mapping / NO ID-equality inference).
 
+### Added
+
+- Phase 38 — Project timeline control + reminders (P1). New `project_milestones`
+  (seven fixed nodes: finalize → print → package → depart → arrive → upload → submit;
+  planned vs actual, per-node buffer minutes, location/transport/lodging/CA-UKey) and
+  `reminders` (in-app only; absolute `remind_at`; pending → sent exactly once) with
+  migration `140001`. Deterministic back-planning from `tenders.bid_deadline`
+  (`planned[m_i] = planned[m_{i+1}] − buffer[m_i]`), never overwriting manual edits
+  unless an explicit `replan` is requested (completed/cancelled nodes stay frozen).
+  RBAC adds `milestone.read/write` and `reminder.read/write` (in `BIZ_ADMIN_PERMISSIONS`).
+  HTTP: `/api/milestones` (create/list/patch/complete/cancel/backplan) and
+  `/api/reminders` (create/list/scan/cancel/dismiss); cross-tenant → 404, state-machine
+  bypass (`status`/`actual_at` via PATCH) → 400, double-complete → 409. Frontend
+  `/timeline` workspace (plan vs actual chain + notification panel). Details:
+  `docs/phase-38-project-timeline-spec.md`.
+
 ## [1.2.1] - 2026-10-23
 
 > Post-`v1.2.0` local delivery wave closure + V1.2.1 delivery security items
