@@ -13,6 +13,7 @@ import SchemeCenter from './pages/SchemeCenter'
 import SourcingCenter from './pages/SourcingCenter'
 import SelectionCenter from './pages/SelectionCenter'
 import CommercialCenter from './pages/CommercialCenter'
+import TimelineWorkspace from './pages/TimelineWorkspace'
 import KnowledgeBase from './pages/KnowledgeBase'
 import CostCenter from './pages/CostCenter'
 import DocumentsCenter from './pages/DocumentsCenter'
@@ -70,6 +71,7 @@ const MODULES = [
     { icon: '🏢', label: '投标企业中心', path: '/enterprises' },
     { icon: '🎯', label: '作战项目', path: '/bid-projects' },
     { icon: '📄', label: '招标作战中心', path: '/tenders' },
+    { icon: '⏱️', label: '项目时间控制台', path: '/timeline' },
     { icon: '📊', label: '评分拆解中心', path: '/score-cards' },
     { icon: '🧭', label: '投标策略', path: '/tender-strategies' },
     { icon: '📝', label: '方案工作台', path: '/solution-workspace' },
@@ -278,6 +280,7 @@ export default function App() {
             <Route path="/knowledge" element={<KnowledgeBase />} />
             <Route path="/pricing" element={<PricingWorkspace />} />
             <Route path="/commercial" element={<CommercialCenter />} />
+            <Route path="/timeline" element={<TimelineWorkspace />} />
             <Route path="/cost" element={<CostCenter />} />
             <Route path="/documents" element={<DocumentsCenter />} />
             <Route path="/bid-assembly" element={<BidAssemblyWorkspace />} />

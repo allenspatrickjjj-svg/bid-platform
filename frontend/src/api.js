@@ -64,6 +64,15 @@ async function request(path, options = {}) {
 }
 
 const body = (data) => ({ method: 'POST', body: JSON.stringify(data) })
+
+// Phase 38：GET 查询串构造（自动剔除 null/undefined/空串，避免 `?a=` 噪声）。
+const withQuery = (path, params = {}) => {
+  const q = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+    .join('&')
+  return q ? `${path}?${q}` : path
+}
 const patch = (data) => ({ method: 'PATCH', body: JSON.stringify(data) })
 
 export const api = {
@@ -642,4 +651,45 @@ export const api = {
     request(`/api/proposal-generation/section-tasks/${stId}/retry`, body({})),
   pgCancelSection: (stId, reason = '') =>
     request(`/api/proposal-generation/section-tasks/${stId}/cancel`, body({ reason })),
+
+  // Phase 38 — 项目时间控制（里程碑倒排 + 站内提醒）
+  // 租户统一由 request() 注入 X-Tenant-ID；服务端 fail-closed 解析。
+  // 红线：actual_at 只能经 complete 端点由服务端写入；status 不可直写。
+  msListMilestones: (params = {}, tenantId = defaultTenant()) =>
+    request(withQuery('/api/milestones', params), { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  msCreateMilestone: (data, tenantId = defaultTenant()) =>
+    request('/api/milestones', { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  msUpdateMilestone: (id, data, tenantId = defaultTenant()) =>
+    request(`/api/milestones/${id}`, {
+      method: 'PATCH', body: JSON.stringify(data),
+      headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  msCompleteMilestone: (id, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/milestones/${id}/complete`, {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  msCancelMilestone: (id, tenantId = defaultTenant()) =>
+    request(`/api/milestones/${id}/cancel`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  msBackplan: (data, tenantId = defaultTenant()) =>
+    request('/api/milestones/backplan', {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  rmListReminders: (params = {}, tenantId = defaultTenant()) =>
+    request(withQuery('/api/reminders', params), { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  rmCreateReminder: (data, tenantId = defaultTenant()) =>
+    request('/api/reminders', { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  rmCancelReminder: (id, tenantId = defaultTenant()) =>
+    request(`/api/reminders/${id}/cancel`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  rmDismissReminder: (id, tenantId = defaultTenant()) =>
+    request(`/api/reminders/${id}/dismiss`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  rmScanReminders: (data = {}, tenantId = defaultTenant()) =>
+    request('/api/reminders/scan', {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
 }

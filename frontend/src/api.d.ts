@@ -447,6 +447,139 @@ export interface ApiClient {
   getCommercialTerm(tenderId: Id, tenantId?: Id): Promise<CommercialTerm>
   submitCommercialTerm(termId: Id, tenantId?: Id): Promise<CommercialTerm>
   approveCommercialTerm(termId: Id, tenantId?: Id): Promise<CommercialTerm>
+
+  /* Phase 38 — 项目时间控制（里程碑倒排 + 站内提醒） */
+  msListMilestones(params?: MilestoneQuery, tenantId?: Id): Promise<MilestoneListResult>
+  msCreateMilestone(data: MilestoneCreateInput, tenantId?: Id): Promise<Milestone>
+  msUpdateMilestone(id: Id, data: MilestoneUpdateInput, tenantId?: Id): Promise<Milestone>
+  msCompleteMilestone(id: Id, data?: { actual_at?: string | null }, tenantId?: Id): Promise<Milestone>
+  msCancelMilestone(id: Id, tenantId?: Id): Promise<Milestone>
+  msBackplan(data: BackplanInput, tenantId?: Id): Promise<BackplanResult>
+  rmListReminders(params?: ReminderQuery, tenantId?: Id): Promise<ReminderListResult>
+  rmCreateReminder(data: ReminderCreateInput, tenantId?: Id): Promise<Reminder>
+  rmCancelReminder(id: Id, tenantId?: Id): Promise<Reminder>
+  rmDismissReminder(id: Id, tenantId?: Id): Promise<Reminder>
+  rmScanReminders(data?: { now?: string | null }, tenantId?: Id): Promise<ReminderScanResult>
+}
+
+/** Phase 38 — 里程碑类型（与后端 MILESTONE_TYPES 一一对应）。 */
+export type MilestoneType =
+  | 'finalize' | 'print' | 'package' | 'depart' | 'arrive' | 'upload' | 'submit'
+
+export type MilestoneStatus = 'pending' | 'done' | 'missed' | 'cancelled'
+
+export interface Milestone {
+  id: number
+  tenant_id: number
+  biz_project_id?: number | null
+  tender_id?: number | null
+  milestone_type: MilestoneType
+  title: string
+  planned_at?: string | null
+  actual_at?: string | null
+  buffer_minutes?: number | null
+  location?: string | null
+  transport?: string | null
+  lodging?: string | null
+  ca_ukey?: string | null
+  status: MilestoneStatus
+  created_by?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface MilestoneQuery {
+  tender_id?: Id
+  biz_project_id?: Id
+  tenant_id?: Id
+}
+
+export interface MilestoneCreateInput extends UnknownRecord {
+  milestone_type: MilestoneType
+  title?: string
+  planned_at?: string
+  buffer_minutes?: number
+  tender_id?: Id
+  biz_project_id?: Id
+  location?: string
+  transport?: string
+  lodging?: string
+  ca_ukey?: string
+}
+
+export interface MilestoneUpdateInput extends UnknownRecord {
+  title?: string
+  planned_at?: string | null
+  buffer_minutes?: number
+  location?: string | null
+  transport?: string | null
+  lodging?: string | null
+  ca_ukey?: string | null
+}
+
+export interface BackplanInput extends UnknownRecord {
+  tender_id: Id
+  replan?: boolean
+  anchor?: string | null
+  buffer_overrides?: Record<string, number> | null
+}
+
+export interface BackplanResult {
+  tender_id: number
+  anchor: string
+  replanned: boolean
+  created: number
+  updated: number
+  skipped: number
+  milestones: Milestone[]
+}
+
+export interface MilestoneListResult {
+  items: Milestone[]
+  total: number
+}
+
+export type ReminderStatus = 'pending' | 'sent' | 'cancelled' | 'dismissed'
+
+export interface Reminder {
+  id: number
+  tenant_id: number
+  milestone_id: number
+  remind_at: string
+  lead_minutes?: number | null
+  channel: string
+  status: ReminderStatus
+  message?: string | null
+  sent_at?: string | null
+  created_by?: string | null
+  created_at?: string | null
+  milestone_type?: MilestoneType | null
+  milestone_title?: string | null
+  milestone_planned_at?: string | null
+}
+
+export interface ReminderQuery {
+  status?: ReminderStatus
+  milestone_id?: Id
+  tenant_id?: Id
+}
+
+export interface ReminderCreateInput extends UnknownRecord {
+  milestone_id: Id
+  remind_at?: string
+  lead_minutes?: number
+  message?: string
+}
+
+export interface ReminderListResult {
+  items: Reminder[]
+  total: number
+}
+
+export interface ReminderScanResult {
+  sent: number
+  missed: number
+  items: Reminder[]
 }
 
 export interface CommercialTerm {
