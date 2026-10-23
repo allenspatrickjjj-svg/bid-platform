@@ -1,6 +1,25 @@
 # BID-PLATFORM WORK HANDOFF
 
-## TD-13 路由页内联样式收敛 — 闭环（2026-10-23 晚，当前权威现场）
+## V1.2.1 发布闭环 — 已完成（2026-10-23 深夜，当前权威现场）
+
+Current authoritative handoff; older sections below remain historical.
+
+- **用户裁决（三项，全部落地）**：D1 发布策略 = **方案 A 升 1.2.1 重发**；D2③ bidops 存量端点缺租户成员校验（安全面）= **发布前补齐**；D2①② 孤儿死代码簇 7 文件 + `api_bid_workflow.py` import 断裂模块 = **一并清理**。
+- **四提交（remote master = `a10f337c0197981124be6745de8beeb9d3ec4347`；每次 push 前 `git ls-remote` 核对远程==本地父提交，非 force）**：
+  - `5c4fdca` 删除孤儿死代码簇（前端 7 文件：AIReviewCenter/AIAuditTimeline 两页 + 5 组件，无路由/无引用/import 未安装的 @arco-design/web-react/不在构建图）与 `routers/api_bid_workflow.py`（`from auth import require_permission` import 期即崩且未挂载；其依赖 `bid_workflow_orchestrator.py` 被测试引用保留）。删后取证与基线一致：tsc 0 / vitest 282 / pytest 2544 exit 0。
+  - `2b09fb1` bidops 19 端点全补租户成员校验（D2③）：请求中 tenant_id 仅作选择项，成员关系只信 `resolve_tenant_for_user(db, user.id, tenant_id)`（非成员 404 不泄露存在性）；14 个选择项端点 try 外校验 + 3 个详情端点资源优先；`_err` 放行 HTTPException 穿透。回归 **2550 passed / 0 failed / 0 error**（基线 2544 + 6 新例）。
+  - `94ac6b2` 版本四元组升 1.2.1（VERSION / frontend/package.json / package-lock.json 两处 / backend/main.py）+ CHANGELOG `[1.2.1]` 段（覆盖 v1.2.0..2b09fb1 全部提交，五节）；`test_release_contract.py` 断言随 canonical 值冻结。`verify_release.py` plain + `--tag v1.2.1` 双通过。
+  - `a10f337` **发布链缺陷修复**（见下条根因）。
+- **release.yml 存量缺陷首曝与修复（`a10f337`）**：release job 的 `permissions` 只授 `contents:write`+`checks:read`，而 FULL-Gate proof 步骤的 `gh api` 读 Actions runs/jobs 需要 `actions:read`——未列出的 scope 被置空 → API 恒返 404/403（"Resource not accessible by integration"）。该 workflow 自 Phase 17.1 起**首次被真实标签触发**即暴露：首轮 run **39930572179**（tag 原指 94ac6b2）step 1-5 全 success、step 6 失败、Release 未创建（fail-closed 行为正确，无虚假发布）。
+  - **次级缺陷（同 step，bash/gh 语义坑，已本地桩模拟实证）**：① gh 失败时退出码非 0 但错误 JSON 体落 **stdout**（`--jq` 对错误体求值失败后回退原始输出）；② 函数经 `$()` 调用时 **`set -e` 不中止内部失败**（顶层直接赋值会中止，函数内不会——bash 语义，cygwin 与 ubuntu runner 一致），错误文本被词分裂成假 run id，产出 `unsupported protocol scheme` 级联 + JSONDecodeError 而非诚实失败。
+  - **修复**：permissions 增 `actions:read`；`collect_runs` 四个命令替换点（ids/run_meta/jobs_json/runs_json）全部 `if !` 判失败 + `return 1`，run id 数字校验，**函数内诊断写 stderr**（stdout 会被 `$()` 吞掉，`::error::` 工作流命令由顶层调用点发出才形成 GitHub 注解——第一版修复曾把注解写在函数内被吞，模拟抓出后改正）；`test_ci_workflow_structure.py` 增 2 项静态回归（权限断言 + fail-fast 结构断言含 stderr/顶层分工）。
+- **exact-SHA FULL 门禁证据（a10f337，本地 `release_full_gate_verify.py` 复现 exit 0 = ALLOW）**：ci run **39933073216**（event=workflow_dispatch，六 job 全 success：classify/test-postgres/frontend-test/docs-gate/test/browser-e2e）+ docker-build run **39933076218**（event=workflow_dispatch，classify+docker-build success）。
+- **标签与 Release**：`v1.2.1` 首打于 94ac6b2（ annotated 8131d82），因上述缺陷重指——**先删远程/本地旧标签再于 `a10f337` 重建 annotated 推送**（旧标签未产生任何 Release/无消费者，重指安全）；release run **39934556075**（event=push，tag=当前 master HEAD）六步全 success：版本校验 / master HEAD 校验 / exact-SHA FULL proof / `gh release create --verify-tag`。**GitHub Release id=421677159**，"Bid Platform v1.2.1"，https://github.com/allenspatrickjjj-svg/bid-platform/releases/tag/v1.2.1（github-actions[bot]，2026-10-23T09:48:48Z published）。
+- **94ac6b2 手动 FULL 首轮抖动记录（基础设施，非代码）**：ci 手动 run 39925631904 browser-e2e 因 Playwright chromium-headless-shell 下载 12m38s（114.3 MiB，缓存未命中）击穿 `timeout-minutes: 15` 被 cancelled；同 SHA push run 39924512974 同一步仅 ~75s 且 E2E 90 passed。重 dispatch 后 39928362450 六 job 全 success。本轮 a10f337 手动 FULL **未再抖动**（一次通过）。
+- **收尾文档**：本段 + `V1.2.0-RELEASE-READINESS-INVENTORY.md`（带 §0 闭环注记，作为发布决策链证据工件提交）。PROJECT_CONTEXT / PROJECT_STATUS / roadmap 中的 1.2.0 记载为历史治理记录段，按惯例不回头改。
+- **当前状态**：V1.2.1 发布闭环，三项 USER ACTION REQUIRED 全部清偿；无挂起裁决项。`.agent/ACTIVE_WRITER` 锁未持有（本轮无并发写者冲突；如后续开工按惯例先上锁）。
+
+## TD-13 路由页内联样式收敛 — 闭环（2026-10-23 晚，历史权威段 — 已被上方 V1.2.1 发布闭环段取代）
 
 Current authoritative handoff; older sections below remain historical.
 
