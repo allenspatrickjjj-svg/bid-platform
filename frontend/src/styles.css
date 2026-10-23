@@ -1112,3 +1112,24 @@ tr:last-child td { border-bottom: none; }
 .cw-advisory-result-title { font-weight: 600; margin-bottom: 8px; }
 .cw-advisory-result-body { color: var(--text-2); line-height: 1.7; }
 .cw-advisory-result-note { margin-top: 6px; color: var(--text-2); }
+
+/* ---- 商务条款中心（CommercialCenter，cc- 语义类前缀） ---- */
+.cc-page { padding: 16px; max-width: 960px; margin: 0 auto; }
+.cc-form { display: grid; gap: 14px; }
+.cc-label { font-weight: 600; margin-bottom: 4px; display: block; }
+.cc-input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #d0d7de; background: #fff; font-size: 14px; box-sizing: border-box; }
+.cc-textarea { resize: vertical; }
+.cc-danger { color: #b42318; }
+.cc-locked-note { margin-top: 12px; color: #667085; font-size: 13px; }
+.cc-digest { margin-top: 4px; }
+.cc-row { display: flex; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.cc-btn { padding: 10px 18px; border-radius: 8px; border: none; cursor: pointer; font-size: 14px; font-weight: 600; color: #fff; }
+.cc-btn-save { background: #2563eb; }
+.cc-btn-submit { background: #d97706; }
+.cc-btn-approve { background: #16a34a; }
+.cc-busy { margin-top: 8px; color: #667085; }
+
+/* ---- 投标文件组装工作区（BidAssemblyWorkspace，baw- 语义类前缀） ---- */
+.baw-version-head { display: flex; gap: 8px; align-items: center; }
+.baw-actions { margin: 12px 0; }
+.baw-item { margin-bottom: 8px; }

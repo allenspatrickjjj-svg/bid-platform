@@ -63,8 +63,8 @@ export default function BidAssemblyWorkspace() {
     {busy && <LoadingBlock />}
     {assembly && <Panel title={assembly.name} extra={<AddButton onClick={createVersion}>新建版本</AddButton>}>
       {!version ? <EmptyBlock>尚无组装版本</EmptyBlock> : <>
-        <div style={{display:'flex', gap:8, alignItems:'center'}}><b>v{version.version_no}</b><Tag tone={tone[version.status] || 'gray'}>{version.status}</Tag></div>
-        <div style={{margin:'12px 0'}}>
+        <div className="baw-version-head"><b>v{version.version_no}</b><Tag tone={tone[version.status] || 'gray'}>{version.status}</Tag></div>
+        <div className="baw-actions">
           {version.status !== 'FROZEN' && <AddButton onClick={addItem}>添加清单章节</AddButton>} {' '}
           <button onClick={validate}>运行校验</button> {' '}
           {version.status === 'DRAFT' && <button onClick={submit}>提交人工复核</button>} {' '}
@@ -72,7 +72,7 @@ export default function BidAssemblyWorkspace() {
           {version.status === 'FROZEN' && <button onClick={revise}>创建修订版本</button>}
         </div>
         {(version.items || []).length === 0 ? <EmptyBlock>清单为空</EmptyBlock> : (version.items || []).map((item: any) =>
-          <div className="card" key={item.id} style={{marginBottom:8}}><b>{item.sequence_no}. {item.title}</b> <Tag>{item.category}</Tag>
+          <div className="card baw-item" key={item.id}><b>{item.sequence_no}. {item.title}</b> <Tag>{item.category}</Tag>
             <div>来源：{item.sources?.length ? item.sources.map((s: any) => `${s.source_type}#${s.source_id}@${s.source_version}`).join('、') : '尚未绑定'}</div>
             {version.status !== 'FROZEN' && <button onClick={() => bind(item)}>绑定权威来源</button>}
           </div>)}

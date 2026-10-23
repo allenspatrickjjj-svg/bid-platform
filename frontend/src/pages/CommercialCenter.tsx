@@ -62,18 +62,7 @@ const FIELD_META: Array<{ key: keyof CommercialTerm; label: string; placeholder:
   { key: 'note', label: '其他说明', placeholder: '补充说明（选填）' },
 ]
 
-const pageStyle: React.CSSProperties = { padding: '16px', maxWidth: 960, margin: '0 auto' }
-const formStyle: React.CSSProperties = { display: 'grid', gap: 14 }
-const labelStyle: React.CSSProperties = { fontWeight: 600, marginBottom: 4, display: 'block' }
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #d0d7de',
-  background: '#fff', fontSize: 14, boxSizing: 'border-box',
-}
-const btnBase: React.CSSProperties = {
-  padding: '10px 18px', borderRadius: 8, border: 'none', cursor: 'pointer',
-  fontSize: 14, fontWeight: 600, color: '#fff',
-}
-const rowStyle: React.CSSProperties = { display: 'flex', gap: 12, marginTop: 8, flexWrap: 'wrap' }
+/* TD-13：内联样式已收敛至 styles.css 的 cc-* 语义类（design-system 守卫 CONVERGED 清单内）。 */
 
 export default function CommercialCenter() {
   const [tenders, setTenders] = useState<CanonicalTender[]>([])
@@ -194,13 +183,13 @@ export default function CommercialCenter() {
   const isApproved = term?.status === 'APPROVED'
 
   return (
-    <div style={pageStyle}>
+    <div className="cc-page">
       <PageTitle title="商务条款中心" sub="投标商务核心条款：付款 / 交付 / 质保 / 风险 / 说明" />
       {loading ? <LoadingBlock /> : (
         <>
           <Panel title="选择招标">
-            <label style={labelStyle}>招标项目</label>
-            <select style={inputStyle} value={selectedTenderId ?? ''} onChange={onSelectTender}>
+            <label className="cc-label">招标项目</label>
+            <select className="cc-input" value={selectedTenderId ?? ''} onChange={onSelectTender}>
               {tenders.length === 0 && <option value="">（无可用招标）</option>}
               {tenders.map((t) => (
                 <option key={t.tender_id} value={t.tender_id}>
@@ -215,7 +204,7 @@ export default function CommercialCenter() {
 
           {error && (
             <Panel title="提示">
-              <div style={{ color: '#b42318' }}>{error}</div>
+              <div className="cc-danger">{error}</div>
             </Panel>
           )}
 
@@ -224,15 +213,15 @@ export default function CommercialCenter() {
               title="商务条款"
               extra={term.status ? <Tag tone={STATUS_TONE[term.status] || 'gray'}>{STATUS_LABEL[term.status] || term.status}</Tag> : null}
             >
-              <div style={formStyle}>
+              <div className="cc-form">
                 {FIELD_META.map((f) => (
                   <div key={String(f.key)}>
-                    <label style={labelStyle}>
-                      {f.label}{f.required && <span style={{ color: '#b42318' }}> *</span>}
+                    <label className="cc-label">
+                      {f.label}{f.required && <span className="cc-danger"> *</span>}
                     </label>
                     <textarea
                       rows={f.key === 'note' ? 2 : 3}
-                      style={{ ...inputStyle, resize: 'vertical' }}
+                      className="cc-input cc-textarea"
                       placeholder={f.placeholder}
                       value={String(form[String(f.key)] ?? '')}
                       disabled={isApproved}
@@ -243,38 +232,38 @@ export default function CommercialCenter() {
               </div>
 
               {isApproved && (
-                <div style={{ marginTop: 12, color: '#667085', fontSize: 13 }}>
+                <div className="cc-locked-note">
                   条款已于 {term.approved_at} 由 {term.approved_by} 批准并锁定（内容不可变更）。
-                  {term.digest && <div style={{ marginTop: 4 }}>内容摘要：{term.digest}</div>}
+                  {term.digest && <div className="cc-digest">内容摘要：{term.digest}</div>}
                 </div>
               )}
 
-              <div style={rowStyle}>
-                <button style={{ ...btnBase, background: '#2563eb' }} onClick={handleSave} disabled={busy || isApproved}>
+              <div className="cc-row">
+                <button className="cc-btn cc-btn-save" onClick={handleSave} disabled={busy || isApproved}>
                   保存（草稿）
                 </button>
-                <button style={{ ...btnBase, background: '#d97706' }} onClick={handleSubmit} disabled={busy || isApproved || term.status === 'SUBMITTED'}>
+                <button className="cc-btn cc-btn-submit" onClick={handleSubmit} disabled={busy || isApproved || term.status === 'SUBMITTED'}>
                   提交
                 </button>
-                <button style={{ ...btnBase, background: '#16a34a' }} onClick={handleApprove} disabled={busy || isApproved || term.status !== 'SUBMITTED'}>
+                <button className="cc-btn cc-btn-approve" onClick={handleApprove} disabled={busy || isApproved || term.status !== 'SUBMITTED'}>
                   批准（人工确认）
                 </button>
               </div>
-              {busy && <div style={{ marginTop: 8, color: '#667085' }}>处理中…</div>}
+              {busy && <div className="cc-busy">处理中…</div>}
             </Panel>
           )}
 
           {!error && !term && selectedTenderId != null && !busy && (
             <Panel title="新建商务条款">
-              <div style={formStyle}>
+              <div className="cc-form">
                 {FIELD_META.map((f) => (
                   <div key={String(f.key)}>
-                    <label style={labelStyle}>
-                      {f.label}{f.required && <span style={{ color: '#b42318' }}> *</span>}
+                    <label className="cc-label">
+                      {f.label}{f.required && <span className="cc-danger"> *</span>}
                     </label>
                     <textarea
                       rows={f.key === 'note' ? 2 : 3}
-                      style={{ ...inputStyle, resize: 'vertical' }}
+                      className="cc-input cc-textarea"
                       placeholder={f.placeholder}
                       value={String(form[String(f.key)] ?? '')}
                       onChange={(e) => setField(String(f.key), e.target.value)}
@@ -282,8 +271,8 @@ export default function CommercialCenter() {
                   </div>
                 ))}
               </div>
-              <div style={rowStyle}>
-                <button style={{ ...btnBase, background: '#2563eb' }} onClick={handleSave} disabled={busy}>
+              <div className="cc-row">
+                <button className="cc-btn cc-btn-save" onClick={handleSave} disabled={busy}>
                   创建并保存（草稿）
                 </button>
               </div>

@@ -169,6 +169,8 @@ describe('内联样式收敛（V1.0-86 起，按页推进）', () => {
     { file: 'ExternalDispatchCenter.tsx', prefix: 'ed-' },
     { file: 'Governance.tsx', prefix: 'gov-' },
     { file: 'CommanderWorkspace.tsx', prefix: 'cw-' },
+    { file: 'CommercialCenter.tsx', prefix: 'cc-' },
+    { file: 'BidAssemblyWorkspace.tsx', prefix: 'baw-' },
     // 收尾批：含「合法的动态内联块」（运行时计算值，须保留）的页面，
     // allowInline = 保留的动态块数量；断言「内联数 ≤ allowInline」而非「清零」。
     { file: 'Home.tsx', prefix: 'hm-', allowInline: 2 },
