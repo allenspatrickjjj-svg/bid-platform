@@ -1,6 +1,20 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.0-42 browser-e2e 33 项存量失败清算 — 闭环（2026-10-23 下午，当前权威现场）
+## TD-13 路由页内联样式收敛 — 闭环（2026-10-23 晚，当前权威现场）
+
+Current authoritative handoff; older sections below remain historical.
+
+- **范围裁决**：全量盘点 pages/ 目录后确认 TD-13 真实剩余 = 3 个**路由页**（App.jsx 实挂）：CommanderWorkspace(cw-)、CommercialCenter(cc-)、BidAssemblyWorkspace(baw-)。另 2 个带内联的 .jsx（AIReviewCenter 13、AIAuditTimeline 10）经 grep 全仓证实为**孤儿死代码**（无路由/无 import/不在构建图，且 import 未安装的 `@arco-design/web-react`）——收敛死代码无意义、删除属产品决策，已挂 USER ACTION REQUIRED（见下）。
+- **两提交（remote master = 20fa5ea；每次 push 前 `git ls-remote` 核对远程==本地父提交，非 force）**：
+  - `b3dc29a` CommanderWorkspace.tsx：69 处内联清零（原最大页）。`components.jsx`/`components.d.ts` Panel 增加可选 `className`（附加性、零行为变化）；styles.css 新增 cw-* 块（44 类）；动态块等价承接——提交按钮 opacity 由既有 `.btn:disabled`（值本就一致）承接、li 首项 borderTop 改 `.cw-plain-list > li + li`、视图切换三值改 cw-view-btn/cw-view-btn-on 条件类；删 ANALYSIS 内 Panel `marginTop:0` 空操作。
+  - `20fa5ea` CommercialCenter.tsx + BidAssemblyWorkspace.tsx：CommercialCenter 12 处 `style={{}}` + 6 个模块级样式常量（`style={const}` 形态，**全仓最后一处**）全部收敛为 cc-* 类并删常量，色值逐值保留（#b42318/#667085/#d0d7de/#fff/#2563eb/#d97706/#16a34a）保证零视觉变化；BidAssemblyWorkspace 3 处收敛为 baw-* 类。styles.css 新增 cc-*（14 类）/ baw-*（3 类）。
+- **门禁（本地全真实运行）**：tsc exit 0；vitest **282 passed (21 files)**（较基线 276 +6 条新守卫断言：3 页 × 「内联清零」+「前缀类均有定义」）；vite build exit 0；`git diff --cached --check` exit 0；`git ls-files --eol` 全部 i/lf w/lf。
+- **CI 核验（真实 runner，逐 job 直读 + classify 日志实证）**：b3dc29a → run 39906389668（CI）+ 39906389701（docker-build）均 success；20fa5ea → run 39907807696（CI）+ 39907807740（docker-build）均 success。两轮 classify 日志均实证 `gate=FAST (FRONTEND)`、`high_risk=false`、`run_fast_frontend=true`、`run_full_gate=false`——frontend 域变更按 CI-OPT-001 分层门禁只跑 frontend-test（tsc+vitest 逐步 success）+ docs-gate；test/test-postgres/browser-e2e skipped 属**设计行为非门禁降级**（e2e 规格未触及，其最近全门禁绿态仍为 run 39901059624 的 90 passed）。
+- **坑（行尾）**：Edit 工具写 components.d.ts 时把全文件 LF→CRLF（HEAD 为 LF）→ `git diff --check` 每行报 trailing whitespace；Python replace CRLF→LF 转回后恢复 1 行净差异。**今后 Edit .d.ts/.ts 后必查 `git ls-files --eol` + `git diff --cached --check`**。
+- **仍待用户裁决（未授权未动，USER ACTION REQUIRED）**：① 孤儿死代码簇（AIReviewCenter.jsx / AIAuditTimeline.jsx 2 页 + AIReviewCard/AIOutputViewer/ApprovalDialog/RejectDialog/AuditTimeline 5 组件，共 7 文件）：未接路由、未安装 @arco-design/web-react、不在构建图——建议删除或接线，需产品裁决；② `routers/api_bid_workflow.py` 孤儿模块 import 断裂；③ bidops 既有端点缺成员校验的存量跨租户缺口。
+- **TD-13 状态**：路由页收敛**已完成**；pages/ 残留内联仅剩 CONVERGED 清单内 5 页的合法动态块（ProjectDashboard 3 / WorkflowDesigner 2 / Home 2 / ScoreCenter 1 / InquiryCenter 1，均 allowInline 记账）。技术债（路由页口径）清零。
+
+## V1.0-42 browser-e2e 33 项存量失败清算 — 闭环（2026-10-23 下午，历史权威段）
 
 Current authoritative handoff; older sections below remain historical.
 
@@ -13,7 +27,7 @@ Current authoritative handoff; older sections below remain historical.
 - **验证（全部真实运行）**：tsc exit 0；vitest 276 passed (21 files)；后端全量 pytest 2544 exit 0；`git diff --check` exit 0；**全量 E2E 90 passed exit=0（5.1m）**；CI run **39901059624** completed/**success**——classify/test/test-postgres/frontend-test/**browser-e2e**/docs-gate 六 job 全 success，logs zip 实证 browser-e2e **90 passed (5.6m)** 零 failed/flaky。判据达成：基线 6 failed → 0，74 passed 无回归。
 - **汇报口径备忘**：「6 项全绿」= legacy 集合内容断言按交付契约对齐（canonical 项目下空态 + 写路径 409/停用指引），**非** legacy 数据恢复。
 - **仍待用户裁决（未授权未动，USER ACTION REQUIRED）**：① `routers/api_bid_workflow.py` 孤儿模块 import 断裂（V1.0-41 待裁决项②）；② bidops 既有端点缺成员校验的存量跨租户缺口（本轮仅新端点补齐）。
-- **下一项（自主推进，无需授权）**：TD-13 内联样式收敛剩余页（当前实况：CommanderWorkspace 69 处、AIReviewCenter 13、CommercialCenter 12、AIAuditTimeline 10、BidAssemblyWorkspace 3；ProjectDashboard/WorkflowDesigner/Home/ScoreCenter/InquiryCenter 各 1~3 处属 CONVERGED 清单内 allowInline 动态值）。
+- **下一项（自主推进，无需授权）**：TD-13 路由页收敛已完成（CommanderWorkspace/CommercialCenter/BidAssemblyWorkspace，见顶部权威段）；余下内联仅 CONVERGED 清单内 5 页合法动态块。候选下一步：后端 pytest 全量回归巡检 / V1.2.0 发布准备项清点（均无需授权）；三项 USER ACTION REQUIRED 挂起等待裁决（孤儿死代码簇 / api_bid_workflow.py 断裂 / bidops 成员校验缺口）。
 
 ## V1.0-42 browser-e2e 33 项存量失败清算（2026-10-22 深夜，历史 — 已被上方闭环段取代）
 
