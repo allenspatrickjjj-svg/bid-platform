@@ -21,6 +21,10 @@ jobs:
     permissions:
       contents: write
       checks: read
+      # FULL-Gate proof 步骤要读 Actions runs/jobs（list workflow runs / get run /
+      # get run jobs）。GITHUB_TOKEN 未显式授予 actions: read 时这些 API 返回
+      # 404/403（Resource not accessible by integration），proof 必然失败。
+      actions: read
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -73,25 +77,49 @@ jobs:
           # the verifier consumes and inline each run's jobs (name + conclusion).
           collect_runs () {
             local workflow_file="$1" out_key="$2"
+            # gh 失败时退出码非 0，但错误 JSON 体仍会落到 stdout（--jq 对错误体
+            # 求值失败后回退原始输出）；且函数经 $(...) 调用时 set -e 不会中止
+            # 内部失败，错误文本会被词分裂成假 run id。故必须显式判失败。
+            # 注意：函数内诊断只能写 stderr（stdout 会被 $(...) 吞掉），
+            # ::error:: 工作流命令由顶层调用点发出。
             local ids
-            ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?event=workflow_dispatch&per_page=50" \
-              --jq "[.workflow_runs[] | select(.head_sha == \"${SHA}\") | .id] | .[]")
+            if ! ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?event=workflow_dispatch&per_page=50" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"${SHA}\") | .id] | .[]"); then
+              echo "collect_runs: failed to list ${workflow_file} workflow_dispatch runs for ${SHA}" >&2
+              return 1
+            fi
             local runs_json="[]"
+            local run_id run_meta jobs_json
             for run_id in ${ids}; do
-              local run_meta jobs_json
-              run_meta=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
-                --jq "{id: .id, head_sha: .head_sha, event: .event, conclusion: .conclusion}")
-              jobs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" \
-                --jq "[.jobs[] | {name: .name, conclusion: .conclusion}]")
-              runs_json=$(python3 -c \
+              [[ "${run_id}" =~ ^[0-9]+$ ]] || continue
+              if ! run_meta=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
+                --jq "{id: .id, head_sha: .head_sha, event: .event, conclusion: .conclusion}"); then
+                echo "collect_runs: failed to fetch run ${run_id} metadata" >&2
+                return 1
+              fi
+              if ! jobs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" \
+                --jq "[.jobs[] | {name: .name, conclusion: .conclusion}]"); then
+                echo "collect_runs: failed to fetch run ${run_id} jobs" >&2
+                return 1
+              fi
+              if ! runs_json=$(python3 -c \
                 "import json,sys; runs=json.loads(sys.argv[1]); m=json.loads(sys.argv[2]); m['jobs']=json.loads(sys.argv[3]); runs.append(m); print(json.dumps(runs))" \
-                "${runs_json}" "${run_meta}" "${jobs_json}")
+                "${runs_json}" "${run_meta}" "${jobs_json}"); then
+                echo "collect_runs: failed to merge run ${run_id} evidence" >&2
+                return 1
+              fi
             done
             echo "${runs_json}"
           }
 
-          ci_runs=$(collect_runs "ci.yml" "ci_runs")
-          docker_runs=$(collect_runs "docker-build.yml" "docker_runs")
+          if ! ci_runs=$(collect_runs "ci.yml" "ci_runs"); then
+            echo "::error::failed to collect ci.yml FULL-Gate evidence for ${SHA}"
+            exit 1
+          fi
+          if ! docker_runs=$(collect_runs "docker-build.yml" "docker_runs"); then
+            echo "::error::failed to collect docker-build.yml FULL-Gate evidence for ${SHA}"
+            exit 1
+          fi
 
           evidence=$(python3 -c \
             "import json,sys; print(json.dumps({'sha': sys.argv[1], 'ci_runs': json.loads(sys.argv[2]), 'docker_runs': json.loads(sys.argv[3])}))" \

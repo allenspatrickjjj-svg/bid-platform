@@ -155,6 +155,51 @@ def test_release_does_not_accept_skipped_neutral_as_proof():
     assert "FULL_GATE_SHA_MISMATCH=0" in text
 
 
+def test_release_job_grants_actions_read_permission():
+    """CI-OPT-001.2 — release job 必须显式授予 actions: read。
+
+    FULL-Gate proof 步骤通过 gh api 读 Actions runs/jobs（list workflow runs /
+    get run / get run jobs）。workflow 指定 permissions 块后未列出的 scope 全部
+    置空，缺 actions: read 时这些 API 恒返 404/403（Resource not accessible by
+    integration），proof 步骤必然失败——v1.2.1 标签首次真实触发即暴露此存量缺陷。
+    """
+    jobs = _jobs(_load("release.yml"))
+    assert "release" in jobs
+    perms = jobs["release"].get("permissions") or {}
+    assert perms.get("actions") in ("read", "write"), (
+        f"release job 必须授予 actions: read（FULL-Gate proof 读 Actions runs/jobs）: {perms!r}")
+    assert perms.get("contents") == "write", (
+        f"release job 必须保留 contents: write（gh release create）: {perms!r}")
+    assert perms.get("checks") == "read", (
+        f"release job 必须保留 checks: read: {perms!r}")
+
+
+def test_release_collect_runs_fails_fast_on_gh_errors():
+    """CI-OPT-001.2 — collect_runs 必须对 gh 失败显式 fail-fast。
+
+    gh 失败时错误 JSON 体会落到 stdout，且函数经 $(...) 调用时 set -e 不会中止
+    内部失败（bash 语义），不显式判失败就会把错误文本词分裂成假 run id，产出
+    「unsupported protocol scheme」级联崩溃而非诚实失败。要求：
+      - 四个命令替换点（ids / run_meta / jobs_json / runs_json）均有 if ! 判失败；
+      - run id 做数字校验；
+      - 函数内诊断写 stderr（stdout 会被 $(...) 吞掉，::error:: 工作流命令
+        必须由顶层调用点在真实 stdout 上发出才能形成 GitHub 注解）。
+    """
+    text = (_WF / "release.yml").read_text(encoding="utf-8")
+    assert text.count("if ! ids=$(gh api") == 1
+    assert text.count("if ! run_meta=$(gh api") == 1
+    assert text.count("if ! jobs_json=$(gh api") == 1
+    assert text.count("if ! runs_json=$(python3 -c") == 1
+    assert '[[ "${run_id}" =~ ^[0-9]+$ ]] || continue' in text
+    # 顶层调用点显式判失败并发出 ::error:: 注解（stdout 可达）
+    assert 'if ! ci_runs=$(collect_runs "ci.yml" "ci_runs"); then' in text
+    assert 'if ! docker_runs=$(collect_runs "docker-build.yml" "docker_runs"); then' in text
+    assert text.count("::error::failed to collect") == 2
+    # 函数内诊断必须写 stderr，不得被命令替换吞掉
+    assert text.count("collect_runs: failed to") == 4
+    assert text.count('>&2') == 4
+
+
 # --- 所有 workflow 顶层不再是无条件全量触发 ----------------------------------
 @pytest.mark.parametrize("wf", ["ci.yml", "docker-build.yml"])
 def test_workflow_dispatch_supports_phase_seal(wf):
