@@ -26,6 +26,7 @@ backend/bid_platform.db。
 """
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,7 @@ from sqlalchemy.pool import StaticPool
 from alembic import command
 from alembic.config import Config
 
+import milestone_service as ms
 import models
 import rbac as rbac_service
 import tenant as tenant_service
@@ -408,3 +410,282 @@ class TestRbacPhase38:
         role = rbac_service.create_role(db, t1.id, "biz_admin", "业务管理员")
         with pytest.raises(rbac_service.RbacError):
             rbac_service.provision_tenant_business_admin(db, t2.id, role.id)
+
+
+# ======================================================================
+# D. 倒排计划服务（Phase 38.2）
+# ======================================================================
+
+class TestBackplan:
+
+    def _tender(self, db, tenant_id, deadline="2026-11-05 09:00", code="T-38"):
+        row = models.Tender(tenant_id=tenant_id, code=code, title="测试招标",
+                            bid_deadline=deadline, status="draft")
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+
+    def test_compute_backplan_is_deterministic(self):
+        anchor = ms.parse_dt("2026-11-05 09:00")
+        a = ms.compute_backplan(anchor, dict(ms.DEFAULT_BUFFER_MINUTES))
+        b = ms.compute_backplan(anchor, dict(ms.DEFAULT_BUFFER_MINUTES))
+        assert a == b
+        # 正序严格递增：finalize < print < ... < submit
+        chain = [a[t] for t in ms.BACKPLAN_CHAIN]
+        assert chain == sorted(chain)
+        assert len(set(chain)) == len(chain)
+
+    def test_compute_backplan_anchor_and_buffers(self):
+        anchor = ms.parse_dt("2026-11-05 09:00")
+        planned = ms.compute_backplan(anchor, dict(ms.DEFAULT_BUFFER_MINUTES))
+        assert planned["submit"] == anchor
+        assert planned["upload"] == anchor - datetime.timedelta(minutes=60)
+        assert planned["arrive"] == anchor - datetime.timedelta(minutes=180)
+        assert planned["finalize"] == anchor - datetime.timedelta(
+            minutes=sum(v for k, v in ms.DEFAULT_BUFFER_MINUTES.items() if k != "submit"))
+
+    def test_backplan_creates_seven_pending_milestones(self, db):
+        t = _seed_tenant(db, "p38bp")
+        tender = self._tender(db, t.id)
+        out = ms.backplan(db, t.id, tender.id, actor="user:1")
+        db.commit()
+
+        assert out["created"] == 7 and out["updated"] == 0 and out["skipped"] == 0
+        assert out["replanned"] is True
+        assert out["anchor"] == "2026-11-05 09:00"
+        types = [x["milestone_type"] for x in out["milestones"]]
+        assert types == list(ms.BACKPLAN_CHAIN)
+        assert all(x["status"] == "pending" for x in out["milestones"])
+        # submit 计划时间 == bid_deadline
+        submit = [x for x in out["milestones"] if x["milestone_type"] == "submit"][0]
+        assert submit["planned_at"] == "2026-11-05 09:00"
+
+    def test_backplan_without_replan_does_not_overwrite(self, db):
+        t = _seed_tenant(db, "p38bp2")
+        tender = self._tender(db, t.id)
+        ms.backplan(db, t.id, tender.id, actor="user:1")
+        db.commit()
+
+        # 人工调整一个节点
+        row = [m for m in ms.list_milestones(db, t.id, tender_id=tender.id)
+               if m.milestone_type == "finalize"][0]
+        ms.update_milestone(db, t.id, row.id, actor="user:1",
+                            planned_at="2026-11-01 08:00")
+        db.commit()
+
+        out = ms.backplan(db, t.id, tender.id, actor="user:1", replan=False)
+        db.commit()
+        assert out["created"] == 0 and out["updated"] == 0 and out["skipped"] == 7
+        assert out["replanned"] is False
+        row = [m for m in ms.list_milestones(db, t.id, tender_id=tender.id)
+               if m.milestone_type == "finalize"][0]
+        assert row.planned_at == "2026-11-01 08:00", "默认倒排不得覆盖人工调整"
+
+    def test_backplan_replan_updates_pending_but_preserves_done(self, db):
+        t = _seed_tenant(db, "p38bp3")
+        tender = self._tender(db, t.id)
+        ms.backplan(db, t.id, tender.id, actor="user:1")
+        db.commit()
+
+        done_row = [m for m in ms.list_milestones(db, t.id, tender_id=tender.id)
+                    if m.milestone_type == "finalize"][0]
+        ms.complete_milestone(db, t.id, done_row.id, actor="user:1",
+                              actual_at="2026-11-01 12:00")
+        db.commit()
+        frozen = done_row.planned_at
+
+        out = ms.backplan(db, t.id, tender.id, actor="user:1", replan=True,
+                          anchor="2026-11-08 09:00")
+        db.commit()
+        assert out["skipped"] == 1 and out["updated"] == 6 and out["created"] == 0
+        done_row = ms.get_milestone(db, t.id, done_row.id)
+        assert done_row.status == "done"
+        assert done_row.planned_at == frozen, "done 节点的计划时间属历史证据，不得重排"
+
+    def test_backplan_applies_buffer_overrides(self, db):
+        t = _seed_tenant(db, "p38bp4")
+        tender = self._tender(db, t.id)
+        out = ms.backplan(db, t.id, tender.id, actor="user:1",
+                          buffer_overrides={"upload": 30, "finalize": 600})
+        db.commit()
+        by_type = {x["milestone_type"]: x for x in out["milestones"]}
+        assert by_type["upload"]["buffer_minutes"] == 30
+        assert by_type["finalize"]["buffer_minutes"] == 600
+        assert by_type["upload"]["planned_at"] == "2026-11-05 08:30"
+
+    @pytest.mark.parametrize("bad", [{"nope": 10}, {"upload": -1}, {"upload": "x"}])
+    def test_backplan_rejects_invalid_buffer_overrides(self, db, bad):
+        t = _seed_tenant(db, "p38bp5")
+        tender = self._tender(db, t.id)
+        with pytest.raises(ms.MilestoneValidationError):
+            ms.backplan(db, t.id, tender.id, actor="user:1", buffer_overrides=bad)
+
+    def test_backplan_rejects_missing_or_invalid_deadline(self, db):
+        t = _seed_tenant(db, "p38bp6")
+        no_deadline = models.Tender(tenant_id=t.id, code="T-ND", title="无截止",
+                                    bid_deadline=None)
+        db.add(no_deadline)
+        bad_deadline = models.Tender(tenant_id=t.id, code="T-BD", title="坏截止",
+                                     bid_deadline="下周三")
+        db.add(bad_deadline)
+        db.commit()
+
+        with pytest.raises(ms.MilestoneValidationError):
+            ms.backplan(db, t.id, no_deadline.id, actor="user:1")
+        with pytest.raises(ms.MilestoneValidationError):
+            ms.backplan(db, t.id, bad_deadline.id, actor="user:1")
+
+    def test_backplan_uses_explicit_anchor_over_tender_deadline(self, db):
+        t = _seed_tenant(db, "p38bp7")
+        tender = self._tender(db, t.id, deadline="2026-11-05 09:00")
+        out = ms.backplan(db, t.id, tender.id, actor="user:1",
+                          anchor="2026-12-01 10:00")
+        db.commit()
+        assert out["anchor"] == "2026-12-01 10:00"
+        submit = [x for x in out["milestones"] if x["milestone_type"] == "submit"][0]
+        assert submit["planned_at"] == "2026-12-01 10:00"
+
+    def test_backplan_rejects_cross_tenant_tender(self, db):
+        t1 = _seed_tenant(db, "p38bp8a")
+        t2 = _seed_tenant(db, "p38bp8b")
+        tender = self._tender(db, t1.id)
+        with pytest.raises(ms.MilestoneTenancyError):
+            ms.backplan(db, t2.id, tender.id, actor="user:2")
+
+
+# ======================================================================
+# E. 里程碑人工 CRUD 与状态机（Phase 38.2）
+# ======================================================================
+
+class TestMilestoneCrud:
+
+    def _tender(self, db, tenant_id, deadline="2026-11-05 09:00"):
+        row = models.Tender(tenant_id=tenant_id, code="T-C", title="CRUD 招标",
+                            bid_deadline=deadline)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return row
+
+    def test_create_uses_default_label_and_rejects_actual(self, db):
+        t = _seed_tenant(db, "p38c1")
+        tender = self._tender(db, t.id)
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type="submit", tender_id=tender.id,
+                                  planned_at="2026-11-05 09:00")
+        db.commit()
+        assert row.title == ms.MILESTONE_LABELS["submit"]
+        assert row.actual_at is None and row.status == "pending"
+        assert row.biz_project_id is None  # tender 无 biz_project_id 时为 None
+
+    @pytest.mark.parametrize("bad_type", ["", "sign", "Submit", "SUBMIT"])
+    def test_create_rejects_invalid_type(self, db, bad_type):
+        t = _seed_tenant(db, "p38c2")
+        tender = self._tender(db, t.id)
+        with pytest.raises(ms.MilestoneValidationError):
+            ms.create_milestone(db, t.id, actor="user:1",
+                                milestone_type=bad_type, tender_id=tender.id)
+
+    def test_create_normalizes_surrounding_whitespace(self, db):
+        """首尾空格属输入噪声，归一化后接受（不是非法类型）。"""
+        t = _seed_tenant(db, "p38c2n")
+        tender = self._tender(db, t.id)
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type=" submit ", tender_id=tender.id)
+        db.commit()
+        assert row.milestone_type == "submit"
+
+    def test_create_requires_parent(self, db):
+        t = _seed_tenant(db, "p38c3")
+        with pytest.raises(ms.MilestoneValidationError):
+            ms.create_milestone(db, t.id, actor="user:1", milestone_type="submit")
+
+    def test_create_rejects_foreign_tender_and_project(self, db):
+        t1 = _seed_tenant(db, "p38c4a")
+        t2 = _seed_tenant(db, "p38c4b")
+        tender = self._tender(db, t1.id)
+        proj = models.BizProject(tenant_id=t1.id, name="外部项目")
+        db.add(proj)
+        db.commit()
+        db.refresh(proj)
+
+        with pytest.raises(ms.MilestoneTenancyError):
+            ms.create_milestone(db, t2.id, actor="user:2",
+                                milestone_type="print", tender_id=tender.id)
+        with pytest.raises(ms.MilestoneTenancyError):
+            ms.create_milestone(db, t2.id, actor="user:2",
+                                milestone_type="print", biz_project_id=proj.id)
+
+    def test_create_inherits_biz_project_from_tender(self, db):
+        t = _seed_tenant(db, "p38c5")
+        proj = models.BizProject(tenant_id=t.id, name="投标项目")
+        db.add(proj)
+        db.commit()
+        db.refresh(proj)
+        tender = self._tender(db, t.id)
+        tender.biz_project_id = proj.id
+        db.commit()
+
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type="arrive", tender_id=tender.id)
+        db.commit()
+        assert row.biz_project_id == proj.id
+
+    def test_update_rejects_done_and_accepts_metadata(self, db):
+        t = _seed_tenant(db, "p38c6")
+        tender = self._tender(db, t.id)
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type="depart", tender_id=tender.id)
+        db.commit()
+
+        ms.update_milestone(db, t.id, row.id, actor="user:1",
+                            location="市政务中心", transport="高铁 G123",
+                            lodging="周边酒店", ca_ukey="CA-UKey 已携带")
+        db.commit()
+        assert row.location == "市政务中心" and row.ca_ukey == "CA-UKey 已携带"
+
+        ms.complete_milestone(db, t.id, row.id, actor="user:1")
+        db.commit()
+        with pytest.raises(ms.MilestoneLifecycleError):
+            ms.update_milestone(db, t.id, row.id, actor="user:1", location="改地点")
+
+    def test_complete_is_server_timed_and_not_repeatable(self, db):
+        t = _seed_tenant(db, "p38c7")
+        tender = self._tender(db, t.id)
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type="package", tender_id=tender.id)
+        db.commit()
+
+        ms.complete_milestone(db, t.id, row.id, actor="user:1")
+        db.commit()
+        assert row.status == "done" and row.actual_at
+
+        with pytest.raises(ms.MilestoneLifecycleError):
+            ms.complete_milestone(db, t.id, row.id, actor="user:1")
+
+    def test_cancel_then_complete_denied(self, db):
+        t = _seed_tenant(db, "p38c8")
+        tender = self._tender(db, t.id)
+        row = ms.create_milestone(db, t.id, actor="user:1",
+                                  milestone_type="upload", tender_id=tender.id)
+        db.commit()
+        ms.cancel_milestone(db, t.id, row.id, actor="user:1")
+        db.commit()
+        assert row.status == "cancelled"
+        with pytest.raises(ms.MilestoneLifecycleError):
+            ms.complete_milestone(db, t.id, row.id, actor="user:1")
+
+    def test_list_is_tenant_scoped(self, db):
+        t1 = _seed_tenant(db, "p38c9a")
+        t2 = _seed_tenant(db, "p38c9b")
+        tender = self._tender(db, t1.id)
+        ms.create_milestone(db, t1.id, actor="user:1",
+                            milestone_type="submit", tender_id=tender.id)
+        db.commit()
+
+        assert len(ms.list_milestones(db, t1.id, tender_id=tender.id)) == 1
+        assert ms.list_milestones(db, t2.id, tender_id=tender.id) == []
+
+        with pytest.raises(ms.MilestoneTenancyError):
+            ms.get_milestone(db, t2.id, 1)
