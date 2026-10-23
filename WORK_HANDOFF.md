@@ -1,6 +1,21 @@
 # BID-PLATFORM WORK HANDOFF
 
-## V1.0-42 browser-e2e 33 项存量失败清算（2026-10-22 深夜，当前权威现场；余 7 项挂起架构裁决）
+## V1.0-42 browser-e2e 33 项存量失败清算 — 闭环（2026-10-23 下午，当前权威现场）
+
+Current authoritative handoff; older sections below remain historical.
+
+- **授权依据**：用户对余 7 项深层失败的裁决 = **「选项 A 产品侧完整收敛（推荐）」**（原三选项见下方历史段）。
+- **三提交（remote master = 8e5e751，push 前 `git ls-remote` 核对远程 58a0377==本地父提交，非 force）**：
+  - `7a488b2` backend：`canonical_cutover.py` 对 `PARENT_KEY={score/product/task/inquiry/scheme}` 的 create/update 开 409 闸（靶为 canonical BizProject 且 legacy projects 不存在 → `LEGACY_PROJECT_CANONICAL` + `canonical_write_endpoint`）；新端点补成员校验；4 个收敛回归测试契约对齐（安全断言全保留，38+12+8 聚焦复跑全绿）。
+  - `e4ae47d` frontend：`api.js request()` 非 2xx 挂 `status/errorCode`；新 `writeErrors.ts` 生成「…请改用「作战项目」页…」指引；BidDocAnalysis legacy 一键写入停用（收敛至评分拆解中心）。
+  - `8e5e751` e2e：CI 基线 6 失败 spec（biddoc-score/pricing/results/risk/scheme/sourcing）按 canonical 交付契约重写（空态+409 指引，不伪造 legacy 数据）；harness `backend-registry.ts` 默认剥离 14 个 AI 提供方密钥 env。
+- **harness 密钥剥离的实证根因**（非产品回归）：本机 shell `STARSEA_API_KEY` 经 `...process.env` 泄漏进 per-spec backend + `providers.example.json` starsea enabled=true → 飞轮编排「策略/方案」两步发真实外部 HTTP（provider 超时 60s/步）；31 backend 并发负载下超默认 10s expect 超时假失败（隔离单跑 4/4、CI 无密钥走 simulated 该 spec 通过）。E2E 职责是 UI/编排/门禁红线，不断言 AI 内容（真实 AI 集成由 backend 单测 + business-ai-launch 离线 echo 覆盖）；spec 级显式注入 `BID_AI_E2E_ECHO` 不受影响。
+- **验证（全部真实运行）**：tsc exit 0；vitest 276 passed (21 files)；后端全量 pytest 2544 exit 0；`git diff --check` exit 0；**全量 E2E 90 passed exit=0（5.1m）**；CI run **39901059624** completed/**success**——classify/test/test-postgres/frontend-test/**browser-e2e**/docs-gate 六 job 全 success，logs zip 实证 browser-e2e **90 passed (5.6m)** 零 failed/flaky。判据达成：基线 6 failed → 0，74 passed 无回归。
+- **汇报口径备忘**：「6 项全绿」= legacy 集合内容断言按交付契约对齐（canonical 项目下空态 + 写路径 409/停用指引），**非** legacy 数据恢复。
+- **仍待用户裁决（未授权未动，USER ACTION REQUIRED）**：① `routers/api_bid_workflow.py` 孤儿模块 import 断裂（V1.0-41 待裁决项②）；② bidops 既有端点缺成员校验的存量跨租户缺口（本轮仅新端点补齐）。
+- **下一项（自主推进，无需授权）**：TD-13 内联样式收敛剩余页（当前实况：CommanderWorkspace 69 处、AIReviewCenter 13、CommercialCenter 12、AIAuditTimeline 10、BidAssemblyWorkspace 3；ProjectDashboard/WorkflowDesigner/Home/ScoreCenter/InquiryCenter 各 1~3 处属 CONVERGED 清单内 allowInline 动态值）。
+
+## V1.0-42 browser-e2e 33 项存量失败清算（2026-10-22 深夜，历史 — 已被上方闭环段取代）
 
 Current authoritative handoff; older sections below remain historical.
 
