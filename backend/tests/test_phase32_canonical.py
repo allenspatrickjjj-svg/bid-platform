@@ -139,7 +139,8 @@ def _biz_project(db, tenant_id, name="canonical 项目"):
     return bp
 
 
-def _setup(client, db, codes=("bridge.manage", "product.write")):
+def _setup(client, db, codes=("bridge.manage", "product.write",
+                              "sourcing.write")):
     auth = _login(client)
     t = _tenant(db, "t-canonical")
     principal = _principal(db, t.id, "principal-canonical")
@@ -329,7 +330,7 @@ class TestWriteCutover:
     def test_canonical_write_pass(self, client):
         """7) canonical write → PASS（product.write + principal）。"""
         c, db = client
-        auth, t, _p = _setup(c, db, ("product.write", "task.write", "inquiry.write"))
+        auth, t, _p = _setup(c, db, ("product.write", "task.write", "inquiry.write", "sourcing.write"))
         r = c.post("/api/canonical/products",
                    json={"tenant_id": t.id, "name": "canonical 产品 A",
                          "brand": "B", "model": "M"}, headers=_hdr(auth, t.id))
@@ -349,7 +350,7 @@ class TestWriteCutover:
     def test_legacy_write_409_then_rollback_pass(self, client):
         """8) legacy write after cutover → 409；9) flag rollback → PASS。"""
         c, db = client
-        auth, t, _p = _setup(c, db, ("bridge.manage", "product.write"))
+        auth, t, _p = _setup(c, db, ("bridge.manage", "product.write", "sourcing.write"))
         legacy_ok = c.post("/api/crud/product",
                            json={"tenant_id": t.id, "name": "历史产品",
                                  "project_id": None}, headers=_hdr(auth, t.id))
@@ -376,7 +377,7 @@ class TestWriteCutover:
     def test_no_dual_write(self, client):
         """10) NO dual-write → PASS：任一时刻只有一侧写入生效。"""
         c, db = client
-        auth, t, _p = _setup(c, db, ("bridge.manage", "product.write"))
+        auth, t, _p = _setup(c, db, ("bridge.manage", "product.write", "sourcing.write"))
 
         c.put("/api/canonical/cutover/product",
               json={"tenant_id": t.id, "enabled": True}, headers=_hdr(auth, t.id))
@@ -692,7 +693,7 @@ class TestNavigationAndDomains:
     def test_canonical_domains_write_and_domain_isolation(self, client):
         """32.5：Product / BidTask / Inquiry 三个轻量域写 + 租户隔离。"""
         c, db = client
-        auth, t, principal = _setup(c, db, ("product.write", "task.write", "inquiry.write"))
+        auth, t, principal = _setup(c, db, ("product.write", "task.write", "inquiry.write", "sourcing.write"))
         other = _tenant(db, "t-other-domain")
 
         product = c.post("/api/canonical/products",

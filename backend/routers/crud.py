@@ -154,6 +154,19 @@ def _require_entity_permission(db: Session, tenant_id: int, user,
             detail=f"缺少 {permission} 权限或未绑定身份主体")
 
 
+def _require_permission(db: Session, tenant_id: int, user,
+                        permission: str) -> None:
+    """通用权限断言（跨实体场景，如 legacy 结果写需 bid.result）。"""
+    principal = resolve_principal(db, user.id, tenant_id)
+    allowed = bool(principal is not None
+                   and rbac_service.has_permission(
+                       db, tenant_id, principal.id, permission))
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail=f"缺少 {permission} 权限或未绑定身份主体")
+
+
 def _deny_canonical_write(entity: str) -> None:
     gone = _CANONICAL_WRITE_GONE.get(entity)
     if gone:
@@ -319,13 +332,21 @@ def upsert_cost(project_id: int, payload: dict = Body(...), db: Session = Depend
             setattr(c, k, payload[k])
     db.commit()
     db.refresh(c)
+    _audit_write(db, session_tenant, action="upsert", entity="cost",
+                 entity_id=c.id, user=user)
     return serialize(c)
 
 
 @router.put("/projects/{project_id}/result")
 def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write),
                   session_tenant: int = Depends(require_legacy_tenant)):
-    """录入 / 更新中标结果，并同步项目状态。"""
+    """录入 / 更新中标结果，并同步项目状态。
+
+    Phase 40：本端点属「结果」关键动作 → 需 bid.result 权限 + 审计留痕。
+    正式结果口径以 canonical ``/api/v11/projects/{id}/result`` 为权威；
+    本端点仅保留 legacy 兼容（未建桥行不计入单一口径统计，见 result_metrics）。
+    """
+    _require_permission(db, session_tenant, user, "bid.result")
     require_legacy_write_for_entity(db, session_tenant, "result")
     # §4 遗留结果安全审计：显式归属校验（fail-closed）。
     # 即便 result 域未切到 canonical，写也必须限定在当前会话租户的项目，杜绝跨租户写结果。
@@ -344,6 +365,9 @@ def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depe
         p.status = r.result
     db.commit()
     db.refresh(r)
+    _audit_write(db, session_tenant, action="upsert", entity="bid_result",
+                 entity_id=r.id, user=user,
+                 detail=f"result={r.result}")
     return serialize(r)
 
 
@@ -429,6 +453,9 @@ def import_products(project_id: int, payload: dict = Body(...), db: Session = De
     db.commit()
     _recalc_cost(db, p)
     db.commit()
+    _audit_write(db, session_tenant, action="import", entity="product",
+                 entity_id=project_id, user=user,
+                 detail=f"created={created} mode={mode}")
     return {"ok": True, "created": created, "mode": mode}
 
 
