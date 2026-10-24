@@ -88,6 +88,22 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   rather than impersonating or 500-ing). Route-level audited writes: 118 → **128**;
   unaudited 91, of which 18 have service-layer proofs and 1 is read-only → **real gap 72**.
   Details: `docs/phase-43-audit-coverage-wave-b-spec.md`.
+- Phase 44 — Audit coverage Wave C (tenant / organization / resource ownership +
+  governance domain, 17 endpoints). Four distinct routes instead of one blanket write:
+  tenant CRUD and organization/resource writes use `AuditLog` (update detail records
+  **field names only**, never values); tenant **deletion** writes a `GovernanceEvent`
+  with `tenant_id=NULL` + `target_id` **before** the cascade delete, because
+  `AuditLog.tenant_id` is a NOT NULL FK and would be wiped with the tenant; the eight
+  governance routes plus tenant's provision/assign forward to governance services that
+  already emit `GovernanceEvent` (proved by chain tests, no duplicate rows); and the two
+  permanent-403 endpoints are guarded as "no writes at all". New read endpoint
+  `GET /api/governance/system/audit` (platform admin only) finally makes platform-level
+  events (previously unreachable via the tenant-scoped audit endpoint) retrievable.
+  Also fixes two guard defects: governance events now count as audit evidence, and
+  DB-write detection uses `id='...'` so a `@router.delete` decorator is no longer
+  mistaken for a write. Route-level audited writes 128 → **132**; unaudited 87, of which
+  28 have service-layer proofs, 1 governance-event proof, 2 are non-writing 403s and 1 is
+  read-only → **real gap 55**. Details: `docs/phase-44-audit-coverage-wave-c-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
