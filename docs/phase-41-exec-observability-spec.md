@@ -41,6 +41,9 @@
 - TD-13：新增 `ait-poll-*` / `ait-attempt-*` 语义类全部落 `styles.css`，零内联样式
   （`AITaskCenter.tsx` 在设计系统 CONVERGED 清单内，前缀 `ait-`）。
 - 后端：未改动。
+- CI 实跑（push `517b9a1`）：CI run **40073527816** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40073527802** success。
 - E2E 兼容性：`external-dispatch-ui.spec.ts` 仅断言「External Dispatch 执行契约」标题与说明文案，
   本次保留该面板与文案。
 
