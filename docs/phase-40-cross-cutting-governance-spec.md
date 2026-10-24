@@ -125,6 +125,21 @@ Membership + LegacyUserMembership 桥」；`test_phase32_canonical.py` 的写切
 - 聚焦：`test_phase40_governance.py` **17 passed**；
   结果链两套件 **64 passed**；`test_phase32_canonical.py` + 治理 **全绿**；
   `test_phase33_cutover.py` 全绿。
-- 后端全量回归与 CI 逐 job 结论见收口提交说明。
+- 后端全量（CI runner 权威）：**2740 passed**（Full regression 430s + Strict test 426s）；
+  本地全量同版本代码 2740 collected 全绿（仅 1 次环境性 sandbox 拦截临时文件写入，
+  非用例失败，已在 CI 复现为通过）。
+- CI FULL 门禁：run **40067734604** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40067734623** success。
+
+### 8.1 过程中被 CI 拦下的两个真实缺陷（已修）
+
+1. **browser-e2e 2 例**（`pricing.spec.ts:58` / `sourcing-closed-loop.spec.ts:38`）：
+   新增 `sourcing.write` 权限先行，把「canonical 靶 → 409 LEGACY_PROJECT_CANONICAL」
+   盖成 403。修正为统一顺序 **409 路由可用性 → 404 归属/存在性 → 403 权限**，
+   并新增顺序锁定测试。
+2. **test job 超时**：`timeout-minutes: 15` 与「两轮全量回归 ≈14.3m + 安装」贴边，
+   导致 2740 例全绿后 job 仍被 cancel（两轮复现）。按证据有界上调至 **30**，
+   并加静态守卫（断言 ≥30 且不得删除任一 pytest 步骤）。
 - 前端未改动（仅 `/api/stats` 为加法字段，既有 `win_rate/trend/top_units/brands/
   lost_reasons` 键全部保留）：`tsc` 0 错、`vitest` 304 passed、`vite build` 成功。
