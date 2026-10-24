@@ -52,8 +52,24 @@ def get_config():
 
 
 @router.put("/config")
-def update_config(payload: dict = Body(...), user=Depends(require_admin)):
+def update_config(payload: dict = Body(...), user=Depends(require_admin),
+                  db: Session = Depends(get_db)):
+    """更新 AI 引擎配置。
+
+    Phase 45 脱敏审计：只记录**变更的字段名**（如 api_key 记为
+    ``api_key:changed``），**绝不记录任何密钥值**；无租户上下文 → 写
+    GovernanceEvent（append-only security event），可从
+    ``GET /api/governance/system/audit`` 查询。
+    """
     save_config(payload)
+    from governance import _event
+    changed = sorted(str(k) for k in (payload or {}).keys())
+    # 敏感键统一脱敏为「已变更」，即便上游改了键名也不会泄露值
+    sensitive = {"api_key", "apikey", "key", "token", "secret", "password"}
+    marked = [f"{k}:changed" if k in sensitive else k for k in changed]
+    _event(db, "ai.config_updated", user.id, tenant=None,
+           reason=",".join(marked)[:500])
+    db.commit()
     return public_config()
 
 
@@ -439,6 +455,9 @@ def approve_review(
             comments=comments,
         )
         
+        from audit_ops import audit_write
+        audit_write(db, tenant_id, entity_type="ai_review", action="approve",
+                    entity_id=None, detail=f"execution={execution_id}")
         return {
             "execution_id": review.execution_id,
             "state": review.state,
@@ -482,6 +501,9 @@ def reject_review(
             reviewer=reviewer,
             comments=comments,
         )
+        from audit_ops import audit_write
+        audit_write(db, tenant_id, entity_type="ai_review", action="reject",
+                    entity_id=None, detail=f"execution={execution_id}")
         
         return {
             "execution_id": review.execution_id,

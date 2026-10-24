@@ -28,6 +28,31 @@ from models import SessionToken, User
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+def _security_event(db: Session, action: str, *, actor_id: int,
+                    target_user_id: int | None = None, detail: str = "") -> None:
+    """Phase 45：账号/会话安全事件（写 GovernanceEvent，tenant_id 留空）。
+
+    为什么不用 AuditLog：AuditLog.tenant_id 非空，而登录/改密/建号发生在**租户上下文
+    之前**（同一账号可属多租户，或尚未入租户）。GovernanceEvent 定义为
+    "append-only security event"，且 actor_user_id 非空，正是该场景的权威表，
+    可通过 GET /api/governance/system/audit 查询。
+
+    **脱敏铁律**：detail 只允许写入动作与字段名，绝不写口令、哈希、令牌或其片段。
+    """
+    from governance import _event
+    # governance._event 签名为 (db, action, actor, tenant, target, target_id, reason)
+    _event(db, action, actor_id, tenant=None, target=target_user_id,
+           reason=(detail or "")[:500])
+
+
+def _audit_account(db: Session, actor_id: int, *, action: str,
+                   target_user_id: int | None = None, detail: str = "") -> None:
+    """记录并提交（调用点已提交业务改动，事件单独提交保证不丢）。"""
+    _security_event(db, action, actor_id=actor_id, target_user_id=target_user_id,
+                    detail=detail)
+    db.commit()
+
+
 @router.post("/login")
 def login(payload: dict = Body(...), request: Request = None,
           db: Session = Depends(get_db)):
@@ -53,6 +78,9 @@ def login(payload: dict = Body(...), request: Request = None,
     clear_login_failures(client_ip, username)
     purge_expired_sessions(db, user_id=user.id)      # 顺带清理该用户的历史过期会话
     token = create_session(db, user.id)
+    # 只记来源 IP 与账号 id；不记口令、不记 token 值
+    _audit_account(db, user.id, action="auth.login", target_user_id=user.id,
+                   detail=f"ip={client_ip}")
     return {"token": token, "user": user_public(user), "expires_at": session_expiry_of(db, token)}
 
 
@@ -68,13 +96,20 @@ def refresh(
     （如投标作战大屏）主动保活；已过期的会话会在 get_current_user 处被 401 拒绝。
     """
     expires_at = extend_session(db, cred.credentials) if cred and cred.credentials else None
+    _audit_account(db, user.id, action="auth.refresh", target_user_id=user.id)
     return {"ok": True, "user": user_public(user), "expires_at": expires_at}
 
 
 @router.post("/logout")
 def logout(cred=Depends(TOKEN_HEADER), db: Session = Depends(get_db)):
-    if cred and cred.credentials:
-        destroy_session(db, cred.credentials)
+    token = cred.credentials if cred and cred.credentials else None
+    uid = None
+    if token:
+        row = db.query(SessionToken).filter(SessionToken.token == token).first()
+        uid = row.user_id if row else None
+        destroy_session(db, token)
+    if uid is not None:
+        _audit_account(db, uid, action="auth.logout", target_user_id=uid)
     return {"ok": True}
 
 
@@ -110,6 +145,9 @@ def change_password(
     db.commit()
     db.refresh(user)
     token = create_session(db, user.id)
+    # 只记「已变更 + 旧会话已全部撤销」，绝不记录口令内容
+    _audit_account(db, user.id, action="auth.password_changed",
+                   target_user_id=user.id, detail="sessions_revoked=all")
     return {"token": token, "user": user_public(user), "expires_at": session_expiry_of(db, token)}
 
 
@@ -150,6 +188,9 @@ def create_user(payload: dict = Body(...), admin: User = Depends(require_admin),
     db.add(u)
     db.commit()
     db.refresh(u)
+    # 不记初始口令；只记账号与角色
+    _audit_account(db, admin.id, action="auth.user_created",
+                   target_user_id=u.id, detail=f"username={username} role={role}")
     return user_public(u)
 
 
@@ -181,6 +222,12 @@ def update_user(user_id: int, payload: dict = Body(...), admin: User = Depends(r
 
     db.commit()
     db.refresh(u)
+    # 变更字段名白名单；password 只记 "password:reset"，绝不记值
+    changed = [k for k in ("name", "title", "role") if k in payload]
+    if "password" in payload:
+        changed.append("password:reset")
+    _audit_account(db, admin.id, action="auth.user_updated",
+                   target_user_id=u.id, detail=",".join(changed))
     return user_public(u)
 
 
@@ -193,6 +240,9 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
     if u.role == "admin" and db.query(User).filter(User.role == "admin").count() <= 1:
         raise HTTPException(status_code=400, detail="系统至少需要保留一个管理员")
     db.query(SessionToken).filter(SessionToken.user_id == u.id).delete()
+    deleted_username = u.username
     db.delete(u)
     db.commit()
+    _audit_account(db, admin.id, action="auth.user_deleted",
+                   target_user_id=user_id, detail=f"username={deleted_username}")
     return {"ok": True}

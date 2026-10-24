@@ -50,6 +50,9 @@ COVERED_MODULES = (
     # Phase 44（Wave C）
     "tenant.py",
     "governance.py",
+    # Phase 45（Wave D）——账号/会话安全事件 + AI 配置与审核决策
+    "auth.py",
+    "ai.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -63,6 +66,11 @@ EXEMPT_READ_ONLY = {
     },
     "proposal_generation.py": {
         "plan_staleness": "只读计算计划陈旧度（服务层 check_plan_staleness 无 db 写）",
+    },
+    "ai.py": {
+        "test": "仅读配置并探测连通性，不落库（?若未配置 key 直接返回 ok=false）",
+        "rewrite": "AI 文本改写：只读上下文并返回结果，不写业务库",
+        "strategy": "AI 策略建议：只读上下文并返回值，不写业务库",
     },
 }
 
@@ -159,6 +167,45 @@ def _service_methods(filename: str) -> dict[str, str]:
             if isinstance(n, ast.FunctionDef)}
 
 
+def _expand(node: ast.AST, helpers: dict[str, str], depth: int = 3) -> str:
+    """展开函数体并**传递展开**本模块 helper（最多 depth 层）。
+
+    必要性：审计调用常经两级 helper（如 handler → _audit_account →
+    _security_event → _event）。只展开一层会把已审计的端点误判为零审计。
+    """
+    blob = ast.dump(node)
+    if depth <= 0:
+        return blob
+    for call in ast.walk(node):
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+            h = helpers.get(call.func.id)
+            if h and h not in blob[0:0]:      # 占位，实际下面统一追加
+                blob += h
+    # 对新增部分继续展开
+    if depth > 1:
+        extra = ""
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+                h = helpers.get(call.func.id)
+                if h:
+                    extra += h
+        blob += _expand_from_blob(extra, helpers, depth - 1)
+    return blob
+
+
+def _expand_from_blob(blob: str, helpers: dict[str, str], depth: int) -> str:
+    """从已展开的文本中继续按标识符匹配 helper 名（简化处理，够用且稳定）。"""
+    if depth <= 0:
+        return ""
+    extra = ""
+    for name, body in helpers.items():
+        if f"id='{name}'" in blob and body not in blob:
+            extra += body
+    if extra and depth > 1:
+        extra += _expand_from_blob(extra, helpers, depth - 1)
+    return extra
+
+
 def _routes(path: Path) -> list[dict]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     helpers = {n.name: ast.dump(n) for n in tree.body
@@ -172,12 +219,7 @@ def _routes(path: Path) -> list[dict]:
                 continue
             if dec.func.attr.lower() not in WRITE_METHODS:
                 continue
-            blob = ast.dump(node)
-            for call in ast.walk(node):
-                if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-                    h = helpers.get(call.func.id)
-                    if h:
-                        blob += h
+            blob = _expand(node, helpers)
             out.append({"func": node.name, "blob": blob,
                         "method": dec.func.attr.upper()})
     return out
@@ -223,8 +265,10 @@ def test_covered_modules_have_audit_helper_visible():
     """
     for module in COVERED_MODULES:
         text = (ROUTERS / module).read_text(encoding="utf-8")
-        has_route_audit = ("record_audit" in text or "_audit(" in text
-                           or "audit_write" in text)
+        # 用标识符包含匹配（_audit / _audit_account / _audit_route 等都算）
+        has_route_audit = any(k in text for k in
+                              ("record_audit", "_audit", "audit_write",
+                               "_security_event", "_platform_event", "_event("))
         assert has_route_audit or module in SERVICE_LAYER_AUDIT, (
             f"{module} 未见审计调用，且无服务层审计映射")
 
