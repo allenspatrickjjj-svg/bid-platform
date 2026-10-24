@@ -29,6 +29,19 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   bypass (`status`/`actual_at` via PATCH) → 400, double-complete → 409. Frontend
   `/timeline` workspace (plan vs actual chain + notification panel). Details:
   `docs/phase-38-project-timeline-spec.md`.
+- Phase 39 — Submission logistics + inquiry letters + indicator matching wiring (P1).
+  New `submission_logistics` (package / upload_receipt / final_submit / opening; server-side
+  `confirmed_by`; evidence + sequence validation so the whole submission is traceable) and
+  canonical `inquiry_letters` (DRAFT → SENT → REPLIED → CLOSED with AI drafting as
+  *advisory only* — never auto-sent; `ai_engine`/`ai_note` report `llm` vs `simulated`
+  honestly) with migrations `140002`/`140003`. Indicator matching reuses the Phase 35
+  `evaluate_match` authority and only follows explicit `requirement_id` links (no guessed
+  mapping), returns suggestions without writing `product_requirement_matches`, and adds an
+  `product_match` AI advisory. RBAC adds `logistics.*` / `inquiry.*`. HTTP:
+  `/api/logistics/*`, `/api/inquiry-letters/*`, `/api/matches/evaluate|ai-assist`.
+  Frontend: `/inquiries` rewritten to the canonical letter lifecycle (legacy read-only),
+  `/sourcing` gains server-side auto-match, `/timeline` gains submission traceability.
+  Details: `docs/phase-39-procurement-closure-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
