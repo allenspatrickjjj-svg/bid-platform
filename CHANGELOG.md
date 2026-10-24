@@ -104,6 +104,22 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   mistaken for a write. Route-level audited writes 128 → **132**; unaudited 87, of which
   28 have service-layer proofs, 1 governance-event proof, 2 are non-writing 403s and 1 is
   read-only → **real gap 55**. Details: `docs/phase-44-audit-coverage-wave-c-spec.md`.
+- Phase 45 — Audit coverage Wave D (accounts / sessions / AI config, 13 endpoints) with a
+  **desensitization rule defined first**: audit details may only contain actions, field
+  names and business coordinates — never passwords, hashes, session tokens or API keys.
+  auth's seven writes (login/refresh/logout/change-password/user create·update·delete) emit
+  `GovernanceEvent` (`auth.*`) because they happen *before* tenant context and
+  `AuditLog.tenant_id` is NOT NULL; `logout` now resolves the user from the token before
+  destroying it so "who logged out" is traceable. `PUT /api/ai/config` records
+  `ai.config_updated` with **field names only** (sensitive keys become `<key>:changed`);
+  AI review approve/reject write `AuditLog(ai_review)`; `ai.test` / `rewrite` / `strategy`
+  are proven read-only. Tests assert **zero plaintext leakage across the whole event
+  table** (init/reset/login passwords and a real-looking API key). Also fixes a guard
+  false-negative: audit detection now expands module helpers **transitively** (up to 3
+  levels), since the chain is handler → `_audit_account` → `_security_event` → `_event`.
+  Route-level audited writes 132 → **143**; unaudited 76, of which 26 have service-layer
+  proofs, 1 governance-event proof, 2 are non-writing 403s and 8 are read-only →
+  **real gap 39**. Details: `docs/phase-45-audit-coverage-wave-d-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
