@@ -268,3 +268,36 @@ class TestTestJobTimeoutBound:
         steps = [s.get("name") for s in job.get("steps", [])]
         assert "Full regression" in steps and "Strict test" in steps, (
             "不得删除 Full regression / Strict test 任一回归步骤（QUALITY_GATE_REDUCTION=0）")
+
+
+class TestE2EGateIntegrity:
+    """E2E 证据上传可 best-effort，但 E2E 用例执行本身必须是硬门禁。
+
+    背景（Phase 43）：CI run 40092989323 的 browser-e2e 仅「Upload E2E evidence」
+    失败——GitHub 制品配额耗尽（Artifact storage quota has been hit），
+    用例本身 100% 通过。若把整个 job 判红会掩盖真实门禁；若连测试步骤也
+    continue-on-error 则是质量门禁降级（禁止）。
+    """
+
+    def _job(self):
+        import yaml
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        data = yaml.safe_load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        return data["jobs"]["browser-e2e"]
+
+    def test_e2e_run_step_is_hard_gate(self):
+        steps = {s.get("name"): s for s in self._job().get("steps", [])}
+        run_step = steps.get("Run browser E2E")
+        assert run_step, "缺少 Run browser E2E 步骤"
+        assert run_step.get("continue-on-error") in (None, False), (
+            "Run browser E2E 不得 continue-on-error（会掩盖真实 E2E 失败）")
+
+    def test_evidence_upload_is_best_effort_only(self):
+        steps = {s.get("name"): s for s in self._job().get("steps", [])}
+        up = steps.get("Upload E2E evidence (trace / screenshot / video / report)")
+        assert up, "缺少证据上传步骤"
+        assert up.get("continue-on-error") is True, (
+            "证据上传应为 best-effort（制品配额受限时不应判红）")
+        assert up.get("with", {}).get("retention-days", 99) <= 3, (
+            "证据保留期应 <= 3 天以控制制品配额")

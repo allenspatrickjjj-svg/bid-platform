@@ -289,15 +289,20 @@ jobs:
           E2E_PYTHON: python3
         run: npm run test:e2e
 
+      # 证据上传是**辅助**产物：仓库制品配额（account-level）耗尽时上传会失败，
+      # 但 E2E 用例结果才是门禁。故本步骤 continue-on-error（仅此一步；
+      # 「Run browser E2E」仍是硬失败，静态守卫 test_ci_workflow_structure.py 锁定）。
+      # 保留期 14 → 3 天，降低配额耗尽概率（trace/video 体积最大）。
       - name: Upload E2E evidence (trace / screenshot / video / report)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: browser-e2e-evidence
           path: |
             frontend/test-results/
             frontend/playwright-report/
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
   # 镜像构建 + 容器启动冒烟（/api/health=200）在独立 workflow：
