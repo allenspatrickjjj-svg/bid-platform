@@ -1,7 +1,11 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
 import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 import ContextPreviewSection from '../components/ContextPreviewSection'
+import {
+  POLL_INTERVAL_MS, attemptLabel, attemptTone, describeAttempt,
+  hasActiveWork, pollStatusText, sortAttempts,
+} from '../execActivity'
 
 const TENANT = defaultTenant()
 const STATUS_LABEL: Record<string, string> = {
@@ -58,19 +62,51 @@ export default function AITaskCenter() {
   const [dispatches, setDispatches] = useState<Dispatch[]>([])
   const [assessment, setAssessment] = useState<UnknownRecord | null>(null)
   const [assessmentError, setAssessmentError] = useState('')
+  const [pollOn, setPollOn] = useState(() => {
+    try { return localStorage.getItem('ait.poll') !== '0' } catch { return true }
+  })
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+  const jobsRef = useRef<Job[] | null>(null)
+  const dispatchesRef = useRef<Dispatch[]>([])
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
+  useEffect(() => { jobsRef.current = jobs }, [jobs])
+  useEffect(() => { dispatchesRef.current = dispatches }, [dispatches])
+
+  const togglePoll = () => {
+    setPollOn((prev) => {
+      const next = !prev
+      try { localStorage.setItem('ait.poll', next ? '1' : '0') } catch { /* 忽略隐私模式 */ }
+      return next
+    })
+  }
+
+  // Phase 41：状态轮询——存在非终态任务/派发/尝试时才拉取，页面隐藏时跳过。
+  useEffect(() => {
+    if (!pollOn) return undefined
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      if (!hasActiveWork(jobsRef.current ?? [], dispatchesRef.current)) return
+      setReload((k) => k + 1)
+    }, POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [pollOn])
+
   useEffect(() => {
     api.listJobs(TENANT)
-      .then((j) => setJobs(j as unknown as Job[]))
+      .then((j) => { setJobs(j as unknown as Job[]); setLastSyncedAt(new Date()) })
       .catch((e: unknown) => {
         notify(e instanceof Error ? e.message : '加载失败', 'err')
         setJobs([])
       })
   }, [reloadKey])
 
-  useEffect(() => { api.listExternalDispatches(TENANT).then((rows) => setDispatches(rows as unknown as Dispatch[])).catch(() => setDispatches([])) }, [reloadKey])
+  useEffect(() => {
+    api.listExternalDispatches(TENANT)
+      .then((rows) => { setDispatches(rows as unknown as Dispatch[]); setLastSyncedAt(new Date()) })
+      .catch(() => setDispatches([]))
+  }, [reloadKey])
 
   const openDetail = useCallback(async (job: Job) => {
     if (detailId === job.id) { setDetailId(null); setReviews([]); return }
@@ -85,6 +121,8 @@ export default function AITaskCenter() {
   }
 
   if (!jobs) return <LoadingBlock />
+
+  const activeWork = hasActiveWork(jobs, dispatches)
 
   const filtered = jobs.filter((j) => filter === 'all' || j.status === filter)
 
@@ -109,6 +147,16 @@ export default function AITaskCenter() {
         title="🤖 AI 任务与结果确收"
         sub="外部 AI 执行任务（WorkBuddy）回传的 Recommendation 在此人工确认；AI 结果 ≠ 最终版，接受才产 Final"
       />
+
+      <div className="ait-poll-bar">
+        <button type="button" className="btn ghost ait-poll-toggle" onClick={togglePoll}>
+          {pollOn ? '⏸ 暂停自动刷新' : '▶ 开启自动刷新'}
+        </button>
+        <span className="ait-poll-time">
+          {pollStatusText({ polling: pollOn, active: activeWork, lastSyncedAt })}
+        </span>
+        <button type="button" className="btn ghost ait-poll-toggle" onClick={reload}>立即刷新</button>
+      </div>
 
       <StatGrid cols={4}>
         <StatCard label="全部任务" value={jobs.length} icon="🤖" bg="var(--ic-blue)" tone="primary" />
@@ -192,7 +240,45 @@ export default function AITaskCenter() {
       <Panel title="External Dispatch 执行契约">
         <p className="ait-sub">显示平台发起的 dispatch 与 append-only attempts；External Result 仍须经过 AI Review、Score Simulation 与 Human Accept。</p>
         {dispatches.length === 0 && <EmptyBlock>暂无外部派发任务</EmptyBlock>}
-        {dispatches.map((d) => <div key={d.id} className="ait-row-sep"><Tag tone="blue">{d.status}</Tag>{' '}Task {d.task_id} · 发起人 {d.requested_by}<div className="ait-sub">Attempts：{(d.attempts || []).map((a) => `#${String(a.attempt_no)} ${String(a.status)}`).join(' / ') || '—'}</div></div>)}
+        {dispatches.map((d) => {
+          const attempts = sortAttempts((d.attempts || []) as Array<Record<string, unknown>>)
+          return (
+            <div key={d.id} className="ait-row-sep">
+              <Tag tone="blue">{d.status}</Tag>{' '}Task {d.task_id} · 发起人 {d.requested_by}
+              {attempts.length === 0 ? (
+                <div className="ait-sub">尚无执行尝试</div>
+              ) : (
+                <table className="ait-attempt-table">
+                  <thead>
+                    <tr>
+                      <th className="ait-attempt-th">尝试</th>
+                      <th className="ait-attempt-th">状态</th>
+                      <th className="ait-attempt-th">日志 / 证据</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {attempts.map((a) => {
+                      const log = describeAttempt(a as never)
+                      return (
+                        <tr key={String(a.id ?? a.attempt_no)}>
+                          <td className="ait-attempt-td">#{String(a.attempt_no ?? '—')}</td>
+                          <td className="ait-attempt-td">
+                            <Tag tone={attemptTone(String(a.status ?? ''))}>
+                              {attemptLabel(String(a.status ?? ''))}
+                            </Tag>
+                          </td>
+                          <td className="ait-attempt-td ait-attempt-log">
+                            {log || <span className="ait-muted">无附加日志</span>}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )
+        })}
       </Panel>
 
       {detailId && (
