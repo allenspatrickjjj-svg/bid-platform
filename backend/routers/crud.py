@@ -623,6 +623,9 @@ def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db),
         _recalc_scores(p)
     _recalc_completion(p)
     db.commit()
+    _audit_write(db, session_tenant, action="apply", entity="biddoc",
+                 entity_id=pid, user=user,
+                 detail=f"scores={created_scores} tasks={created_tasks}")
     return {
         "ok": True,
         "created_scores": created_scores,
@@ -647,4 +650,7 @@ def batch_add_tasks(project_id: int, payload: dict = Body(...), db: Session = De
     db.commit()
     _recalc_completion(p)
     db.commit()
+    _audit_write(db, session_tenant, action="batch_create", entity="task",
+                 entity_id=project_id, user=user,
+                 detail=f"created={len(names)}")
     return {"ok": True, "created": len(names)}
