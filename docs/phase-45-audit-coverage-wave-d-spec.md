@@ -117,5 +117,7 @@ AI 审核决策（approve / reject）**有**租户上下文 → 写 `AuditLog`
   `test_phase45_auth_ai_audit` 全绿。
 - 后端全量回归：**2786 例 collected，无失败**（21m37s；登录/改密/建号新增事件提交，
   本地整轮耗时由 ~19m 升至 ~21.6m，CI runner 侧单轮仍约 7-8 分钟，远低于 30 分钟 job 上限）。
-- CI 结论见收口提交说明。
+- CI（push `0d68b44`）：run **40107717053** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40107716964** success。
 - 前端未改动。
