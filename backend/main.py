@@ -291,6 +291,9 @@ PROTECTED.append(bid_commander_router)
 # Phase 38 — 项目时间控制 + 提醒（里程碑 CRUD/倒排/扫描）
 from routers import milestones as milestones_router
 PROTECTED.append(milestones_router)
+# Phase 39.1 — 递交/封装/开标物流留痕
+from routers import logistics as logistics_router
+PROTECTED.append(logistics_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 

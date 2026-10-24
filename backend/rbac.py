@@ -114,6 +114,13 @@ SYSTEM_PERMISSIONS = {
     "milestone.write": "创建/编辑项目里程碑、回填实际完成时间、重算倒排计划",
     "reminder.read": "查看提醒与站内通知",
     "reminder.write": "创建/取消提醒、触发到期提醒扫描",
+    # Phase 39 — 递交/封装/开标物流 + 问询函（minimum canonical 域）。
+    # logistics.write 覆盖建记录与确认留痕（confirmed_by 服务端身份）；
+    # inquiry.read/write 覆盖问询函起草（AI advisory）与发函/回函跟踪。
+    "logistics.read": "查看递交/封装/开标物流留痕",
+    "logistics.write": "登记物流记录、确认上传回执与最终递交（服务端身份留痕）",
+    "inquiry.read": "查看问询函（起草/发函/回函记录）",
+    "inquiry.write": "起草/编辑/发函/登记回函并关闭问询函",
     # TASK-AI-BID-005 — External Agent Collaboration：外部 Agent 协同域六个独立
     # 权限点（最小授权）。Gate A（approve）与 Gate B（review）职责分离、相互独立；
     # platform_admin 为系统级、不自动获得租户 agent 权限（同 analysis.confirm）。
@@ -388,6 +395,8 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     "commercial.read", "commercial.write",
     # Phase 38 — 项目时间控制 + 提醒/通知（防漏节点、防错过 deadline 的核心能力）。
     "milestone.read", "milestone.write", "reminder.read", "reminder.write",
+    # Phase 39 — 递交物流 + 问询函（闭环阶段 20 与澄清沟通的产品承载）。
+    "logistics.read", "logistics.write", "inquiry.read", "inquiry.write",
     # 知识资产中心（bid-knowledge）：知识资产查看/维护/人工审核。
     # review.accept 保留为「AI 结果人工接受」的既有语义；knowledge.approve 为
     # 知识资产终审（Human Accept：AI 不得自行通过）。

@@ -2731,3 +2731,69 @@ class Reminder(Base):
     created_by = Column(String, nullable=False)
     created_at = Column(String, nullable=False,
                         default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+# =====================================================================
+# Phase 39.1 — 递交/封装/开标物流留痕（Submission Logistics）
+# =====================================================================
+# 支撑 spec：docs/phase-31-v1.2-product-gap-discovery.md §Phase 39
+#   "递交/封装/开标物流记录（复用里程碑域）；电子投标上传回执/最终递交确认"
+#   Acceptance："递交全过程留痕"。
+#
+# 设计约束：
+# - 复用 Phase 38 里程碑域：``milestone_id`` 可选关联（depart/arrive/upload/submit 节点），
+#   物流记录承载"实际发生了什么"（承运、单号、回执、经办人），里程碑承载"计划何时"。
+# - 记录类型固定四类：封装（package）/ 电子上传回执（upload_receipt）/
+#   最终递交（final_submit）/ 开标（opening）。
+# - ``status`` planned → done（确认留痕）→ 不可回退；planned → cancelled。
+# - ``confirmed_by`` / ``confirmed_at`` 由服务端身份与时间写入，绝不取请求体
+#   （spec：发函/递交确认带身份+审计）。
+# - 库层 CheckConstraint 兜底枚举，服务层另做序列校验（见 submission_service）。
+
+LOGISTICS_RECORD_TYPES = ("package", "upload_receipt", "final_submit", "opening")
+LOGISTICS_STATUSES = ("planned", "done", "cancelled")
+LOGISTICS_CHANNELS = ("electronic", "onsite", "courier")
+
+
+class SubmissionLogistics(Base):
+    """递交/封装/开标物流留痕（一次实际发生 = 一行，append 语义）。"""
+
+    __tablename__ = "submission_logistics"
+    __table_args__ = (
+        CheckConstraint(
+            "record_type IN ('package', 'upload_receipt', 'final_submit', 'opening')",
+            name="ck_submission_logistics_type"),
+        CheckConstraint(
+            "status IN ('planned', 'done', 'cancelled')",
+            name="ck_submission_logistics_status"),
+        CheckConstraint(
+            "receipt_channel IS NULL OR receipt_channel IN "
+            "('electronic', 'onsite', 'courier')",
+            name="ck_submission_logistics_channel"),
+        Index("ix_submission_logistics_tenant_tender", "tenant_id", "tender_id"),
+        Index("ix_submission_logistics_tenant_milestone",
+              "tenant_id", "milestone_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True)
+    milestone_id = Column(Integer, ForeignKey("project_milestones.id"),
+                          nullable=True)
+    record_type = Column(String, nullable=False)     # package/upload_receipt/final_submit/opening
+    status = Column(String, nullable=False, default="planned",
+                    server_default="planned")        # planned/done/cancelled
+    occurred_at = Column(String)                     # 实际发生时间（确认时必填或服务端补）
+    carrier = Column(String)                         # 承运方（封装/寄送场景）
+    tracking_no = Column(String)                     # 物流单号
+    receipt_no = Column(String)                      # 回执编号（电子上传/递交/开标回执）
+    receipt_channel = Column(String)                 # electronic/onsite/courier
+    location = Column(String)                        # 地点（递交/开标地点）
+    handler = Column(String)                         # 现场经办人（人工填写，区别于 created_by）
+    note = Column(String)                            # 备注（异常/补正等）
+    confirmed_by = Column(String)                    # 服务端身份（绝不取请求体）
+    confirmed_at = Column(String)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False,
+                        default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    updated_at = Column(String)

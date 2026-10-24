@@ -44,7 +44,8 @@ import main  # noqa: E402,F401
 # 开标结果登记 +1（bid_opening_records）→ 124；
 # 章节编写思路与大纲 +1（proposal_outlines）→ 125；
 # Phase 38 项目时间控制 +2（project_milestones / reminders）→ 127。
-EXPECTED_HEAD_TABLES = 127
+# Phase 39.1 递交物流 +1（submission_logistics）→ 128。
+EXPECTED_HEAD_TABLES = 128
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
