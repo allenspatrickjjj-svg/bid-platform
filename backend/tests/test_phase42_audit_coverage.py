@@ -24,8 +24,14 @@ import pytest
 ROUTERS = Path(__file__).resolve().parent.parent / "routers"
 
 WRITE_METHODS = {"post", "put", "patch", "delete"}
-AUDIT_MARKERS = ("'record_audit'", "'_audit'", "'audit_write'")
-DB_WRITE_MARKERS = ("'add'", "'commit'", "'delete'", "'flush'")
+#: 审计标识符。`_event` / `_platform_event` 是治理域事件通道（GovernanceEvent，
+#: 其只读端点为 /api/governance/tenants/{tid}/audit 与 /system/audit）——
+#: 属该域的权威审计表，不写 AuditLog 也不重复记账。
+AUDIT_MARKERS = ("'record_audit'", "'_audit'", "'audit_write'",
+                 "'_event'", "'_platform_event'")
+#: 数据库写判定：匹配 AST 中的 Name 调用（db.add/commit/delete/flush），
+#: 用 `id='xxx'` 精确匹配，避免把装饰器 `attr='delete'` 误判为写操作。
+DB_WRITE_MARKERS = ("id='add'", "id='commit'", "id='delete'", "id='flush'")
 
 #: 本 Phase 已逐端点补齐审计的模块。
 COVERED_MODULES = (
@@ -41,6 +47,9 @@ COVERED_MODULES = (
     "proposal_generation.py",
     "external_agent_collaboration.py",
     "external_dispatch.py",
+    # Phase 44（Wave C）
+    "tenant.py",
+    "governance.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -89,6 +98,24 @@ SERVICE_LAYER_AUDIT = {
         ("cancel_section", "proposal_generation_orchestrator.py",
          "cancel_section", "proposal_generation.section_cancelled"),
     ],
+    "governance.py": [
+        ("system_bootstrap", "governance.py", "bootstrap_system_admin",
+         "system.bootstrap"),
+        ("orphan_governor", "governance.py", "bootstrap_orphan_governor",
+         "tenant.orphan_bootstrap"),
+        ("add_member", "governance.py", "add_existing_user",
+         "tenant.member_added"),
+        ("remove_member", "governance.py", "remove_existing_user",
+         "tenant.member_removed"),
+        ("provision_principal", "governance.py", "provision_tenant_user",
+         "tenant.principal_provisioned"),
+        ("create_role", "governance.py", "create_tenant_role",
+         "tenant.role_created"),
+        ("assign_permission", "governance.py", "grant_role_permission",
+         "tenant.role_permission_granted"),
+        ("assign_role", "governance.py", "grant_tenant_role",
+         "tenant.role_granted"),
+    ],
     "external_agent_collaboration.py": [
         ("create_context_package", "external_agent_gateway.py",
          "submit_agent_task", "external_agent.task_submit"),
@@ -107,6 +134,22 @@ SERVICE_LAYER_AUDIT = {
         ("import_task_result_as_draft", "external_agent_gateway.py",
          "import_result_as_draft", "external_agent.result_imported_as_draft"),
     ],
+}
+
+#: 治理域另有两条「路由只转发、事件由治理服务写入」的映射。
+SERVICE_LAYER_AUDIT["tenant.py"] = [
+    ("create_tu_api", "governance.py", "provision_tenant_user",
+     "tenant.principal_provisioned"),
+    ("add_membership_api", "governance.py", "grant_tenant_role",
+     "tenant.role_granted"),
+]
+
+#: 恒 403 的「保留但禁用」端点：不产生任何写入 → 无需审计，但必须证明它真的没写。
+ALWAYS_FORBIDDEN = {
+    "tenant.py": {
+        "delete_org_api": "组织删除需专用治理流程（403，raise 之后为死代码）",
+        "remove_membership_api": "角色撤销需专用治理流程（403）",
+    },
 }
 
 
@@ -149,7 +192,7 @@ def test_covered_module_has_no_unaudited_write(module: str):
     # 服务层已审计的路由与只读豁免不参与「路由层必须出现审计」的断言；
     # 它们各自有专门测试（SERVICE_LAYER_AUDIT 链路 / 豁免只读自证）。
     service_covered = {item[0] for item in SERVICE_LAYER_AUDIT.get(module, [])}
-    exempt = set(EXEMPT_READ_ONLY.get(module, {}))
+    exempt = set(EXEMPT_READ_ONLY.get(module, {})) | set(ALWAYS_FORBIDDEN.get(module, {}))
     missing = [r["func"] for r in rows
                if not any(m in r["blob"] for m in AUDIT_MARKERS)
                and r["func"] not in service_covered
@@ -198,3 +241,23 @@ def test_service_layer_audit_chain(module: str):
         assert method in methods, f"{service_file}::{method} 不存在（审计链路断裂）"
         assert f"'{action}'" in methods[method], (
             f"{service_file}::{method} 内未见审计 action {action}")
+
+
+@pytest.mark.parametrize("module", sorted(ALWAYS_FORBIDDEN))
+def test_always_forbidden_endpoints_write_nothing(module: str):
+    """恒 403 端点必须「先拒绝、后无写」——否则它就是未被审计的写通道。"""
+    tree = ast.parse((ROUTERS / module).read_text(encoding="utf-8"))
+    funcs = {n.name: n for n in ast.walk(tree)
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    for func, reason in ALWAYS_FORBIDDEN[module].items():
+        node = funcs.get(func)
+        assert node is not None, f"{module}::{func} 已不存在（更新禁用清单）"
+        body = [n for n in node.body if not isinstance(n, ast.Expr)
+                or not isinstance(getattr(n, "value", None), ast.Constant)]
+        first = body[0] if body else None
+        assert isinstance(first, ast.Raise), (
+            f"{module}::{func} 首条语句必须是 raise（{reason}），实际是 {type(first).__name__}")
+        blob = ast.dump(node)
+        for marker in DB_WRITE_MARKERS:
+            assert marker not in blob, (
+                f"{module}::{func} 声明为恒 403，但检测到数据库写操作 {marker}")

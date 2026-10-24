@@ -62,6 +62,27 @@ def orphan_governor(tenant_id: int, payload: dict = Body(...),
         _denied(exc)
 
 
+@router.get("/system/audit")
+def system_audit(limit: int = 100, db: Session = Depends(get_db),
+                 user: User = Depends(require_password_current)):
+    """平台级治理审计（含 tenant_id 为空的系统事件）。
+
+    背景（Phase 44）：租户硬删除时 AuditLog.tenant_id 非空外键会随租户级联消失，
+    因此删除证据写入 GovernanceEvent(tenant_id=NULL, target_id=被删租户)。
+    既有 `/tenants/{tid}/audit` 只能按租户查，看不到这类系统事件 → 补本端点。
+    """
+    if not is_platform_admin(db, user.id):
+        raise HTTPException(403, "需要系统治理主体")
+    rows = (db.query(GovernanceEvent)
+            .order_by(GovernanceEvent.id.desc())
+            .limit(max(1, min(limit, 500))).all())
+    return [{"id": e.id, "action": e.action, "actor_user_id": e.actor_user_id,
+             "tenant_id": e.tenant_id, "target_user_id": e.target_user_id,
+             "target_id": e.target_id, "reason": e.reason,
+             "created_at": e.created_at, "scope": "system" if e.tenant_id is None else "tenant"}
+            for e in rows]
+
+
 @router.get("/tenants/{tenant_id}/members")
 def members(tenant_id: int, db: Session = Depends(get_db),
             user: User = Depends(require_password_current)):

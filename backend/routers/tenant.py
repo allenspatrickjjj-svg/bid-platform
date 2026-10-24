@@ -54,6 +54,31 @@ from tenant import (
 router = APIRouter(prefix="/api", tags=["tenant"])
 
 
+def _audit(db: Session, tenant_id: int, actor, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 44：租户/组织/资源归属写审计（AuditLog 通道）。
+
+    注意：**绝不在 detail 记录密码、令牌等敏感值**；仅记录变更字段名与业务坐标。
+    """
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, actor),
+                entity_id=entity_id, detail=detail)
+
+
+def _platform_event(db: Session, action: str, actor, *, target_id: int | None = None,
+                    reason: str = "") -> None:
+    """平台级治理事件（GovernanceEvent，tenant_id 留空 → 不随租户级联消失）。
+
+    用于「租户删除」这类**事后无法用 tenant_id 定位**的动作：AuditLog.tenant_id
+    是非空外键，租户硬删除会连带清掉审计行，等于没记；GovernanceEvent 允许
+    tenant_id=NULL，把被删租户 id 记在 target_id，证据得以存活。
+    """
+    from governance import _event
+    _event(db, action, actor.id, tenant=None, target_id=target_id,
+           reason=reason or "")
+
+
 def _err(e: TenantError) -> HTTPException:
     """把租户域错误映射为 HTTP 错误。"""
     if isinstance(e, (TenantNotFoundError,)):
@@ -87,6 +112,8 @@ def create_tenant_api(payload: dict = Body(...), db: Session = Depends(get_db),
         )
     except TenantError as e:
         raise _err(e)
+    _audit(db, t.id, actor, entity_type="tenant", action="create",
+           entity_id=t.id, detail=f"code={t.code}")
     return _tenant_public(t)
 
 
@@ -113,6 +140,9 @@ def update_tenant_api(tenant_id: int, payload: dict = Body(...), db: Session = D
         )
     except TenantError as e:
         raise _err(e)
+    _audit(db, tenant_id, actor, entity_type="tenant", action="update",
+           entity_id=tenant_id,
+           detail=",".join(k for k in ("name", "description", "status") if k in payload))
     return _tenant_public(t)
 
 
@@ -122,6 +152,11 @@ def delete_tenant_api(tenant_id: int, db: Session = Depends(get_db),
     if not is_platform_admin(db, actor.id):
         raise HTTPException(403, "需要系统治理主体")
     try:
+        get_tenant(db, tenant_id)
+        # 先写平台级事件（tenant_id=NULL 存活），再硬删除（cascade）
+        _platform_event(db, "tenant.deleted", actor, target_id=tenant_id,
+                        reason="平台管理员删除租户")
+        db.commit()
         delete_tenant(db, tenant_id)
     except TenantError as e:
         raise _err(e)
@@ -157,6 +192,8 @@ def create_org_api(tenant_id: int, payload: dict = Body(...), db: Session = Depe
         )
     except TenantError as e:
         raise _err(e)
+    _audit(db, tenant_id, actor, entity_type="organization", action="create",
+           entity_id=o.id, detail=f"code={o.code}")
     return _org_public(o)
 
 
@@ -224,7 +261,9 @@ def remove_membership_api(membership_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------- 资源归属
 
 @router.post("/tenants/{tenant_id}/resources")
-def attach_resource_api(tenant_id: int, payload: dict = Body(...), db: Session = Depends(get_db)):
+def attach_resource_api(tenant_id: int, payload: dict = Body(...),
+                        db: Session = Depends(get_db),
+                        actor=Depends(require_password_current)):
     try:
         ro = attach_resource(
             db,
@@ -235,6 +274,9 @@ def attach_resource_api(tenant_id: int, payload: dict = Body(...), db: Session =
         )
     except TenantError as e:
         raise _err(e)
+    _audit(db, tenant_id, actor, entity_type="tenant_resource", action="attach",
+           entity_id=getattr(ro, "id", None),
+           detail=f"{payload.get('resource_type')}:{payload.get('resource_id')}")
     return _ro_public(ro)
 
 
