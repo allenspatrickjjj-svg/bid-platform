@@ -29,11 +29,13 @@ from governance_helpers import (
 
 @pytest.fixture()
 def client(monkeypatch):
-    engine = create_engine("sqlite:///:memory:",
-                           connect_args={"check_same_thread": False},
-                           poolclass=StaticPool)
-    Base.metadata.create_all(bind=engine)
-    S = sessionmaker(bind=engine)
+    # 局部引擎统一命名 tmp_engine：tests/test_test_isolation.py 静态守卫按变量名
+    # 拦截「把真实 engine 绑到 create_all」的历史写法（FORBIDDEN 正则 bind=engine）。
+    tmp_engine = create_engine("sqlite:///:memory:",
+                               connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+    Base.metadata.create_all(bind=tmp_engine)
+    S = sessionmaker(bind=tmp_engine)
     db = S()
     monkeypatch.setattr(seed_mod, "SessionLocal", S)
     seed_mod.ensure_default_users()
@@ -43,7 +45,7 @@ def client(monkeypatch):
         yield c
     app_main.app.dependency_overrides.pop(get_db, None)
     db.close()
-    engine.dispose()
+    tmp_engine.dispose()
 
 
 def _db():
