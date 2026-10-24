@@ -248,3 +248,23 @@ def test_release_collect_runs_fails_fast_on_gh_errors():
 def test_workflow_dispatch_supports_phase_seal(wf):
     on = _on(_load(wf))
     assert "workflow_dispatch" in on, f"{wf} 必须支持 workflow_dispatch（Phase Seal）"
+
+
+class TestTestJobTimeoutBound:
+    """Phase 40：backend test job 需覆盖「全量 + strict」两轮回归（有界上调）。"""
+
+    def test_test_job_timeout_covers_two_full_runs(self):
+        import yaml
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2]
+        data = yaml.safe_load((root / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        job = data["jobs"]["test"]
+        timeout = job.get("timeout-minutes")
+        assert isinstance(timeout, int), f"timeout-minutes 必须是整数: {timeout!r}"
+        assert timeout >= 30, (
+            f"test job timeout-minutes 必须 >= 30：两轮全量回归实测 ≈14.3m，"
+            f"15 分钟会导致 job 在全部用例通过后仍被 cancel（实测 {timeout}）")
+        steps = [s.get("name") for s in job.get("steps", [])]
+        assert "Full regression" in steps and "Strict test" in steps, (
+            "不得删除 Full regression / Strict test 任一回归步骤（QUALITY_GATE_REDUCTION=0）")

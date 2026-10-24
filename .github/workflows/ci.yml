@@ -106,7 +106,11 @@ jobs:
   # backend 域：全量 pytest + strict + compile（既有 test job 原样保留，仅加门禁条件）。
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Phase 40：15 → 30（有据、有界上调）。证据：run 40064431621 / 40066631536 两次
+    # 均在 Full regression(430s) + Strict test(426s) ≈14.3m 后被 cancel（job 超时），
+    # 2740 例已实际全绿；30 = 实测最坏 ~15.5m + ~2x headroom，与 browser-e2e 同口径。
+    # 不删任一 pytest 步骤（QUALITY_GATE_REDUCTION=0）。
+    timeout-minutes: 30
     needs: classify
     if: needs.classify.outputs.run_fast_backend == 'true' || needs.classify.outputs.run_full_gate == 'true'
     steps:
