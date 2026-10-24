@@ -74,6 +74,20 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   covered modules and requires exempt endpoints to contain no DB writes. Global
   unaudited write endpoints: **135 → 101**. Details:
   `docs/phase-42-audit-coverage-spec.md`.
+- Phase 43 — Business-write audit coverage, Wave B (29 endpoints). `external_dispatch`
+  now audits 8/8 (claim / submit / process / deposit / retry / fail / dispatch, plus
+  `heartbeat_start` **only** on the CLAIMED→RUNNING transition — renewal stays in
+  `attempt.heartbeat_at` to keep `audit_logs` clean). `proposal_generation` adds 2
+  route-level audits (`generate_outlines`; `save_outline` splits `outline_confirm` vs
+  `outline_update`) while its other 10 writes were **already audited in the service layer**
+  (orchestrator + assembler) — proven by a new `SERVICE_LAYER_AUDIT` chain test instead of
+  duplicating rows. `external_agent_collaboration`'s 8 writes are likewise covered by
+  `ExternalAgentGateway._write_audit`. Fixes a real defect found by regression:
+  `AttributeError: 'Depends' object has no attribute 'id'` when routes are called directly
+  — new `audit_ops.principal_of` tolerates non-`User` actors (records `user_id=None`
+  rather than impersonating or 500-ing). Route-level audited writes: 118 → **128**;
+  unaudited 91, of which 18 have service-layer proofs and 1 is read-only → **real gap 72**.
+  Details: `docs/phase-43-audit-coverage-wave-b-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
