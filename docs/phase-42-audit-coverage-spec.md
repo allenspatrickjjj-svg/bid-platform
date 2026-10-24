@@ -78,5 +78,7 @@
   `test_scorestrategy.py` / `test_workspace.py` / `test_capability_api.py` /
   `test_bidops.py` / `test_opening_records_analysis.py` / `test_phase40_governance.py` 全绿。
 - 后端全量回归：**2753 例 collected，100% 进度 0 F/E**（18m06s）。
-- CI 结论见收口提交说明。
+- CI（push `0c2ec05`）：run **40079986267** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / browser-e2e）；
+  docker-build run **40079986268** success。
 - 前端未改动。
