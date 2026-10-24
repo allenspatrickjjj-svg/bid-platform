@@ -207,14 +207,16 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
                   user=Depends(require_write),
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    # Phase 40：先做「路由可用性」判断（canonical 已迁走 / 靶不可用 → 409 指引），
+    # 再做权限断言（403）——409 只表达「该改走另一端」，不泄露数据、也不该被 403 掩盖。
     _deny_canonical_write(entity)
-    _require_entity_permission(db, session_tenant, user, entity)
     # Phase 32：该域已切到 canonical 写权威 → 409 LEGACY_WRITE_DISABLED（可逆）。
     require_legacy_write_for_entity(db, session_tenant, entity)
     # 交付态收敛：集合表外键锁死 projects.id，canonical 项目 id 作父键只会
     # FK IntegrityError → 静默 500；开闸返回 409 + canonical 指引。
     if entity in PARENT_KEY:
         require_legacy_project_target(db, (payload or {}).get("project_id"))
+    _require_entity_permission(db, session_tenant, user, entity)
     obj = model()
     _apply(model, obj, payload)
 
@@ -251,11 +253,11 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
     _deny_canonical_write(entity)
-    _require_entity_permission(db, session_tenant, user, entity)
     require_legacy_write_for_entity(db, session_tenant, entity)
     # 同 create_entity：改父键指向 canonical 项目同样开闸（409 指引，替代 500）。
     if entity in PARENT_KEY:
         require_legacy_project_target(db, (payload or {}).get("project_id"))
+    _require_entity_permission(db, session_tenant, user, entity)
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")
@@ -279,11 +281,11 @@ def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
     _deny_canonical_write(entity)
-    _require_entity_permission(db, session_tenant, user, entity)
     require_legacy_write_for_entity(db, session_tenant, entity)
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")
+    _require_entity_permission(db, session_tenant, user, entity)
 
     project = _get_project(db, entity, obj)
     deleted_id = obj.id

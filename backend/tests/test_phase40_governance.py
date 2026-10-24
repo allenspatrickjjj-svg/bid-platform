@@ -235,6 +235,20 @@ class TestLegacyCrudGovernance:
         assert r.status_code == 403
         assert "sourcing.write" in r.json()["detail"]
 
+    def test_canonical_target_409_beats_missing_permission(self, api_env):
+        """顺序锁定：无 sourcing.write + canonical 靶 → 必须 409 指引，不得被 403 掩盖。
+
+        理由：409 表达「该改走 canonical 端点」，属路由可用性判断，不泄露数据；
+        E2E（pricing/sourcing 闭环）依赖该语义。
+        """
+        client, db, tenant, headers = _setup_actor(api_env, "g40c4")
+        bp = _biz_project(db, tenant.id)
+        bpid = bp.id
+        r = client.post("/api/crud/product", headers=headers,
+                        json={"name": "canonical 靶产品", "project_id": bpid})
+        assert r.status_code == 409, r.text
+        assert r.json()["error_code"] == "LEGACY_PROJECT_CANONICAL"
+
     def test_product_write_with_permission_is_audited(self, api_env):
         client, db, tenant, headers = _setup_actor(
             api_env, "g40c3", perms=("project.read", "sourcing.write"))
