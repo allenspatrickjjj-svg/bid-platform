@@ -1,4 +1,18 @@
-"""可插拔 LLM 适配器（OpenAI 兼容协议）。
+"""【DEPRECATED — Phase 40 起冻结，仅作既有调用点的兼容回退通道】
+
+本模块是 V0.1 时代的直连适配器（OpenAI 兼容协议），**新增代码禁止直接 import**。
+新能力一律走能力路由 + 统一服务：
+    from ai.service import get_service
+    get_service().generate_with_fallback(
+        "<capability>", system_prompt=..., user_prompt=..., legacy_chat_json=chat_json)
+（``legacy_chat_json`` 是本模块允许作为**第二优先回退**的唯一用途。）
+
+当前获准直接引用本模块的模块（静态守卫测试 test_phase40_governance.py 锁定）：
+  - routers/ai.py      ：AI 引擎设置页的配置读写/连通性测试（产品功能，非生成路径）
+  - routers/biddoc.py  ：招标文件解析的既有回退通道（待后续 phase 迁移）
+  - ai/service.py      ：仅以 ``legacy_chat_json`` 参数形式接收，不直接 import
+
+可插拔 LLM 适配器（OpenAI 兼容协议）。
 
 支持的服务商：DeepSeek / 通义千问(兼容模式) / 智谱 GLM / 月之暗面 Kimi / OpenAI / 本地 vLLM-Ollama 等，
 只要暴露 OpenAI 风格的 /chat/completions 接口即可。
@@ -18,6 +32,13 @@ import os
 import httpx
 
 from config import get_settings
+
+#: Phase 40 弃用标记（静态守卫据此断言「已显式收口」）。
+DEPRECATED = True
+DEPRECATION_NOTE = (
+    "llm.py 自 Phase 40 起冻结：新代码请使用 "
+    "ai.service.get_service().generate_with_fallback(capability, ...)；"
+    "本模块仅保留既有调用点的兼容回退。")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 _LEGACY_CONFIG_PATH = os.path.join(BASE_DIR, "llm_config.json")

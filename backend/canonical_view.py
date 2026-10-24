@@ -163,6 +163,13 @@ def result_view(db: Session, tenant_id: int) -> list[dict]:
             "result": evidence.result,
             "rank": evidence.rank,
             "bid_amount": evidence.bid_amount,
+            # Phase 40 结果单一口径：金额/采购单位/依据/登记人一并暴露，
+            # 使统计无需再回查 legacy 表（避免第二份口径）。
+            "award_amount": evidence.award_amount,
+            "procuring_unit": evidence.procuring_unit,
+            "agency_unit": evidence.agency_unit,
+            "reference": evidence.reference,
+            "recorded_by": evidence.recorded_by,
             "resolution": "resolved" if legacy_rows else "canonical_only",
             "projected_results": legacy_rows,
         })

@@ -1,92 +1,284 @@
-"""V1.1 bid execution foundation: artifacts, decisions, evidence and snapshots."""
-import hashlib, json
+"""V1.1 bid execution foundation: artifacts, decisions, evidence and snapshots.
+
+Phase 40 横切治理收口（本文件）：
+- **身份服务端派生**：``created_by`` / ``decided_by`` / ``submitted_by`` /
+  ``recorded_by`` 一律由会话身份派生；请求体中的同名字段被**忽略**（不再必填），
+  杜绝「谁都能以他人名义决策/提交/登记结果」。
+- **权限断言**：决策 ``bid.decision``、提交 ``bid.submit``、结果 ``bid.result``，
+  必须已绑定 Identity Bridge 主体且持有对应权限（fail closed → 403）。
+- **全量留痕**：五个写端点全部 ``record_audit``（decision/submit/result 属关键动作）。
+- 租户解析沿用 ``resolve_tenant_for_user``（请求体 tenant_id 仅作选择项）。
+"""
+import hashlib
+import json
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from database import get_db, serialize
-from models import BidDocumentArtifact, BidDecision, SubmissionSnapshot, SubmissionEvidence, ProductQuoteSnapshot
+
 from auth import require_password_current
-from legacy_tenant_http import resolve_tenant_for_user
 from canonical_project import require_biz_project
+from database import get_db, serialize
+from identity_bridge import resolve_principal
+from legacy_tenant_http import resolve_tenant_for_user
+from models import (
+    BidDecision, BidDocumentArtifact, ProductQuoteSnapshot, SubmissionEvidence,
+    SubmissionSnapshot, User,
+)
+import rbac as rbac_service
 
 router = APIRouter(prefix="/api/v11", tags=["v1.1-bid-execution"])
 
-def _tenant(db, user, requested):
-    """把「客户端提交的 tenant_id」校验为「会话用户确实所属的租户」(fail closed)。
 
-    Phase 29 安全加固：tenant_id 一律由服务端会话 + 成员关系推导，
-    请求体/查询参数的 tenant_id 仅作「选择项」，绝不作为「身份证明」。
-    """
+def _tenant(db, user, requested):
+    """把「客户端提交的 tenant_id」校验为「会话用户确实所属的租户」(fail closed)。"""
     return resolve_tenant_for_user(db, user.id, requested)
 
+
 def _project(db, tenant_id, project_id):
-    # canonical 权威收敛（§7）：以 BizProject / biz_projects 为唯一项目权威，
-    # 不再查询 legacy Project；跨租户/不存在统一 404（fail-closed）。
+    # canonical 权威收敛（§7）：以 BizProject / biz_projects 为唯一项目权威。
     return require_biz_project(db, tenant_id, project_id)
 
+
+def _operator(db: Session, user) -> str:
+    """服务端身份（外侧）：优先 username，缺失回退 user:<id>。"""
+    row = db.query(User).filter(User.id == user.id).first()
+    if row is not None and row.username:
+        return row.username
+    return f"user:{user.id}"
+
+
+def _require_perm(db: Session, tenant_id: int, user, permission: str):
+    """身份桥 + RBAC 断言（fail closed）：无主体或无权限 → 403。"""
+    principal = resolve_principal(db, user.id, tenant_id)
+    allowed = bool(principal is not None
+                   and rbac_service.has_permission(
+                       db, tenant_id, principal.id, permission))
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail=f"缺少 {permission} 权限或未绑定身份主体")
+    return principal
+
+
+def _audit(db: Session, tenant_id: int, *, action: str, principal,
+           project_id: int, entity_type: str, entity_id: int | None,
+           detail: str = ""):
+    from observability import record_audit
+    return record_audit(
+        db, tenant_id,
+        user_id=getattr(principal, "id", None),
+        project_id=project_id,
+        entity_type=entity_type, entity_id=entity_id,
+        action=action, detail=detail)
+
+
 @router.get("/projects/{project_id}/artifacts")
-def list_artifacts(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, tenant_id); _project(db, tid, project_id)
-    return [serialize(x) for x in db.query(BidDocumentArtifact).filter_by(project_id=project_id, tenant_id=tid).order_by(BidDocumentArtifact.id).all()]
+def list_artifacts(project_id: int, tenant_id: int = Query(default=None),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    tid = _tenant(db, user, tenant_id)
+    _project(db, tid, project_id)
+    return [serialize(x) for x in db.query(BidDocumentArtifact)
+            .filter_by(project_id=project_id, tenant_id=tid)
+            .order_by(BidDocumentArtifact.id).all()]
+
 
 @router.post("/projects/{project_id}/artifacts")
-def create_artifact(project_id: int, payload: dict = Body(...), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, payload.get("tenant_id")); _project(db, tid, project_id)
-    if not payload.get("title") or not payload.get("kind") or not payload.get("created_by"): raise HTTPException(400, "title/kind/created_by 必填")
-    x = BidDocumentArtifact(tenant_id=tid, project_id=project_id, solution_id=payload.get("solution_id"), kind=payload["kind"], title=payload["title"], content_ref=payload.get("content_ref"), source_ref=payload.get("source_ref"), created_by=payload["created_by"])
-    db.add(x); db.commit(); db.refresh(x); return serialize(x)
+def create_artifact(project_id: int, payload: dict = Body(...),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.submit")
+    if not payload.get("title") or not payload.get("kind"):
+        raise HTTPException(400, "title/kind 必填")
+    x = BidDocumentArtifact(
+        tenant_id=tid, project_id=project_id,
+        solution_id=payload.get("solution_id"), kind=payload["kind"],
+        title=payload["title"], content_ref=payload.get("content_ref"),
+        source_ref=payload.get("source_ref"),
+        created_by=_operator(db, user),   # 服务端身份（忽略请求体）
+    )
+    db.add(x)
+    db.commit()
+    db.refresh(x)
+    _audit(db, tid, action="create", principal=principal, project_id=project_id,
+           entity_type="bid_document_artifact", entity_id=x.id,
+           detail=f"kind={x.kind}")
+    return serialize(x)
+
 
 @router.post("/projects/{project_id}/decision")
-def decide(project_id: int, payload: dict = Body(...), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, payload.get("tenant_id")); _project(db, tid, project_id)
-    if payload.get("decision") not in ("bid", "no_bid") or not payload.get("reason") or not payload.get("decided_by"): raise HTTPException(400, "decision/reason/decided_by 必填")
-    prev = db.query(BidDecision).filter_by(project_id=project_id, tenant_id=tid).order_by(BidDecision.id.desc()).first()
-    x = BidDecision(tenant_id=tid, project_id=project_id, decision=payload["decision"], reason=payload["reason"], decided_by=payload["decided_by"], supersedes_id=prev.id if prev else None)
-    db.add(x); db.commit(); db.refresh(x); return serialize(x)
+def decide(project_id: int, payload: dict = Body(...),
+           user=Depends(require_password_current),
+           db: Session = Depends(get_db)):
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.decision")
+    if payload.get("decision") not in ("bid", "no_bid") or not payload.get("reason"):
+        raise HTTPException(400, "decision/reason 必填")
+    prev = (db.query(BidDecision)
+            .filter_by(project_id=project_id, tenant_id=tid)
+            .order_by(BidDecision.id.desc()).first())
+    x = BidDecision(
+        tenant_id=tid, project_id=project_id,
+        decision=payload["decision"], reason=payload["reason"],
+        decided_by=_operator(db, user),   # 服务端身份（忽略请求体）
+        supersedes_id=prev.id if prev else None,
+    )
+    db.add(x)
+    db.commit()
+    db.refresh(x)
+    _audit(db, tid, action="decide", principal=principal, project_id=project_id,
+           entity_type="bid_decision", entity_id=x.id,
+           detail=f"decision={x.decision} by={x.decided_by}")
+    return serialize(x)
+
 
 @router.get("/projects/{project_id}/decision")
-def current_decision(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, tenant_id); _project(db, tid, project_id); x = db.query(BidDecision).filter_by(project_id=project_id, tenant_id=tid).order_by(BidDecision.id.desc()).first(); return serialize(x) if x else None
+def current_decision(project_id: int, tenant_id: int = Query(default=None),
+                     user=Depends(require_password_current),
+                     db: Session = Depends(get_db)):
+    tid = _tenant(db, user, tenant_id)
+    _project(db, tid, project_id)
+    x = (db.query(BidDecision)
+         .filter_by(project_id=project_id, tenant_id=tid)
+         .order_by(BidDecision.id.desc()).first())
+    return serialize(x) if x else None
+
 
 @router.post("/projects/{project_id}/submit")
-def submit(project_id: int, payload: dict = Body(...), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, payload.get("tenant_id")); _project(db, tid, project_id)
-    if not db.query(BidDecision).filter_by(project_id=project_id, tenant_id=tid, decision="bid").first(): raise HTTPException(400, "正式提交前必须存在 bid 决策")
-    if not payload.get("submitted_by"): raise HTTPException(400, "submitted_by 必填")
+def submit(project_id: int, payload: dict = Body(...),
+           user=Depends(require_password_current),
+           db: Session = Depends(get_db)):
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.submit")
+    if not db.query(BidDecision).filter_by(
+            project_id=project_id, tenant_id=tid, decision="bid").first():
+        raise HTTPException(400, "正式提交前必须存在 bid 决策")
     artifact_ids = payload.get("artifact_ids") or []
-    artifacts = db.query(BidDocumentArtifact).filter(BidDocumentArtifact.id.in_(artifact_ids), BidDocumentArtifact.project_id == project_id, BidDocumentArtifact.tenant_id == tid).all() if artifact_ids else []
-    if len(artifacts) != len(set(artifact_ids)): raise HTTPException(400, "artifact_ids 必须属于当前项目")
+    artifacts = db.query(BidDocumentArtifact).filter(
+        BidDocumentArtifact.id.in_(artifact_ids),
+        BidDocumentArtifact.project_id == project_id,
+        BidDocumentArtifact.tenant_id == tid).all() if artifact_ids else []
+    if len(artifacts) != len(set(artifact_ids)):
+        raise HTTPException(400, "artifact_ids 必须属于当前项目")
     quote_ids = payload.get("product_snapshot_ids") or []
-    quotes = db.query(ProductQuoteSnapshot).filter(ProductQuoteSnapshot.id.in_(quote_ids), ProductQuoteSnapshot.project_id == project_id, ProductQuoteSnapshot.tenant_id == tid).all() if quote_ids else []
-    if len(quotes) != len(set(quote_ids)): raise HTTPException(400, "product_snapshot_ids 必须属于当前项目")
+    quotes = db.query(ProductQuoteSnapshot).filter(
+        ProductQuoteSnapshot.id.in_(quote_ids),
+        ProductQuoteSnapshot.project_id == project_id,
+        ProductQuoteSnapshot.tenant_id == tid).all() if quote_ids else []
+    if len(quotes) != len(set(quote_ids)):
+        raise HTTPException(400, "product_snapshot_ids 必须属于当前项目")
     products = [serialize(q) for q in quotes] if quote_ids else (payload.get("products") or [])
-    body = {"artifacts": [serialize(a) for a in artifacts], "solution_id": payload.get("solution_id"), "products": products, "bid_amount": payload.get("bid_amount")}
-    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")); n = db.query(SubmissionSnapshot).filter_by(project_id=project_id, tenant_id=tid).count() + 1
-    x = SubmissionSnapshot(tenant_id=tid, project_id=project_id, solution_id=payload.get("solution_id"), snapshot_no=n, payload_json=raw, digest=hashlib.sha256(raw.encode()).hexdigest(), submitted_by=payload["submitted_by"])
-    db.add(x); db.commit(); db.refresh(x); return serialize(x)
+    body = {
+        "artifacts": [serialize(a) for a in artifacts],
+        "solution_id": payload.get("solution_id"),
+        "products": products,
+        "bid_amount": payload.get("bid_amount"),
+    }
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    n = db.query(SubmissionSnapshot).filter_by(
+        project_id=project_id, tenant_id=tid).count() + 1
+    x = SubmissionSnapshot(
+        tenant_id=tid, project_id=project_id,
+        solution_id=payload.get("solution_id"), snapshot_no=n,
+        payload_json=raw, digest=hashlib.sha256(raw.encode()).hexdigest(),
+        submitted_by=_operator(db, user),   # 服务端身份（忽略请求体）
+    )
+    db.add(x)
+    db.commit()
+    db.refresh(x)
+    _audit(db, tid, action="submit", principal=principal, project_id=project_id,
+           entity_type="submission_snapshot", entity_id=x.id,
+           detail=f"snapshot_no={x.snapshot_no} digest={x.digest[:12]}")
+    return serialize(x)
+
 
 @router.get("/projects/{project_id}/snapshots")
-def snapshots(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, tenant_id); _project(db, tid, project_id); return [serialize(x) for x in db.query(SubmissionSnapshot).filter_by(project_id=project_id, tenant_id=tid).order_by(SubmissionSnapshot.snapshot_no).all()]
+def snapshots(project_id: int, tenant_id: int = Query(default=None),
+              user=Depends(require_password_current),
+              db: Session = Depends(get_db)):
+    tid = _tenant(db, user, tenant_id)
+    _project(db, tid, project_id)
+    return [serialize(x) for x in db.query(SubmissionSnapshot)
+            .filter_by(project_id=project_id, tenant_id=tid)
+            .order_by(SubmissionSnapshot.snapshot_no).all()]
+
 
 @router.post("/projects/{project_id}/result")
-def result(project_id: int, payload: dict = Body(...), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, payload.get("tenant_id")); _project(db, tid, project_id)
-    if payload.get("result") not in ("won", "lost") or not payload.get("recorded_by"): raise HTTPException(400, "result/recorded_by 必填")
-    x = SubmissionEvidence(tenant_id=tid, project_id=project_id, snapshot_id=payload.get("snapshot_id"), evidence_type="result", result=payload["result"], rank=payload.get("rank"), bid_amount=payload.get("bid_amount"), award_amount=payload.get("award_amount"), procuring_unit=payload.get("procuring_unit"), agency_unit=payload.get("agency_unit"), reference=payload.get("reference"), recorded_by=payload["recorded_by"])
-    db.add(x); db.commit(); db.refresh(x); return serialize(x)
+def result(project_id: int, payload: dict = Body(...),
+           user=Depends(require_password_current),
+           db: Session = Depends(get_db)):
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.result")
+    if payload.get("result") not in ("won", "lost"):
+        raise HTTPException(400, "result 必填且必须为 won/lost")
+    x = SubmissionEvidence(
+        tenant_id=tid, project_id=project_id,
+        snapshot_id=payload.get("snapshot_id"), evidence_type="result",
+        result=payload["result"], rank=payload.get("rank"),
+        bid_amount=payload.get("bid_amount"),
+        award_amount=payload.get("award_amount"),
+        procuring_unit=payload.get("procuring_unit"),
+        agency_unit=payload.get("agency_unit"),
+        reference=payload.get("reference"),
+        recorded_by=_operator(db, user),   # 服务端身份（忽略请求体）
+    )
+    db.add(x)
+    db.commit()
+    db.refresh(x)
+    _audit(db, tid, action="result", principal=principal, project_id=project_id,
+           entity_type="submission_evidence", entity_id=x.id,
+           detail=f"result={x.result} by={x.recorded_by}")
+    return serialize(x)
+
 
 @router.get("/projects/{project_id}/results")
-def results(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, tenant_id); _project(db, tid, project_id); return [serialize(x) for x in db.query(SubmissionEvidence).filter_by(project_id=project_id, tenant_id=tid).order_by(SubmissionEvidence.id).all()]
+def results(project_id: int, tenant_id: int = Query(default=None),
+            user=Depends(require_password_current),
+            db: Session = Depends(get_db)):
+    tid = _tenant(db, user, tenant_id)
+    _project(db, tid, project_id)
+    return [serialize(x) for x in db.query(SubmissionEvidence)
+            .filter_by(project_id=project_id, tenant_id=tid)
+            .order_by(SubmissionEvidence.id).all()]
+
 
 @router.post("/projects/{project_id}/quote-snapshots")
-def create_quote_snapshot(project_id: int, payload: dict = Body(...), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, payload.get("tenant_id")); _project(db, tid, project_id)
-    if not payload.get("product_name"): raise HTTPException(400, "product_name 必填")
-    x = ProductQuoteSnapshot(tenant_id=tid, project_id=project_id, product_id=payload.get("product_id"), product_name=payload["product_name"], brand=payload.get("brand"), model=payload.get("model"), manufacturer=payload.get("manufacturer"), cost=payload.get("cost"), quote=payload.get("quote"), specs_json=json.dumps(payload.get("specs") or {}, ensure_ascii=False, sort_keys=True))
-    db.add(x); db.commit(); db.refresh(x); return serialize(x)
+def create_quote_snapshot(project_id: int, payload: dict = Body(...),
+                          user=Depends(require_password_current),
+                          db: Session = Depends(get_db)):
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.submit")
+    if not payload.get("product_name"):
+        raise HTTPException(400, "product_name 必填")
+    x = ProductQuoteSnapshot(
+        tenant_id=tid, project_id=project_id,
+        product_id=payload.get("product_id"),
+        product_name=payload["product_name"], brand=payload.get("brand"),
+        model=payload.get("model"), manufacturer=payload.get("manufacturer"),
+        cost=payload.get("cost"), quote=payload.get("quote"),
+        specs_json=json.dumps(payload.get("specs") or {}, ensure_ascii=False,
+                              sort_keys=True))
+    db.add(x)
+    db.commit()
+    db.refresh(x)
+    _audit(db, tid, action="create", principal=principal, project_id=project_id,
+           entity_type="product_quote_snapshot", entity_id=x.id,
+           detail=f"product={x.product_name}")
+    return serialize(x)
+
 
 @router.get("/projects/{project_id}/quote-snapshots")
-def list_quote_snapshots(project_id: int, tenant_id: int = Query(default=None), user=Depends(require_password_current), db: Session = Depends(get_db)):
-    tid = _tenant(db, user, tenant_id); _project(db, tid, project_id)
-    return [serialize(x) for x in db.query(ProductQuoteSnapshot).filter_by(project_id=project_id, tenant_id=tid).order_by(ProductQuoteSnapshot.id).all()]
+def list_quote_snapshots(project_id: int, tenant_id: int = Query(default=None),
+                         user=Depends(require_password_current),
+                         db: Session = Depends(get_db)):
+    tid = _tenant(db, user, tenant_id)
+    _project(db, tid, project_id)
+    return [serialize(x) for x in db.query(ProductQuoteSnapshot)
+            .filter_by(project_id=project_id, tenant_id=tid)
+            .order_by(ProductQuoteSnapshot.id).all()]

@@ -24,7 +24,9 @@ from canonical_cutover import (is_enabled as cutover_enabled,
                                require_legacy_project_target,
                                require_legacy_write_for_entity)
 from database import get_db, serialize
+from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
+import rbac as rbac_service
 from models import (
     Project, ScoreItem, Product, ProductSpec, BidTask, Inquiry,
     SchemeModule, CostQuote, BidResult, Tender, User,
@@ -119,6 +121,58 @@ def _days_left(deadline):
 
 # ---------------------------------------------------------------- 通用 CRUD
 
+# Phase 40 — 横切治理：legacy 业务写的权限点、服务端身份与审计。
+# - product/spec（寻源域）写需 sourcing.write；
+# - inquiry（问询函）已由 canonical /api/inquiry-letters 承载 → legacy 写一律 409
+#   指引（不双写；legacy 数据保持只读可查）；
+# - 其余实体写仍受 require_write 保护，但补齐审计留痕。
+_ENTITY_PERMISSION = {"product": "sourcing.write", "spec": "sourcing.write"}
+_CANONICAL_WRITE_GONE = {
+    "inquiry": ("LEGACY_INQUIRY_WRITE_DISABLED",
+                "问询函已收敛至 canonical 域，请改用 /api/inquiry-letters"
+                "（AI 起草 → 发函 → 回函 → 关闭）；legacy 记录仅只读。"),
+}
+
+
+def _operator(user) -> str:
+    username = getattr(user, "username", None)
+    return username or f"user:{getattr(user, 'id', None)}"
+
+
+def _require_entity_permission(db: Session, tenant_id: int, user,
+                               entity: str) -> None:
+    permission = _ENTITY_PERMISSION.get(entity)
+    if not permission:
+        return
+    principal = resolve_principal(db, user.id, tenant_id)
+    allowed = bool(principal is not None
+                   and rbac_service.has_permission(
+                       db, tenant_id, principal.id, permission))
+    if not allowed:
+        raise HTTPException(
+            status_code=403,
+            detail=f"缺少 {permission} 权限或未绑定身份主体")
+
+
+def _deny_canonical_write(entity: str) -> None:
+    gone = _CANONICAL_WRITE_GONE.get(entity)
+    if gone:
+        code, detail = gone
+        raise HTTPException(status_code=409,
+                            detail=f"{code}：{detail}")
+
+
+def _audit_write(db: Session, tenant_id: int, *, action: str, entity: str,
+                 entity_id, user, detail: str = "") -> None:
+    from observability import record_audit
+    principal = resolve_principal(db, user.id, tenant_id) if user else None
+    record_audit(
+        db, tenant_id,
+        user_id=getattr(principal, "id", None),
+        entity_type=f"legacy_{entity}", entity_id=entity_id,
+        action=action, detail=f"{detail} by={_operator(user)}")
+
+
 def _resolve(entity):
     model = MODELS.get(entity)
     if not model:
@@ -140,6 +194,8 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
                   user=Depends(require_write),
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    _deny_canonical_write(entity)
+    _require_entity_permission(db, session_tenant, user, entity)
     # Phase 32：该域已切到 canonical 写权威 → 409 LEGACY_WRITE_DISABLED（可逆）。
     require_legacy_write_for_entity(db, session_tenant, entity)
     # 交付态收敛：集合表外键锁死 projects.id，canonical 项目 id 作父键只会
@@ -171,13 +227,18 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
     db.refresh(obj)
     _sync_project(db, entity, obj)
     db.commit()
+    _audit_write(db, session_tenant, action="create", entity=entity,
+                 entity_id=obj.id, user=user)
     return serialize(obj)
 
 
 @router.patch("/crud/{entity}/{obj_id}")
 def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                  user=Depends(require_write),
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    _deny_canonical_write(entity)
+    _require_entity_permission(db, session_tenant, user, entity)
     require_legacy_write_for_entity(db, session_tenant, entity)
     # 同 create_entity：改父键指向 canonical 项目同样开闸（409 指引，替代 500）。
     if entity in PARENT_KEY:
@@ -194,6 +255,9 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
     db.refresh(obj)
     _sync_project(db, entity, obj)
     db.commit()
+    _audit_write(db, session_tenant, action="update", entity=entity,
+                 entity_id=obj.id, user=user,
+                 detail=",".join(sorted((payload or {}).keys()))[:120])
     return serialize(obj)
 
 
@@ -201,14 +265,19 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
 def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=Depends(require_write),
                   session_tenant: int = Depends(require_legacy_tenant)):
     model = _resolve(entity)
+    _deny_canonical_write(entity)
+    _require_entity_permission(db, session_tenant, user, entity)
     require_legacy_write_for_entity(db, session_tenant, entity)
     obj = db.query(model).filter(model.id == obj_id).first()
     if not obj:
         raise HTTPException(status_code=404, detail="记录不存在")
 
     project = _get_project(db, entity, obj)
+    deleted_id = obj.id
     db.delete(obj)
     db.commit()
+    _audit_write(db, session_tenant, action="delete", entity=entity,
+                 entity_id=deleted_id, user=user)
 
     if entity == "project":
         return {"ok": True}

@@ -1,9 +1,19 @@
-"""数据统计与 AI 决策中心：投标趋势、中标率、采购单位/品牌统计、未中标原因。"""
+"""数据统计与 AI 决策中心：投标趋势、中标率、采购单位/品牌统计、未中标原因。
+
+Phase 40 收口：**中标率/中标金额/未中标原因/采购单位金额全部改由
+``result_metrics.compute`` 单一口径计算**（canonical 优先，legacy 仅兼容兜底且显式
+标注 source），本文件不再自建第二套「won/lost」判定。
+
+趋势 ``trend`` 仍按项目管道（招标截止月份）统计，属**投标活跃度**而非结果口径，
+与结果指标分离并在响应中标注（``trend_basis = project_deadline``）。
+"""
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+
 from database import get_db
-from models import Project, BidResult, Product
 from legacy_tenant_http import require_legacy_tenant
+from models import BidResult, Product, Project
+import result_metrics
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
@@ -12,33 +22,31 @@ router = APIRouter(prefix="/api/stats", tags=["stats"])
 def stats(session_tenant: int = Depends(require_legacy_tenant),
           db: Session = Depends(get_db)):
     # §4 遗留结果安全审计：显式归属校验（fail-closed）。
-    # 会话级 ORM 自动作用域钩子已兜底跨租户 SELECT，此处再显式断言租户，避免隐式依赖；
-    # 产品/BidResult 以所属 Project 的租户为权威（legacy 行 tenant_id 可能为 NULL）。
     projects = db.query(Project).filter(Project.tenant_id == session_tenant).all()
-    results = (db.query(BidResult).join(Project, BidResult.project_id == Project.id)
-               .filter(Project.tenant_id == session_tenant).all())
-    won = [r for r in results if r.result == "中标"]
-    lost = [r for r in results if r.result == "未中标"]
 
-    # 月度投标/中标趋势
+    # 单一口径（canonical 优先 / legacy 兼容兜底，均带 source 标注）
+    metrics = result_metrics.compute(db, session_tenant)
+
+    # 月度投标趋势（项目管道口径，与结果口径分离）
     month_map = {}
     for p in projects:
         m = (p.deadline or "")[:7]
+        if not m:
+            continue
         month_map.setdefault(m, {"bids": 0, "wins": 0})
         month_map[m]["bids"] += 1
-    for r in won + lost:
+    # 中标按月份落点：canonical 用招标截止月份（BizProject → Tender），
+    # legacy 兼容口径下用 legacy 项目的截止月份；两者都只做「趋势分布」，不改结果计数。
+    for r in (db.query(BidResult).join(Project, BidResult.project_id == Project.id)
+              .filter(Project.tenant_id == session_tenant).all()):
+        if result_metrics.normalize_result(r.result) != "won":
+            continue
         m = (r.project.deadline or "")[:7] if r.project else ""
-        if r.result == "中标":
+        if m:
             month_map.setdefault(m, {"bids": 0, "wins": 0})
             month_map[m]["wins"] += 1
-    trend = [{"month": m, "bids": v["bids"], "wins": v["wins"]} for m, v in sorted(month_map.items()) if m]
-
-    # 采购单位中标金额 Top
-    unit_map = {}
-    for r in won:
-        unit_map[r.purchase_unit] = unit_map.get(r.purchase_unit, 0) + (r.bid_amount or 0)
-    top_units = sorted([{"unit": k, "amount": round(v, 2)} for k, v in unit_map.items()],
-                       key=lambda x: -x["amount"])
+    trend = [{"month": m, "bids": v["bids"], "wins": v["wins"]}
+             for m, v in sorted(month_map.items())]
 
     # 品牌使用统计（仅当前租户项目的产品，按所属 Project 租户归属）
     brand_map = {}
@@ -46,18 +54,23 @@ def stats(session_tenant: int = Depends(require_legacy_tenant),
               .filter(Project.tenant_id == session_tenant).all()):
         if pr.brand:
             brand_map[pr.brand] = brand_map.get(pr.brand, 0) + 1
-    brands = sorted([{"brand": k, "count": v} for k, v in brand_map.items()], key=lambda x: -x["count"])
-
-    # 未中标原因
-    lost_reasons = [{"name": r.project.name if r.project else "—", "reason": r.reason} for r in lost]
+    brands = sorted([{"brand": k, "count": v} for k, v in brand_map.items()],
+                    key=lambda x: -x["count"])
 
     return {
-        "win_rate": round(len(won) / max(1, len(won) + len(lost)) * 100, 1),
-        "won_amount": round(sum(r.bid_amount or 0 for r in won), 2),
-        "won_count": len(won),
-        "lost_count": len(lost),
+        # 结果口径（唯一来源 = result_metrics）
+        "win_rate": metrics["win_rate"],
+        "won_amount": metrics["won_amount"],
+        "won_count": metrics["won"],
+        "lost_count": metrics["lost"],
+        "other_result_count": metrics["other"],
+        "result_source": metrics["source"],
+        "result_mapped_legacy_count": metrics["mapped_legacy_count"],
+        "result_unmapped_legacy_count": metrics["unmapped_legacy_count"],
+        "top_units": metrics["top_units"],
+        "lost_reasons": metrics["lost_reasons"],
+        # 活跃度口径（与结果分离，前端据此区分）
         "trend": trend,
-        "top_units": top_units,
+        "trend_basis": "project_deadline",
         "brands": brands,
-        "lost_reasons": lost_reasons,
     }

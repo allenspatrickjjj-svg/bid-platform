@@ -121,6 +121,13 @@ SYSTEM_PERMISSIONS = {
     "logistics.write": "登记物流记录、确认上传回执与最终递交（服务端身份留痕）",
     "inquiry.read": "查看问询函（起草/发函/回函记录）",
     "inquiry.write": "起草/编辑/发函/登记回函并关闭问询函",
+    # Phase 40 — 横切治理收口：决策/提交/结果三个关键动作的独立权限点
+    # （原先 v11 端点只校验租户、不校验权限，且 decided_by/submitted_by/
+    #  recorded_by 直接取请求体 → 身份可伪造；本组权限点用于服务端断言）。
+    "bid.decision": "做出投标/不投标决策（decided_by 服务端身份）",
+    "bid.submit": "正式提交投标快照（submitted_by 服务端身份）",
+    "bid.result": "登记开标/中标结果（recorded_by 服务端身份）",
+    "sourcing.write": "维护寻源产品与指标规格（legacy 寻源域写）",
     # TASK-AI-BID-005 — External Agent Collaboration：外部 Agent 协同域六个独立
     # 权限点（最小授权）。Gate A（approve）与 Gate B（review）职责分离、相互独立；
     # platform_admin 为系统级、不自动获得租户 agent 权限（同 analysis.confirm）。
@@ -397,6 +404,8 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     "milestone.read", "milestone.write", "reminder.read", "reminder.write",
     # Phase 39 — 递交物流 + 问询函（闭环阶段 20 与澄清沟通的产品承载）。
     "logistics.read", "logistics.write", "inquiry.read", "inquiry.write",
+    # Phase 40 — 决策/提交/结果 与 legacy 寻源写（最小授权，服务端身份绑定）。
+    "bid.decision", "bid.submit", "bid.result", "sourcing.write",
     # 知识资产中心（bid-knowledge）：知识资产查看/维护/人工审核。
     # review.accept 保留为「AI 结果人工接受」的既有语义；knowledge.approve 为
     # 知识资产终审（Human Accept：AI 不得自行通过）。

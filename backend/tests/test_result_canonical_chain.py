@@ -40,6 +40,8 @@ def env(monkeypatch):
     db = TmpSession()
     monkeypatch.setattr(seed_mod, "SessionLocal", TmpSession)
     seed_mod.ensure_default_users()
+    import rbac as _rbac
+    _rbac.ensure_system_rbac(db)
     app_main.app.dependency_overrides[get_db] = lambda: db
     c = TestClient(app_main.app)
     yield c, db
@@ -66,9 +68,41 @@ def _tenant(db, code, status="active"):
 
 
 def _member(db, username, tenant, role_code="member"):
-    """把既有登录用户挂到租户（LegacyUserMembership），返回该 User。"""
+    """把既有登录用户挂到租户，并建立「真主体 + 真权限」链（Phase 40 起）。
+
+    v11 决策/提交/结果三个关键动作已改为服务端身份 + RBAC 断言，
+    因此测试必须构造：TenantUser（主体）→ Role+权限 → Membership →
+    LegacyUserMembership(tenant_user_id 桥)。仅挂 LegacyMembership 会 403。
+    """
+    import rbac as rbac_service
+    from models import Membership, Organization, Role, TenantUser
+    from auth import hash_password
+
     u = db.query(User).filter(User.username == username).first()
-    db.add(LegacyUserMembership(user_id=u.id, tenant_id=tenant.id, role_code=role_code))
+    tu = TenantUser(tenant_id=tenant.id, username=f"{tenant.code}#{username}",
+                    name=username, password_hash=hash_password("pw"),
+                    status="active")
+    db.add(tu)
+    db.commit()
+    db.refresh(tu)
+
+    role = Role(tenant_id=tenant.id, code=f"{tenant.code}-{role_code}",
+                name=f"{tenant.code} {role_code}", is_system=False)
+    db.add(role)
+    db.commit()
+    db.refresh(role)
+    for perm in ("bid.decision", "bid.submit", "bid.result", "project.read"):
+        rbac_service.assign_permission_to_role(db, role.id, perm)
+
+    org = Organization(tenant_id=tenant.id, code=f"{tenant.code}-org",
+                       name=f"{tenant.code} org")
+    db.add(org)
+    db.commit()
+    db.refresh(org)
+    db.add(Membership(tenant_id=tenant.id, organization_id=org.id,
+                      user_id=tu.id, role_code=role.code))
+    db.add(LegacyUserMembership(user_id=u.id, tenant_id=tenant.id,
+                                tenant_user_id=tu.id, role_code=role_code))
     db.commit()
     return u
 
