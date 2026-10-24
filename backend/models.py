@@ -2797,3 +2797,68 @@ class SubmissionLogistics(Base):
     created_at = Column(String, nullable=False,
                         default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     updated_at = Column(String)
+
+
+# =====================================================================
+# Phase 39.2 — 问询函（澄清函）canonical 域：InquiryLetter
+# =====================================================================
+# 支撑 spec：docs/phase-31-v1.2-product-gap-discovery.md §Phase 39
+#   "问询函 AI 起草+落库+发函/回函跟踪"；Acceptance："问询函落库可跟踪"。
+#
+# 与 legacy `inquiries` 的关系（并存，不删不改）：
+#   legacy `inquiries` 为 V0.1 单体域（挂 legacy projects，无路由/AI，前端占位）；
+#   本表为 canonical 域（挂 tenders，承载 AI 起草 → 发函 → 回函 → 关闭的可跟踪
+#   生命周期）。legacy 读兼容，不做隐式双向同步（NO dual-write 红线）。
+#
+# 生命周期：DRAFT → SENT → REPLIED → CLOSED；DRAFT → CANCELLED；SENT → CLOSED。
+# - ``draft_body`` 只由人工编辑或 AI 起草（advisory）写入，**绝不自动发函**；
+# - ``sent_by`` / ``sent_at`` 服务端身份与时间；``reply_*`` 记录对方回函。
+
+INQUIRY_LETTER_STATUSES = ("DRAFT", "SENT", "REPLIED", "CLOSED", "CANCELLED")
+INQUIRY_CHANNELS = ("email", "platform", "onsite", "other")
+
+
+class InquiryLetter(Base):
+    """问询函（澄清函）：AI 起草 → 人工发函 → 回函登记 → 关闭。"""
+
+    __tablename__ = "inquiry_letters"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('DRAFT', 'SENT', 'REPLIED', 'CLOSED', 'CANCELLED')",
+            name="ck_inquiry_letter_status"),
+        CheckConstraint(
+            "sent_channel IS NULL OR sent_channel IN "
+            "('email', 'platform', 'onsite', 'other')",
+            name="ck_inquiry_letter_channel"),
+        CheckConstraint(
+            "status <> 'SENT' OR (draft_body IS NOT NULL AND "
+            "TRIM(draft_body) <> '')",
+            name="ck_inquiry_letter_sent_needs_body"),
+        Index("ix_inquiry_letter_tenant_tender", "tenant_id", "tender_id"),
+        Index("ix_inquiry_letter_tenant_status", "tenant_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=True)
+    # legacy 项目域兼容列（可空；不做双写，仅供历史看板对齐）
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
+    reference_no = Column(String)                    # 函件编号（我方编号）
+    topic = Column(String, nullable=False)            # 主题（一句话）
+    source_ref = Column(String)                       # 原文依据（章节/页码）
+    question = Column(Text, nullable=False)           # 待澄清问题
+    draft_body = Column(Text)                         # 函件正文（AI 起草 / 人工编辑）
+    ai_engine = Column(String)                        # llm / simulated / None
+    ai_note = Column(String)                          # AI 归因说明（诚实标注）
+    status = Column(String, nullable=False, default="DRAFT",
+                    server_default="DRAFT")
+    sent_at = Column(String)
+    sent_by = Column(String)                          # 服务端身份
+    sent_channel = Column(String)                     # email/platform/onsite/other
+    reply_body = Column(Text)                         # 对方回函内容
+    replied_at = Column(String)
+    reply_ref = Column(String)                        # 回函文号/来源
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, nullable=False,
+                        default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    updated_at = Column(String)

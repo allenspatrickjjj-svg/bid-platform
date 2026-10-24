@@ -294,6 +294,9 @@ PROTECTED.append(milestones_router)
 # Phase 39.1 — 递交/封装/开标物流留痕
 from routers import logistics as logistics_router
 PROTECTED.append(logistics_router)
+# Phase 39.2 — 问询函（澄清函）canonical 域
+from routers import inquiries as inquiries_router
+PROTECTED.append(inquiries_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 
