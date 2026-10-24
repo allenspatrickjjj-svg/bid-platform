@@ -1196,3 +1196,99 @@ tr:last-child td { border-bottom: none; }
 .tl-reminder-meta {
   display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px;
 }
+
+/* ---- 问询函中心（InquiryCenter，iq- 语义类前缀，Phase 39.2） ---- */
+.iq-page { padding: 16px; max-width: 1080px; margin: 0 auto; }
+.iq-error {
+  margin: 8px 0 12px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--red); background: var(--red-bg); color: var(--red); font-size: 13px;
+}
+.iq-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.iq-label { color: var(--text-2); font-size: 13px; }
+.iq-select {
+  min-width: 240px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 13px;
+}
+.iq-counters { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; }
+.iq-counter { font-size: 12px; color: var(--text-3); }
+.iq-counter b { color: var(--text); font-size: 14px; }
+.iq-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.iq-field { display: flex; flex-direction: column; gap: 4px; }
+.iq-field-wide { grid-column: 1 / -1; }
+.iq-input {
+  width: 100%; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel-2);
+  color: var(--text); font-size: 13px; font-family: inherit;
+}
+.iq-textarea { resize: vertical; }
+.iq-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.iq-btn {
+  padding: 8px 14px; border-radius: 8px; border: 1px solid var(--primary);
+  background: var(--primary-2); color: var(--primary); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.iq-btn:disabled { opacity: .5; cursor: not-allowed; }
+.iq-btn-primary { background: var(--primary); color: #04121c; }
+.iq-btn-ghost { border-color: var(--border); background: transparent; color: var(--text-2); }
+.iq-btn-danger { border-color: var(--red); background: var(--red-bg); color: var(--red); }
+.iq-btn-sm {
+  padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text-2); font-size: 12px; cursor: pointer;
+}
+.iq-btn-sm:disabled { opacity: .5; cursor: not-allowed; }
+.iq-list { display: flex; flex-direction: column; gap: 10px; }
+.iq-item { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); }
+.iq-item-sent { border-color: var(--amber); }
+.iq-item-replied { border-color: var(--primary); }
+.iq-item-closed { opacity: .8; }
+.iq-item-cancelled { opacity: .55; }
+.iq-item-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.iq-topic { font-weight: 600; color: var(--text); }
+.iq-meta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.iq-question { margin-top: 8px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.iq-draft { margin-top: 8px; }
+.iq-draft summary { cursor: pointer; color: var(--primary); font-size: 12.5px; }
+.iq-pre {
+  margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, .25);
+  color: var(--text-2); font-size: 12.5px; line-height: 1.7; white-space: pre-wrap;
+  font-family: inherit; max-height: 260px; overflow: auto;
+}
+.iq-note { margin-top: 6px; font-size: 12px; color: var(--text-3); }
+.iq-reply { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.iq-legacy { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.iq-legacy-item { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; color: var(--text-2); }
+.iq-legacy-text { line-height: 1.6; }
+
+/* ---- 递交留痕（Timeline LogisticsSection，lg- 语义类前缀） ---- */
+.lg-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.lg-steps { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px; }
+.lg-step { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); }
+.lg-step-done { color: var(--green); background: var(--green-bg); border-color: var(--green); }
+.lg-step-todo { color: var(--text-3); }
+
+/* ---- 指标自动比对（SourcingCenter AutoMatchPanel，mt- 语义类前缀） ---- */
+.mt-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mt-label { color: var(--text-2); font-size: 13px; }
+.mt-select {
+  min-width: 260px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 13px;
+}
+.mt-btn {
+  padding: 8px 14px; border-radius: 8px; border: 1px solid var(--primary);
+  background: var(--primary-2); color: var(--primary); font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.mt-btn:disabled { opacity: .5; cursor: not-allowed; }
+.mt-error {
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--red); background: var(--red-bg); color: var(--red); font-size: 12.5px;
+}
+.mt-note { margin-top: 10px; font-size: 12.5px; color: var(--text-3); line-height: 1.6; }
+.mt-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+.mt-th {
+  text-align: left; padding: 8px 10px; color: var(--text-3);
+  border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
+}
+.mt-td { padding: 8px 10px; border-bottom: 1px solid var(--border-2); vertical-align: top; }
+.mt-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mt-sub { font-size: 12px; color: var(--text-3); }
+.mt-suggest { margin-top: 4px; color: var(--text-2); }
+.mt-row-unlinked { opacity: .7; }

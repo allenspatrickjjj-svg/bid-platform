@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { api, type Id, type UnknownRecord } from '../api'
+import { useEffect, useState } from 'react'
+import { api, defaultTenant, type Id, type MatchEvaluationResult, type UnknownRecord } from '../api'
+import { MATCH_STATUS_LABELS, matchTone, summarizeMatches } from '../procurement'
 import { writeFailureMessage } from '../writeErrors'
 import {
   PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
@@ -41,6 +42,106 @@ interface Product extends UnknownRecord {
 interface Dashboard { products: Product[] }
 
 interface Editing { product: Product; spec?: Spec }
+
+/* Phase 39.3 — 指标自动比对（advisory 只读）
+ * 说明：比对在服务端完成（复用 Phase 35 evaluate_match），前端只渲染建议；
+ * 不写正式匹配结论，正式结果仍须在选型工作台人工复核。 */
+function AutoMatchPanel() {
+  const [tenders, setTenders] = useState<Array<{ tender_id: number; code?: string | null; title?: string | null }>>([])
+  const [tenderId, setTenderId] = useState<number | null>(null)
+  const [result, setResult] = useState<MatchEvaluationResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    api.listCanonicalTenders(defaultTenant())
+      .then((data) => {
+        if (!alive) return
+        const list = (Array.isArray(data) ? data : (data?.tenders || [])) as Array<{ tender_id: number }>
+        setTenders(list)
+        const first = list[0]
+        if (first) setTenderId(first.tender_id)
+      })
+      .catch((e: unknown) => { if (alive) setError((e as Error).message || '招标列表加载失败') })
+    return () => { alive = false }
+  }, [])
+
+  const run = async () => {
+    if (tenderId == null) return
+    setBusy(true); setError('')
+    try {
+      const out = await api.matchEvaluate({ tender_id: tenderId })
+      setResult(out)
+      notify(summarizeMatches(out.items).text, 'ok')
+    } catch (e: unknown) {
+      setError((e as Error).message || '自动比对失败（该招标可能尚无选型工作区/版本）')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Panel title="指标自动比对（服务端确定性 + 建议）" extra={result ? summarizeMatches(result.items).text : ''}>
+      <div className="mt-toolbar">
+        <label className="mt-label" htmlFor="mt-tender">招标</label>
+        <select id="mt-tender" className="mt-select" value={tenderId ?? ''}
+                disabled={busy || !tenders.length}
+                onChange={(e) => setTenderId(Number(e.target.value))}>
+          {tenders.length === 0 && <option value="">（暂无招标）</option>}
+          {tenders.map((t) => (
+            <option key={t.tender_id} value={t.tender_id}>
+              {t.code ? `${t.code} · ` : ''}{t.title ?? `招标 #${t.tender_id}`}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="mt-btn" onClick={run} disabled={busy || tenderId == null}>
+          {busy ? '比对中…' : '自动比对当前选型版本'}
+        </button>
+      </div>
+      {error && <div className="mt-error">{error}</div>}
+      {result && (
+        <>
+          <div className="mt-note">{result.note}</div>
+          {result.items.length === 0 ? (
+            <div className="mt-note">该版本暂无「需求 × 候选」比对对（请先在选型工作台建立需求与候选）。</div>
+          ) : (
+            <table className="mt-table">
+              <thead>
+                <tr>
+                  <th className="mt-th">候选产品</th>
+                  <th className="mt-th">招标要求</th>
+                  <th className="mt-th">要求值</th>
+                  <th className="mt-th">我方参数</th>
+                  <th className="mt-th">结论</th>
+                  <th className="mt-th">偏差 / 建议</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.items.map((it) => (
+                  <tr key={`${it.candidate_id}-${it.requirement_id}`}
+                      className={it.linked ? '' : 'mt-row-unlinked'}>
+                    <td className="mt-td">{it.candidate_name ?? `#${it.candidate_id}`}</td>
+                    <td className="mt-td">{it.requirement ?? '—'}</td>
+                    <td className="mt-td mt-mono">{it.required_value ?? '—'}{it.unit ? ` ${it.unit}` : ''}</td>
+                    <td className="mt-td mt-mono">{it.actual_value ?? '—'}</td>
+                    <td className="mt-td">
+                      <Tag tone={matchTone(it.compliance_status)}>
+                        {MATCH_STATUS_LABELS[it.compliance_status] ?? it.compliance_status}
+                      </Tag>
+                    </td>
+                    <td className="mt-td mt-sub">
+                      {it.deviation || '—'}
+                      <div className="mt-suggest">{it.suggestion}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </Panel>
+  )
+}
 
 export default function SourcingCenter() {
   const projects = useProjects()
@@ -107,6 +208,8 @@ export default function SourcingCenter() {
       </div>
 
       {d.products.length === 0 && <div className="panel"><EmptyRow>该项目暂无产品，请先在「成本与报价中心」新增或导入产品</EmptyRow></div>}
+
+      <AutoMatchPanel />
 
       <div className="grid-2">
         {d.products.map((p) => {

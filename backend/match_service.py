@@ -72,6 +72,23 @@ def get_version(db: Session, tenant_id: int,
         raise MatchTenancyError(str(exc)) from exc
 
 
+def resolve_version_for_tender(db: Session, tenant_id: int,
+                               tender_id: int) -> int:
+    """按招标定位「当前选型版本」（版本号最大者）；不存在 → 404。
+
+    供寻源/时间控制台等「只知招标、不知版本 id」的场景使用（不猜版本：
+    仅取该招标唯一选型工作区的最新版本；无工作区或无版本则明确 404）。
+    """
+    from selection_service import get_selection_by_tender, list_versions
+    selection = get_selection_by_tender(db, tenant_id, tender_id)
+    if selection is None:
+        raise MatchNotFoundError("该招标尚未建立选型工作区")
+    versions = list_versions(db, tenant_id, selection.id)
+    if not versions:
+        raise MatchNotFoundError("选型工作区尚无版本")
+    return max(versions, key=lambda v: v.version_no).id
+
+
 def _spec_index(db: Session, tenant_id: int,
                 product_ids: list[int]) -> dict[tuple[int, int],
                                                 CanonicalProductSpec]:

@@ -87,9 +87,17 @@ def evaluate(payload: Any = Body(default=None),
     tenant_id, principal, allowed = _actor(
         db, user, body.get("tenant_id") or session_tenant, "selection.read")
     _require(tenant_id, principal, allowed, "selection.read")
-    version_id = _int(body.get("selection_version_id"), "selection_version_id")
+    version_id = body.get("selection_version_id")
+    tender_id = body.get("tender_id")
     try:
-        return svc.evaluate_version(db, tenant_id, version_id)
+        if version_id is None and tender_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="需提供 selection_version_id 或 tender_id")
+        resolved = (svc.resolve_version_for_tender(
+            db, tenant_id, _int(tender_id, "tender_id"))
+            if version_id is None else _int(version_id, "selection_version_id"))
+        return svc.evaluate_version(db, tenant_id, resolved)
     except svc.MatchError as exc:
         raise _map_error(exc) from exc
 

@@ -692,4 +692,63 @@ export const api = {
     request('/api/reminders/scan', {
       ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
     }),
+
+  // Phase 39.1 — 递交/封装/开标物流留痕
+  // 红线：confirmed_by 由服务端派生，绝不传；确认走专用端点。
+  lgListRecords: (params = {}, tenantId = defaultTenant()) =>
+    request(withQuery('/api/logistics/records', params), { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  lgCreateRecord: (data, tenantId = defaultTenant()) =>
+    request('/api/logistics/records', { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  lgConfirmRecord: (id, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/logistics/records/${id}/confirm`, {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  lgCancelRecord: (id, tenantId = defaultTenant()) =>
+    request(`/api/logistics/records/${id}/cancel`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  lgProgress: (tenderId, tenantId = defaultTenant()) =>
+    request(withQuery('/api/logistics/progress', { tender_id: tenderId }),
+      { headers: { 'X-Tenant-ID': String(tenantId) } }),
+
+  // Phase 39.2 — 问询函（AI 起草 advisory；发函须人工触发）
+  inqListLetters: (params = {}, tenantId = defaultTenant()) =>
+    request(withQuery('/api/inquiry-letters', params), { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  inqCreateLetter: (data, tenantId = defaultTenant()) =>
+    request('/api/inquiry-letters', { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
+  inqUpdateLetter: (id, data, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}`, {
+      method: 'PATCH', body: JSON.stringify(data),
+      headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  inqDraftLetter: (id, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}/draft`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  inqSendLetter: (id, data = {}, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}/send`, {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  inqReplyLetter: (id, data, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}/reply`, {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  inqCloseLetter: (id, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}/close`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  inqCancelLetter: (id, tenantId = defaultTenant()) =>
+    request(`/api/inquiry-letters/${id}/cancel`, {
+      ...body({}), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+
+  // Phase 39.3 — 指标自动比对（advisory 只读，不写正式匹配结论）
+  matchEvaluate: (data, tenantId = defaultTenant()) =>
+    request('/api/matches/evaluate', {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
+  matchAiAssist: (data, tenantId = defaultTenant()) =>
+    request('/api/matches/ai-assist', {
+      ...body(data), headers: { 'X-Tenant-ID': String(tenantId) },
+    }),
 }

@@ -460,6 +460,235 @@ export interface ApiClient {
   rmCancelReminder(id: Id, tenantId?: Id): Promise<Reminder>
   rmDismissReminder(id: Id, tenantId?: Id): Promise<Reminder>
   rmScanReminders(data?: { now?: string | null }, tenantId?: Id): Promise<ReminderScanResult>
+
+  /* Phase 39.1 — 递交/封装/开标物流留痕 */
+  lgListRecords(params?: LogisticsQuery, tenantId?: Id): Promise<LogisticsListResult>
+  lgCreateRecord(data: LogisticsCreateInput, tenantId?: Id): Promise<LogisticsRecord>
+  lgConfirmRecord(id: Id, data?: LogisticsConfirmInput, tenantId?: Id): Promise<LogisticsRecord>
+  lgCancelRecord(id: Id, tenantId?: Id): Promise<LogisticsRecord>
+  lgProgress(tenderId: Id, tenantId?: Id): Promise<LogisticsProgress>
+
+  /* Phase 39.2 — 问询函（AI 起草 advisory） */
+  inqListLetters(params?: InquiryLetterQuery, tenantId?: Id): Promise<InquiryLetterListResult>
+  inqCreateLetter(data: InquiryLetterCreateInput, tenantId?: Id): Promise<InquiryLetter>
+  inqUpdateLetter(id: Id, data: InquiryLetterUpdateInput, tenantId?: Id): Promise<InquiryLetter>
+  inqDraftLetter(id: Id, tenantId?: Id): Promise<InquiryLetterDraftResult>
+  inqSendLetter(id: Id, data?: { sent_channel?: string }, tenantId?: Id): Promise<InquiryLetter>
+  inqReplyLetter(id: Id, data: { reply_body: string; reply_ref?: string }, tenantId?: Id): Promise<InquiryLetter>
+  inqCloseLetter(id: Id, tenantId?: Id): Promise<InquiryLetter>
+  inqCancelLetter(id: Id, tenantId?: Id): Promise<InquiryLetter>
+
+  /* Phase 39.3 — 指标自动比对（advisory 只读） */
+  matchEvaluate(
+    data: { selection_version_id?: Id; tender_id?: Id },
+    tenantId?: Id,
+  ): Promise<MatchEvaluationResult>
+  matchAiAssist(
+    data: { selection_version_id: Id; requirement_id: Id; candidate_id: Id },
+    tenantId?: Id,
+  ): Promise<MatchAiAssistResult>
+}
+
+/** Phase 39.1 — 物流记录类型（与后端 LOGISTICS_RECORD_TYPES 一一对应）。 */
+export type LogisticsRecordType =
+  | 'package' | 'upload_receipt' | 'final_submit' | 'opening'
+
+export type LogisticsStatus = 'planned' | 'done' | 'cancelled'
+export type LogisticsChannel = 'electronic' | 'onsite' | 'courier'
+
+export interface LogisticsRecord {
+  id: number
+  tenant_id: number
+  tender_id?: number | null
+  milestone_id?: number | null
+  record_type: LogisticsRecordType
+  record_label?: string | null
+  status: LogisticsStatus
+  status_label?: string | null
+  occurred_at?: string | null
+  carrier?: string | null
+  tracking_no?: string | null
+  receipt_no?: string | null
+  receipt_channel?: LogisticsChannel | null
+  location?: string | null
+  handler?: string | null
+  note?: string | null
+  confirmed_by?: string | null
+  confirmed_at?: string | null
+  created_by?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface LogisticsQuery {
+  tender_id?: Id
+  milestone_id?: Id
+  record_type?: LogisticsRecordType
+  tenant_id?: Id
+}
+
+export interface LogisticsCreateInput extends UnknownRecord {
+  record_type: LogisticsRecordType
+  tender_id?: Id
+  milestone_id?: Id
+  occurred_at?: string
+  carrier?: string
+  tracking_no?: string
+  receipt_no?: string
+  receipt_channel?: LogisticsChannel
+  location?: string
+  handler?: string
+  note?: string
+}
+
+export interface LogisticsConfirmInput extends UnknownRecord {
+  occurred_at?: string
+  receipt_no?: string
+  receipt_channel?: LogisticsChannel
+  carrier?: string
+  tracking_no?: string
+  location?: string
+  handler?: string
+  note?: string
+}
+
+export interface LogisticsListResult {
+  items: LogisticsRecord[]
+  total: number
+}
+
+export interface LogisticsProgressStep {
+  record_type: LogisticsRecordType
+  label: string
+  done: boolean
+}
+
+export interface LogisticsProgress {
+  tender_id: number
+  steps: LogisticsProgressStep[]
+  done_count: number
+  total: number
+  next_missing: string | null
+  complete: boolean
+}
+
+/** Phase 39.2 — 问询函（canonical 域）。 */
+export type InquiryLetterStatus = 'DRAFT' | 'SENT' | 'REPLIED' | 'CLOSED' | 'CANCELLED'
+
+export interface InquiryLetter {
+  id: number
+  tenant_id: number
+  tender_id?: number | null
+  project_id?: number | null
+  reference_no?: string | null
+  topic: string
+  source_ref?: string | null
+  question: string
+  draft_body?: string | null
+  ai_engine?: string | null
+  ai_note?: string | null
+  status: InquiryLetterStatus
+  sent_at?: string | null
+  sent_by?: string | null
+  sent_channel?: string | null
+  reply_body?: string | null
+  replied_at?: string | null
+  reply_ref?: string | null
+  created_by?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface InquiryLetterQuery {
+  tender_id?: Id
+  status?: InquiryLetterStatus
+  tenant_id?: Id
+}
+
+export interface InquiryLetterCreateInput extends UnknownRecord {
+  topic: string
+  question: string
+  tender_id?: Id
+  project_id?: Id
+  source_ref?: string
+  reference_no?: string
+  draft_body?: string
+}
+
+export interface InquiryLetterUpdateInput extends UnknownRecord {
+  topic?: string
+  question?: string
+  source_ref?: string | null
+  reference_no?: string | null
+  draft_body?: string | null
+}
+
+export interface InquiryLetterDraftResult extends InquiryLetter {
+  engine?: string | null
+  note?: string | null
+}
+
+export interface InquiryLetterSummary {
+  tender_id: number | null
+  total: number
+  counts: Record<string, number>
+  awaiting_reply?: number
+  ready_to_close?: number
+}
+
+export interface InquiryLetterListResult {
+  items: InquiryLetter[]
+  total: number
+  summary: InquiryLetterSummary
+}
+
+/** Phase 39.3 — 指标自动比对（advisory）。 */
+export interface MatchEvaluationItem {
+  candidate_id: number
+  candidate_name?: string | null
+  canonical_product_id: number
+  requirement_id: number
+  requirement?: string | null
+  required_value?: string | null
+  unit?: string | null
+  operator?: string | null
+  enforcement?: string | null
+  spec_id: number | null
+  actual_value?: string | null
+  compliance_status: 'COMPLIANT' | 'UNKNOWN' | 'PARTIAL' | 'DEVIATION' | 'NOT_COMPLIANT'
+  deviation?: string | null
+  suggestion: string
+  linked: boolean
+}
+
+export interface MatchEvaluationResult {
+  selection_version_id: number
+  status: string
+  requirements: number
+  candidates: number
+  pairs: number
+  counts: Record<string, number>
+  items: MatchEvaluationItem[]
+  advisory_only: boolean
+  note: string
+}
+
+export interface MatchAiAssistResult {
+  selection_version_id: number
+  requirement_id: number
+  candidate_id: number
+  deterministic_status: string
+  deterministic_deviation?: string | null
+  engine: string
+  note: string
+  suggestion: {
+    verdict?: string
+    reason?: string
+    actions?: string[]
+    requirement?: string | null
+    actual_value?: string | null
+  }
+  advisory_only: boolean
 }
 
 /** Phase 38 — 里程碑类型（与后端 MILESTONE_TYPES 一一对应）。 */

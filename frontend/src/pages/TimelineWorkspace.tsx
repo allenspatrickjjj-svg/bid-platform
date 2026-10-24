@@ -3,7 +3,14 @@ import {
   PageTitle, Panel, Tag, EmptyBlock, LoadingBlock, notify,
 } from '../components'
 import { api, defaultTenant } from '../api'
-import type { BackplanResult, Milestone, Reminder } from '../api'
+import type {
+  BackplanResult, LogisticsCreateInput, LogisticsProgress, LogisticsRecord,
+  Milestone, Reminder,
+} from '../api'
+import {
+  LOGISTICS_STATUS_LABELS, LOGISTICS_STATUS_TONES, LOGISTICS_TYPE_LABELS,
+  logisticsProgressText, sortLogistics,
+} from '../procurement'
 import {
   MILESTONE_LABELS, MILESTONE_STATUS_LABELS, TONE_LABELS,
   chainSummary, formatDeviation, milestoneLabel, milestoneTone,
@@ -44,6 +51,157 @@ const TAG_TONE: Readonly<Record<string, string>> = {
   due: 'amber',
   pending: 'blue',
   cancelled: 'gray',
+}
+
+/* Phase 39.1 — 递交留痕（复用里程碑域：里程碑=计划，物流记录=实际发生）
+ * 红线：确认留痕的 confirmed_by 由服务端写入；前端不提供改状态的入口。 */
+function LogisticsSection({ tenderId, onChanged }: { tenderId: number | null; onChanged?: () => void }) {
+  const [rows, setRows] = useState<LogisticsRecord[]>([])
+  const [progress, setProgress] = useState<LogisticsProgress | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    if (tenderId == null) { setRows([]); setProgress(null); return }
+    try {
+      const [list, prog] = await Promise.all([
+        api.lgListRecords({ tender_id: tenderId }, defaultTenant()),
+        api.lgProgress(tenderId, defaultTenant()),
+      ])
+      setRows(sortLogistics(list.items))
+      setProgress(prog)
+    } catch (e) {
+      setError((e as Error).message || '递交留痕加载失败')
+    }
+  }, [tenderId])
+
+  useEffect(() => { void load() }, [load])
+
+  const create = async (recordType: 'package' | 'upload_receipt' | 'final_submit' | 'opening') => {
+    if (tenderId == null) return
+    const label = LOGISTICS_TYPE_LABELS[recordType]
+    const asked = window.prompt(
+      recordType === 'package' ? '封装：填写承运方或经办人（留痕证据）'
+        : recordType === 'upload_receipt' ? '电子上传：填写回执编号'
+          : recordType === 'final_submit' ? '最终递交：填写回执编号（现场递交可填“现场”）'
+            : '开标：填写开标地点', '')
+    if (asked === null) return
+    const payload: LogisticsCreateInput = { record_type: recordType, tender_id: tenderId }
+    if (recordType === 'package') payload.carrier = asked.trim()
+    if (recordType === 'upload_receipt') { payload.receipt_no = asked.trim(); payload.receipt_channel = 'electronic' }
+    if (recordType === 'final_submit') {
+      payload.receipt_no = asked.trim()
+      payload.receipt_channel = asked.includes('现场') ? 'onsite' : 'courier'
+    }
+    if (recordType === 'opening') payload.location = asked.trim()
+    setBusy(true); setError('')
+    try {
+      await api.lgCreateRecord(payload, defaultTenant())
+      notify(`${label}记录已登记（待确认留痕）`, 'ok')
+      await load(); onChanged?.()
+    } catch (e) {
+      setError((e as Error).message || `${label}登记失败`)
+    } finally { setBusy(false) }
+  }
+
+  const confirm = async (row: LogisticsRecord) => {
+    if (!window.confirm(`确认「${LOGISTICS_TYPE_LABELS[row.record_type]}」已实际发生？确认人由服务端记录。`)) return
+    setBusy(true); setError('')
+    try {
+      await api.lgConfirmRecord(row.id, {}, defaultTenant())
+      notify('已确认留痕', 'ok')
+      await load(); onChanged?.()
+    } catch (e) {
+      setError((e as Error).message || '确认失败')
+    } finally { setBusy(false) }
+  }
+
+  const cancel = async (row: LogisticsRecord) => {
+    if (!window.confirm('确认取消该记录？')) return
+    setBusy(true); setError('')
+    try {
+      await api.lgCancelRecord(row.id, defaultTenant())
+      notify('记录已取消', 'ok')
+      await load(); onChanged?.()
+    } catch (e) {
+      setError((e as Error).message || '取消失败')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Panel title="递交留痕（封装 / 上传回执 / 最终递交 / 开标）"
+           extra={logisticsProgressText(progress)}>
+      <div className="lg-toolbar">
+        <button type="button" className="tl-btn-sm" disabled={busy || tenderId == null}
+                onClick={() => create('package')}>登记封装</button>
+        <button type="button" className="tl-btn-sm" disabled={busy || tenderId == null}
+                onClick={() => create('upload_receipt')}>登记上传回执</button>
+        <button type="button" className="tl-btn-sm" disabled={busy || tenderId == null}
+                onClick={() => create('final_submit')}>登记最终递交</button>
+        <button type="button" className="tl-btn-sm" disabled={busy || tenderId == null}
+                onClick={() => create('opening')}>登记开标</button>
+      </div>
+      {progress && (
+        <div className="lg-steps">
+          {progress.steps.map((step) => (
+            <span key={step.record_type}
+                  className={`lg-step ${step.done ? 'lg-step-done' : 'lg-step-todo'}`}>
+              {step.done ? '✅' : '○'} {step.label}
+            </span>
+          ))}
+        </div>
+      )}
+      {error && <div className="tl-error">{error}</div>}
+      {rows.length === 0 ? (
+        <EmptyBlock compact>
+          暂无递交留痕。按「封装 → 上传回执/最终递交 → 开标」顺序登记并确认；
+          系统会校验先后顺序，确保全过程可追溯。
+        </EmptyBlock>
+      ) : (
+        <table className="tl-table">
+          <thead>
+            <tr>
+              <th className="tl-th">类型</th>
+              <th className="tl-th">状态</th>
+              <th className="tl-th">发生时间</th>
+              <th className="tl-th">证据（承运/单号/回执/地点）</th>
+              <th className="tl-th">确认人</th>
+              <th className="tl-th">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td className="tl-td">{LOGISTICS_TYPE_LABELS[row.record_type]}</td>
+                <td className="tl-td">
+                  <Tag tone={LOGISTICS_STATUS_TONES[row.status]}>{LOGISTICS_STATUS_LABELS[row.status]}</Tag>
+                </td>
+                <td className="tl-td tl-mono">{row.occurred_at ?? '—'}</td>
+                <td className="tl-td tl-sub">
+                  {[row.carrier, row.tracking_no, row.receipt_no, row.location, row.handler]
+                    .filter((v): v is string => Boolean(v && String(v).trim()))
+                    .join(' / ') || '—'}
+                </td>
+                <td className="tl-td tl-sub">{row.confirmed_by ?? '—'}</td>
+                <td className="tl-td">
+                  <div className="tl-actions">
+                    {row.status === 'planned' && (
+                      <button type="button" className="tl-btn-sm" disabled={busy}
+                              onClick={() => confirm(row)}>确认留痕</button>
+                    )}
+                    {row.status === 'planned' && (
+                      <button type="button" className="tl-btn-sm tl-btn-danger" disabled={busy}
+                              onClick={() => cancel(row)}>取消</button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  )
 }
 
 export default function TimelineWorkspace() {
@@ -408,6 +566,8 @@ export default function TimelineWorkspace() {
           </ul>
         )}
       </Panel>
+
+      <LogisticsSection tenderId={tenderId} onChanged={() => { if (tenderId != null) loadChain(tenderId) }} />
     </div>
   )
 }

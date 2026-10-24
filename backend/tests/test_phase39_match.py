@@ -224,6 +224,35 @@ class TestEvaluate:
         with pytest.raises(svc.MatchTenancyError):
             svc.evaluate_version(db, other.id, g["version"].id)
 
+    def test_resolve_version_for_tender(self, db):
+        """寻源/时间控制台只知招标 → 自动定位该招标最新选型版本。"""
+        g = _graph(db, "m39r", actual_value="2400")
+        resolved = svc.resolve_version_for_tender(
+            db, g["tenant"].id, g["tender"].id)
+        assert resolved == g["version"].id
+
+        # 再建 v2：应解析到版本号更大的版本
+        v2 = models.ProductSelectionVersion(
+            tenant_id=g["tenant"].id,
+            product_selection_id=g["version"].product_selection_id,
+            version_no=2, status="DRAFT", created_by="user:1",
+            created_at="2026-10-24 10:00")
+        db.add(v2)
+        db.commit()
+        db.refresh(v2)
+        assert svc.resolve_version_for_tender(
+            db, g["tenant"].id, g["tender"].id) == v2.id
+
+    def test_resolve_version_missing_raises_404(self, db):
+        t = tenant_service.create_tenant(db, "m39r2", "M39R2")
+        tender = models.Tender(tenant_id=t.id, code="NO-SEL", title="无选型",
+                              bid_deadline="2026-11-05 09:00")
+        db.add(tender)
+        db.commit()
+        db.refresh(tender)
+        with pytest.raises(svc.MatchNotFoundError):
+            svc.resolve_version_for_tender(db, t.id, tender.id)
+
 
 class TestAiAssist:
 
