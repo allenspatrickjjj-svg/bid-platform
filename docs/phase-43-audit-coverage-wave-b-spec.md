@@ -116,5 +116,23 @@ proposal_generation）统一改用它，同时消除了重复的 `resolve_princi
   phase28_external_executor / proposal_external_result / proposal_generation(+api) /
   proposal_outline(+llm) / outline_llm_regression / task_package / phase42 守卫）全绿。
 - 后端全量回归：**2759 例 collected，100% 进度 0 F/E**（18m01s）。
-- CI 结论见收口提交说明。
+- CI（push `ae97b49`）：run **40092989323** —— test / test-postgres / frontend-test /
+  docs-gate 全 success，browser-e2e **仅「Upload E2E evidence」失败**（见 §7.1）。
+- CI（FULL 门禁 `40095051497`，head `bfb4d58`）：**六 job 全 success**
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build 同步 success。
+
+### 7.1 制品配额事件与门禁语义修正（Phase 43 附带）
+
+- **现象**：`40092989323` browser-e2e 在 `Upload E2E evidence` 步骤失败，
+  日志明写 `Failed to CreateArtifact: Artifact storage quota has been hit`
+  （GitHub 制品配额，**账户级**）；`Run browser E2E` 本身通过。
+- **处置**：证据上传改 `continue-on-error: true` + `retention-days: 14 → 3`。
+- **门禁语义未降级**：新增双端守卫（后端 `test_ci_workflow_structure.TestE2EGateIntegrity`
+  + 前端 `e2e-isolation.test.js`）——
+  「Run browser E2E」步骤**不得** `continue-on-error`；证据上传**必须** best-effort
+  且保留期 ≤3 天。前端原守卫是对整个 job 块一刀切（会与本次合理例外冲突），
+  已改为按步骤粒度断言（更精确，未放宽）。
+- **注意**：制品配额是外部约束，若后续仍报配额，需要清理历史 artifacts，
+  本 Phase 不再临时改动门禁语义。
 - 前端未改动。
