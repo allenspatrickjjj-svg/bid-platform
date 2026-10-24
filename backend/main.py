@@ -297,6 +297,9 @@ PROTECTED.append(logistics_router)
 # Phase 39.2 — 问询函（澄清函）canonical 域
 from routers import inquiries as inquiries_router
 PROTECTED.append(inquiries_router)
+# Phase 39.3 — 指标自动比对（product_match 接线，advisory 只读）
+from routers import matches as matches_router
+PROTECTED.append(matches_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 
