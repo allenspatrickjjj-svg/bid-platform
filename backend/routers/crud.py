@@ -346,7 +346,6 @@ def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depe
     正式结果口径以 canonical ``/api/v11/projects/{id}/result`` 为权威；
     本端点仅保留 legacy 兼容（未建桥行不计入单一口径统计，见 result_metrics）。
     """
-    _require_permission(db, session_tenant, user, "bid.result")
     require_legacy_write_for_entity(db, session_tenant, "result")
     # §4 遗留结果安全审计：显式归属校验（fail-closed）。
     # 即便 result 域未切到 canonical，写也必须限定在当前会话租户的项目，杜绝跨租户写结果。

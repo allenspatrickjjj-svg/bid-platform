@@ -663,7 +663,7 @@ class TestResultEndpointTenantIsolation:
         pa = _project(db, ta.id, "PA"); pb = _project(db, tb.id, "PB")
         pa_id, pb_id = pa.id, pb.id  # 提前捕获标量 ID
         uc = _user(db, "uc"); uc.role = "manager"; db.commit()
-        _bind(db, uc, ta, perms=())
+        _bind(db, uc, ta, perms=("bid.result",))
         auth_a = _login(client, "uc"); h_a = _hdr(auth_a, ta.id)
         # 猜 ID 跨租户写 tenant B 的项目结果 → 404（归属不匹配，不泄露存在性）
         r = client.put(f"/api/projects/{pb_id}/result", headers=h_a,

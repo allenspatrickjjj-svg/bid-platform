@@ -42,6 +42,19 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   Frontend: `/inquiries` rewritten to the canonical letter lifecycle (legacy read-only),
   `/sourcing` gains server-side auto-match, `/timeline` gains submission traceability.
   Details: `docs/phase-39-procurement-closure-spec.md`.
+- Phase 40 — Cross-cutting governance closure (P1). Decision/submit/result endpoints
+  (`/api/v11/...`) now require dedicated permissions (`bid.decision` / `bid.submit` /
+  `bid.result`) and derive `decided_by` / `submitted_by` / `recorded_by` / `created_by`
+  from the session only (forged body values are ignored), with audit rows on every write.
+  Legacy `/api/crud/*` writes are fully audited; `inquiry` writes return
+  `409 LEGACY_INQUIRY_WRITE_DISABLED` pointing to `/api/inquiry-letters`, and
+  product/spec writes require `sourcing.write`. Result statistics now have a single
+  caliber (`result_metrics.compute`): canonical `SubmissionEvidence` wins, unbridged
+  legacy `BidResult` rows are disclosed but not counted, legacy is used only as an
+  explicitly labeled `legacy_compat` fallback; `/api/stats` exposes `result_source`
+  and separates pipeline activity (`trend_basis`) from result rates. `llm.py` is marked
+  DEPRECATED with a frozen allowlist guard. Details:
+  `docs/phase-40-cross-cutting-governance-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
