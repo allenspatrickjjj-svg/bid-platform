@@ -149,7 +149,28 @@ describe('E2E 隔离守卫', () => {
     )
     const browserJob = workflow.match(/\n  browser-e2e:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/)?.[1] || ''
     expect(browserJob, 'CI 缺少 browser-e2e job').not.toBe('')
-    expect(browserJob, 'browser-e2e 不得使用 continue-on-error 掩盖失败')
+
+    // Phase 43：断言精确到**步骤**，不再对整块 job 一刀切。
+    // 约定：跑用例的步骤是硬门禁；仅「证据上传」可 best-effort
+    //（GitHub 制品配额耗尽时上传失败，不应把已通过的用例判红）。
+    const stepAt = (name) => {
+      const idx = browserJob.indexOf(`- name: ${name}`)
+      if (idx < 0) return ''
+      const rest = browserJob.slice(idx)
+      const next = rest.slice(1).search(/\n {6}- name:/)
+      return next < 0 ? rest : rest.slice(0, next + 1)
+    }
+
+    const runStep = stepAt('Run browser E2E')
+    expect(runStep, 'CI 缺少 Run browser E2E 步骤').not.toBe('')
+    expect(runStep, 'Run browser E2E 不得 continue-on-error 掩盖失败')
       .not.toMatch(/continue-on-error:\s*true/)
+
+    const uploadStep = stepAt('Upload E2E evidence')
+    expect(uploadStep, 'CI 缺少证据上传步骤').not.toBe('')
+    expect(uploadStep, '证据上传应为 best-effort（制品配额受限不判红）')
+      .toMatch(/continue-on-error:\s*true/)
+    expect(uploadStep, '证据保留期应 <= 3 天以控制制品配额')
+      .toMatch(/retention-days:\s*[1-3]\b/)
   })
 })
