@@ -62,6 +62,18 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   render as a detail table (state / executor / heartbeat / lease / error) instead of a
   one-line summary. No new backend API and no change to execution authority (AI Review /
   Human Accept untouched). Details: `docs/phase-41-exec-observability-spec.md`.
+- Phase 42 — Business-write audit coverage, Wave A (engineering debt from Phase 40 §7).
+  Adds `audit_ops.audit_write` as the single audit entry and closes **34** of the 135
+  unaudited write endpoints: `scorestrategy` (13/13, decision actions `submit`/`approve`/
+  `reject` kept distinct), `workspace` (10/10 incl. Human Review), `bidops` (9/9:
+  enterprise, BizProject CRUD, project member, tender/section/requirement/document),
+  `projects` (2 real writes — opening records; the two deterministic parse endpoints are
+  proven read-only and exempt). Nine `workspace` handlers and two `projects` handlers gain
+  the session-user dependency so `user_id` is traceable (request contract unchanged).
+  New `test_phase42_audit_coverage.py` guard asserts **0 unaudited writes** in the eight
+  covered modules and requires exempt endpoints to contain no DB writes. Global
+  unaudited write endpoints: **135 → 101**. Details:
+  `docs/phase-42-audit-coverage-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
