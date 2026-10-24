@@ -92,6 +92,16 @@ def _err(e: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=str(e))
 
 
+def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 42：企业/项目/招标域写审计（主体取身份桥；无主体则记 None）。"""
+    from audit_ops import audit_write
+    from identity_bridge import resolve_principal
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=resolve_principal(db, user.id, tenant_id),
+                entity_id=entity_id, detail=detail)
+
+
 # ---------------------------------------------------------------- Enterprise
 
 @router.get("/tenants/{tenant_id}/enterprises")
@@ -118,6 +128,8 @@ def create_enterprise_api(tenant_id: int, payload: dict = Body(...),
             scale=payload.get("scale", ""),
             description=payload.get("description", ""),
         )
+        _audit(db, tenant_id, user, entity_type="enterprise", action="create",
+               entity_id=ent.id, detail=f"code={payload.get('code', '')}")
         return serialize(ent)
     except Exception as e:
         raise _err(e)
@@ -164,6 +176,8 @@ def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
             code=payload.get("code", ""),
             description=payload.get("description", ""),
         )
+        _audit(db, tenant_id, user, entity_type="biz_project", action="create",
+               entity_id=p.id, detail=f"code={payload.get('code', '')}")
         return serialize(p)
     except Exception as e:
         raise _err(e)
@@ -199,6 +213,10 @@ def update_biz_project_api(tenant_id: int, project_id: int, payload: dict = Body
             code=payload.get("code"),
             description=payload.get("description"),
         )
+        _audit(db, tenant_id, user, entity_type="biz_project", action="update",
+               entity_id=project_id,
+               detail=",".join(k for k in ("name", "code", "description")
+                               if k in payload))
         return serialize(p)
     except Exception as e:
         raise _err(e)
@@ -212,6 +230,8 @@ def delete_biz_project_api(tenant_id: int, project_id: int,
     resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         delete_biz_project(db, tenant_id, project_id)
+        _audit(db, tenant_id, user, entity_type="biz_project", action="delete",
+               entity_id=project_id)
         return {"deleted": True, "project_id": project_id}
     except Exception as e:
         raise _err(e)
@@ -240,6 +260,10 @@ def add_project_member_api(project_id: int, payload: dict = Body(...),
             payload.get("user_id"),
             role_code=payload.get("role_code", "member"),
         )
+        _audit(db, payload.get("tenant_id"), user, entity_type="project_member",
+               action="create", entity_id=getattr(m, "id", None),
+               detail=f"project={project_id} user={payload.get('user_id')} "
+                      f"role={payload.get('role_code', 'member')}")
         return serialize(m)
     except Exception as e:
         raise _err(e)
@@ -274,6 +298,8 @@ def create_tender_api(tenant_id: int, payload: dict = Body(...),
             bid_deadline=payload.get("bid_deadline", ""),
             open_time=payload.get("open_time", ""),
         )
+        _audit(db, tenant_id, user, entity_type="tender", action="create",
+               entity_id=t.id, detail=f"code={payload.get('code', '')}")
         return serialize(t)
     except Exception as e:
         raise _err(e)
@@ -324,6 +350,8 @@ def add_tender_section_api(tender_id: int, payload: dict = Body(...),
             document_id=payload.get("document_id"),
             content=payload.get("content", ""),
         )
+        _audit(db, payload.get("tenant_id"), user, entity_type="tender_section",
+               action="create", entity_id=sec.id, detail=f"tender={tender_id}")
         return serialize(sec)
     except Exception as e:
         raise _err(e)
@@ -355,6 +383,8 @@ def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
             content=payload.get("content", ""),
             source_ref=payload.get("source_ref", ""),
         )
+        _audit(db, payload.get("tenant_id"), user, entity_type="tender_requirement",
+               action="create", entity_id=r.id, detail=f"tender={tender_id}")
         return serialize(r)
     except Exception as e:
         raise _err(e)
@@ -383,6 +413,8 @@ def add_tender_document_api(tender_id: int, payload: dict = Body(...),
             file_type=payload.get("file_type", "pdf"),
             content=payload.get("content", ""),
         )
+        _audit(db, payload.get("tenant_id"), user, entity_type="tender_document",
+               action="create", entity_id=d.id, detail=f"tender={tender_id}")
         return serialize(d)
     except Exception as e:
         raise _err(e)

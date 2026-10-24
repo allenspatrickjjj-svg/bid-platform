@@ -112,6 +112,15 @@ def _err(e: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail=str(e))
 
 
+def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 42：评分/策略域写审计（统一入口，主体取身份桥）。"""
+    from audit_ops import audit_write
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=resolve_principal(db, user.id, tenant_id),
+                entity_id=entity_id, detail=detail)
+
+
 def _authorize(db: Session, user, requested, permission: str) -> int:
     """Canonical 授权链（fail closed）。
 
@@ -158,6 +167,8 @@ def create_score_card_api(tenant_id: int, payload: dict = Body(...),
             description=payload.get("description", ""),
             total_score=payload.get("total_score", 100.0),
         )
+        _audit(db, authorized, user, entity_type="score_card", action="create",
+               entity_id=c.id, detail=f"tender={payload.get('tender_id')}")
         return serialize(c)
     except Exception as e:
         raise _err(e)
@@ -203,6 +214,8 @@ def add_score_item_api(card_id: int, payload: dict = Body(...),
             requirement_id=payload.get("requirement_id"),
             target_score=payload.get("target_score"),
         )
+        _audit(db, authorized, user, entity_type="score_item", action="create",
+               entity_id=it.id, detail=f"card={card_id}")
         return serialize(it)
     except Exception as e:
         raise _err(e)
@@ -225,6 +238,8 @@ def update_score_item_api(item_id: int, payload: dict = Body(...),
         if "weight" in payload and payload["weight"] is not None:
             body["weight"] = payload["weight"]
         updated = update_score_item(db, item_id, **body)
+        _audit(db, authorized, user, entity_type="score_item", action="update",
+               entity_id=updated.id, detail=",".join(sorted(body)) or "no-field")
         return serialize(updated)
     except Exception as e:
         raise _err(e)
@@ -267,6 +282,8 @@ def add_evidence_api(item_id: int, payload: dict = Body(...),
             content=payload.get("content", ""),
             source=payload.get("source", ""),
         )
+        _audit(db, authorized, user, entity_type="score_evidence", action="create",
+               entity_id=e.id, detail=f"item={item_id}")
         return serialize(e)
     except Exception as e:
         raise _err(e)
@@ -301,6 +318,8 @@ def create_strategy_api(tenant_id: int, payload: dict = Body(...),
             source_ref=payload.get("source_ref", ""),
             created_by=payload.get("created_by", ""),
         )
+        _audit(db, authorized, user, entity_type="tender_strategy", action="create",
+               entity_id=s.id, detail=f"tender={payload.get('tender_id')}")
         return serialize(s)
     except Exception as e:
         raise _err(e)
@@ -327,9 +346,12 @@ def submit_strategy_api(strategy_id: int, payload: dict = Body(...),
     """Phase 12.5a — 提交评审（draft/rejected → submitted，落快照）。"""
     try:
         authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
-        return serialize(submit_strategy(
+        row = submit_strategy(
             db, authorized, strategy_id,
-            note=payload.get("note", ""), created_by=payload.get("created_by", "")))
+            note=payload.get("note", ""), created_by=payload.get("created_by", ""))
+        _audit(db, authorized, user, entity_type="tender_strategy", action="submit",
+               entity_id=strategy_id)
+        return serialize(row)
     except Exception as e:
         raise _err(e)
 
@@ -341,9 +363,12 @@ def approve_strategy_api(strategy_id: int, payload: dict = Body(...),
     """Phase 12.5a — 人工批准（submitted → approved，必须携带 created_by）。"""
     try:
         authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
-        return serialize(approve_strategy(
+        row = approve_strategy(
             db, authorized, strategy_id,
-            note=payload.get("note", ""), created_by=payload.get("created_by", "")))
+            note=payload.get("note", ""), created_by=payload.get("created_by", ""))
+        _audit(db, authorized, user, entity_type="tender_strategy", action="approve",
+               entity_id=strategy_id)
+        return serialize(row)
     except Exception as e:
         raise _err(e)
 
@@ -355,9 +380,12 @@ def reject_strategy_api(strategy_id: int, payload: dict = Body(...),
     """Phase 12.5a — 驳回（submitted → rejected，需说明理由）。"""
     try:
         authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
-        return serialize(reject_strategy(
+        row = reject_strategy(
             db, authorized, strategy_id,
-            reason=payload.get("reason", ""), created_by=payload.get("created_by", "")))
+            reason=payload.get("reason", ""), created_by=payload.get("created_by", ""))
+        _audit(db, authorized, user, entity_type="tender_strategy", action="reject",
+               entity_id=strategy_id)
+        return serialize(row)
     except Exception as e:
         raise _err(e)
 
@@ -394,12 +422,16 @@ def generate_swot_api(strategy_id: int, payload: dict = Body(...),
     """Phase 12.3 — 由评分卡确定性生成 SWOT（评分驱动策略，provenance=score_item）。"""
     try:
         authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
-        return generate_swot_from_score_card(
+        swot = generate_swot_from_score_card(
             db, authorized, strategy_id,
             card_id=payload.get("card_id"),
             weight_threshold=payload.get("weight_threshold", HIGH_WEIGHT_THRESHOLD),
             created_by=payload.get("created_by", ""),
         )
+        _audit(db, authorized, user, entity_type="tender_strategy",
+               action="generate_swot", entity_id=strategy_id,
+               detail=f"card={payload.get('card_id')}")
+        return swot
     except Exception as e:
         raise _err(e)
 
@@ -430,6 +462,8 @@ def add_opportunity_api(strategy_id: int, payload: dict = Body(...),
             source_ref=payload.get("source_ref", ""),
             created_by=payload.get("created_by", ""),
         )
+        _audit(db, authorized, user, entity_type="strategy_swot", action="create_opportunity",
+               entity_id=o.id, detail=f"strategy={strategy_id}")
         return serialize(o)
     except Exception as e:
         raise _err(e)
@@ -451,6 +485,8 @@ def add_risk_api(strategy_id: int, payload: dict = Body(...),
             source_ref=payload.get("source_ref", ""),
             created_by=payload.get("created_by", ""),
         )
+        _audit(db, authorized, user, entity_type="strategy_swot", action="create_risk",
+               entity_id=r.id, detail=f"strategy={strategy_id}")
         return serialize(r)
     except Exception as e:
         raise _err(e)
@@ -462,7 +498,7 @@ def add_strength_api(strategy_id: int, payload: dict = Body(...),
                      user=Depends(require_password_current)):
     try:
         authorized = _authorize(db, user, payload.get("tenant_id"), "strategy.write")
-        s = add_strength(
+        s2 = add_strength(
             db, authorized, strategy_id,
             content=payload.get("content", ""),
             score_item_id=payload.get("score_item_id"),
@@ -470,7 +506,9 @@ def add_strength_api(strategy_id: int, payload: dict = Body(...),
             source_ref=payload.get("source_ref", ""),
             created_by=payload.get("created_by", ""),
         )
-        return serialize(s)
+        _audit(db, authorized, user, entity_type="strategy_swot", action="create_strength",
+               entity_id=s2.id, detail=f"strategy={strategy_id}")
+        return serialize(s2)
     except Exception as e:
         raise _err(e)
 
@@ -489,6 +527,8 @@ def add_weakness_api(strategy_id: int, payload: dict = Body(...),
             source_ref=payload.get("source_ref", ""),
             created_by=payload.get("created_by", ""),
         )
+        _audit(db, authorized, user, entity_type="strategy_swot", action="create_weakness",
+               entity_id=w.id, detail=f"strategy={strategy_id}")
         return serialize(w)
     except Exception as e:
         raise _err(e)

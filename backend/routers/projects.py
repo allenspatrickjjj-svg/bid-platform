@@ -304,6 +304,7 @@ def create_opening_record(
     payload: OpeningRecordIn,
     db: Session = Depends(get_db),
     tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
 ) -> dict:
     """登记一条开标结果（人工录入，不推测）。"""
     from database import serialize
@@ -326,6 +327,13 @@ def create_opening_record(
     db.add(row)
     db.commit()
     db.refresh(row)
+    # Phase 42：开标结果属业务写（竞争分析数据源）→ 审计留痕
+    from audit_ops import audit_write
+    audit_write(db, tenant_id, entity_type="bid_opening_record",
+                action="create", entity_id=row.id,
+                principal=resolve_principal(db, user.id, tenant_id),
+                project_id=project_id,
+                detail=f"competitor={row.competitor_name} self={row.is_self}")
     rows = _opening_rows(db, tenant_id, project_id, payload.tender_id)
     return {"record": serialize(row), "stats": _opening_stats(rows)}
 
@@ -336,6 +344,7 @@ def delete_opening_record(
     record_id: int,
     db: Session = Depends(get_db),
     tenant_id: int = Depends(require_legacy_tenant),
+    user=Depends(require_password_current),
 ) -> dict:
     """删除一条开标结果（租户隔离强制）。"""
     from models import BidOpeningRecord
@@ -348,6 +357,11 @@ def delete_opening_record(
         raise HTTPException(status_code=404, detail="记录不存在或不属于当前租户")
     db.delete(row)
     db.commit()
+    from audit_ops import audit_write
+    audit_write(db, tenant_id, entity_type="bid_opening_record",
+                action="delete", entity_id=record_id,
+                principal=resolve_principal(db, user.id, tenant_id),
+                project_id=project_id)
     return {"success": True, "record_id": record_id}
 
 class ParseFromDocumentRequest(BaseModel):

@@ -92,6 +92,7 @@ from identity_bridge import IdentityNotBoundError
 from rbac import PermissionDeniedError
 from auth import require_password_current
 from legacy_tenant_http import resolve_tenant_for_user
+from identity_bridge import resolve_principal
 
 router = APIRouter(prefix="/api", tags=["bidops-workspace"])
 
@@ -100,6 +101,15 @@ WRITABLE_CONTENT_TYPES = ("ai_draft", "human_edit")
 
 _NOT_FOUND = (SolutionNotFoundError, ReviewNotFoundError,
               SimulationNotFoundError, TenderNotFoundError)
+
+
+def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 42：方案/评审/模拟/结果管线写审计（主体取身份桥）。"""
+    from audit_ops import audit_write
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=resolve_principal(db, user.id, tenant_id),
+                entity_id=entity_id, detail=detail)
 
 
 def _err(e: Exception) -> HTTPException:
@@ -133,6 +143,7 @@ def list_solution_api(tenant_id: int, db: Session = Depends(get_db)):
 
 @router.post("/tenants/{tenant_id}/solutions")
 def create_solution_api(tenant_id: int, payload: dict = Body(...),
+                        user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
     try:
         s = create_solution(
@@ -142,6 +153,8 @@ def create_solution_api(tenant_id: int, payload: dict = Body(...),
             description=payload.get("description", ""),
             strategy_id=payload.get("strategy_id"),
         )
+        _audit(db, tenant_id, user, entity_type="solution", action="create",
+               entity_id=s.id, detail=f"tender={payload.get('tender_id')}")
         return serialize(s)
     except Exception as e:
         raise _err(e)
@@ -185,6 +198,7 @@ def list_chapters_api(solution_id: int, tenant_id: int = Query(...),
 
 @router.post("/solutions/{solution_id}/chapters")
 def add_chapter_api(solution_id: int, payload: dict = Body(...),
+                    user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
     try:
         ch = add_chapter(
@@ -192,6 +206,8 @@ def add_chapter_api(solution_id: int, payload: dict = Body(...),
             title=payload.get("title", ""),
             order_index=payload.get("order_index", 0),
         )
+        _audit(db, ch.tenant_id, user, entity_type="solution_chapter",
+               action="create", entity_id=ch.id, detail=f"solution={solution_id}")
         return serialize(ch)
     except Exception as e:
         raise _err(e)
@@ -199,6 +215,7 @@ def add_chapter_api(solution_id: int, payload: dict = Body(...),
 
 @router.post("/chapters/{chapter_id}/sections")
 def add_section_api(chapter_id: int, payload: dict = Body(...),
+                    user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
     try:
         sec = add_section(
@@ -206,6 +223,8 @@ def add_section_api(chapter_id: int, payload: dict = Body(...),
             title=payload.get("title", ""),
             order_index=payload.get("order_index", 0),
         )
+        _audit(db, sec.tenant_id, user, entity_type="solution_section",
+               action="create", entity_id=sec.id, detail=f"chapter={chapter_id}")
         return serialize(sec)
     except Exception as e:
         raise _err(e)
@@ -222,6 +241,7 @@ def list_mappings_api(solution_id: int, tenant_id: int = Query(...),
 
 @router.post("/solutions/{solution_id}/mappings")
 def map_requirement_api(solution_id: int, payload: dict = Body(...),
+                        user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
     try:
         m = map_requirement(
@@ -230,6 +250,9 @@ def map_requirement_api(solution_id: int, payload: dict = Body(...),
             requirement_id=payload.get("requirement_id"),
             score_item_id=payload.get("score_item_id"),
         )
+        # RequirementMapping 无 tenant_id 列：租户取请求上下文（已由服务层校验）
+        _audit(db, payload.get("tenant_id"), user, entity_type="requirement_mapping",
+               action="create", entity_id=m.id, detail=f"solution={solution_id}")
         return serialize(m)
     except Exception as e:
         raise _err(e)
@@ -237,19 +260,25 @@ def map_requirement_api(solution_id: int, payload: dict = Body(...),
 
 @router.post("/solutions/{solution_id}/sections/{section_id}/content")
 def write_content_api(solution_id: int, section_id: int,
-                      payload: dict = Body(...), db: Session = Depends(get_db)):
+                      payload: dict = Body(...),
+                      user=Depends(require_password_current),
+                      db: Session = Depends(get_db)):
     try:
         content_type = payload.get("content_type", "ai_draft")
         if content_type not in WRITABLE_CONTENT_TYPES:
             raise VersionError(
                 "content_type 仅支持 ai_draft / human_edit；final 只能由人工确认产生")
-        return write_content(
+        out = write_content(
             db, payload.get("tenant_id"), solution_id, section_id,
             content=payload.get("content", ""),
             content_type=content_type,
             source=payload.get("source", "human" if content_type == "human_edit" else "ai"),
             note=payload.get("note", ""),
         )
+        _audit(db, payload.get("tenant_id"), user,
+               entity_type="solution_section_content", action="write",
+               detail=f"solution={solution_id} section={section_id} type={content_type}")
+        return out
     except Exception as e:
         raise _err(e)
 
@@ -277,6 +306,7 @@ def list_section_versions_api(solution_id: int, section_id: int,
 
 @router.post("/solutions/{solution_id}/review")
 def review_api(solution_id: int, payload: dict = Body(...),
+               user=Depends(require_password_current),
                db: Session = Depends(get_db)):
     try:
         tenant_id = payload.get("tenant_id")
@@ -287,6 +317,9 @@ def review_api(solution_id: int, payload: dict = Body(...),
             rv = analyze_solution(db, tenant_id, solution_id,
                                   execution_mode=payload.get("execution_mode", "simulated"),
                                   summary=payload.get("summary", ""))
+        _audit(db, tenant_id, user, entity_type="solution_review", action="create",
+               entity_id=rv.id,
+               detail=f"solution={solution_id} mode={payload.get('execution_mode', 'simulated')}")
         return serialize(rv)
     except Exception as e:
         raise _err(e)
@@ -317,6 +350,7 @@ def review_detail_api(review_id: int, tenant_id: int = Query(...),
 
 @router.post("/solutions/{solution_id}/simulate")
 def simulate_api(solution_id: int, payload: dict = Body(...),
+                 user=Depends(require_password_current),
                  db: Session = Depends(get_db)):
     try:
         sim = simulate_scores(
@@ -324,6 +358,9 @@ def simulate_api(solution_id: int, payload: dict = Body(...),
             review_id=payload.get("review_id"),
             execution_mode=payload.get("execution_mode", "simulated"),
         )
+        _audit(db, sim.tenant_id, user, entity_type="score_simulation",
+               action="create", entity_id=sim.id,
+               detail=f"solution={solution_id} review={payload.get('review_id')}")
         return serialize(sim)
     except Exception as e:
         raise _err(e)
@@ -331,10 +368,14 @@ def simulate_api(solution_id: int, payload: dict = Body(...),
 
 @router.post("/solutions/{solution_id}/rescore")
 def rescore_api(solution_id: int, payload: dict = Body(...),
+                user=Depends(require_password_current),
                 db: Session = Depends(get_db)):
     try:
         sim = re_score(db, payload.get("tenant_id"), solution_id,
                        review_id=payload.get("review_id"))
+        _audit(db, sim.tenant_id, user, entity_type="score_simulation",
+               action="rescore", entity_id=sim.id,
+               detail=f"solution={solution_id} review={payload.get('review_id')}")
         return serialize(sim)
     except Exception as e:
         raise _err(e)
@@ -365,9 +406,13 @@ def simulation_detail_api(sim_id: int, tenant_id: int = Query(...),
 
 @router.post("/jobs/{job_id}/process")
 def process_result_api(job_id: int, payload: dict = Body(...),
+                       user=Depends(require_password_current),
                        db: Session = Depends(get_db)):
     try:
-        return process_result(db, payload.get("tenant_id"), job_id)
+        out = process_result(db, payload.get("tenant_id"), job_id)
+        _audit(db, payload.get("tenant_id"), user, entity_type="ai_job",
+               action="process_result", entity_id=job_id)
+        return out
     except Exception as e:
         raise _err(e)
 
@@ -392,6 +437,8 @@ def human_review_api(job_id: int, payload: dict = Body(...),
             reviewed_by=payload.get("reviewed_by", ""),   # 仅兼容保留，服务端覆盖
             principal_user_id=user.id,
         )
+        _audit(db, tenant_id, user, entity_type="ai_job", action="human_review",
+               entity_id=job_id, detail=f"decision={payload.get('decision', '')}")
         return serialize(rr)
     except HTTPException:
         # resolve_tenant_for_user 已抛出语义正确的 401/403/404（跨租户/无权），
