@@ -55,6 +55,13 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   and separates pipeline activity (`trend_basis`) from result rates. `llm.py` is marked
   DEPRECATED with a frozen allowlist guard. Details:
   `docs/phase-40-cross-cutting-governance-spec.md`.
+- Phase 41 — AI execution observability (P2 "status polling + logs"). `AITaskCenter` now
+  polls every 10s **only while non-terminal work exists** (internal `AIJob` + external
+  dispatch/attempt vocabularies normalized), skips hidden tabs, persists the toggle, and
+  shows a sync bar with last-updated time plus pause/refresh. External dispatch `attempts`
+  render as a detail table (state / executor / heartbeat / lease / error) instead of a
+  one-line summary. No new backend API and no change to execution authority (AI Review /
+  Human Accept untouched). Details: `docs/phase-41-exec-observability-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
