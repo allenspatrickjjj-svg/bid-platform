@@ -37,6 +37,10 @@ COVERED_MODULES = (
     "milestones.py",
     "logistics.py",
     "inquiries.py",
+    # Phase 43（Wave B）——路由层已补审计的部分动作；服务层审计见 SERVICE_LAYER_AUDIT
+    "proposal_generation.py",
+    "external_agent_collaboration.py",
+    "external_dispatch.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -48,7 +52,68 @@ EXEMPT_READ_ONLY = {
     "matches.py": {
         "evaluate": "只读比对建议（advisory），不写匹配结论",
     },
+    "proposal_generation.py": {
+        "plan_staleness": "只读计算计划陈旧度（服务层 check_plan_staleness 无 db 写）",
+    },
 }
+
+
+#: 路由写动作由**服务层**审计的映射（Phase 43 核实，非豁免、非缺失）。
+#: 每项：(路由函数名, 服务文件, 服务方法名, 该方法的审计 action 字面量)
+#: 断言三件事：① 服务方法存在 ② 方法体内确有该 action 的 _write_audit 调用
+#: ③ 路由函数确实调用了该服务方法 —— 证明「路由写 → 服务层留痕」链路完整。
+SERVICE_LAYER_AUDIT = {
+    "proposal_generation.py": [
+        ("create_plan", "proposal_generation_orchestrator.py", "create_plan",
+         "proposal_generation.plan_created"),
+        ("generate_sections", "proposal_generation_orchestrator.py",
+         "generate_section_tasks", "proposal_generation.section_tasks_generated"),
+        ("assemble_plan", "proposal_assembler.py", "assemble",
+         "proposal_generation.proposal_assembled"),
+        ("execute_internal", "proposal_generation_orchestrator.py",
+         "execute_section_internal",
+         "proposal_generation.section_internal_executed"),
+        ("execute_external", "proposal_generation_orchestrator.py",
+         "execute_section_external",
+         "proposal_generation.section_external_submitted"),
+        ("advance_external", "proposal_generation_orchestrator.py",
+         "advance_section_external",
+         "proposal_generation.section_external_imported"),
+        ("submit_external_result", "proposal_generation_orchestrator.py",
+         "submit_external_result",
+         "proposal_generation.section_external_result_submitted"),
+        ("review_section", "proposal_generation_orchestrator.py",
+         "review_section", "proposal_generation.section_reviewed"),
+        ("retry_section", "proposal_generation_orchestrator.py",
+         "retry_section", "proposal_generation.section_retried"),
+        ("cancel_section", "proposal_generation_orchestrator.py",
+         "cancel_section", "proposal_generation.section_cancelled"),
+    ],
+    "external_agent_collaboration.py": [
+        ("create_context_package", "external_agent_gateway.py",
+         "submit_agent_task", "external_agent.task_submit"),
+        ("create_agent_task", "external_agent_gateway.py",
+         "submit_agent_task", "external_agent.task_submit"),
+        ("approve_agent_task", "external_agent_gateway.py",
+         "approve_task_gate_a", "external_agent.task_approved_gate_a"),
+        ("dispatch_agent_task", "external_agent_gateway.py",
+         "dispatch_task", "external_agent.task_dispatched"),
+        ("cancel_agent_task", "external_agent_gateway.py",
+         "cancel_task", "external_agent.task_cancelled"),
+        ("retry_agent_task", "external_agent_gateway.py",
+         "retry_task", "external_agent.task_retried"),
+        ("review_agent_task_result", "external_agent_gateway.py",
+         "review_task_result", "external_agent.result_reviewed"),
+        ("import_task_result_as_draft", "external_agent_gateway.py",
+         "import_result_as_draft", "external_agent.result_imported_as_draft"),
+    ],
+}
+
+
+def _service_methods(filename: str) -> dict[str, str]:
+    tree = ast.parse((ROUTERS.parent / filename).read_text(encoding="utf-8"))
+    return {n.name: ast.dump(n) for n in ast.walk(tree)
+            if isinstance(n, ast.FunctionDef)}
 
 
 def _routes(path: Path) -> list[dict]:
@@ -81,8 +146,14 @@ def test_covered_module_has_no_unaudited_write(module: str):
     assert path.exists(), f"模块不存在: {module}"
     rows = _routes(path)
     assert rows, f"{module} 未解析到任何写端点（守卫自身失效）"
+    # 服务层已审计的路由与只读豁免不参与「路由层必须出现审计」的断言；
+    # 它们各自有专门测试（SERVICE_LAYER_AUDIT 链路 / 豁免只读自证）。
+    service_covered = {item[0] for item in SERVICE_LAYER_AUDIT.get(module, [])}
+    exempt = set(EXEMPT_READ_ONLY.get(module, {}))
     missing = [r["func"] for r in rows
-               if not any(m in r["blob"] for m in AUDIT_MARKERS)]
+               if not any(m in r["blob"] for m in AUDIT_MARKERS)
+               and r["func"] not in service_covered
+               and r["func"] not in exempt]
     assert missing == [], (
         f"{module} 存在未接审计的写端点（Phase 42 已声明覆盖，禁止回退）：{missing}")
 
@@ -102,8 +173,28 @@ def test_exempt_endpoints_are_really_read_only(module: str, funcs: dict):
 
 
 def test_covered_modules_have_audit_helper_visible():
-    """覆盖清单内的模块必须能定位到审计入口（防止空实现占位）。"""
+    """覆盖清单内的模块必须能定位到审计入口（防止空实现占位）。
+
+    路由层无审计调用的模块（审计在服务层）→ 必须存在 SERVICE_LAYER_AUDIT 映射，
+    由 test_service_layer_audit_chain 逐条证明链路，而非在此放行。
+    """
     for module in COVERED_MODULES:
         text = (ROUTERS / module).read_text(encoding="utf-8")
-        assert ("record_audit" in text or "_audit(" in text
-                or "audit_write" in text), f"{module} 未见审计调用"
+        has_route_audit = ("record_audit" in text or "_audit(" in text
+                           or "audit_write" in text)
+        assert has_route_audit or module in SERVICE_LAYER_AUDIT, (
+            f"{module} 未见审计调用，且无服务层审计映射")
+
+
+@pytest.mark.parametrize("module", sorted(SERVICE_LAYER_AUDIT))
+def test_service_layer_audit_chain(module: str):
+    """路由写端点若由服务层审计，必须能证明「路由→服务方法→审计 action」链路。"""
+    routes = {r["func"]: r["blob"] for r in _routes(ROUTERS / module)}
+    for route_func, service_file, method, action in SERVICE_LAYER_AUDIT[module]:
+        assert route_func in routes, f"{module}::{route_func} 路由已不存在，请更新映射"
+        assert method in routes[route_func], (
+            f"{module}::{route_func} 未见对服务方法 {method} 的调用（审计链路断裂）")
+        methods = _service_methods(service_file)
+        assert method in methods, f"{service_file}::{method} 不存在（审计链路断裂）"
+        assert f"'{action}'" in methods[method], (
+            f"{service_file}::{method} 内未见审计 action {action}")

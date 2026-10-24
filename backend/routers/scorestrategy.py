@@ -115,9 +115,9 @@ def _err(e: Exception) -> HTTPException:
 def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
            entity_id: int | None = None, detail: str = "") -> None:
     """Phase 42：评分/策略域写审计（统一入口，主体取身份桥）。"""
-    from audit_ops import audit_write
+    from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type=entity_type, action=action,
-                principal=resolve_principal(db, user.id, tenant_id),
+                principal=principal_of(db, tenant_id, user),
                 entity_id=entity_id, detail=detail)
 
 

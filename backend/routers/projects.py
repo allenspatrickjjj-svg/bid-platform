@@ -328,10 +328,10 @@ def create_opening_record(
     db.commit()
     db.refresh(row)
     # Phase 42：开标结果属业务写（竞争分析数据源）→ 审计留痕
-    from audit_ops import audit_write
+    from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type="bid_opening_record",
                 action="create", entity_id=row.id,
-                principal=resolve_principal(db, user.id, tenant_id),
+                principal=principal_of(db, tenant_id, user),
                 project_id=project_id,
                 detail=f"competitor={row.competitor_name} self={row.is_self}")
     rows = _opening_rows(db, tenant_id, project_id, payload.tender_id)
@@ -357,10 +357,10 @@ def delete_opening_record(
         raise HTTPException(status_code=404, detail="记录不存在或不属于当前租户")
     db.delete(row)
     db.commit()
-    from audit_ops import audit_write
+    from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type="bid_opening_record",
                 action="delete", entity_id=record_id,
-                principal=resolve_principal(db, user.id, tenant_id),
+                principal=principal_of(db, tenant_id, user),
                 project_id=project_id)
     return {"success": True, "record_id": record_id}
 

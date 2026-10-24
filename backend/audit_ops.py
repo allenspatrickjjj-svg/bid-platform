@@ -15,6 +15,20 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 
+def principal_of(db: Session, tenant_id: int, user: Any):
+    """安全解析审计主体。
+
+    容错场景：单元测试/内部代码可能**直接调用路由函数**，此时 ``user`` 仍是
+    ``Depends(...)`` 默认值（无 ``id``），或为 None（执行端）。这类情况返回 None，
+    由 ``record_audit`` 记 ``user_id=None``——不冒用他人身份、也不因取身份失败而 500。
+    """
+    uid = getattr(user, "id", None)
+    if not isinstance(uid, int):
+        return None
+    from identity_bridge import resolve_principal
+    return resolve_principal(db, uid, tenant_id)
+
+
 def audit_write(
     db: Session,
     tenant_id: int,

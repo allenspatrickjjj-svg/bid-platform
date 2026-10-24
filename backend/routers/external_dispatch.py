@@ -85,6 +85,19 @@ def _deny_human_executor(user: Optional[User], op: str) -> None:
 # 必须周期性 heartbeat 续约，否则 lease 过期触发 recovery（重新 claim）。
 LEASE_TTL_MINUTES = 10
 
+def _audit(db, tenant_id: int, *, user, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 43：派发/尝试状态流转审计。
+
+    执行端（data plane）调用时 ``user`` 为 None → user_id 记 None（真实情况：
+    机器执行器），但 tenant/attempt/executor 坐标仍然留痕，可追溯。
+    """
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 def _attempt(db, tenant_id, attempt_id):
     x = db.query(ExternalExecutionAttempt).filter_by(id=attempt_id, tenant_id=tenant_id).first()
     if not x: raise HTTPException(404, "attempt 不存在或无权访问")
@@ -110,6 +123,9 @@ def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db), us
     # attempt 初始状态 DISPATCHED：表示已发布到外部执行器可领取队列
     # （生命周期：DISPATCHED → CLAIMED → RUNNING → SUBMITTED）。
     a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=d.id, attempt_no=1, idempotency_key=payload.get("idempotency_key") or f"dispatch-{d.id}-1", status="DISPATCHED"); db.add(a); db.commit(); db.refresh(a)
+    _audit(db, tenant_id, user=user, entity_type="external_dispatch",
+           action="dispatch", entity_id=d.id,
+           detail=f"task={task_id} requested_by={requested_by} attempt={a.id}")
     return {"dispatch": serialize(d), "attempt": serialize(a)}
 
 @router.get("")
@@ -144,7 +160,11 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
     a.status = "CLAIMED"; a.executor = executor
     a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
     a.heartbeat_at = None
-    db.commit(); return serialize(a)
+    db.commit()
+    _audit(db, tenant_id, user=user, entity_type="external_attempt",
+           action="claim", entity_id=a.id,
+           detail=f"executor={executor} dispatch={a.dispatch_id}")
+    return serialize(a)
 
 @router.post("/attempts/{attempt_id}/heartbeat")
 def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
@@ -158,10 +178,18 @@ def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(
         raise HTTPException(409, "lease 已过期，请重新 claim")
     if a.status not in ("CLAIMED", "RUNNING"): raise HTTPException(409, "attempt 未被合法 claim")
     now = datetime.now()
+    started = a.status == "CLAIMED"
     a.heartbeat_at = now.isoformat()
-    if a.status == "CLAIMED": a.status = "RUNNING"
+    if started: a.status = "RUNNING"
     a.lease_expires_at = (now + timedelta(minutes=LEASE_TTL_MINUTES)).isoformat()
-    db.commit(); return serialize(a)
+    db.commit()
+    # 心跳属高频 liveness 信号：仅首次（CLAIMED→RUNNING）落审计，避免刷表；
+    # 后续续约证据在 attempt.heartbeat_at / lease_expires_at 本身（可追溯）。
+    if started:
+        _audit(db, tenant_id, user=user, entity_type="external_attempt",
+               action="heartbeat_start", entity_id=a.id,
+               detail=f"executor={a.executor}")
+    return serialize(a)
 
 @router.post("/attempts/{attempt_id}/submit")
 def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
@@ -189,6 +217,9 @@ def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get
         if get_job(db, job.id).status != AWAITING_REVIEW: raise HTTPException(409, "Job 状态不可接收 external result")
         set_job_result(db, job.id, payload.get("result") or {})
     a.status="SUBMITTED"; a.submission_digest=digest; a.updated_at=datetime.now().isoformat(); db.commit()
+    _audit(db, tenant_id, user=user, entity_type="external_attempt",
+           action="submit", entity_id=a.id,
+           detail=f"job={job_id} digest={digest[:12]} executor={a.executor}")
     out = serialize(a); out["job_id"] = job_id; out["external_result_is_final"] = False; return out
 
 @router.post("/attempts/{attempt_id}/process")
@@ -201,6 +232,8 @@ def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = 
     import result_pipeline
     try: result = result_pipeline.process_result(db, tenant_id, int(job_id))
     except Exception as exc: raise HTTPException(400, str(exc)) from exc
+    _audit(db, tenant_id, user=user, entity_type="external_attempt",
+           action="process", entity_id=a.id, detail=f"job={job_id}")
     result["human_accept_required"] = True
     result["final_created"] = False
     return result
@@ -223,6 +256,9 @@ def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = D
     for doc in db.query(KnowledgeDocument).filter(KnowledgeDocument.id.in_(ids)).all():
         doc.source = "external-final-retrospective"; doc.source_type = "external_attempt"; doc.source_id = a.id; doc.content_hash = a.submission_digest
     db.commit()
+    _audit(db, tenant_id, user=user, entity_type="knowledge_deposit",
+           action="deposit", entity_id=a.id,
+           detail=f"job={job_id} docs={len(ids)} final_version={accepted.final_version}")
     return {"deposited": bool(ids), "knowledge_document_ids": ids, "source_attempt_id": a.id, "final_version": accepted.final_version}
 
 @router.post("/attempts/{attempt_id}/retry")
@@ -254,6 +290,9 @@ def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_
             raise HTTPException(409, f"backoff 未满足，请在 {backoff:.1f}s 后重试")
 
     a = ExternalExecutionAttempt(tenant_id=tenant_id, dispatch_id=old.dispatch_id, attempt_no=old.attempt_no+1, idempotency_key=payload.get("idempotency_key") or f"retry-{old.dispatch_id}-{old.attempt_no+1}", status="READY"); db.add(a); db.commit(); db.refresh(a)
+    _audit(db, tenant_id, user=user, entity_type="external_attempt",
+           action="retry", entity_id=a.id,
+           detail=f"from={old.id} attempt_no={a.attempt_no} retries_done={retries_done}")
     out = serialize(a)
     out["retry_after_seconds"] = backoff
     out["max_retry"] = policy.max_retry
@@ -280,4 +319,7 @@ def fail_attempt(attempt_id: int, payload: dict = Body(...), db: Session = Depen
     a.status = "FAILED"
     a.failure = payload.get("reason") or "executor_reported_failure"
     a.updated_at = datetime.now().isoformat()
-    db.commit(); return serialize(a)
+    db.commit()
+    _audit(db, tenant_id, user=user, entity_type="external_attempt",
+           action="fail", entity_id=a.id, detail=f"reason={a.failure[:120]}")
+    return serialize(a)
