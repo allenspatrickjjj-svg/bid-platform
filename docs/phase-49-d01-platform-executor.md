@@ -64,4 +64,6 @@
 - 守卫：`execute_platform` 的审计在服务层，按既有 `SERVICE_LAYER_AUDIT` 机制登记
   链路证明（route → `execute_dispatch_platform` → `execute_internal`），不重复写路由审计。
 - 后端全量回归：**2828 例 collected，无失败**（24m14s）。
-- CI 结论见收口提交说明。
+- CI（push `4de6c04`）：run **40174317955** 六 job 全 success
+  （classify / docs-gate / test / **test-postgres（含迁移 141001）** / frontend-test /
+  **browser-e2e**）；docker-build run **40174317978** success。
