@@ -135,6 +135,20 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   asserted explicitly while all business tables must still stay unchanged. Route-level
   audited writes 143 → **147**; unaudited 72 with 49 explained → **real gap 23**.
   Details: `docs/phase-46-audit-coverage-wave-e-spec.md`.
+- Phase 47 — Audit coverage Wave F (agent execution / chat / confirmation, flywheel,
+  business AI, capability, bid-doc parsing, canonical product specs; 20 endpoints audited +
+  1 read-only exemption). Every record keeps coordinates and counts only — never task inputs,
+  conversation text, tool arguments, rejection comments, document bodies or spec values.
+  `flywheel` and `capability` write paths gain `get_optional_current_user` so `user_id` is
+  traceable; `biddoc` deliberately **skips** the audit and logs a warning when the legacy
+  tenant context is missing rather than attributing the write to a wrong tenant.
+  Three self-inflicted defects were caught by regression and fixed (file truncated by
+  `open(path,'w')` before reading it, a multi-line signature replacement that missed, and
+  reusing a new helper signature where the module already had one). Route-level audited
+  writes 147 → **161**; unaudited 58 with 50 explained → **real gap 8**, all of them
+  platform/ops-facing (whether they belong in *business* audit is an open governance
+  question recorded in the spec, not decided unilaterally). Details:
+  `docs/phase-47-audit-coverage-wave-f-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
