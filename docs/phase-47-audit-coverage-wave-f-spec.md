@@ -76,5 +76,7 @@
   `business_ai_launcher` / `phase37_business_ai` / `result_canonical_chain` /
   `phase42_audit_coverage` / `phase47_wave_f_audit` 全绿。
 - 后端全量回归：**2813 例 collected，无失败**（21m11s）。
-- CI 结论见收口提交说明。
+- CI（push `6aad617`）：run **40166364068** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40166364065** success。
 - 前端未改动。
