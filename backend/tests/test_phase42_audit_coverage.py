@@ -75,6 +75,8 @@ COVERED_MODULES = (
     "bid_knowledge_center.py",
     "mcp.py",
     "ops.py",
+    # Phase 50（D-02）内置模板采纳
+    "solution_templates.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
