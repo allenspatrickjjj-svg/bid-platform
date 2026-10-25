@@ -166,6 +166,40 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
            detail=f"executor={executor} dispatch={a.dispatch_id}")
     return serialize(a)
 
+@router.post("/fallback-scan")
+def fallback_scan(
+    payload: dict = Body(default=None),
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user),
+):
+    """D-01 兜底**候选扫描**：标记「可接手」的派发，**不执行**。
+
+    用户裁定：阈值 10 分钟（与 lease 一致）、仅标记 + 人工触发、lease 未过期不可接手。
+    扫描本身写一条审计（`fallback_scan`），便于追溯"何时发现过外部失联"。
+    """
+    if not _is_http_human(user):
+        raise HTTPException(403, "兜底扫描必须由人工/控制面触发")
+    opts = payload if isinstance(payload, dict) else {}
+    tenant_id = resolve_tenant_for_user(db, user.id, opts.get("tenant_id"))
+
+    from platform_fallback import FALLBACK_TIMEOUT_MINUTES, evaluate_candidates
+    candidates = evaluate_candidates(db, tenant_id)
+
+    from audit_ops import audit_write, principal_of
+    ids = [c["attempt_id"] for c in candidates]
+    audit_write(db, tenant_id, entity_type="external_attempt", action="fallback_scan",
+                principal=principal_of(db, tenant_id, user),
+                detail=f"count={len(candidates)} attempts={','.join(map(str, ids))[:400]}")
+
+    return {
+        "timeout_minutes": FALLBACK_TIMEOUT_MINUTES,
+        "count": len(candidates),
+        "candidates": candidates,
+        "requires_human_trigger": True,
+        "note": "标记不等于执行：请对目标 dispatch 调用 execute-platform",
+    }
+
+
 @router.post("/{dispatch_id}/execute-platform")
 def execute_platform(
     dispatch_id: int,

@@ -176,6 +176,10 @@ class TestPlatformExecutor:
         attempt.status = "CLAIMED"
         attempt.executor = "workbuddy"
         attempt.executor_kind = "external"
+        # Phase 52（用户裁定「lease 未过期不可接手」）：必须带**有效** lease 才拒绝
+        from datetime import datetime, timedelta
+        attempt.lease_expires_at = (
+            datetime.now() + timedelta(minutes=5)).isoformat()
         db.commit()
         svc = FakeAIService()
         import platform_executor

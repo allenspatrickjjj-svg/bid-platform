@@ -77,8 +77,14 @@ def execute_dispatch_platform(db: Session, tenant_id: int, dispatch_id: int,
         raise PlatformExecutionError("该 attempt 已由平台执行完成", 409)
     if attempt.status in ("SUBMITTED",):
         raise PlatformExecutionError("attempt 已提交，不可重复执行", 409)
-    if attempt.status in ("CLAIMED", "RUNNING") and attempt.executor_kind == "external":
-        raise PlatformExecutionError("attempt 已被外部执行器领取，请等待其回传或先置为失败", 409)
+    # 规则 3（用户裁定）：外部 lease **未过期** 一律不可接手；过期才允许兜底接管。
+    takeover = False
+    if attempt.executor_kind == "external" and attempt.status in ("CLAIMED", "RUNNING"):
+        from platform_fallback import lease_active
+        if lease_active(attempt):
+            raise PlatformExecutionError(
+                "外部执行器仍持有有效 lease（未过期），平台不得接手", 409)
+        takeover = True
     if attempt.status == "FAILED":
         raise PlatformExecutionError("attempt 已失败，请使用 retry 创建新 attempt", 409)
 
@@ -166,7 +172,13 @@ def execute_dispatch_platform(db: Session, tenant_id: int, dispatch_id: int,
     # 约束 3：平台执行用 execute_internal，绝不复用外部回传的 submit
     _audit(db, tenant_id, user, action="execute_internal", entity_id=attempt.id,
            detail=f"dispatch={dispatch.id} job={job_id} capability={capability} "
-                  f"digest={digest[:12]} started={started}")
+                  f"digest={digest[:12]} started={started} takeover={takeover}")
+    if takeover:
+        # 兜底接管单独留痕：与「首次平台执行」区分，便于追溯外部失联事件
+        _audit(db, tenant_id, user, action="fallback_takeover",
+               entity_id=attempt.id,
+               detail=f"dispatch={dispatch.id} prev_executor={attempt.executor or '-'} "
+                      f"lease_expires_at={attempt.lease_expires_at}")
 
     return {"attempt_id": attempt.id, "dispatch_id": dispatch.id,
             "job_id": job_id, "executor_kind": "platform",
