@@ -79,7 +79,7 @@ def bind_identity_api(
         raise HTTPException(status_code=404, detail="租户或资源不存在")
     body = _body(payload)
     try:
-        return bind_principal(
+        out = bind_principal(
             db,
             user_id=body.get("user_id"),
             tenant_id=tenant_id,
@@ -88,6 +88,12 @@ def bind_identity_api(
             actor_password=body.get("actor_password"),
             reason=body.get("reason"),
         )
+        # Phase 48：身份绑定（安全相关）→ 治理事件留痕；不记凭据/口令
+        from governance import _event
+        _event(db, "identity.bound", user.id, tenant=tenant_id,
+               target=payload.get("user_id"), reason=f"binding={getattr(out, 'binding_id', '-')}")
+        db.commit()
+        return out
     except (IdentityBindingError,) as exc:
         raise _map_error(exc) from exc
 
@@ -105,7 +111,7 @@ def revoke_identity_api(
         raise HTTPException(status_code=404, detail="租户或资源不存在")
     body = _body(payload)
     try:
-        return revoke_binding(
+        out = revoke_binding(
             db,
             user_id=body.get("user_id"),
             tenant_id=tenant_id,
@@ -113,6 +119,12 @@ def revoke_identity_api(
             actor_password=body.get("actor_password"),
             reason=body.get("reason"),
         )
+        # Phase 48：身份解绑（安全相关）→ 治理事件留痕
+        from governance import _event
+        _event(db, "identity.revoked", user.id, tenant=tenant_id,
+               target=payload.get("user_id"), reason="revoked")
+        db.commit()
+        return out
     except IdentityBindingError as exc:
         raise _map_error(exc) from exc
 

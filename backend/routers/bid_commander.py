@@ -54,6 +54,15 @@ from identity_bridge import resolve_principal
 from models import Tender, User
 
 # 恰好 3 个 project-scoped 端点。前缀中的 {project_id} 由 FastAPI 路由解析。
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 48：写操作审计（detail 只记坐标/统计）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/projects/{project_id}/bid-commander", tags=["bid-commander"])
 
 # ----------------------------------------------------------------------
@@ -326,6 +335,9 @@ def create_advisory_run(
     except launcher.ExecutionError as e:
         raise HTTPException(502, str(e))
 
+    # Phase 48：Commander 咨询运行（服务端映射既有能力，真实创建 AITaskPackage/AIJob）→ 审计
+    _audit(db, tenant_id, user, entity_type="commander_advisory", action="run",
+           detail=f"project={project_id} command={_COMMANDER_ADVISORY_COMMAND}")
     return {
         "command_id": _COMMANDER_ADVISORY_COMMAND,
         "business_task_type": business_task_type,   # 服务端映射结果（只读证据）

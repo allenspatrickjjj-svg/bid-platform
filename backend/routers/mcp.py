@@ -52,6 +52,15 @@ from mcp_tools import MCPAuthContext, MCPAuthError, TOOL_PERMISSIONS
 
 
 
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 48：写操作审计（detail 只记坐标/统计）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 
@@ -250,6 +259,10 @@ def execute_mcp_tool(
 
         )
 
+        # Phase 48：MCP 工具执行（可能有真实副作用）→ 审计；不记 params 内容
+        _audit(db, getattr(auth, "tenant_id", None), None,
+               entity_type="mcp_tool", action="execute",
+               detail=f"tool={tool_name} execution={execution_id}")
         return result
 
     except MCPAuthError as e:

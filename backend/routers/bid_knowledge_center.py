@@ -21,6 +21,15 @@ from rbac import has_permission, assert_permission, permissions_of_user
 from bid_knowledge_service import BidKnowledgeService
 # 移除不存在的 ExecutionAuditEvent，改用 structured_logging 或 AuditEvent 模型（新增后补）
 
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 48：写操作审计（detail 只记坐标/统计）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(
     prefix="/api/bid-knowledge",
     tags=["bid-knowledge-center"],
@@ -333,6 +342,10 @@ async def review_knowledge_asset(
         })
         # 暂时跳过 AuditEvent 创建（模型不存在，后续新增），只写日志
         
+        # Phase 48：知识资产审核（人工决策）→ 落 AuditLog；notes 属评语不入审计
+        _audit(db, actor.tenant_id, current_user,
+               entity_type="knowledge_asset", action=f"review:{status}",
+               entity_id=asset_id, detail=f"type={asset_type} by={current_user.username}")
         return {
             "success": True,
             "asset_id": asset_id,

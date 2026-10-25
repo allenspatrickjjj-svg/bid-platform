@@ -9,6 +9,8 @@ TASK-027 的 backup_snapshot() / monitoring_metrics() 服务层此前无 HTTP �
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import require_admin
+from database import get_db
+from sqlalchemy.orm import Session
 from config.backup import backup_snapshot, monitoring_metrics
 from healthcheck import health_status
 
@@ -34,7 +36,8 @@ def ops_metrics(user=Depends(require_admin)):
 
 
 @router.post("/backup")
-def ops_backup(target_dir: str | None = Query(None), user=Depends(require_admin)):
+def ops_backup(target_dir: str | None = Query(None), user=Depends(require_admin),
+               db: Session = Depends(get_db)):
     """触发数据库备份快照。
 
     SQLite：拷贝 bid_platform.db 到目标目录（默认 <backend>/backups）。
@@ -46,4 +49,10 @@ def ops_backup(target_dir: str | None = Query(None), user=Depends(require_admin)
     r = backup_snapshot(target_dir)
     if not r.ok:
         raise HTTPException(status_code=500, detail=f"备份失败：{r.detail}")
+    # Phase 48：备份属运维敏感操作（数据外带风险）→ 平台级治理事件留痕。
+    # 不记具体路径（可能泄露服务器布局），只记动作与时间。
+    from governance import _event
+    _event(db, "ops.backup", user.id, tenant=None,
+           reason=f"created_at={r.created_at}")
+    db.commit()
     return {"ok": r.ok, "path": r.path, "created_at": r.created_at, "detail": r.detail}

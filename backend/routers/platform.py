@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from auth import require_admin
+from database import get_db
+from sqlalchemy.orm import Session
 from platform_console import (
     SAVEABLE_KINDS,
     PlatformConsoleError,
@@ -72,7 +74,8 @@ def test_provider_connection(
 
 @router.post("/ai-config/{kind}")
 def update_ai_platform_config(
-    kind: str, body: AIConfigWriteRequest, user=Depends(require_admin)
+    kind: str, body: AIConfigWriteRequest, user=Depends(require_admin),
+    db: Session = Depends(get_db),
 ):
     """把指定种类的 AI 平台配置写回磁盘并热重载运行时。
 
@@ -84,7 +87,14 @@ def update_ai_platform_config(
     if kind not in SAVEABLE_KINDS:
         raise HTTPException(status_code=404, detail=f"未知配置种类: {kind}")
     try:
-        return save_ai_config(kind, body.payload)
+        out = save_ai_config(kind, body.payload)
+        # Phase 48：平台 AI 配置写回属安全相关操作 → 治理事件留痕。
+        # **只记种类与载荷键名**；密钥在本路由已被拒绝入库，此处仍按字段名脱敏。
+        from governance import _event
+        _event(db, "platform.ai_config_updated", user.id, tenant=None,
+               reason=f"kind={kind} keys={','.join(sorted(body.payload))[:200]}")
+        db.commit()
+        return out
     except SecretWriteRejected as e:
         raise HTTPException(status_code=400, detail=str(e))
     except PlatformConsoleError as e:

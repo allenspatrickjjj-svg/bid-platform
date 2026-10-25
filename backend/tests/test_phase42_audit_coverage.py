@@ -68,6 +68,13 @@ COVERED_MODULES = (
     "capability.py",
     "biddoc.py",
     "canonical.py",
+    # Phase 48（Wave G — 收口）
+    "identity_binding.py",
+    "platform.py",
+    "bid_commander.py",
+    "bid_knowledge_center.py",
+    "mcp.py",
+    "ops.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -100,6 +107,9 @@ EXEMPT_READ_ONLY = {
     },
     "knowledge_quality.py": {
         "evaluate_retrieval_quality": "检索质量评估仅计算（观察项：评估结果未落库）",
+    },
+    "platform.py": {
+        "test_provider_connection": "只读连通性探测：不写配置、不落库（返回值仅供预览）",
     },
     "business_ai.py": {
         "context_preview": "只读上下文预览（Phase 37.2 明确标注为 read-only，非 execution）",
