@@ -149,6 +149,17 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   platform/ops-facing (whether they belong in *business* audit is an open governance
   question recorded in the spec, not decided unilaterally). Details:
   `docs/phase-47-audit-coverage-wave-f-spec.md`.
+- Phase 48 — Audit coverage Wave G (final): identity binding, platform AI-config writes,
+  commander advisory runs, knowledge-asset reviews, MCP tool execution and ops backups
+  (7 audited + 1 read-only probe). Security/platform-level actions go to `GovernanceEvent`
+  (`identity.bound`/`identity.revoked`/`platform.ai_config_updated`/`ops.backup`), tenant-scoped
+  business writes to `AuditLog`; none of them record credentials, params, review notes or
+  server paths. This also closes a long-standing TODO in `bid_knowledge_center` that skipped
+  audit because "the model doesn't exist yet" — `AuditLog` already existed.
+  **Real gap is now 0**: 168/219 writes audited at route level, and all 51 remaining are
+  accounted for (30 service-layer chain proofs, 1 governance event, 4 permanent-403
+  non-writes, 16 individually-registered read-only exemptions), locked by a 23-module guard.
+  Details: `docs/phase-48-audit-coverage-wave-g-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
