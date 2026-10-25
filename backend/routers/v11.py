@@ -108,6 +108,35 @@ def create_artifact(project_id: int, payload: dict = Body(...),
     return serialize(x)
 
 
+@router.post("/projects/{project_id}/decision/suggestion")
+def decision_suggestion(project_id: int, payload: dict = Body(default=None),
+                        user=Depends(require_password_current),
+                        db: Session = Depends(get_db)):
+    """D-03：生成一条 **AI 投标与否建议**（建议 ≠ 决策）。
+
+    约束：① 建议必带来源（capability / job / 时间 / 依据字段）；
+    ③ 本端点**不写 BidDecision、不派发、不写 Final**——决策只能由
+    ``POST /projects/{id}/decision`` 产生。
+    """
+    opts = payload if isinstance(payload, dict) else {}
+    tid = _tenant(db, user, opts.get("tenant_id"))
+    project = _project(db, tid, project_id)
+    principal = _require_perm(db, tid, user, "bid.decision")
+
+    from decision_advisor import AdvisorError, generate_suggestion
+    try:
+        out = generate_suggestion(db, tid, project, user)
+    except AdvisorError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+    _audit(db, tid, action="ai_suggestion", principal=principal,
+           project_id=project_id, entity_type="ai_job", entity_id=out["job_id"],
+           detail=f"capability={out['source']['capability']} "
+                  f"suggestion={out.get('suggestion')} "
+                  f"parse={out.get('parse_state')}")
+    return out
+
+
 @router.post("/projects/{project_id}/decision")
 def decide(project_id: int, payload: dict = Body(...),
            user=Depends(require_password_current),
@@ -129,10 +158,34 @@ def decide(project_id: int, payload: dict = Body(...),
     db.add(x)
     db.commit()
     db.refresh(x)
+
+    # D-03 约束②：人工结论与 AI 建议不一致 → 记 veto_ai_suggestion（可追溯分歧）
+    suggestion_id = payload.get("ai_suggestion_id")
+    agreed = None
+    if suggestion_id is not None:
+        from decision_advisor import AdvisorError, is_veto, load_suggestion
+        try:
+            suggestion = load_suggestion(db, tid, int(suggestion_id))
+        except (AdvisorError, TypeError, ValueError) as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if is_veto(x.decision, suggestion):
+            _audit(db, tid, action="veto_ai_suggestion", principal=principal,
+                   project_id=project_id, entity_type="bid_decision",
+                   entity_id=x.id,
+                   detail=f"ai={suggestion.get('suggestion')} "
+                          f"human={x.decision} suggestion_job={suggestion_id}")
+        agreed = not is_veto(x.decision, suggestion)
+
+    detail = f"decision={x.decision} by={x.decided_by}"
+    if suggestion_id is not None:
+        detail += f" ai_suggestion={suggestion_id} agreed={agreed}"
     _audit(db, tid, action="decide", principal=principal, project_id=project_id,
-           entity_type="bid_decision", entity_id=x.id,
-           detail=f"decision={x.decision} by={x.decided_by}")
-    return serialize(x)
+           entity_type="bid_decision", entity_id=x.id, detail=detail)
+    out = serialize(x)
+    if suggestion_id is not None:
+        out["ai_suggestion_id"] = int(suggestion_id)
+        out["ai_agreed"] = agreed
+    return out
 
 
 @router.get("/projects/{project_id}/decision")
