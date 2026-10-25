@@ -73,4 +73,6 @@ lint 词表只补充了「招标编号 / 证明材料 / 澄清」这类同义指
   每章结构与指引质量、目录/详情/404、采纳幂等且仅首次审计、双租户副本隔离。
 - 守卫：`COVERED_MODULES` 增 `solution_templates.py`（采纳是写端点，必须带审计）。
 - 回归：`knowledge_products` / `phase47_wave_f_audit` / `phase42_audit_coverage` 全绿。
-- 后端全量回归与 CI 结论见收口提交说明。
+- 后端全量回归：**2836 例 collected，无失败**（27m07s；本地耗时随时间累积上升，
+  CI runner 侧单轮仍 ~9-10 分钟，低于 30 分钟 job 上限）。
+- CI 结论见收口提交说明。
