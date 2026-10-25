@@ -1556,6 +1556,10 @@ class ExternalExecutionAttempt(Base):
     attempt_no = Column(Integer, nullable=False)
     status = Column(String, nullable=False, default="READY")
     executor = Column(String)
+    # D-01（Phase 49）：执行者类型。external=外部执行器回传；platform=平台内置执行器产出。
+    # 禁止把平台执行伪装成外部回传（审计 action 亦区分 execute_internal / submit）。
+    executor_kind = Column(String, nullable=False, default="external",
+                           server_default="external")
     lease_expires_at = Column(String)
     heartbeat_at = Column(String)
     idempotency_key = Column(String, nullable=False)

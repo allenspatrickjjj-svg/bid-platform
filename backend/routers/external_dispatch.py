@@ -166,6 +166,37 @@ def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get
            detail=f"executor={executor} dispatch={a.dispatch_id}")
     return serialize(a)
 
+@router.post("/{dispatch_id}/execute-platform")
+def execute_platform(
+    dispatch_id: int,
+    payload: dict = Body(default=None),
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_current_user),
+):
+    """CONTROL PLANE：由**平台内置执行器**执行本派发（D-01）。
+
+    与外部执行器（claim/heartbeat/submit）的关系：
+    - 同一 attempt 状态机（CLAIMED→RUNNING→SUBMITTED）与同一 lease 语义；
+    - 但 ``executor_kind=platform``、``executor=platform``，审计记
+      ``execute_internal``（**不是** submit），产物只进 AWAITING_REVIEW（Human Gate 不变）；
+    - 外部执行器已领取的 attempt 一律拒绝（避免双执行）。
+
+    必须由人工/控制面触发：MCP 内部函数复用（非 User）一律 403。
+    """
+    if not _is_http_human(user):
+        raise HTTPException(403, "平台执行必须由人工/控制面触发")
+    opts = payload if isinstance(payload, dict) else {}
+    tenant_id = resolve_tenant_for_user(db, user.id, opts.get("tenant_id"))
+    from platform_executor import PlatformExecutionError, execute_dispatch_platform
+    try:
+        out = execute_dispatch_platform(db, tenant_id, dispatch_id, user)
+    except PlatformExecutionError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    attempt = db.query(ExternalExecutionAttempt).filter_by(id=out["attempt_id"]).first()
+    out["attempt"] = serialize(attempt) if attempt else None
+    return out
+
+
 @router.post("/attempts/{attempt_id}/heartbeat")
 def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
     """lease 续约 + 首次心跳将 CLAIMED 推进到 RUNNING（生命周期 RUNNING 态）。"""
@@ -263,7 +294,18 @@ def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = D
 
 @router.post("/attempts/{attempt_id}/retry")
 def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user)):
-    _deny_human_executor(user, "retry")  # EXECUTOR DATA PLANE
+    # EXECUTOR DATA PLANE；唯一例外：**平台内置执行器**（D-01）由人工/控制面触发，
+    # 其失败重试同样允许人工发起（否则平台执行一旦失败就无人可救）。
+    # 外部执行器的 attempt 仍严格禁止人类会话调用 retry。
+    if _is_http_human(user):
+        # 先按传入 tenant 取 attempt，判断执行者类型
+        _tid = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+        _a = db.query(ExternalExecutionAttempt).filter_by(
+            id=attempt_id, tenant_id=_tid).first()
+        if _a is None or _a.executor_kind != "platform":
+            _deny_human_executor(user, "retry")
+    else:
+        _deny_human_executor(user, "retry")
     tenant_id = payload.get("tenant_id", 1); old = _attempt(db, tenant_id, attempt_id)
     if old.status not in ("FAILED", "EXPIRED"): raise HTTPException(409, "仅失败或过期 attempt 可重试")
 

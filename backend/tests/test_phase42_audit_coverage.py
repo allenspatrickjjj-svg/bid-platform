@@ -191,6 +191,13 @@ SERVICE_LAYER_AUDIT = {
     ],
 }
 
+#: D-01（Phase 49）：平台内置执行器的审计写在服务层
+#: （platform_executor.execute_dispatch_platform → audit action=execute_internal）。
+SERVICE_LAYER_AUDIT["external_dispatch.py"] = [
+    ("execute_platform", "platform_executor.py", "execute_dispatch_platform",
+     "execute_internal"),
+]
+
 #: RBAC 路由转发到治理服务（与治理域同一事件通道）。
 SERVICE_LAYER_AUDIT["rbac.py"] = [
     ("create_role_api", "governance.py", "create_tenant_role", "tenant.role_created"),
