@@ -120,6 +120,21 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   Route-level audited writes 132 → **143**; unaudited 76, of which 26 have service-layer
   proofs, 1 governance-event proof, 2 are non-writing 403s and 8 are read-only →
   **real gap 39**. Details: `docs/phase-45-audit-coverage-wave-d-spec.md`.
+- Phase 46 — User authorizations recorded in `docs/authorization-decisions-v1.2.md`
+  (D-01 platform built-in executor will be introduced with four constraints; D-02 built-in
+  official template pack; D-03 AI may suggest bid/no_bid with human veto; D-04 this round =
+  audit Wave E). Wave E closes 16 endpoints: `workflow/run` and both confirmation steps plus
+  `knowledge/rag/sync` write `AuditLog` with **coordinates only** (never input text or tool
+  arguments); RBAC role create / permission grant ride the governance event channel
+  (`tenant.role_created` / `tenant.role_permission_granted`) with chain proofs; role delete /
+  permission revoke are permanent 403s and guarded as "no writes"; `workflow/validate`,
+  template instantiate and six knowledge endpoints are proven read-only. Those six are also
+  flagged as **functional gaps** (feedback / experience / evaluation results are not persisted
+  today) — the exemption must be removed the moment they start writing. The existing
+  "trial run writes nothing" test is tightened rather than weakened: `audit_logs +1` is
+  asserted explicitly while all business tables must still stay unchanged. Route-level
+  audited writes 143 → **147**; unaudited 72 with 49 explained → **real gap 23**.
+  Details: `docs/phase-46-audit-coverage-wave-e-spec.md`.
 
 ## [1.2.1] - 2026-10-23
 
