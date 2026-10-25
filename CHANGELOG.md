@@ -160,6 +160,19 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   accounted for (30 service-layer chain proofs, 1 governance event, 4 permanent-403
   non-writes, 16 individually-registered read-only exemptions), locked by a 23-module guard.
   Details: `docs/phase-48-audit-coverage-wave-g-spec.md`.
+- Phase 49 — D-01 authorized decision implemented (first slice): a real platform-side
+  executor. New `ExternalExecutionAttempt.executor_kind` (`platform` | `external`, migration
+  `141001`), `platform_executor.execute_dispatch_platform` and
+  `POST /api/external-dispatch/{id}/execute-platform` (control-plane, human-triggered only).
+  All four constraints from the authorization record hold: results stop at
+  `AWAITING_REVIEW` (`external_result_is_final=false`), the attempt is honestly labelled
+  `platform`, auditing uses `execute_internal` (never `submit`), and the existing lease plus
+  `RetryPolicy` are reused — with one documented exception: a **platform** attempt may be
+  retried from a human session (otherwise a failed platform run would be unrecoverable),
+  while external attempts still reject human retry. Unavailable capability is an honest 422
+  that leaves the attempt untouched; an externally claimed attempt is a 409 (no double
+  execution). **Not** implemented: automatic fallback scheduling and any UI — the trigger
+  policy needs its own decision. Details: `docs/phase-49-d01-platform-executor.md`.
 
 ## [1.2.1] - 2026-10-23
 

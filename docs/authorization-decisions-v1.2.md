@@ -16,7 +16,10 @@
   3. 审计：平台执行须记 `action=execute_internal`（内部执行）而非 `submit`（外部回传），
      避免审计报表把两者混为一谈；
   4. 失败与重试沿用既有 RetryPolicy / lease 语义（平台执行不引入第二套重试机制）。
-- **状态**：AUTHORIZED / NOT IMPLEMENTED（待后续 Phase 实施）
+- **状态**：**PARTIALLY IMPLEMENTED**（Phase 49，`docs/phase-49-d01-platform-executor.md`）
+  - 已落地：控制面触发式平台执行（`POST /api/external-dispatch/{id}/execute-platform`）、
+    `executor_kind` 列与迁移 `141001`、四条约束全部有测试证据。
+  - **未落地**：自动兜底调度（超时无人领取则平台接手）——触发策略需另行裁定，见该文档 §3。
 
 ## D-02 — 真实模板库（2026-10-25 授权）
 
