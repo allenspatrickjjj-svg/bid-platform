@@ -75,4 +75,6 @@ lint 词表只补充了「招标编号 / 证明材料 / 澄清」这类同义指
 - 回归：`knowledge_products` / `phase47_wave_f_audit` / `phase42_audit_coverage` 全绿。
 - 后端全量回归：**2836 例 collected，无失败**（27m07s；本地耗时随时间累积上升，
   CI runner 侧单轮仍 ~9-10 分钟，低于 30 分钟 job 上限）。
-- CI 结论见收口提交说明。
+- CI（push `0a835c3`）：run **40202997904** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40202997897** success。
