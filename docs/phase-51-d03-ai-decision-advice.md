@@ -53,4 +53,6 @@
 - 回归：`phase40_governance` / `result_canonical_chain` / `phase42_audit_coverage` 全绿。
 - 守卫：`v11.py` 属既有覆盖模块，新端点自带 `_audit` 调用，无需新增映射。
 - 后端全量回归：**2843 例 collected，无失败**（22m59s）。
-- CI 结论见收口提交说明。
+- CI（push `6f906a9`）：run **40207805391** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40207805599** success。
