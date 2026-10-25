@@ -184,6 +184,18 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   rather than having the lint relaxed. Not included: UI and AI text expansion from templates
   (the latter needs a non-fabrication validation chain first). Details:
   `docs/phase-50-d02-builtin-template-pack.md`.
+- Phase 51 — D-03 authorized decision implemented (first slice): AI may now produce a
+  bid/no_bid **suggestion** that humans can veto. Suggestions live in the existing `AIJob`
+  (`job_type=decision.suggest`, `awaiting_review`) — no new table, no migration — and reuse the
+  already-wired `strategy_suggest` capability rather than inventing an unverified one. Every
+  suggestion carries its source (capability, job id, generated_at, basis fields) plus
+  `is_decision=false`; a human decision that contradicts a **parseable** suggestion writes
+  `audit action=veto_ai_suggestion` with both values, so AI/human disagreement is measurable.
+  Honesty guards: unparseable model output yields `suggestion=null` with `parse_state` and the
+  raw text retained (never a guessed verdict), an unparseable suggestion is never counted as a
+  veto, unavailable capability is a 422 with zero rows, and cross-tenant suggestion ids 404.
+  Not included: persisting a server-side draft decision and any UI prefill. Details:
+  `docs/phase-51-d03-ai-decision-advice.md`.
 
 ## [1.2.1] - 2026-10-23
 

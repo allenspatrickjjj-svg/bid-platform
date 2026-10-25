@@ -39,7 +39,10 @@
   1. AI 建议必须显式标注来源（模型/时间/依据），禁止与人工结论混淆；
   2. 人工否决 AI 建议时，审计须记录 `action=veto_ai_suggestion`（可追溯 AI 与人工分歧）；
   3. 未人工确认前，AI 建议**不得**驱动任何下游状态（不得自动派发、不得写 Final）。
-- **状态**：AUTHORIZED / NOT IMPLEMENTED
+- **状态**：**IMPLEMENTED（第一段）**（Phase 51，`docs/phase-51-d03-ai-decision-advice.md`）
+  - 已落地：建议端点（来源标注 + 审计 `ai_suggestion`）、人工否决留痕
+    （`veto_ai_suggestion` 含 ai/human 双值）、建议不写决策的三重防护。
+  - **未落地**：服务端「草稿结论」落库与前端预填 UI（预填目前在返回体里，不落 BidDecision）。
 
 ## D-04 — 本轮范围（2026-10-25 授权）
 
