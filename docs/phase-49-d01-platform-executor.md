@@ -63,4 +63,5 @@
   `phase28_external_executor` / `business_ai_launcher` / `phase42_audit_coverage` 全绿。
 - 守卫：`execute_platform` 的审计在服务层，按既有 `SERVICE_LAYER_AUDIT` 机制登记
   链路证明（route → `execute_dispatch_platform` → `execute_internal`），不重复写路由审计。
-- 后端全量回归与 CI 结论见收口提交说明。
+- 后端全量回归：**2828 例 collected，无失败**（24m14s）。
+- CI 结论见收口提交说明。
