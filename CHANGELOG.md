@@ -173,6 +173,17 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   that leaves the attempt untouched; an externally claimed attempt is a 409 (no double
   execution). **Not** implemented: automatic fallback scheduling and any UI — the trigger
   policy needs its own decision. Details: `docs/phase-49-d01-platform-executor.md`.
+- Phase 50 — D-02 authorized decision implemented (first slice): a built-in official template
+  pack shipped as read-only code data (no table, no seed, no migration) with three skeletons
+  — technical (8 chapters), commercial (6), ops/service (5) — each chapter carrying a writing
+  guide that points at the tender document, contract or verifiable evidence. Adoption creates
+  a **tenant-owned copy** in the existing `solution_templates` table (idempotent, audited once,
+  `human_approval_state=PENDING` so "adopted" never masquerades as "reviewed"). Content red
+  lines are enforced by test regexes: no scores, no money, no fabricated durations, no client
+  names; an initial eight guides lacked a "whose rule applies" pointer and were **rewritten**
+  rather than having the lint relaxed. Not included: UI and AI text expansion from templates
+  (the latter needs a non-fabrication validation chain first). Details:
+  `docs/phase-50-d02-builtin-template-pack.md`.
 
 ## [1.2.1] - 2026-10-23
 
