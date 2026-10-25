@@ -108,5 +108,7 @@
   `test_rbac` / `test_knowledge_products` / `test_legacy_rag` / `test_governance_security` /
   `test_phase42_audit_coverage` / `test_phase46_wave_e_audit` 全绿。
 - 后端全量回归：**2803 例 collected，无失败**（20m41s）。
-- CI 结论见收口提交说明。
+- CI（push `da52ba0`）：run **40155574589** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40155574582** success。
 - 前端未改动。
