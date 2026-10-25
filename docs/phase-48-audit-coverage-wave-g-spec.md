@@ -76,5 +76,7 @@
   `platform_provider_probe` / `bid_commander_api` / `knowledge_center_phase5` /
   `phase42_audit_coverage` / `phase48_wave_g_audit` 全绿。
 - 后端全量回归：**2822 例 collected，无失败**（24m55s）。
-- CI 结论见收口提交说明。
+- CI（push `d0af4eb`）：run **40170339354** 六 job 全 success
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）；
+  docker-build run **40170339370** success。
 - 前端未改动。
