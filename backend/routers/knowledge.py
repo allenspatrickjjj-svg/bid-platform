@@ -60,12 +60,18 @@ def sync_rag_sources(
     """Reconcile this tenant's legacy sources into the existing RAG store."""
     options = payload or {}
     try:
-        return sync_legacy_sources(
+        result = sync_legacy_sources(
             db,
             tenant_id,
             source_types=options.get("source_types"),
             chunk_size=int(options.get("chunk_size", 600)),
             overlap=int(options.get("overlap", 80)),
         )
+        # Phase 46：RAG 同步会真实写入向量/文档记录 → 审计（只记统计，不记语料内容）
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="rag_sync", action="sync",
+                    principal=principal_of(db, tenant_id, _user),
+                    detail=f"keys={','.join(sorted(result.keys()))[:200]}")
+        return result
     except (RagError, TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

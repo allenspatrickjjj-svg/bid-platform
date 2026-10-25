@@ -53,6 +53,13 @@ COVERED_MODULES = (
     # Phase 45（Wave D）——账号/会话安全事件 + AI 配置与审核决策
     "auth.py",
     "ai.py",
+    # Phase 46（Wave E）
+    "rbac.py",
+    "workflow.py",
+    "knowledge.py",
+    "api_bid_knowledge.py",
+    "knowledge_flywheel.py",
+    "knowledge_quality.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -66,6 +73,25 @@ EXEMPT_READ_ONLY = {
     },
     "proposal_generation.py": {
         "plan_staleness": "只读计算计划陈旧度（服务层 check_plan_staleness 无 db 写）",
+    },
+    "workflow.py": {
+        "workflow_validate": "纯定义校验（_runnable_definition），不落库",
+        "workflow_template_instantiate": "模板实例化只返回定义体，不落库",
+    },
+    # 观察项：以下端点在**当前实现**中服务层无任何 db 写入（纯检索/计算）。
+    # 这不是审计豁免的长期理由——「提交反馈 / 质量评估结果未持久化」本身是功能缺口，
+    # 已登记 backlog；一旦实现改为落库，本豁免必须删除并补审计。
+    "api_bid_knowledge.py": {
+        "rank_bid_cases": "案例排序：BidCaseRetriever 纯检索，无 db 写",
+        "discover_reusable_solutions": "方案复用发现：SolutionReuseEngine 无 db 写",
+        "generate_solution_draft": "草稿生成：返回文本，不落库",
+    },
+    "knowledge_flywheel.py": {
+        "submit_knowledge_feedback": "飞轮运行时无持久化（观察项：反馈未落库）",
+        "extract_bid_experience": "经验抽取仅计算（观察项：结果未落库）",
+    },
+    "knowledge_quality.py": {
+        "evaluate_retrieval_quality": "检索质量评估仅计算（观察项：评估结果未落库）",
     },
     "ai.py": {
         "test": "仅读配置并探测连通性，不落库（?若未配置 key 直接返回 ok=false）",
@@ -144,6 +170,13 @@ SERVICE_LAYER_AUDIT = {
     ],
 }
 
+#: RBAC 路由转发到治理服务（与治理域同一事件通道）。
+SERVICE_LAYER_AUDIT["rbac.py"] = [
+    ("create_role_api", "governance.py", "create_tenant_role", "tenant.role_created"),
+    ("assign_perm_api", "governance.py", "grant_role_permission",
+     "tenant.role_permission_granted"),
+]
+
 #: 治理域另有两条「路由只转发、事件由治理服务写入」的映射。
 SERVICE_LAYER_AUDIT["tenant.py"] = [
     ("create_tu_api", "governance.py", "provision_tenant_user",
@@ -157,6 +190,10 @@ ALWAYS_FORBIDDEN = {
     "tenant.py": {
         "delete_org_api": "组织删除需专用治理流程（403，raise 之后为死代码）",
         "remove_membership_api": "角色撤销需专用治理流程（403）",
+    },
+    "rbac.py": {
+        "delete_role_api": "角色删除需专用治理流程（403）",
+        "revoke_perm_api": "权限撤销需专用治理流程（403）",
     },
 }
 
@@ -269,8 +306,14 @@ def test_covered_modules_have_audit_helper_visible():
         has_route_audit = any(k in text for k in
                               ("record_audit", "_audit", "audit_write",
                                "_security_event", "_platform_event", "_event("))
-        assert has_route_audit or module in SERVICE_LAYER_AUDIT, (
-            f"{module} 未见审计调用，且无服务层审计映射")
+        if has_route_audit or module in SERVICE_LAYER_AUDIT:
+            continue
+        # 兜底：该模块所有写端点都已按「只读豁免 / 恒 403」逐条登记（无遗漏）
+        exempt = set(EXEMPT_READ_ONLY.get(module, {})) | set(ALWAYS_FORBIDDEN.get(module, {}))
+        funcs = {r["func"] for r in _routes(ROUTERS / module)}
+        assert funcs and funcs <= exempt, (
+            f"{module} 既无审计调用，也无服务层映射，且存在未登记的写端点："
+            f"{sorted(funcs - exempt)}")
 
 
 @pytest.mark.parametrize("module", sorted(SERVICE_LAYER_AUDIT))

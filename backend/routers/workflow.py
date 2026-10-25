@@ -67,6 +67,19 @@ from workflow_runtime import (
     build_registry,
 )
 
+def _audit(db: Session, tenant_id: int, user, *, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 46：工作流运行/确认写副作用审计。
+
+    只记录「谁在哪个租户跑了哪个工作流/节点」，不记录 input 内容与工具参数
+    （参数可能含业务敏感数据；快照与哈希已在确认凭据中，按需关联）。
+    """
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type="workflow_run", action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/workflow", tags=["workflow"])
 
 MAX_NODES = 50
@@ -276,6 +289,10 @@ def workflow_run(
     result = WorkflowEngine(
         build_registry(DbPrincipalResolver(db), build_workflow_agent_bridge(db))
     ).execute(definition, context)
+    # 试运行会创建 run 级 AITaskPackage（真实落库）→ 必须留痕
+    _audit(db, tenant_id, user, action="run",
+           detail=f"workflow={result.workflow_id} run={result.run_id} "
+                  f"succeeded={result.succeeded}")
     return {
         "workflow_id": result.workflow_id,
         "run_id": result.run_id,
@@ -449,7 +466,7 @@ def workflow_confirmation_prepare(
 
     def_hash = _definition_hash(definition)
     try:
-        return issue_confirmation(
+        conf = issue_confirmation(
             db,
             agent_id=str(config.get("agent_id") or "").strip(),
             tenant_id=tenant_id,
@@ -461,6 +478,11 @@ def workflow_confirmation_prepare(
             workflow_run_id=run_id,
             workflow_node_id=node.node_id,
         )
+        # 凭据签发 = 授权执行某写节点（安全相关）→ 留痕；只记坐标，不记参数
+        _audit(db, tenant_id, user, action="confirmation_prepare",
+               detail=f"workflow={definition.workflow_id} run={run_id} "
+                      f"node={node.node_id}")
+        return conf
     except (PrincipalNotBoundError, AgentCatalogNotFoundError,
             AgentConfirmationInputError, AgentConfirmationRejectedError) as exc:
         raise _map_wf_confirmation_errors(exc) from exc
@@ -513,6 +535,10 @@ def workflow_confirmation_execute(
     except AgentToolError as exc:
         raise HTTPException(status_code=403, detail="工具执行被安全策略拒绝") from exc
 
+    # 写节点已实际执行（真实副作用）→ 必须留痕；结果仍为 Recommendation
+    _audit(db, tenant_id, user, action="confirmation_execute",
+           detail=f"workflow={definition.workflow_id} run={run_id} "
+                  f"node={node.node_id} confirmation={record.confirmation_id}")
     return {
         "confirmation_id": record.confirmation_id,
         "workflow_id": definition.workflow_id,

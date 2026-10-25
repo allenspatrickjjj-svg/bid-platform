@@ -600,4 +600,7 @@ class TestNoPersistence:
         # Phase 10.4-G1：run 会创建一行 run 级 AITaskPackage（真实 Task Scope，预期 +1）；
         # 除此之外**其余全部业务表**行数必须零变化（确定性模板仍无副作用）。
         assert after.pop("ai_task_packages", 0) == before.pop("ai_task_packages", 0) + 1
+        # Phase 46：run 按治理要求写 1 条 AuditLog（审计表，非业务状态）。
+        # 这不是放宽「无副作用」契约：其余业务表仍必须零变化（下一行断言）。
+        assert after.pop("audit_logs", 0) == before.pop("audit_logs", 0) + 1
         assert after == before
