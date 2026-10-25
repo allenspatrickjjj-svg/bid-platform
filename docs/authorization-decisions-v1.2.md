@@ -19,7 +19,14 @@
 - **状态**：**PARTIALLY IMPLEMENTED**（Phase 49，`docs/phase-49-d01-platform-executor.md`）
   - 已落地：控制面触发式平台执行（`POST /api/external-dispatch/{id}/execute-platform`）、
     `executor_kind` 列与迁移 `141001`、四条约束全部有测试证据。
-  - **未落地**：自动兜底调度（超时无人领取则平台接手）——触发策略需另行裁定，见该文档 §3。
+  - **补充条款（2026-10-26 用户裁定，三项参数）**：
+    1. **超时阈值 = 10 分钟**，与既有 `LEASE_TTL_MINUTES` 一致（不引入第二套超时）；
+    2. **仅标记 + 人工触发**：扫描只产出「可接手候选清单」，**不自动执行**；
+       真正执行仍须人工调用 `execute-platform`；
+    3. **lease 未过期不可接手**：外部 `lease_expires_at` 仍在未来时一律不列候选
+       （宁可慢，不可双执行）。
+    已落地于 `platform_fallback.py` + `POST /api/external-dispatch/fallback-scan`
+    （Phase 52，`docs/phase-52-d01-fallback-scan.md`）。
 
 ## D-02 — 真实模板库（2026-10-25 授权）
 

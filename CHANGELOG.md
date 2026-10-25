@@ -196,6 +196,18 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
   veto, unavailable capability is a 422 with zero rows, and cross-tenant suggestion ids 404.
   Not included: persisting a server-side draft decision and any UI prefill. Details:
   `docs/phase-51-d03-ai-decision-advice.md`.
+- Phase 52 — D-01 fallback policy implemented as authorized: the user fixed three parameters
+  (10-minute threshold equal to the existing lease, **mark-only + human trigger**, and
+  "no takeover while the external lease is still live"). `platform_fallback` classifies
+  attempts into `unclaimed_timeout` / `lease_expired`, `POST /api/external-dispatch/fallback-scan`
+  returns a candidate list (read-only, one `fallback_scan` audit so "when did we notice the
+  external executor went dark" stays traceable), and `execute-platform` may now take over an
+  external attempt **only when its lease has expired**, recording a separate
+  `fallback_takeover` action because replacing a dead executor is an incident-recovery event,
+  not routine platform execution. Phase 49's blanket "externally claimed → 409" guard is
+  refined accordingly and its test now seeds a live lease. Not included: any scheduler that
+  executes automatically, alerting, or batch takeover. Details:
+  `docs/phase-52-d01-fallback-scan.md`.
 
 ## [1.2.1] - 2026-10-23
 
