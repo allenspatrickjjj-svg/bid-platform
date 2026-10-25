@@ -324,6 +324,10 @@ def create_product_spec(product_id: int, payload: Any = Body(default=None),
     db.add(row)
     db.commit()
     db.refresh(row)
+    # Phase 47：产品规格写入 → 审计（复用本模块既有 _audit，principal 关键字）
+    _audit(db, tenant_id, action="create", principal=principal,
+           entity_type="canonical_product_spec",
+           entity_id=getattr(row, "id", None), detail=f"product={product_id}")
     return serialize(row)
 
 

@@ -15,6 +15,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from auth import get_optional_current_user
 from database import get_db, serialize
 from enterprise import CrossTenantError, EnterpriseNotFoundError
 from strategy import StrategyError, StrategyNotFoundError
@@ -24,6 +25,15 @@ from capability import (
     generate_strengths_from_capabilities,
     list_capabilities,
 )
+
+def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 47：能力库写入审计（detail 只记名称/坐标）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
 
 router = APIRouter(prefix="/api", tags=["bidops-capability"])
 
@@ -56,6 +66,7 @@ def list_capability_api(tenant_id: int,
 
 @router.post("/tenants/{tenant_id}/capabilities")
 def create_capability_api(tenant_id: int, payload: dict = Body(...),
+                          user=Depends(get_optional_current_user),
                           db: Session = Depends(get_db)):
     try:
         c = create_capability(
@@ -69,6 +80,9 @@ def create_capability_api(tenant_id: int, payload: dict = Body(...),
             evidence_type=payload.get("evidence_type", "human_fact"),
             verified_by=payload.get("verified_by", ""),
         )
+        _audit(db, tenant_id, user, entity_type="capability", action="create",
+               entity_id=getattr(c, "id", None),
+               detail=f"name={payload.get('name', '')}")
         return serialize(c)
     except Exception as e:
         raise _err(e)
@@ -76,12 +90,18 @@ def create_capability_api(tenant_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/swot/from-capabilities")
 def generate_from_capabilities_api(strategy_id: int, payload: dict = Body(...),
+                                   user=Depends(get_optional_current_user),
                                    db: Session = Depends(get_db)):
     try:
-        return generate_strengths_from_capabilities(
+        out = generate_strengths_from_capabilities(
             db, payload.get("tenant_id"), strategy_id,
             enterprise_id=payload.get("enterprise_id"),
             created_by=payload.get("created_by", ""),
         )
+        # 由能力库生成 SWOT 会写入策略优势条目 → 审计
+        _audit(db, payload.get("tenant_id"), user, entity_type="strategy_swot",
+               action="generate_from_capabilities",
+               detail=f"strategy={strategy_id} enterprise={payload.get('enterprise_id')}")
+        return out
     except Exception as e:
         raise _err(e)

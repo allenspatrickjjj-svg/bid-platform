@@ -45,6 +45,15 @@ from auth import require_password_current
 from database import get_db
 from legacy_tenant_http import require_legacy_tenant
 
+def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 47：Agent 侧写操作审计（detail 只记坐标，不记对话/工具参数原文）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/agents", tags=["agents"])
 
 
@@ -104,7 +113,7 @@ def agent_chat(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
     try:
-        return chat_with_agent(
+        out = chat_with_agent(
             db,
             agent_id=agent_id,
             tenant_id=tenant_id,
@@ -113,6 +122,10 @@ def agent_chat(
             task_id=payload.get("task_id"),
             decision_provider=decision_provider,
         )
+        # Phase 47：Agent 对话会产生工具调用/成本 → 审计；不记对话内容
+        _audit(db, tenant_id, user, entity_type="agent_chat", action="chat",
+               detail=f"agent={agent_id}")
+        return out
     except PrincipalNotBoundError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except AgentCatalogNotFoundError as exc:
@@ -155,7 +168,7 @@ def agent_confirmation_issue(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
     try:
-        return issue_confirmation(
+        out = issue_confirmation(
             db,
             agent_id=agent_id,
             tenant_id=tenant_id,
@@ -164,6 +177,10 @@ def agent_confirmation_issue(
             task_id=payload.get("task_id"),
             arguments=payload.get("arguments"),
         )
+        # Phase 47：确认凭据签发（等价于授权执行工具）→ 审计
+        _audit(db, tenant_id, user, entity_type="agent_confirmation", action="issue",
+               detail=f"agent={agent_id} tool={payload.get('tool')}")
+        return out
     except (PrincipalNotBoundError, AgentCatalogNotFoundError,
             AgentConfirmationInputError, AgentConfirmationRejectedError) as exc:
         raise _map_confirmation_errors(exc) from exc
@@ -181,13 +198,17 @@ def agent_confirmation_execute(
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
     try:
-        return execute_confirmed(
+        out = execute_confirmed(
             db,
             agent_id=agent_id,
             tenant_id=tenant_id,
             user_id=user.id,
             confirmation_id=payload.get("confirmation_id"),
         )
+        # Phase 47：写工具实际执行（真实副作用）→ 审计
+        _audit(db, tenant_id, user, entity_type="agent_confirmation", action="execute",
+               detail=f"agent={agent_id} confirmation={payload.get('confirmation_id')}")
+        return out
     except (PrincipalNotBoundError, AgentCatalogNotFoundError,
             AgentConfirmationInputError, AgentConfirmationRejectedError,
             AgentChatToolRejectedError) as exc:

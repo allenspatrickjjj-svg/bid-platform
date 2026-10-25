@@ -28,12 +28,21 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db, serialize
-from auth import require_password_current
+from auth import get_optional_current_user, require_password_current
 from legacy_tenant_http import resolve_tenant_for_user
 from tenant import get_tenant
 from tender import get_tender, CrossTenantError
 import flywheel as fw_service
 from models import KnowledgeBase, KnowledgeDocument
+
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 47：业务写审计（detail 只记坐标/统计，不记正文与评语）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
 
 router = APIRouter(tags=["flywheel"])
 
@@ -62,6 +71,7 @@ def run_flywheel(
     tenant_id: int,
     payload: dict = Body(...),
     db: Session = Depends(get_db),
+    user=Depends(get_optional_current_user),
 ):
     """执行一次飞轮编排（阶段 1~3）。
 
@@ -79,6 +89,11 @@ def run_flywheel(
             project_id=payload.get("project_id"),
             solution_id=payload.get("solution_id"),
         )
+        # Phase 47：飞轮运行会写知识资产/指标 → 审计（只记是否成功，不记语料）
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="flywheel_run", action="run",
+                    principal=principal_of(db, tenant_id, user),
+                    detail=f"keys={sorted(result)[:6] if isinstance(result, dict) else '-'}")
         return result
     except Exception as e:  # noqa: BLE001 — 统一映射
         raise _err(e)
@@ -93,6 +108,7 @@ def deposit_knowledge(
     tender_id: int,
     payload: dict = Body(default={}),
     db: Session = Depends(get_db),
+    user=Depends(get_optional_current_user),
 ):
     """把复盘经验沉淀到企业投标经验库（RAG）。
 
@@ -121,6 +137,11 @@ def deposit_knowledge(
             simulation_id=payload.get("simulation_id"),
             confirmed=True,
         )
+        # Phase 47：知识沉淀真实写库 → 审计
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="knowledge_deposit", action="deposit",
+                    principal=principal_of(db, tenant_id, user),
+                    detail=f"tender={tender_id}")
         return {
             "tender_id": tender_id,
             "knowledge_document_ids": doc_ids,
@@ -166,6 +187,11 @@ def deposit_accepted_final_api(
         out = fw_service.deposit_accepted_final(
             db, resolved_tenant, solution_id, final_version,
             principal_user_id=user.id)
+        # Phase 47：Final 方案知识沉淀 → 审计
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="knowledge_deposit", action="deposit_final",
+                    principal=principal_of(db, tenant_id, user),
+                    detail=f"solution={solution_id}")
         return out
     except (ValueError, TypeError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

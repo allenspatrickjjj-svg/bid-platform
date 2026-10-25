@@ -177,6 +177,12 @@ def execute_agent_task(
 
         
 
+        # Phase 47：Agent 执行会创建执行记录（真实落库）→ 审计；不记任务输入内容
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="agent_execution", action="execute",
+                    principal=principal_of(db, tenant_id, current_user),
+                    detail=f"agent={agent_name} project={project_id}")
+
         return {
 
             "success": True,
@@ -441,6 +447,12 @@ def approve_agent_execution(
 
         
 
+        # Phase 47：人工批准（Human Gate 决策）→ 审计
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="agent_task", action="approve",
+                    principal=principal_of(db, tenant_id, current_user),
+                    entity_id=execution_id, detail=f"by={current_user.username}")
+
         return {
 
             "success": True,
@@ -550,6 +562,12 @@ def reject_agent_execution(
         )
 
         
+
+        # Phase 47：人工驳回（Human Gate 决策）→ 审计；reason 属主观评语不入审计
+        from audit_ops import audit_write, principal_of
+        audit_write(db, tenant_id, entity_type="agent_task", action="reject",
+                    principal=principal_of(db, tenant_id, current_user),
+                    entity_id=execution_id, detail=f"by={current_user.username}")
 
         return {
 

@@ -22,6 +22,15 @@ from models import BidDocument
 from rag import RagError
 from rag_augmentation import retrieve_authorized_context, validate_generated_citations
 
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 47：业务写审计（detail 只记坐标/统计，不记正文与评语）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/biddoc", tags=["biddoc"])
 
 SAMPLE_DOC = """某市智慧城市政务云平台建设项目 招标文件（节选）
@@ -307,4 +316,16 @@ async def analyze(
     )
     db.add(doc)
     db.commit()
+    # Phase 47：解析结果写入 BidDocument → 审计（不记原文）
+    # 租户上下文缺失时**不伪造租户**（宁可留缺口并告警，也不写错租户的审计）。
+    audit_tid = db.info.get("legacy_tenant_id")
+    if isinstance(audit_tid, int):
+        _audit(db, audit_tid, user, entity_type="bid_document",
+               action="analyze", entity_id=getattr(doc, "id", None),
+               detail=f"name={name} engine={engine}")
+    else:
+        import logging
+        logging.getLogger(__name__).warning(
+            "bid_document audit skipped: missing legacy_tenant_id (doc_id=%s)",
+            getattr(doc, "id", None))
     return result

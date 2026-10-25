@@ -60,6 +60,14 @@ COVERED_MODULES = (
     "api_bid_knowledge.py",
     "knowledge_flywheel.py",
     "knowledge_quality.py",
+    # Phase 47（Wave F）
+    "agent_execution.py",
+    "agents.py",
+    "flywheel.py",
+    "business_ai.py",
+    "capability.py",
+    "biddoc.py",
+    "canonical.py",
 )
 
 #: 只读但用 POST 承载请求体的端点 → 豁免审计，但必须证明「不写库」。
@@ -92,6 +100,9 @@ EXEMPT_READ_ONLY = {
     },
     "knowledge_quality.py": {
         "evaluate_retrieval_quality": "检索质量评估仅计算（观察项：评估结果未落库）",
+    },
+    "business_ai.py": {
+        "context_preview": "只读上下文预览（Phase 37.2 明确标注为 read-only，非 execution）",
     },
     "ai.py": {
         "test": "仅读配置并探测连通性，不落库（?若未配置 key 直接返回 ok=false）",

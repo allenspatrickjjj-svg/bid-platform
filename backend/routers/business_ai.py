@@ -29,6 +29,15 @@ from identity_bridge import resolve_principal
 from legacy_tenant_http import resolve_tenant_for_user
 from models import User
 
+def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
+           entity_id: int | None = None, detail: str = "") -> None:
+    """Phase 47：业务写审计（detail 只记坐标/统计，不记正文与评语）。"""
+    from audit_ops import audit_write, principal_of
+    audit_write(db, tenant_id, entity_type=entity_type, action=action,
+                principal=principal_of(db, tenant_id, user),
+                entity_id=entity_id, detail=detail)
+
+
 router = APIRouter(prefix="/api/business-ai", tags=["business-ai"])
 
 
@@ -266,4 +275,7 @@ def execute(
     projection["manifest_digest"] = launch["manifest_digest"]
     projection["idempotency_key"] = launch["idempotency_key"]
     projection["idempotent"] = launch["idempotent"]
+    # Phase 47：业务 AI 执行创建 → 审计（detail 只记 execution 坐标）
+    _audit(db, tid, user, entity_type="business_ai_execution", action="execute",
+           detail=f"execution={projection.get('execution_id')}")
     return projection
