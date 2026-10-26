@@ -59,4 +59,6 @@
 - 后端全量回归：**2859 collected，exit 0（无失败）**（本机耗时随负载上升约 39 分钟；
   CI runner 单轮 ~9-10 分钟，低于 30 分钟 job 上限）。
 - Strict（`-W error`）下 phase54 + phase51 共 13 例通过。
-- CI：见收口提交说明（__CI_FILL__）。
+- CI（push `9b8ff77`）：CI run **40276302990** `success`，**六 job 全 success**
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**，
+  无跳过）；docker-build run **40276302985** success。
