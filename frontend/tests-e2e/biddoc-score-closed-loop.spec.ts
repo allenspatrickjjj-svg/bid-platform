@@ -1,24 +1,26 @@
 /**
- * P2-B4 — 招标文件智能解读 → 项目创建 → 评审评分 跨域闭环 E2E（主链路「分析→评分」段）
+ * P2-B4 — 招标文件智能解读 → 一键分发自动填充 → 评审评分 跨域闭环 E2E
+ *        （主链路「分析 → 分发回填 → 评分」段，Phase 55）
  *
- * 【V1.0-42 canonical 收敛口径（本 spec 按交付契约重写，逐条注释、无暗改）】
+ * 【Phase 55 一键分发自动填充口径（本 spec 按交付契约重写，逐条注释、无暗改）】
  * 项目唯一权威 = canonical BizProject；招标权威 = canonical Tender；评分权威 =
- * canonical ScoreCard（评分拆解中心 /score-cards）。legacy「解析结果一键写入」
- * （apply_analysis 写 score_items / bid_tasks）对 canonical 项目不可达——集合表
- * 外键锁死 legacy projects.id：
- * - 步骤1 不变：解析预览真实渲染（无文件时规则引擎确定性返回 9 评分项/100 分，
- *   纯读操作，与 canonical 收敛无关）；
- * - 步骤2 由「legacy 一键写入评分点+任务后跳转」改写为「canonical 落库」：
- *   新建 BizProject + Tender（真实 POST /api/tenants/{tid}/projects|tenders），
- *   toast 明示，跳转 /project/{id} 呈现 canonical 身份视图；同时断言 legacy
- *   一键写入入口已停用并给出「评分拆解中心」指引（不静默失败、不写 legacy 集合）；
- * - 步骤3 由「9 评分点落库回显 + 合计 100 分」改写为「/scores legacy 页诚实
- *   空态」：canonical 项目无 legacy score_items（解析结果不再自动落库）→
- *   预计总分 0.0 / 0、暂无评分点提示、无伪造行（绝不把解析预览伪装成落库数据）；
- * - 步骤4 由「legacy 类别过滤 + 标记达标重算」改写为「canonical 评分链路
- *   贯通」：在评分拆解中心基于步骤2 由解析结果创建的招标真实建评分卡并回显
- *   ——canonical 评分生命周期（评分项/加权分/达标标记）由 scoring.spec.ts
- *   覆盖，此处证明「解析 → canonical 招标 → 评分卡」链路真实可达。
+ * canonical ScoreCard（评分拆解中心 /score-cards）。Phase 55 在既有解析之上新增
+ * `POST /api/v11/doc-autofill` 分发编排层（不新造解析器、不新增表）：
+ * - 步骤1：解析预览真实渲染（无文件时规则引擎确定性返回 9 评分项/100 分），
+ *   且「➡️ 一键分发自动填充」面板出现，明示草稿/待办、不自动批准/不发函/不递交，
+ *   simulated 时显示琥珀色「规则化模拟（示例）」标签（纯读，与落库分离）；
+ * - 步骤2：打开「一键分发自动填充（人工确认）」Modal，五区段默认全选；simulated
+ *   示例未经二次勾选确认时前端拦截；勾选琥珀色确认框后真实分发——basic 新建
+ *   BizProject + Tender、score 建草稿评分卡+9 项、tasks 建 7 待办、inquiries 建
+ *   2 条「待发函」问询（不自动发函）、milestones 倒排七节点；结果面板逐区段
+ *   显示「填充完成 / 新增数量」，随后「前往作战项目核对」跳转 /project/{id}
+ *   呈现 canonical 身份视图；
+ * - 步骤3：/scores legacy 页诚实空态——canonical 项目无 legacy score_items
+ *   （自动填充写的是 canonical ScoreCard，不是 legacy 集合）→ 预计总分 0.0 / 0、
+ *   暂无评分点提示、无伪造行（绝不把解析预览伪装成 legacy 落库数据）；
+ * - 步骤4：canonical 评分链路贯通——在评分拆解中心基于步骤2 由解析结果创建的
+ *   canonical 招标再建一张评分卡并回显（证明「解析 → canonical 招标 → 评分卡」
+ *   链路真实可达；评分项/加权分/达标标记的生命周期由 scoring.spec.ts 覆盖）。
  *
  * 隔离：本 spec 独享一个 backend + 独立临时 SQLite（Phase 14.4 per-spec 隔离），
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
@@ -42,9 +44,13 @@ async function selectProject(page: import('@playwright/test').Page) {
 
 test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
   test('步骤1：招标文件中心一键解析 — 项目信息 + 9 评分项/100 分真实返回', async ({ page }) => {
-    // 权限面覆盖两步写路径：project.*（canonical 建项目）+ tender.*（canonical 建招标/评分卡）
+    // 权限面覆盖五区段分发写路径：tender.write（basic+score）、task.write、
+    // inquiry.write、milestone.write；外加 project.read 供作战项目核对页读取。
     await establishAuthorizedMember(
-      page, ['project.read', 'project.write', 'tender.read', 'tender.write'],
+      page, [
+        'project.read', 'project.write', 'tender.read', 'tender.write',
+        'task.write', 'inquiry.write', 'milestone.write',
+      ],
       'biddoc-score', MANAGER, 2,
     )
     await page.goto('/biddoc')
@@ -65,30 +71,54 @@ test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
     await expect(row).toBeVisible()
     await expect(row.getByText('15 分')).toBeVisible()
 
-    // 落库面板出现，且明示 canonical 收敛口径（legacy 一键写入停用）
-    const applyPanel = page.locator('.panel', { hasText: '➡️ 落库到项目' })
-    await expect(applyPanel).toBeVisible()
-    await expect(applyPanel).toContainText('评分落库已收敛至「评分拆解中心」')
+    // Phase 55：一键分发自动填充面板出现，明示草稿/待办、不自动批准/不发函/不递交，
+    // 并在 simulated 示例下显示琥珀色「规则化模拟（示例）」标签（解析与落库分离）。
+    const fillPanel = page.locator('.panel', { hasText: '➡️ 一键分发自动填充' })
+    await expect(fillPanel).toBeVisible()
+    await expect(fillPanel).toContainText('不自动批准、不发函、不递交')
+    await expect(fillPanel.getByText('规则化模拟（示例）')).toBeVisible()
+    // 五区段计数 chip：评分项 9、投标任务 7、问询草稿 2、里程碑 7
+    await expect(fillPanel).toContainText('评分卡与评分项')
+    await expect(page.getByRole('button', { name: /选择区段并一键填充/ })).toBeVisible()
   })
 
-  test('步骤2：用解析结果新建 canonical 项目+招标 → 真实落库并跳转身份视图', async ({ page }) => {
+  test('步骤2：一键分发自动填充 Modal — simulated 二次确认 → 五区段真实回填并跳转身份视图', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/biddoc')
     await page.getByRole('button', { name: /使用示例一键解析/ }).click()
     await expect(page.getByText(/共 9 项 · 合计 100 分/)).toBeVisible()
 
-    // legacy 一键写入入口（apply_analysis 写 score_items/bid_tasks）已停用：
-    // 点击后 toast 明示停用原因与 canonical 指引（不静默失败、不写 legacy 集合）
-    await page.getByRole('button', { name: /一键写入该项目/ }).click()
-    const toast = page.locator('.toast.show')
-    await expect(toast).toContainText('评分落库已收敛至「评分拆解中心」')
-    await expect(toast).toContainText('本页不再直写项目')
+    // 打开「一键分发自动填充（人工确认）」Modal（五区段默认全选；目标项目留空 →
+    // 按解析项目名新建）。
+    await page.getByRole('button', { name: /选择区段并一键填充/ }).click()
+    const modal = page.locator('.mask .modal', { hasText: '一键分发自动填充（人工确认）' })
+    await expect(modal).toBeVisible()
+    // 警示条明示：解析为建议内容 ≠ 最终数据，仅以草稿/待办态写入
+    await expect(modal.locator('.bda-fill-warn')).toContainText('不等于最终数据')
+    // 五区段勾选行齐全
+    await expect(modal.locator('.bda-fill-section')).toHaveCount(5)
+    // simulated 示例：琥珀色二次确认勾选框出现
+    const simConfirm = modal.locator('.bda-fill-sim-confirm input[type=checkbox]')
+    await expect(simConfirm).toBeVisible()
 
-    // canonical 落库：BizProject + Tender（真实 POST，非 inject）
-    await page.getByRole('button', { name: /用解析结果新建项目/ }).click()
-    await expect(page.locator('.toast.show')).toContainText('已用解析结果创建项目与招标（canonical）')
+    // 未勾选模拟确认前点「确认填充」→ 前端先行拦截（不发请求），toast 明示需确认演示样例
+    await page.getByRole('button', { name: /确认填充所选区段/ }).click()
+    await expect(page.locator('.toast.show.err')).toContainText('演示样例')
 
-    // 跳转 /project/{id} → canonical 身份视图（复用 results-closed-loop 实证范式）
+    // 显式勾选模拟确认后再次提交 → 真实 POST /api/v11/doc-autofill 五区段分发
+    await simConfirm.check()
+    await page.getByRole('button', { name: /确认填充所选区段/ }).click()
+
+    // 结果面板：填充完成（五区段均 ok），逐区段显示真实新增数量
+    await expect(modal.getByText('填充完成')).toBeVisible()
+    await expect(modal.locator('.bda-fill-result')).toContainText('新增评分项 9')
+    await expect(modal.locator('.bda-fill-result')).toContainText('新增投标任务 7')
+    await expect(modal.locator('.bda-fill-result')).toContainText('待发函问询 2')
+    await expect(modal.locator('.bda-fill-result')).toContainText('倒排里程碑：新建 7')
+
+    // 跳转 /project/{id} → canonical 身份视图（作用域限定在 Modal footer，避免与
+    // 背后页面同名按钮产生 strict-mode 多匹配）
+    await modal.getByRole('button', { name: /前往作战项目核对/ }).click()
     await expect(page.locator('.panel .t', { hasText: '项目驾驶舱' })).toBeVisible()
     const kpiByLabel = (label: string) =>
       page.locator('.kpi', { has: page.locator('.k-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.k-value')
