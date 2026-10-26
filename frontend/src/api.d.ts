@@ -254,6 +254,38 @@ export interface DecisionVetoReport extends UnknownRecord {
   veto_events: DecisionVetoEvent[]
 }
 
+// Phase 55：招标文件解析一键分发自动填充
+export type DocAutofillSectionKey = 'basic' | 'score' | 'tasks' | 'inquiries' | 'milestones'
+
+export interface DocAutofillRequest {
+  sections: DocAutofillSectionKey[]
+  parsed?: UnknownRecord
+  document_id?: Id | null
+  project_id?: Id | null
+  tender_id?: Id | null
+  score_card_name?: string
+  allow_simulated?: boolean
+  replan_milestones?: boolean
+}
+
+export interface DocAutofillSectionResult {
+  status: 'ok' | 'skipped' | 'error'
+  created: number
+  skipped: number
+  updated?: number
+  ids?: UnknownRecord | number[]
+  note?: string
+}
+
+export interface DocAutofillResult {
+  tenant_id: number
+  engine: string
+  project_id: number | null
+  tender_id: number | null
+  sections: Record<DocAutofillSectionKey, DocAutofillSectionResult>
+  errors: Array<{ section: DocAutofillSectionKey; message: string }>
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -301,6 +333,7 @@ export interface ApiClient {
   getKnowledge(q?: string): Promise<UnknownRecord[]>
   search(q?: string): Promise<UnknownRecord>
   analyzeDoc(formData: FormData, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
+  distributeDocAutofill(payload: DocAutofillRequest): Promise<DocAutofillResult>
 
   getAIConfig(): Promise<UnknownRecord>
   getAIKnowledgeSources(): Promise<UnknownRecord[]>

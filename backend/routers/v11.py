@@ -13,6 +13,7 @@ import hashlib
 import json
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from auth import require_password_current
@@ -354,3 +355,96 @@ def list_quote_snapshots(project_id: int, tenant_id: int = Query(default=None),
     return [serialize(x) for x in db.query(ProductQuoteSnapshot)
             .filter_by(project_id=project_id, tenant_id=tid)
             .order_by(ProductQuoteSnapshot.id).all()]
+
+
+# ----------------------------------------------------------------------
+# Phase 55 — 招标文件解析结果「一键分发自动填充」
+# ----------------------------------------------------------------------
+
+@router.post("/doc-autofill")
+def doc_autofill(payload: dict = Body(...),
+                 user=Depends(require_password_current),
+                 db: Session = Depends(get_db)):
+    """把一次招标文件解析的结构化结果，按人工勾选区段分发到 canonical 表单。
+
+    请求体：
+    - ``sections``：必填，区段子集 basic/score/tasks/inquiries/milestones（人工确认）；
+    - ``document_id`` 或 ``parsed``：解析来源（已持久化的 BidDocument 或直接传结果）；
+    - ``project_id`` / ``tender_id``：可选，写入既有目标；缺省时按解析名称新建/复用；
+    - ``allow_simulated``：必须显式为 true 才允许 simulated 示例落库（默认拒绝，409）；
+    - ``replan_milestones``：里程碑是否重排（默认不覆盖人工调整）。
+
+    按域 RBAC 预检（任一勾选区段缺权 → 403，整体 fail-closed，不部分越权）；
+    跨租户项目/招标 → 404；关键动作全量审计。
+    """
+    import doc_autofill as autofill
+
+    tid = _tenant(db, user, payload.get("tenant_id"))
+    sections = payload.get("sections")
+    try:
+        chosen = autofill._coerce_sections(sections)
+    except autofill.DocAutofillError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    # 按域权限预检：任一勾选区段缺权即整体拒绝（不发生部分写入）
+    principal = None
+    for section in chosen:
+        principal = _require_perm(
+            db, tid, user, autofill.SECTION_PERMISSIONS[section])
+
+    target_project = payload.get("project_id")
+    if target_project is not None:
+        try:
+            int(target_project)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "project_id 非法") from None
+        _project(db, tid, int(target_project))   # 跨租户 → 404
+    target_tender = payload.get("tender_id")
+    if target_tender is not None:
+        from tender import get_tender as _get_tender
+        try:
+            t = _get_tender(db, int(target_tender))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "tender_id 非法") from None
+        except Exception as exc:  # noqa: BLE001 - 不存在 → 404
+            raise HTTPException(404, str(exc)) from exc
+        if t.tenant_id != tid:
+            raise HTTPException(404, "招标不存在")
+
+    parsed_arg = payload.get("parsed")
+    if parsed_arg is not None and not isinstance(parsed_arg, dict):
+        raise HTTPException(400, "parsed 必须是解析结果对象")
+
+    document_id = payload.get("document_id")
+    if document_id is not None:
+        try:
+            document_id = int(document_id)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "document_id 非法") from None
+
+    try:
+        out = autofill.distribute(
+            db, tid, actor=_operator(db, user), sections=chosen,
+            document_id=document_id,
+            parsed=parsed_arg,
+            project_id=(int(target_project) if target_project is not None else None),
+            tender_id=(int(target_tender) if target_tender is not None else None),
+            score_card_name=payload.get("score_card_name") or "",
+            allow_simulated=bool(payload.get("allow_simulated")),
+            replan_milestones=bool(payload.get("replan_milestones")))
+    except autofill.SimulatedParseError as exc:
+        # 顶层 error_code + 字符串 detail：契合前端 request() 的错误面（V1.0-42），
+        # 前端可据 err.errorCode 弹出「确认使用模拟样例」二次确认，而非裸 409。
+        return JSONResponse(status_code=409, content={
+            "error_code": "SIMULATED_PARSE_REQUIRES_CONFIRM",
+            "detail": str(exc)})
+    except autofill.DocAutofillError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    _audit(db, tid, action="doc_autofill", principal=principal,
+           project_id=out.get("project_id"),
+           entity_type="doc_autofill", entity_id=out.get("tender_id"),
+           detail=(f"engine={out['engine']} sections={','.join(chosen)} "
+                   f"errors={len(out.get('errors', []))} "
+                   f"simulated_allowed={bool(payload.get('allow_simulated'))}"))
+    return out

@@ -217,6 +217,13 @@ export const api = {
     })
   },
 
+  // ---- Phase 55：招标文件解析结果「一键分发自动填充」----
+  // 把一次解析结果按人工勾选区段（basic/score/tasks/inquiries/milestones）
+  // 分发到 canonical 表单。simulated 解析默认被后端 409 拦截，需调用方在用户
+  // 显式确认后置 allowSimulated=true。错误对象带 status/errorCode（见 request()）。
+  distributeDocAutofill: (payload) =>
+    request('/api/v11/doc-autofill', body({ tenant_id: defaultTenant(), ...payload })),
+
   // ---- AI 能力 ----
   getAIConfig: () => request('/api/ai/config'),
   getAIKnowledgeSources: () => request('/api/ai/knowledge-sources'),
