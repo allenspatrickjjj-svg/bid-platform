@@ -457,6 +457,13 @@ export const api = {
     request(`/api/solution-templates/builtin/${encodeURIComponent(code)}/adopt`,
       body({ tenant_id: tenantId })),
 
+  // Phase 54 — D-03 AI 建议 vs 人工决策分歧率报表（只读审计聚合）。
+  // 不传 projectId 时为租户级；veto_rate 分母只含「引用了 AI 建议的人工决策」，
+  // 分母为 0 时后端返回 null（不伪造 0%）。
+  getDecisionVetoReport: (projectId = null, tenantId = defaultTenant()) =>
+    request(withQuery('/api/v11/decision-veto-report',
+      { tenant_id: tenantId, project_id: projectId })),
+
   // Phase 33 — Structured Tender Analysis（结构化招标分析）
   // 三个 Analysis 工作区（商务/技术/价格）共享同一 Structured Tender Analysis 域：
   // 读取同一 confirmed 版本，仅按 domain 过滤（单一数据源，非三个复制引擎）。

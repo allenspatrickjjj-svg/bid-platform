@@ -200,6 +200,25 @@ def current_decision(project_id: int, tenant_id: int = Query(default=None),
     return serialize(x) if x else None
 
 
+@router.get("/decision-veto-report")
+def decision_veto_report(tenant_id: int = Query(default=None),
+                         project_id: int | None = Query(default=None),
+                         user=Depends(require_password_current),
+                         db: Session = Depends(get_db)):
+    """D-03（Phase 54）：AI 建议 vs 人工决策的**分歧率报表**（只读）。
+
+    纯审计聚合（``ai_suggestion`` / ``decide(ai_suggestion=)`` /
+    ``veto_ai_suggestion``），不产生任何状态。要求 ``bid.decision`` 主体；
+    指定 project_id 时校验项目归属（跨租户 → 404）。
+    """
+    from observability import ai_decision_veto_report
+    tid = _tenant(db, user, tenant_id)
+    _require_perm(db, tid, user, "bid.decision")
+    if project_id is not None:
+        _project(db, tid, project_id)
+    return ai_decision_veto_report(db, tid, project_id=project_id)
+
+
 @router.post("/projects/{project_id}/submit")
 def submit(project_id: int, payload: dict = Body(...),
            user=Depends(require_password_current),

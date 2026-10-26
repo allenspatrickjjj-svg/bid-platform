@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
 import { ICON_BG } from '../theme'
-import { api } from '../api'
+import { api, type DecisionVetoReport } from '../api'
 import { useObservabilityStore, OBS_WINDOWS as WINDOWS, OBS_SERIES_METRICS as SERIES_METRICS, type ObsFilter } from '../store/observabilityStore'
 import { useTenantStore } from '../store/tenantStore'
 
@@ -142,6 +142,7 @@ export default function Observability() {
   const [traces, setTraces] = useState<TraceRow[] | null>(null)
   const [summary, setSummary] = useState<TraceSummary | null>(null)
   const [audits, setAudits] = useState<AuditRow[] | null>(null)
+  const [vetoReport, setVetoReport] = useState<DecisionVetoReport | null>(null)
   const [metrics, setMetrics] = useState<MetricsData | null>(null)
   const [alerts, setAlerts] = useState<AlertsView | null>(null)
   const [reloadKey, setReload] = useState(0)
@@ -195,6 +196,10 @@ export default function Observability() {
     api.listAudits(tenantId)
       .then((d) => { if (alive) setAudits(d as unknown as AuditRow[]) })
       .catch((e) => { notify((e as Error).message, 'err'); if (alive) setAudits([]) })
+    // Phase 54 / D-03：审计 tab 同时拉取 AI 决策分歧率（只读聚合，失败不阻塞审计表）
+    api.getDecisionVetoReport(null, tenantId)
+      .then((d) => { if (alive) setVetoReport(d as unknown as DecisionVetoReport) })
+      .catch(() => { if (alive) setVetoReport(null) })
     return () => { alive = false }
   }, [tab, reloadKey])
 
@@ -380,6 +385,46 @@ export default function Observability() {
           </div>
         ) : (
           <div className="obv-ox21">
+            <div className="obv-veto">
+              <div className="obv-veto-h">
+                AI 投标建议 vs 人工决策 · 分歧率（D-03，只读审计聚合）
+              </div>
+              {!vetoReport ? (
+                <div className="obv-tc22">分歧率加载中…</div>
+              ) : (
+                <>
+                  <div className="obv-veto-stats">
+                    <span className="obv-veto-chip">AI 建议 <b>{vetoReport.suggestions}</b></span>
+                    <span className="obv-veto-chip">引用建议的人工决策 <b>{vetoReport.referenced_decisions}</b></span>
+                    <span className="obv-veto-chip">人工否决 <b>{vetoReport.vetoes}</b></span>
+                    <span className="obv-veto-chip">
+                      分歧率 <b>{vetoReport.veto_rate == null ? '—（无引用决策）' : `${(vetoReport.veto_rate * 100).toFixed(1)}%`}</b>
+                    </span>
+                  </div>
+                  {vetoReport.veto_events.length > 0 && (
+                    <table className="obv-veto-table">
+                      <thead>
+                        <tr><th>项目</th><th>AI 建议</th><th>人工最终决策</th><th>时间</th></tr>
+                      </thead>
+                      <tbody>
+                        {vetoReport.veto_events.map((ev) => (
+                          <tr key={ev.audit_id}>
+                            <td>{ev.project_id ?? '—'}</td>
+                            <td><Tag tone="blue">{ev.ai_suggestion || '—'}</Tag></td>
+                            <td><Tag tone="red">{ev.human_decision || '—'}</Tag></td>
+                            <td className="obv-txt11">{ev.created_at || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <p className="obv-veto-note">
+                    分歧率 = 人工否决数 / 引用了 AI 建议的人工决策数；未引用建议的独立人工决策不计入分母。
+                    AI 建议始终为参考，最终投标与否以人工决策为准。
+                  </p>
+                </>
+              )}
+            </div>
             <table>
               <thead><tr><th>#</th><th>实体类型</th><th>实体 ID</th><th>动作</th><th>详情</th><th>时间</th></tr></thead>
               <tbody>

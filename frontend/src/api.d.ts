@@ -227,6 +227,32 @@ export interface BuiltinAdoptResult extends UnknownRecord {
   adopted: boolean
   source: string
 }
+// ---- Phase 54 / D-03 AI 决策分歧率报表 ----
+export interface DecisionVetoProject extends UnknownRecord {
+  project_id: number | null
+  suggestions: number
+  vetoes: number
+  referenced_decisions: number
+  veto_rate: number | null
+}
+export interface DecisionVetoEvent extends UnknownRecord {
+  project_id: number | null
+  audit_id: number
+  ai_suggestion?: string
+  human_decision?: string
+  suggestion_job?: string
+  created_at?: string
+}
+export interface DecisionVetoReport extends UnknownRecord {
+  tenant_id: number
+  project_id: number | null
+  suggestions: number
+  vetoes: number
+  referenced_decisions: number
+  veto_rate: number | null
+  by_project: DecisionVetoProject[]
+  veto_events: DecisionVetoEvent[]
+}
 
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
@@ -406,6 +432,7 @@ export interface ApiClient {
   listBuiltinTemplates(): Promise<BuiltinTemplateSummary[]>
   getBuiltinTemplate(code: string): Promise<BuiltinTemplateDetail>
   adoptBuiltinTemplate(code: string, tenantId?: number): Promise<BuiltinAdoptResult>
+  getDecisionVetoReport(projectId?: Id | null, tenantId?: number): Promise<DecisionVetoReport>
 
   /* Phase 33 — Structured Tender Analysis */
   getAnalysisSummary(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>

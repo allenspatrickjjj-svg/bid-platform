@@ -1324,3 +1324,24 @@ tr:last-child td { border-bottom: none; }
   background: var(--primary-2); color: var(--primary); border: 1px solid var(--border);
 }
 .tp-guide { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
+
+/* ---- AI 决策分歧率报表（Observability 审计 tab，Phase 54 / D-03） ---- */
+.obv-veto {
+  margin-bottom: 16px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2);
+}
+.obv-veto-h { font-weight: 700; font-size: 13.5px; color: var(--text); margin-bottom: 10px; }
+.obv-veto-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.obv-veto-chip {
+  font-size: 12.5px; color: var(--text-2);
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--panel);
+}
+.obv-veto-chip b { color: var(--text); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.obv-veto-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.obv-veto-table th {
+  text-align: left; font-size: 12px; color: var(--text-3); font-weight: 600;
+  padding: 6px 8px; border-bottom: 1px solid var(--border);
+}
+.obv-veto-table td { padding: 6px 8px; border-bottom: 1px solid var(--border-2); font-size: 12.5px; }
+.obv-veto-note { margin: 0; font-size: 12px; line-height: 1.7; color: var(--text-3); }

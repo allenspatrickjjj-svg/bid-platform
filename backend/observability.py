@@ -207,6 +207,97 @@ def list_audits(db: Session, tenant_id: int, entity_type: str | None = None,
     return q.order_by(AuditLog.id).all()
 
 
+def _kv(detail: str | None) -> dict[str, str]:
+    """解析 ``key=value key2=value2`` 形式的审计 detail（容错，不抛异常）。"""
+    out: dict[str, str] = {}
+    for tok in (detail or "").split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            out[k] = v
+    return out
+
+
+def ai_decision_veto_report(db: Session, tenant_id: int,
+                            project_id: int | None = None) -> dict:
+    """D-03（Phase 54）：AI 投标建议 vs 人工决策的**分歧率报表**（只读聚合）。
+
+    数据来源是既有审计事件，不新建表、不改写任何状态：
+    - ``ai_suggestion``：每生成一条 AI 建议记 1 次（含 ``suggestion=``）；
+    - ``veto_ai_suggestion``：人工最终结论与 AI 建议不一致时记 1 次
+      （detail 含 ``ai=`` 与 ``human=``，见 v11 决策端点）。
+
+    返回：
+    - 顶层计数与 ``veto_rate``（= veto / referenced_decisions，分母是
+      "引用了 AI 建议的人工决策数"，即 decide 审计里带 ai_suggestion= 的条数；
+      没引用建议的人工决策不参与，避免把无关决策算成分母稀释分歧率）；
+    - ``by_project``：按项目聚合；``veto_events``：分歧明细（可追溯 ai/human）。
+    """
+    q = db.query(AuditLog).filter(
+        AuditLog.tenant_id == tenant_id,
+        AuditLog.action.in_(["ai_suggestion", "veto_ai_suggestion", "decide"]),
+    )
+    if project_id is not None:
+        q = q.filter(AuditLog.project_id == project_id)
+    rows = q.order_by(AuditLog.id).all()
+
+    suggestions = [r for r in rows if r.action == "ai_suggestion"]
+    vetoes = [r for r in rows if r.action == "veto_ai_suggestion"]
+    # 引用了 AI 建议的人工决策数（agreed=true/false 都算"参考了建议"）
+    referenced = [r for r in rows
+                  if r.action == "decide" and "ai_suggestion=" in (r.detail or "")]
+
+    by_project: dict[int, dict] = {}
+
+    def _bucket(pid: int | None) -> dict:
+        key = pid if pid is not None else -1
+        b = by_project.get(key)
+        if b is None:
+            b = {"project_id": pid, "suggestions": 0, "vetoes": 0,
+                 "referenced_decisions": 0}
+            by_project[key] = b
+        return b
+
+    for r in suggestions:
+        _bucket(r.project_id)["suggestions"] += 1
+    for r in referenced:
+        _bucket(r.project_id)["referenced_decisions"] += 1
+
+    veto_events = []
+    for r in vetoes:
+        kv = _kv(r.detail)
+        _bucket(r.project_id)["vetoes"] += 1
+        veto_events.append({
+            "project_id": r.project_id,
+            "audit_id": r.id,
+            "ai_suggestion": kv.get("ai"),
+            "human_decision": kv.get("human"),
+            "suggestion_job": kv.get("suggestion_job"),
+            "created_at": r.created_at,
+        })
+
+    def _rate(v: int, d: int) -> float | None:
+        # 无引用建议的决策时分母为 0 —— 诚实返回 None（不伪造 0%）。
+        return round(v / d, 4) if d else None
+
+    projects_out = []
+    for b in by_project.values():
+        b = dict(b)
+        b["veto_rate"] = _rate(b["vetoes"], b["referenced_decisions"])
+        projects_out.append(b)
+    projects_out.sort(key=lambda b: (b["project_id"] is None, b["project_id"] or 0))
+
+    return {
+        "tenant_id": tenant_id,
+        "project_id": project_id,
+        "suggestions": len(suggestions),
+        "vetoes": len(vetoes),
+        "referenced_decisions": len(referenced),
+        "veto_rate": _rate(len(vetoes), len(referenced)),
+        "by_project": projects_out,
+        "veto_events": veto_events,
+    }
+
+
 # ----------------------------------------------------------------------
 # 序列化
 # ----------------------------------------------------------------------
