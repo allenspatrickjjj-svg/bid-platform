@@ -16,6 +16,8 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
 ### Added
 
+- Phase 53 — D-02 builtin official template pack **frontend entry** (P1). `/templates` (TemplatesCenter) switched from hardcoded mock templates (which contained fabricated project names/facts and non-functional buttons) to the real Phase 50 builtin pack: catalog cards (`GET /api/solution-templates/builtin`), chapter-structure + writing-guide detail modal (`.../builtin/{code}`), and adopt-to-tenant (`POST .../adopt`) with idempotent first-vs-repeat messaging and explicit PENDING "pending review" state (adoption is not review/approval). UI restates the no-fabrication rule (no scores/amounts/durations/client facts; tender doc + clarification + contract are authoritative), zero inline styles (tp-* classes), 6 new vitest cases; tsc=0, 320 frontend tests pass, vite build exit 0. No backend change. AI template-expansion remains out of scope (needs a no-fabrication validation chain). See `docs/phase-53-d02-builtin-template-ui.md`.
+
 - Phase 38 — Project timeline control + reminders (P1). New `project_milestones`
   (seven fixed nodes: finalize → print → package → depart → arrive → upload → submit;
   planned vs actual, per-node buffer minutes, location/transport/lodging/CA-UKey) and

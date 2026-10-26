@@ -16,14 +16,12 @@ vi.mock('react-router-dom', async (importOriginal) => {
   }
 })
 
-describe('模板/知识库页（纯静态，无接口依赖）', () => {
-  it('渲染标题与全部 8 个模板条目', () => {
+describe('模板/知识库页（内置官方模板包，Phase 53 / D-02）', () => {
+  it('标题恒在；数据来自后端，SSR 下 useEffect 不执行走加载态', () => {
     const html = renderToStaticMarkup(<TemplatesCenter />)
     expect(html).toContain('企业模板 / 知识库')
-    expect(html).toContain('技术方案（政务云）')
-    expect(html).toContain('报价测算表')
-    expect(html).toContain('问询函模板')
-    expect(html).toContain('套用重写')
+    expect(html).toContain('class="empty"')
+    expect(html).toContain('加载中')
   })
 })
 

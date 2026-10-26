@@ -202,6 +202,32 @@ export interface BusinessAILaunchResponse extends BusinessAIExecutionView {
   idempotent: boolean
 }
 
+// ---- Phase 53 / D-02 内置官方模板包 ----
+export interface BuiltinTemplateSummary extends UnknownRecord {
+  code: string
+  name: string
+  template_type: string
+  industry?: string
+  summary: string
+  chapter_count: number
+  source: string
+}
+export interface BuiltinChapter extends UnknownRecord {
+  title: string
+  sections: string[]
+  guide: string
+}
+export interface BuiltinTemplateDetail extends BuiltinTemplateSummary {
+  chapters: BuiltinChapter[]
+}
+export interface BuiltinAdoptResult extends UnknownRecord {
+  id?: Id
+  template_code?: string
+  human_approval_state?: string
+  adopted: boolean
+  source: string
+}
+
 export interface ApiClient {
   login(username: string, password: string): Promise<AuthResponse>
   logout(): Promise<unknown>
@@ -375,6 +401,11 @@ export interface ApiClient {
   createQuoteSnapshot(projectId: Id, data: UnknownRecord): Promise<UnknownRecord>
   listExternalDispatches(tenantId?: number): Promise<UnknownRecord[]>
   createExternalDispatch(data: UnknownRecord): Promise<UnknownRecord>
+
+  /* Phase 53 — D-02 内置官方模板包（前端入口） */
+  listBuiltinTemplates(): Promise<BuiltinTemplateSummary[]>
+  getBuiltinTemplate(code: string): Promise<BuiltinTemplateDetail>
+  adoptBuiltinTemplate(code: string, tenantId?: number): Promise<BuiltinAdoptResult>
 
   /* Phase 33 — Structured Tender Analysis */
   getAnalysisSummary(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>

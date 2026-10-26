@@ -447,6 +447,16 @@ export const api = {
   listExternalDispatches: (tenantId = defaultTenant()) => request(`/api/external-dispatch?tenant_id=${tenantId}`),
   createExternalDispatch: (data) => request('/api/external-dispatch', body(data)),
 
+  // Phase 53 — D-02 内置官方模板包（前端入口）。
+  // 目录/详情为平台预置只读资源（无需租户作用域）；采纳是写端点，body 带 tenant_id
+  // 作为端点租户选择器（request() 已注入 X-Tenant-ID，此处与既有写端点口径一致）。
+  listBuiltinTemplates: () => request('/api/solution-templates/builtin'),
+  getBuiltinTemplate: (code) =>
+    request(`/api/solution-templates/builtin/${encodeURIComponent(code)}`),
+  adoptBuiltinTemplate: (code, tenantId = defaultTenant()) =>
+    request(`/api/solution-templates/builtin/${encodeURIComponent(code)}/adopt`,
+      body({ tenant_id: tenantId })),
+
   // Phase 33 — Structured Tender Analysis（结构化招标分析）
   // 三个 Analysis 工作区（商务/技术/价格）共享同一 Structured Tender Analysis 域：
   // 读取同一 confirmed 版本，仅按 domain 过滤（单一数据源，非三个复制引擎）。
