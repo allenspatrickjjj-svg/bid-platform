@@ -78,4 +78,9 @@ backoff 只有 **1.0 秒**。在负载较高的 CI runner 上，「设置时间 
   过期 lease 允许接管且留痕 `fallback_takeover`、有效 lease 拒绝执行 409。
 - 回归：`phase49_platform_executor` / 外派 pipeline / identity_boundary / 审计守卫 全绿。
 - 后端全量回归：**2853 例 collected，无失败**（24m21s）。
-- CI 结论见收口提交说明。
+- CI：
+  - 首轮 push `a2a5d53` → run **40247284058** `failure`（Strict 的 backoff 时间竞态，见 §4.1）；
+  - 修复后 push `a0c8ccc` → run **40248796735** `success`（分类器判为后端改动：
+    `test` 全绿，browser-e2e / frontend-test / test-postgres 按设计跳过）；
+  - **Phase Seal FULL 复验** → run **40250192143** `success`，
+    六 job 全绿（classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**）。
