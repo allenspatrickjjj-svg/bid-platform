@@ -279,7 +279,11 @@ class TestRetry:
         t = _mcp(db, ten.id)
         a = _att(db, created["attempt"]["id"])
         a.status = "FAILED"
-        a.updated_at = datetime.now().isoformat()
+        # 确定性：把 updated_at 放到**未来几秒**，使 elapsed 恒为负（< backoff）。
+        # 原写法用 now()，在负载高的 CI runner 上「设置时间 → 调用 retry」之间可能
+        # 已过 1 秒（backoff=1.0s），导致偶发「DID NOT RAISE」（run 40247284058）。
+        # 断言不变：仍要求必须因 backoff 被拒。
+        a.updated_at = (datetime.now() + timedelta(seconds=5)).isoformat()
         db.commit()
         with pytest.raises(HTTPException) as ei:
             t.retry_dispatch(a.id)

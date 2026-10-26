@@ -57,6 +57,20 @@ Phase 49 的守卫是「外部 CLAIMED/RUNNING → 一律 409」。按本次裁�
 3. **不做批量接管**：一次只能对一个 dispatch 调 `execute-platform`，
    避免一个误操作把大量卡住任务一次性跑掉。
 
+## 4.1 CI 首轮失败与处置（诚实记录）
+
+push `a2a5d53` 的 CI run **40247284058**：`test` job 的 **Strict test** 步骤失败，
+失败用例是既有套件 `test_w2_a06_post_fix.py::TestRetry::test_backoff_enforced_then_released`
+（`DID NOT RAISE HTTPException`）。本地全量与单跑（含 `-W error`）均通过。
+
+**根因**：该用例把 `attempt.updated_at` 设为 `datetime.now()`，而 `RetryPolicy` 的首个
+backoff 只有 **1.0 秒**。在负载较高的 CI runner 上，「设置时间 → 调用 retry」之间
+耗时超过 1 秒时，backoff 条件被满足 → 不再拒绝 → 偶发假失败。属**时间竞态**，
+与本次兜底扫描逻辑无关（Full regression 同机前一步通过，Strict 复跑才命中）。
+
+**处置**：把 `updated_at` 设为**未来 5 秒**，使 `elapsed` 恒为负（必然 < backoff），
+**断言保持不变**（仍要求必须因 backoff 被拒）。这是消除非确定性，不是放宽校验。
+
 ## 5. 门禁
 
 - 新增 `tests/test_phase52_fallback_scan.py`（9 例）：classify 五类边界（含 lease 有效拦截）、
