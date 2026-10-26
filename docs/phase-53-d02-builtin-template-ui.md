@@ -71,3 +71,6 @@ tp-sec / tp-guide`），复用既有 `tp-actions / tp-btn-sm / tp-sm`。
   「套用重写」），改为「标题恒在 + SSR 走加载态」契约（与其它真实数据页一致）。
 - `tsc --noEmit` = 0；前端全量单测 **320 passed**；`vite build` exit 0。
 - 无 browser-e2e 触达 `/templates`（已全量检索 spec 确认）。
+- CI（push `408594a`）：CI run **40264949128** `success`，**六 job 全 success**
+  （classify / docs-gate / test / test-postgres / frontend-test / **browser-e2e**，
+  无跳过）；docker-build run **40264949193** success。
