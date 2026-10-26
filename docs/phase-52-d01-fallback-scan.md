@@ -63,4 +63,5 @@ Phase 49 的守卫是「外部 CLAIMED/RUNNING → 一律 409」。按本次裁�
   扫描标记不执行（状态不变 + 仅 1 条候选）、有效 lease 不列候选、非人工 403、
   过期 lease 允许接管且留痕 `fallback_takeover`、有效 lease 拒绝执行 409。
 - 回归：`phase49_platform_executor` / 外派 pipeline / identity_boundary / 审计守卫 全绿。
-- 后端全量回归与 CI 结论见收口提交说明。
+- 后端全量回归：**2853 例 collected，无失败**（24m21s）。
+- CI 结论见收口提交说明。
