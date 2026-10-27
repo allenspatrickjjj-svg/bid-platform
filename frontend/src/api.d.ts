@@ -255,7 +255,7 @@ export interface DecisionVetoReport extends UnknownRecord {
 }
 
 // Phase 55：招标文件解析一键分发自动填充
-export type DocAutofillSectionKey = 'basic' | 'score' | 'tasks' | 'inquiries' | 'milestones'
+export type DocAutofillSectionKey = 'basic' | 'score' | 'abolishments' | 'tasks' | 'inquiries' | 'milestones'
 
 export interface DocAutofillRequest {
   sections: DocAutofillSectionKey[]

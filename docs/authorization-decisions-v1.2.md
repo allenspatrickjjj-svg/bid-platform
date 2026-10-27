@@ -65,6 +65,13 @@
     （HTTP 409 `SIMULATED_PARSE_REQUIRES_CONFIRM`），仅在前端琥珀色二次勾选 + 显式
     `allow_simulated=true` 时放行，并在 `doc_autofill` 审计中如实留痕——防止样例冒充真实
     解析静默落库。
+  - **废标/否决条款自动填充（Phase 56 落地，`docs/phase-56-abolition-autofill.md`）**：
+    解析器早产出的 `abolishments` 经同一 `doc-autofill` 端点第六区段落库，复用既有
+    `requirements` 表（`category=disqualification`、`requirement_type=must`），**无新表、
+    无迁移、无新权限点**（复用 `tender.write`）。严守本裁决人工确认红线：废标项**只作
+    投标前自查清单，不自动判定废标、不改任何招标/投标状态**；simulated 内置 4 条示例仍
+    默认 409、显式二次确认才放行；按 (category,name) 幂等且不触碰人工 qualification/
+    technical 要求；缺权整请求 403、跨租户招标 404、空列表/无锚点走区段级错误隔离。
 
 ## D-04 — 本轮范围（2026-10-25 授权）
 

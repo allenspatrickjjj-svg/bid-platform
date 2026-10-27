@@ -4,12 +4,13 @@
 - 解析能力复用既有底座（``routers/biddoc`` 的 LLM/规则解析、``project_basic_parser``
   的确定性抽取）。本服务只做**分发编排**：把一次解析的结构化结果，按业务区段灌入
   canonical 表单，消除「解析停在屏幕上、逐页手工录入」。
-- 五个可分发区段（由调用方显式勾选，代表人工一次确认）：
-    * ``basic``      —— canonical 项目（BizProject）+ 招标（Tender）元数据；
-    * ``score``      —— 评分卡（ScoreCard）+ 评分项（BizScoreItem）；
-    * ``tasks``      —— canonical 投标任务（CanonicalBidTask）；
-    * ``inquiries``  —— 由疑问点（risks）生成待发函问询（CanonicalInquiry）；
-    * ``milestones`` —— 依据投标截止时间倒排七节点里程碑。
+- 六个可分发区段（由调用方显式勾选，代表人工一次确认）：
+    * ``basic``        —— canonical 项目（BizProject）+ 招标（Tender）元数据；
+    * ``score``        —— 评分卡（ScoreCard）+ 评分项（BizScoreItem）；
+    * ``abolishments`` —— 废标/否决条款落为投标自查清单（Requirement，category=disqualification）；
+    * ``tasks``        —— canonical 投标任务（CanonicalBidTask）；
+    * ``inquiries``    —— 由疑问点（risks）生成待发函问询（CanonicalInquiry）；
+    * ``milestones``   —— 依据投标截止时间倒排七节点里程碑。
 
 治理红线（不可由调用方绕过）：
 - **解析结果 ≠ 最终数据**：只写可编辑草稿/待办，绝不触发批准/冻结/递交；写哪些区段
@@ -19,6 +20,8 @@
   ``allow_simulated=True``（前端警示勾选）才放行，并在审计中如实留痕。
 - **租户隔离**：所有读取与下游写入均按 ``tenant_id`` 作用；跨租户项目/招标拒绝。
 - **幂等去重**：同一解析对同一目标重复分发，按自然键去重，不产生重复记录。
+- **废标条款只作自查清单**：``abolishments`` 落库为 category=disqualification 的
+  Requirement（must），仅供投标前人工逐条核对，**不参与、不触发任何废标/否决判定**。
 """
 from __future__ import annotations
 
@@ -40,6 +43,7 @@ from models import (
     BizProject,
     CanonicalBidTask,
     CanonicalInquiry,
+    Requirement,
     ScoreCard,
     Tender,
 )
@@ -50,6 +54,7 @@ import tender as tender_service
 SECTION_PERMISSIONS = {
     "basic": "tender.write",
     "score": "tender.write",
+    "abolishments": "tender.write",
     "tasks": "task.write",
     "inquiries": "inquiry.write",
     "milestones": "milestone.write",
@@ -183,6 +188,8 @@ def distribute(db: Session, tenant_id: int, *, actor: str, sections,
             elif section == "score":
                 _run_score(db, tenant_id, parsed, result,
                            card_name=score_card_name)
+            elif section == "abolishments":
+                _run_abolishments(db, tenant_id, parsed, result)
             elif section == "tasks":
                 _run_tasks(db, tenant_id, parsed, result, actor=actor)
             elif section == "inquiries":
@@ -327,6 +334,55 @@ def _run_score(db: Session, tenant_id: int, parsed: dict, result: dict, *,
         "ids": {"score_card_id": card.id, "item_ids": ids,
                 "card_created": card_created},
         "note": f"评分卡={'新建' if card_created else '复用'}，新增评分项 {added} 个，去重 {skipped} 个",
+    }
+
+
+# ----------------------------------------------------------------------
+# 区段：abolishments（废标/否决条款 → 投标自查清单）
+# ----------------------------------------------------------------------
+
+# 废标/否决条款在 requirements 表中的语义类别（区别于准入性 qualification）
+_ABOLISH_CATEGORY = "disqualification"
+
+
+def _run_abolishments(db: Session, tenant_id: int, parsed: dict, result: dict):
+    tender_id = result.get("tender_id")
+    if not tender_id:
+        raise DocAutofillError("废标条款需要先确定目标招标（请同时勾选/提供 basic 或招标）")
+    clauses = [str(c).strip()
+               for c in (parsed.get("abolishments") or [])
+               if isinstance(c, str)]
+    clauses = [c for c in clauses if c]
+    if not clauses:
+        raise DocAutofillError("解析结果中没有废标/否决条款，无法生成自查清单")
+
+    # 仅与同一招标下既有 disqualification 自查项按 (category,name) 幂等；
+    # 不触碰 qualification/technical/business 等人工或其他来源的要求。
+    existing = {
+        name for (name,) in db.query(Requirement.name)
+        .filter(Requirement.tenant_id == tenant_id,
+                Requirement.tender_id == tender_id,
+                Requirement.category == _ABOLISH_CATEGORY).all()}
+    created, skipped, ids = 0, 0, []
+    for text in clauses:
+        if text in existing:
+            skipped += 1
+            continue
+        row = Requirement(
+            tenant_id=tenant_id, tender_id=tender_id, section_id=None,
+            category=_ABOLISH_CATEGORY, name=text, content="",
+            requirement_type="must",
+            source_ref="招标文件解析自动填充（废标/否决条款自查）")
+        db.add(row)
+        db.flush()
+        existing.add(text)
+        ids.append(row.id)
+        created += 1
+    db.commit()
+    result["sections"]["abolishments"] = {
+        "status": "ok", "created": created, "skipped": skipped, "ids": ids,
+        "note": (f"新增废标/否决自查项 {created} 条，去重 {skipped} 条"
+                 "（仅投标前自查清单，不自动判定废标）"),
     }
 
 

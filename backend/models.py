@@ -866,11 +866,11 @@ class Requirement(Base):
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
     section_id = Column(Integer, ForeignKey("tender_sections.id"), nullable=True)
-    category = Column(String, default="technical")       # technical/business/qualification
+    category = Column(String, default="technical")       # technical/business/qualification/disqualification
     name = Column(String, nullable=False)                # 要求名称
     content = Column(Text)                               # 要求内容
     requirement_type = Column(String, default="must")    # must/should/optional
-    source_ref = Column(String)                          # 原文位置引用
+    source_ref = Column(String)                          # 原文位置引用；disqualification=废标/否决条款自查项（Phase 56）
 
     section = relationship("TenderSection", back_populates="requirements")
 

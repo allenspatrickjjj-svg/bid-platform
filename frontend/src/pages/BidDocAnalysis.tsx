@@ -22,6 +22,7 @@ const AUTOFILL_SECTIONS: Array<{
 }> = [
   { key: 'basic', title: '招标元数据', desc: '项目 + 招标（单位 / 代理 / 预算 / 截止 / 开标）', count: () => 1 },
   { key: 'score', title: '评分卡与评分项', desc: '按评审办法建评分卡与逐项分值、权重', count: (r) => r.score_items.length },
+  { key: 'abolishments', title: '废标/否决条款自查', desc: '落为投标前逐条自查清单，不自动判定废标', count: (r) => r.abolishments.length },
   { key: 'tasks', title: '投标任务', desc: '生成未开始的待办任务，可再分派负责人', count: (r) => r.tasks.length },
   { key: 'inquiries', title: '问询草稿', desc: '由疑问点生成「待发函」问询，不自动发函', count: (r) => r.risks.length },
   { key: 'milestones', title: '里程碑倒排', desc: '依据投标截止时间倒排七个关键节点', count: () => 7 },
@@ -92,7 +93,7 @@ export default function BidDocAnalysis() {
   // Phase 55：一键分发自动填充（人工确认弹窗）
   const [fillOpen, setFillOpen] = useState(false)
   const [fillSections, setFillSections] = useState<DocAutofillSectionKey[]>(
-    ['basic', 'score', 'tasks', 'inquiries', 'milestones'])
+    ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones'])
   const [fillProject, setFillProject] = useState<number | null>(null)
   const [fillCardName, setFillCardName] = useState('')
   const [allowSimulated, setAllowSimulated] = useState(false)
