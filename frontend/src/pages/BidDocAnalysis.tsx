@@ -146,7 +146,7 @@ export default function BidDocAnalysis() {
     setFillResult(null)
     setAllowSimulated(false)
     setFillProject(fillProject ?? projects[0]?.id ?? null)
-    setFillSections(['basic', 'score', 'tasks', 'inquiries', 'milestones'])
+    setFillSections(['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones'])
     setFillOpen(true)
   }
 

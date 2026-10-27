@@ -23,9 +23,15 @@ describe('Phase 55 — 招标文件解析「一键分发自动填充」前端契
     expect(DTS).toContain('distributeDocAutofill(payload: DocAutofillRequest)')
   })
 
-  it('页面声明全部六个可分发区段且与后端 key 一致', () => {
+  it('页面声明全部六个可分发区段，且默认勾选与 openFillModal 勾选一致含 abolishments', () => {
     for (const key of ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones']) {
       expect(PAGE).toContain(`key: '${key}'`)
+    }
+    // 初始 state 与 openFillModal 两处勾选数组都必须是六区段（防止弹窗打开时被硬编码旧五区覆盖）
+    const selectedArrays = PAGE.match(/\['basic'[^]*?'milestones'\]/g) || []
+    expect(selectedArrays.length).toBeGreaterThanOrEqual(2)
+    for (const arr of selectedArrays) {
+      expect(arr).toContain("'abolishments'")
     }
     // 旧的「评分落库已收敛」直写提示与 legacy apply 应已移除
     expect(PAGE).not.toContain('评分落库已收敛至')
