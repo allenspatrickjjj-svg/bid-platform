@@ -44,6 +44,7 @@ interface TenderRequirement {
   category?: string
   requirement_type?: string
   content?: string
+  source_ref?: string | null
 }
 
 interface TenderDocument {
@@ -187,6 +188,19 @@ export default function TenderCenter() {
 
   const activeCount = tenders.filter((t) => t.status === 'active' || t.status === 'draft').length
 
+  // Phase 58：废标/否决条款（category=disqualification）是投标前自查清单，
+  // 与普通招标要求语义不同 —— 单独成区、红色中文警示，不混入通用要求表，也不自动判定废标。
+  const abolishItems = detail
+    ? detail.requirements.filter((r) => r.category === 'disqualification')
+    : []
+  const normalRequirements = detail
+    ? detail.requirements.filter((r) => r.category !== 'disqualification')
+    : []
+  const CATEGORY_LABEL: Record<string, string> = {
+    technical: '技术', business: '商务', qualification: '资格', price: '价格',
+  }
+  const REQ_TYPE_LABEL: Record<string, string> = { must: '强制', should: '应当', optional: '可选' }
+
   return (
     <>
       <PageTitle
@@ -263,20 +277,42 @@ export default function TenderCenter() {
             )}
           </Panel>
 
+          {abolishItems.length > 0 && (
+            <Panel
+              className="tc-abol-panel"
+              title={`⚠️ 废标/否决条款自查（${abolishItems.length}）`}
+            >
+              <p className="tc-abol-note">
+                以下条款来自招标文件解析，是投标前需逐条人工核对的废标/否决风险点。
+                本清单仅用于自查提醒，<b>不会自动判定废标或否决投标</b>；请结合原文与实际投标方案核对。
+              </p>
+              {abolishItems.map((r) => (
+                <div key={r.id} className="tc-abol-item">
+                  <div className="tc-abol-meta">
+                    <span className="tc-abol-name">⚠️ {r.name}</span>
+                    <Tag tone="red">{r.requirement_type === 'must' ? '强制条款' : (REQ_TYPE_LABEL[r.requirement_type || ''] || '条款')}</Tag>
+                  </div>
+                  {r.content && <div className="tc-abol-content">{r.content}</div>}
+                  {r.source_ref && <div className="tc-abol-src">来源：{r.source_ref}</div>}
+                </div>
+              ))}
+            </Panel>
+          )}
+
           <Panel
-            title={`招标要求（${detail.requirements.length}）`}
+            title={`招标要求（${normalRequirements.length}）`}
             extra={<AddButton onClick={() => setReqForm(true)}>＋ 要求</AddButton>}
           >
-            {detail.requirements.length === 0 && <EmptyBlock>暂无要求</EmptyBlock>}
+            {normalRequirements.length === 0 && <EmptyBlock>暂无要求</EmptyBlock>}
             <div className="tc-scroll">
               <table>
                 <thead><tr><th>要求名称</th><th>类别</th><th>类型</th><th>内容</th></tr></thead>
                 <tbody>
-                  {detail.requirements.map((r) => (
+                  {normalRequirements.map((r) => (
                     <tr key={r.id}>
                       <td className="tc-strong">{r.name}</td>
-                      <td><Tag tone="blue">{r.category}</Tag></td>
-                      <td><Tag tone={r.requirement_type === 'must' ? 'red' : 'amber'}>{r.requirement_type === 'must' ? '强制' : '加分'}</Tag></td>
+                      <td><Tag tone="blue">{CATEGORY_LABEL[r.category || ''] || r.category}</Tag></td>
+                      <td><Tag tone={r.requirement_type === 'must' ? 'red' : 'amber'}>{REQ_TYPE_LABEL[r.requirement_type || ''] || (r.requirement_type === 'bonus' ? '加分' : r.requirement_type)}</Tag></td>
                       <td className="tc-muted-clip">{r.content || '—'}</td>
                     </tr>
                   ))}

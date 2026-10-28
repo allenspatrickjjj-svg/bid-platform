@@ -688,6 +688,17 @@ tr:last-child td { border-bottom: none; }
 .tc-muted-clip { color: var(--text-2); max-width: 360px; }
 .tc-row-sep-sm { padding: 6px 0; border-bottom: 1px solid var(--border); }
 
+/* 废标/否决条款自查（Phase 58，只读红色警示区块） */
+.tc-abol-panel { border: 1px solid rgba(251, 113, 133, .45); box-shadow: inset 0 0 0 1px rgba(251, 113, 133, .14); }
+.tc-abol-title { color: var(--red); font-weight: 700; }
+.tc-abol-note { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--red); border-radius: 9px; background: var(--red-bg); color: var(--red); font-size: 12.5px; line-height: 1.6; }
+.tc-abol-item { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.tc-abol-item:last-child { border-bottom: none; }
+.tc-abol-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc-abol-name { color: var(--red); font-weight: 600; }
+.tc-abol-src { color: var(--text-2); font-size: 12px; margin-top: 4px; }
+.tc-abol-content { color: var(--text); font-size: 13px; margin-top: 5px; line-height: 1.6; }
+
 /* ---- Users 语义类（V1.0-86 内联收敛，内联 style 已清零） ---- */
 .us-modal-w420 { width: 420px; }
 .us-err-mb { margin-bottom: 12px; }
