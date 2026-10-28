@@ -378,6 +378,7 @@ export interface ApiClient {
   createTenderSection(id: Id, data: UnknownRecord): Promise<UnknownRecord>
   listTenderRequirements(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderRequirement(id: Id, data: UnknownRecord): Promise<UnknownRecord>
+  setTenderRequirementCheck(tenderId: Id, requirementId: Id, checkStatus: string): Promise<UnknownRecord>
   listTenderDocuments(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderDocument(id: Id, data: UnknownRecord): Promise<UnknownRecord>
 

@@ -89,6 +89,14 @@
     类别/类型列中文化（不再裸渲染英文）。数据仍走带租户守卫的只读端点，前端零新请求；
     新增要求表单不提供 disqualification（该类别仅解析链产生）。可核对自查状态（满足/
     不满足/未核 + 核对人/时间）的持久化明确推迟，需另案授权（迁移 + 写端点 + RBAC + 审计）。
+  - **废标自查项人工核对闭环（Phase 59 落地，`docs/phase-59-requirement-check-closure.md`）**：
+    上述「另案授权」项已经用户显式拍板（在 Phase 58 收口后的方向选择中选定「自查项可核对
+    闭环」）。`requirements` 加 `check_status/checked_by/checked_at` 三列（迁移 142001，
+    默认未核、兼容既有行），新增 `PATCH .../requirements/{id}/check`，复用 `tender.write`
+    + canonical 授权链 + 全量审计，行锁 + (id,租户,招标) 三键定位，**仅 disqualification
+    行可改**（普通要求 400）。核对人服务端由身份主体派生、时间服务端生成（忽略客户端传入）。
+    **状态只能人工设置**：解析/simulated/doc_autofill 落库路径一律不写；`unsatisfied` 仅
+    记录人工结论与红色提醒，**绝不自动判定废标/否决、不改任何招标或投标状态**。
 
 ## D-04 — 本轮范围（2026-10-25 授权）
 

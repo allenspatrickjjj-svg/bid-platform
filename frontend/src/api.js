@@ -299,6 +299,12 @@ export const api = {
   createTenderSection: (id, data) => request(`/api/tenders/${id}/sections`, body({ tenant_id: defaultTenant(), ...data })),
   listTenderRequirements: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/requirements?tenant_id=${tenantId}`),
   createTenderRequirement: (id, data) => request(`/api/tenders/${id}/requirements`, body({ tenant_id: defaultTenant(), ...data })),
+  // Phase 59：人工核对废标/否决自查项（仅 disqualification 行后端接受；状态只能人工设置）
+  setTenderRequirementCheck: (tenderId, requirementId, checkStatus) =>
+    request(`/api/tenders/${tenderId}/requirements/${requirementId}/check`, {
+      method: 'PATCH',
+      body: JSON.stringify({ tenant_id: defaultTenant(), check_status: checkStatus }),
+    }),
   listTenderDocuments: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
   createTenderDocument: (id, data) => request(`/api/tenders/${id}/documents`, body({ tenant_id: defaultTenant(), ...data })),
 

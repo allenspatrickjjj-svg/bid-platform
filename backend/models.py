@@ -871,6 +871,12 @@ class Requirement(Base):
     content = Column(Text)                               # 要求内容
     requirement_type = Column(String, default="must")    # must/should/optional
     source_ref = Column(String)                          # 原文位置引用；disqualification=废标/否决条款自查项（Phase 56）
+    # Phase 59：废标自查项人工核对闭环。仅 category=disqualification 行可写，
+    # 且只能由人工经 PATCH 端点设置；解析/simulated 落库路径绝不写这三列。
+    # check_status: unchecked（未核）/ satisfied（满足）/ unsatisfied（不满足）。
+    check_status = Column(String, default="unchecked", nullable=False, server_default="unchecked")
+    checked_by = Column(String, nullable=True)           # 核对人（服务端由身份主体派生，禁客户端传入）
+    checked_at = Column(String, nullable=True)           # 最近一次核对时间（服务端生成）
 
     section = relationship("TenderSection", back_populates="requirements")
 

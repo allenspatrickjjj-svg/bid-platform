@@ -42,7 +42,9 @@ from sqlalchemy.orm import Session
 
 from database import get_db, serialize
 from auth import require_password_current
+from identity_bridge import resolve_principal
 from legacy_tenant_http import resolve_tenant_for_user
+import rbac as rbac_service
 from enterprise import (
     EnterpriseError,
     EnterpriseNotFoundError,
@@ -69,6 +71,7 @@ from tender import (
     list_requirements,
     list_tender_documents,
     list_tenders,
+    set_requirement_check,
 )
 
 router = APIRouter(prefix="/api", tags=["bidops"])
@@ -99,6 +102,21 @@ def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
     audit_write(db, tenant_id, entity_type=entity_type, action=action,
                 principal=principal_of(db, tenant_id, user),
                 entity_id=entity_id, detail=detail)
+
+
+def _authorize(db: Session, user, requested, permission: str):
+    """Canonical 授权链（fail closed）：成员校验 → 身份桥主体 → 按域 RBAC。
+
+    非成员 404、未绑定身份主体 403、缺权限点 403。
+    返回 ``(tenant_id, principal)``，principal 为 TenantUser（供服务端派生操作人）。
+    """
+    tenant_id = resolve_tenant_for_user(db, user.id, requested)
+    principal = resolve_principal(db, user.id, tenant_id)
+    if principal is None:
+        raise HTTPException(status_code=403, detail="未绑定身份主体")
+    if not rbac_service.has_permission(db, tenant_id, principal.id, permission):
+        raise HTTPException(status_code=403, detail=f"缺少 {permission} 权限")
+    return tenant_id, principal
 
 
 # ---------------------------------------------------------------- Enterprise
@@ -384,6 +402,31 @@ def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
         )
         _audit(db, payload.get("tenant_id"), user, entity_type="tender_requirement",
                action="create", entity_id=r.id, detail=f"tender={tender_id}")
+        return serialize(r)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.patch("/tenders/{tender_id}/requirements/{requirement_id}/check")
+def set_tender_requirement_check_api(tender_id: int, requirement_id: int,
+                                     payload: dict = Body(...),
+                                     db: Session = Depends(get_db),
+                                     user=Depends(require_password_current)):
+    """Phase 59：人工核对废标/否决自查项（满足/不满足/未核）。
+
+    仅 category=disqualification 项可核对；普通要求返回 400。状态只能人工设置，
+    核对人由服务端身份主体派生、时间由服务端生成（忽略客户端传入）。需 tender.write。
+    """
+    try:
+        tenant_id, principal = _authorize(
+            db, user, payload.get("tenant_id"), "tender.write")
+        checked_by = getattr(principal, "name", None) or getattr(principal, "username", None)
+        r = set_requirement_check(
+            db, tenant_id, tender_id, requirement_id,
+            str(payload.get("check_status", "")), checked_by=checked_by)
+        _audit(db, tenant_id, user, entity_type="tender_requirement",
+               action="check", entity_id=r.id,
+               detail=f"tender={tender_id} check_status={r.check_status}")
         return serialize(r)
     except Exception as e:
         raise _err(e)

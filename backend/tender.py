@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import datetime
+
 from sqlalchemy.orm import Session
 
 from database import serialize
@@ -41,6 +43,10 @@ class TenderNotFoundError(TenderError):
 
 class TenderDocumentNotFoundError(TenderError):
     """招标文档不存在。"""
+
+
+class RequirementNotFoundError(TenderNotFoundError):
+    """招标要求不存在（或不属于当前租户）。"""
 
 
 # ----------------------------------------------------------------------
@@ -161,6 +167,57 @@ def list_requirements(db: Session, tenant_id: int, tender_id: int) -> list[Requi
             .filter(Requirement.tenant_id == tenant_id,
                     Requirement.tender_id == tender_id)
             .order_by(Requirement.id).all())
+
+
+# Phase 59：废标自查项人工核对状态枚举（仅 disqualification 行可写）。
+CHECK_STATUSES = ("unchecked", "satisfied", "unsatisfied")
+CHECK_STATUS_LABELS = {
+    "unchecked": "未核",
+    "satisfied": "满足",
+    "unsatisfied": "不满足",
+}
+
+
+def set_requirement_check(db: Session, tenant_id: int, tender_id: int,
+                          requirement_id: int, check_status: str,
+                          *, checked_by: str | None) -> Requirement:
+    """人工设置某条废标/否决自查项的核对状态（Phase 59）。
+
+    红线：
+    - 仅 ``category == 'disqualification'`` 的自查项可核对；普通资格/技术/商务
+      要求一律拒绝（不借本通道改普通要求）。
+    - 核对状态只能人工设置：``checked_by`` 由调用方（路由）从服务端身份主体派生，
+      ``checked_at`` 在本函数服务端生成；不接受客户端传入核对人/时间。
+    - 行锁（with_for_update）保证「校验 + 写入」原子；严格按 (id, tenant, tender)
+      定位，跨租户/他招标 → 不存在（404），不暴露存在性。
+    - 置回 ``unchecked`` 时清空核对人与时间；满足/不满足均落核对人与时间，
+      但**绝不**据此触发任何废标/否决判定。
+    """
+    _assert_tender_tenant(db, tenant_id, tender_id)
+    status = (check_status or "").strip()
+    if status not in CHECK_STATUSES:
+        raise TenderError(f"非法核对状态: {check_status}")
+    r = (db.query(Requirement)
+         .filter(Requirement.id == requirement_id,
+                 Requirement.tenant_id == tenant_id,
+                 Requirement.tender_id == tender_id)
+         .with_for_update()
+         .first())
+    if r is None:
+        raise RequirementNotFoundError(f"招标要求不存在: {requirement_id}")
+    if r.category != "disqualification":
+        raise TenderError("仅废标/否决条款自查项可设置核对状态")
+
+    r.check_status = status
+    if status == "unchecked":
+        r.checked_by = None
+        r.checked_at = None
+    else:
+        r.checked_by = (checked_by or "").strip() or None
+        r.checked_at = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    db.commit()
+    db.refresh(r)
+    return r
 
 
 # ----------------------------------------------------------------------

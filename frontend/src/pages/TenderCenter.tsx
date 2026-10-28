@@ -45,6 +45,10 @@ interface TenderRequirement {
   requirement_type?: string
   content?: string
   source_ref?: string | null
+  // Phase 59：废标自查项人工核对状态（仅 disqualification 行可写）
+  check_status?: string | null
+  checked_by?: string | null
+  checked_at?: string | null
 }
 
 interface TenderDocument {
@@ -74,6 +78,7 @@ export default function TenderCenter() {
   const [sectionForm, setSectionForm] = useState(false)
   const [reqForm, setReqForm] = useState(false)
   const [docForm, setDocForm] = useState(false)
+  const [savingCheckId, setSavingCheckId] = useState<number | null>(null)
   const [reloadKey, setReload] = useState(0)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
@@ -164,6 +169,21 @@ export default function TenderCenter() {
     await api.createTenderRequirement(detailId, { name: form.name as string, category: form.category as string, requirement_type: form.requirement_type as string, content: form.content as string })
     notify('要求已新增'); refreshDetail()
   }
+  // Phase 59：人工逐条核对废标/否决自查项。状态只能由人工在此设置；
+  // 后端仅接受 disqualification 行、核对人与时间均由服务端派生，前端不传。
+  const setAbolishCheck = async (r: TenderRequirement, checkStatus: string) => {
+    if (detailId == null || r.id == null) return
+    if ((r.check_status || 'unchecked') === checkStatus) return
+    setSavingCheckId(r.id)
+    try {
+      await api.setTenderRequirementCheck(detailId, r.id, checkStatus)
+      notify('核对状态已更新'); await refreshDetail()
+    } catch (e) {
+      notify((e as Error).message, 'err')
+    } finally {
+      setSavingCheckId(null)
+    }
+  }
   const addDocument = async (form: UnknownRecord) => {
     if (detailId == null) return
     await api.createTenderDocument(detailId, { title: form.title as string, file_type: form.file_type as string, content: form.content as string })
@@ -200,6 +220,19 @@ export default function TenderCenter() {
     technical: '技术', business: '商务', qualification: '资格', price: '价格',
   }
   const REQ_TYPE_LABEL: Record<string, string> = { must: '强制', should: '应当', optional: '可选' }
+  // Phase 59：废标自查核对进度（满足/不满足/未核）。未决=未核；存在「不满足」
+  // 时红色强提醒。仅为人工核对进度提示，不据此自动判定废标。
+  const abolishSatisfied = abolishItems.filter((r) => r.check_status === 'satisfied').length
+  const abolishUnsatisfied = abolishItems.filter((r) => r.check_status === 'unsatisfied').length
+  const abolishPending = abolishItems.length - abolishSatisfied - abolishUnsatisfied
+  const CHECK_STATUS_LABEL: Record<string, string> = {
+    unchecked: '未核', satisfied: '满足', unsatisfied: '不满足',
+  }
+  const CHECK_STATUS_TONE: Record<string, string> = {
+    unchecked: 'gray', satisfied: 'green', unsatisfied: 'red',
+  }
+  const normCheck = (s?: string | null) =>
+    (s === 'satisfied' || s === 'unsatisfied') ? s : 'unchecked'
 
   return (
     <>
@@ -284,18 +317,55 @@ export default function TenderCenter() {
             >
               <p className="tc-abol-note">
                 以下条款来自招标文件解析，是投标前需逐条人工核对的废标/否决风险点。
-                本清单仅用于自查提醒，<b>不会自动判定废标或否决投标</b>；请结合原文与实际投标方案核对。
+                本清单仅用于自查提醒，<b>不会自动判定废标或否决投标</b>；请结合原文与实际投标方案核对，
+                核对状态只能由人工设置。
               </p>
-              {abolishItems.map((r) => (
-                <div key={r.id} className="tc-abol-item">
-                  <div className="tc-abol-meta">
-                    <span className="tc-abol-name">⚠️ {r.name}</span>
-                    <Tag tone="red">{r.requirement_type === 'must' ? '强制条款' : (REQ_TYPE_LABEL[r.requirement_type || ''] || '条款')}</Tag>
-                  </div>
-                  {r.content && <div className="tc-abol-content">{r.content}</div>}
-                  {r.source_ref && <div className="tc-abol-src">来源：{r.source_ref}</div>}
+              <div className="tc-abol-progress">
+                核对进度：满足 {abolishSatisfied} · 不满足 {abolishUnsatisfied} · 未核 {abolishPending}
+                （共 {abolishItems.length} 条）
+              </div>
+              {abolishPending > 0 && (
+                <div className="tc-abol-pending">
+                  ⚠️ 还有 {abolishPending} 条废标/否决条款尚未核对，请在投标前逐条核对完毕。
                 </div>
-              ))}
+              )}
+              {abolishUnsatisfied > 0 && (
+                <div className="tc-abol-risk">
+                  ⛔ 有 {abolishUnsatisfied} 条核对为「不满足」，存在废标/否决风险，请重点处置
+                  （系统仅提示，不自动判定废标）。
+                </div>
+              )}
+              {abolishItems.map((r) => {
+                const st = normCheck(r.check_status)
+                const checkedMeta = [r.checked_by, r.checked_at].filter(Boolean).join(' · ')
+                return (
+                  <div key={r.id} className="tc-abol-item">
+                    <div className="tc-abol-meta">
+                      <span className="tc-abol-name">⚠️ {r.name}</span>
+                      <Tag tone="red">{r.requirement_type === 'must' ? '强制条款' : (REQ_TYPE_LABEL[r.requirement_type || ''] || '条款')}</Tag>
+                      <Tag tone={CHECK_STATUS_TONE[st]}>{CHECK_STATUS_LABEL[st]}</Tag>
+                      {checkedMeta && <span className="tc-abol-who">核对：{checkedMeta}</span>}
+                    </div>
+                    {r.content && <div className="tc-abol-content">{r.content}</div>}
+                    {r.source_ref && <div className="tc-abol-src">来源：{r.source_ref}</div>}
+                    <div className="tc-abol-controls">
+                      <span className="tc-abol-ctl-label">人工核对：</span>
+                      {(['satisfied', 'unsatisfied', 'unchecked'] as const).map((opt) => (
+                        <button
+                          type="button"
+                          key={opt}
+                          className="tc-check-btn"
+                          aria-pressed={st === opt}
+                          disabled={savingCheckId === r.id}
+                          onClick={() => setAbolishCheck(r, opt)}
+                        >
+                          {opt === 'unchecked' ? '置为未核' : CHECK_STATUS_LABEL[opt]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
             </Panel>
           )}
 
