@@ -72,6 +72,15 @@
     投标前自查清单，不自动判定废标、不改任何招标/投标状态**；simulated 内置 4 条示例仍
     默认 409、显式二次确认才放行；按 (category,name) 幂等且不触碰人工 qualification/
     technical 要求；缺权整请求 403、跨租户招标 404、空列表/无锚点走区段级错误隔离。
+  - **问询草稿升级正式澄清函（Phase 57 落地，`docs/phase-57-inquiry-letters.md`）**：
+    一键分发的疑问点（`risks`）经同一 `doc-autofill` 端点第七区段 `letters`，调用既有
+    `inquiry_service.create_letter` 落正式 `InquiryLetter`，**无新表、无迁移、无新权限点**
+    （与 `inquiries` 复用 `inquiry.write`）。严守本裁决与 Phase 39.2 红线：分发**只建空
+    正文 DRAFT，不批量调 AI 起草、绝不自动发函**——正文由用户在澄清函工作台对单封函显式
+    点「AI 起草」（advisory + 诚实 engine/note 降级），发函前服务强约束必须有正文；
+    simulated 仍默认 409、显式二次确认才放行；仅对同招标 DRAFT 按 question 幂等
+    （SENT/CLOSED 等正式流程历史不当重复）；不与轻量 `CanonicalInquiry` 双写联动；
+    缺权整请求 403、跨租户招标服务层守卫安全中止/404、空 risks/无锚点走区段级错误隔离。
 
 ## D-04 — 本轮范围（2026-10-25 授权）
 

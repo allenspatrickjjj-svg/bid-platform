@@ -1,7 +1,7 @@
 """Phase 55 — 招标文件解析结果「一键分发自动填充」后端测试。
 
 覆盖授权红线与产品契约：
-- 六区段分发（basic/score/abolishments/tasks/inquiries/milestones）落库正确性；
+- 七区段分发（basic/score/abolishments/tasks/inquiries/letters/milestones）落库正确性；
 - 新建 / 既有招标两路径；中文评分类别→英文枚举；max→max_score/权重归一；
 - 幂等去重（重复分发不产生重复记录）；
 - 按域 RBAC（任一勾选区段缺权 → 403，整体 fail-closed）；
@@ -385,7 +385,7 @@ class TestSimulatedGuard:
         r = client.post(ENDPOINT, headers=headers, json={
             "tenant_id": tenant.id,
             "sections": ["basic", "score", "abolishments", "tasks",
-                         "inquiries", "milestones"],
+                         "inquiries", "letters", "milestones"],
             "allow_simulated": True, "parsed": _parsed(engine="simulated")})
         assert r.status_code == 200, r.text
         out = r.json()

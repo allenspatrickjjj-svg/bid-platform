@@ -25,6 +25,7 @@ const AUTOFILL_SECTIONS: Array<{
   { key: 'abolishments', title: '废标/否决条款自查', desc: '落为投标前逐条自查清单，不自动判定废标', count: (r) => r.abolishments.length },
   { key: 'tasks', title: '投标任务', desc: '生成未开始的待办任务，可再分派负责人', count: (r) => r.tasks.length },
   { key: 'inquiries', title: '问询草稿', desc: '由疑问点生成「待发函」问询，不自动发函', count: (r) => r.risks.length },
+  { key: 'letters', title: '正式澄清函草稿', desc: '由疑问点在澄清函工作台建空正文 DRAFT，不自动起草/发函', count: (r) => r.risks.length },
   { key: 'milestones', title: '里程碑倒排', desc: '依据投标截止时间倒排七个关键节点', count: () => 7 },
 ]
 
@@ -93,7 +94,7 @@ export default function BidDocAnalysis() {
   // Phase 55：一键分发自动填充（人工确认弹窗）
   const [fillOpen, setFillOpen] = useState(false)
   const [fillSections, setFillSections] = useState<DocAutofillSectionKey[]>(
-    ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones'])
+    ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'letters', 'milestones'])
   const [fillProject, setFillProject] = useState<number | null>(null)
   const [fillCardName, setFillCardName] = useState('')
   const [allowSimulated, setAllowSimulated] = useState(false)
@@ -146,7 +147,7 @@ export default function BidDocAnalysis() {
     setFillResult(null)
     setAllowSimulated(false)
     setFillProject(fillProject ?? projects[0]?.id ?? null)
-    setFillSections(['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones'])
+    setFillSections(['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'letters', 'milestones'])
     setFillOpen(true)
   }
 

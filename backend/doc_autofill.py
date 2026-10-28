@@ -4,12 +4,13 @@
 - 解析能力复用既有底座（``routers/biddoc`` 的 LLM/规则解析、``project_basic_parser``
   的确定性抽取）。本服务只做**分发编排**：把一次解析的结构化结果，按业务区段灌入
   canonical 表单，消除「解析停在屏幕上、逐页手工录入」。
-- 六个可分发区段（由调用方显式勾选，代表人工一次确认）：
+- 七个可分发区段（由调用方显式勾选，代表人工一次确认）：
     * ``basic``        —— canonical 项目（BizProject）+ 招标（Tender）元数据；
     * ``score``        —— 评分卡（ScoreCard）+ 评分项（BizScoreItem）；
     * ``abolishments`` —— 废标/否决条款落为投标自查清单（Requirement，category=disqualification）；
     * ``tasks``        —— canonical 投标任务（CanonicalBidTask）；
     * ``inquiries``    —— 由疑问点（risks）生成待发函问询（CanonicalInquiry）；
+    * ``letters``      —— 由疑问点（risks）生成正式澄清函草稿（InquiryLetter，DRAFT 空正文）；
     * ``milestones``   —— 依据投标截止时间倒排七节点里程碑。
 
 治理红线（不可由调用方绕过）：
@@ -22,6 +23,9 @@
 - **幂等去重**：同一解析对同一目标重复分发，按自然键去重，不产生重复记录。
 - **废标条款只作自查清单**：``abolishments`` 落库为 category=disqualification 的
   Requirement（must），仅供投标前人工逐条核对，**不参与、不触发任何废标/否决判定**。
+- **澄清函只建空正文 DRAFT**：``letters`` 复用 inquiry_service 落正式 ``InquiryLetter``，
+  分发时**不批量调 AI 起草、绝不自动发函**；正文由用户在澄清函工作台对单封函点
+  「AI 起草」（advisory），发函前服务强约束必须有正文（Phase 39.2）。
 """
 from __future__ import annotations
 
@@ -37,12 +41,14 @@ from enterprise import (
     create_biz_project,
     get_biz_project,
 )
+import inquiry_service
 from milestone_service import MilestoneValidationError, backplan
 from models import (
     BidDocument,
     BizProject,
     CanonicalBidTask,
     CanonicalInquiry,
+    InquiryLetter,
     Requirement,
     ScoreCard,
     Tender,
@@ -57,6 +63,7 @@ SECTION_PERMISSIONS = {
     "abolishments": "tender.write",
     "tasks": "task.write",
     "inquiries": "inquiry.write",
+    "letters": "inquiry.write",
     "milestones": "milestone.write",
 }
 ALL_SECTIONS = tuple(SECTION_PERMISSIONS.keys())
@@ -194,13 +201,16 @@ def distribute(db: Session, tenant_id: int, *, actor: str, sections,
                 _run_tasks(db, tenant_id, parsed, result, actor=actor)
             elif section == "inquiries":
                 _run_inquiries(db, tenant_id, parsed, result, actor=actor)
+            elif section == "letters":
+                _run_letters(db, tenant_id, parsed, result, actor=actor)
             elif section == "milestones":
                 _run_milestones(db, tenant_id, result,
                                 replan=replan_milestones, actor=actor)
-        except CrossTenantError as exc:
+        except (CrossTenantError, inquiry_service.InquiryTenancyError) as exc:
             # 跨租户属安全事件：立即中止（不应发生，路由已按成员域解析）
             raise DocAutofillError(str(exc)) from exc
-        except (DocAutofillError, MilestoneValidationError, BizProjectNotFoundError) as exc:
+        except (DocAutofillError, MilestoneValidationError, BizProjectNotFoundError,
+                inquiry_service.InquiryError) as exc:
             result["sections"][section] = {
                 "status": "error", "created": 0, "skipped": 0, "ids": [],
                 "note": str(exc)}
@@ -462,6 +472,63 @@ def _run_inquiries(db: Session, tenant_id: int, parsed: dict, result: dict, *, a
     result["sections"]["inquiries"] = {
         "status": "ok", "created": created, "skipped": skipped, "ids": ids,
         "note": f"生成待发函问询 {created} 条，去重 {skipped} 条（仅草稿，不自动发函）",
+    }
+
+
+# ----------------------------------------------------------------------
+# 区段：letters（疑问点 → 正式澄清函空正文 DRAFT）
+# ----------------------------------------------------------------------
+
+# 澄清函主题最大长度（一句话）；超出截断，避免把整段疑问塞进主题
+_LETTER_TOPIC_MAX = 60
+
+
+def _letter_topic(rtype: str, desc: str) -> str:
+    topic = f"[{rtype}] {desc}"
+    if len(topic) > _LETTER_TOPIC_MAX:
+        topic = topic[: _LETTER_TOPIC_MAX - 1].rstrip() + "…"
+    return topic
+
+
+def _run_letters(db: Session, tenant_id: int, parsed: dict, result: dict, *,
+                 actor: str):
+    tender_id = result.get("tender_id")
+    if not tender_id:
+        raise DocAutofillError("澄清函需要先确定目标招标（请同时勾选/提供 basic 或招标）")
+    risks = [r for r in (parsed.get("risks") or []) if isinstance(r, dict)]
+    risks = [r for r in risks if (str(r.get("desc") or "").strip())]
+    if not risks:
+        raise DocAutofillError("解析结果中没有疑问点（risks），无法生成澄清函草稿")
+
+    # 幂等：仅与同一招标下既有 DRAFT 函按 question 去重；SENT/REPLIED/CLOSED/CANCELLED
+    # 是已进入正式流程的历史事实，不视为重复（允许就同一疑问重新拟一版草稿）。
+    existing = {
+        q for (q,) in db.query(InquiryLetter.question)
+        .filter(InquiryLetter.tenant_id == tenant_id,
+                InquiryLetter.tender_id == tender_id,
+                InquiryLetter.status == "DRAFT").all()}
+    created, skipped, ids = 0, 0, []
+    for r in risks:
+        desc = str(r.get("desc") or "").strip()
+        rtype = (str(r.get("type") or "疑问").strip() or "疑问")
+        question = f"[{rtype}] {desc}"
+        if question in existing:
+            skipped += 1
+            continue
+        # 复用 Phase 39.2 服务：建空正文 DRAFT；tender_id 走服务层租户守卫。
+        # source_ref=None（解析无结构化页码，不臆造），project_id 留空。
+        letter = inquiry_service.create_letter(
+            db, tenant_id, actor=actor,
+            topic=_letter_topic(rtype, desc), question=question,
+            tender_id=tender_id, project_id=None, source_ref=None)
+        existing.add(question)
+        ids.append(letter.id)
+        created += 1
+    db.commit()
+    result["sections"]["letters"] = {
+        "status": "ok", "created": created, "skipped": skipped, "ids": ids,
+        "note": (f"生成正式澄清函草稿 {created} 封，去重 {skipped} 封"
+                 "（仅空正文 DRAFT，不自动起草、不自动发函）"),
     }
 
 

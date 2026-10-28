@@ -9,12 +9,13 @@
  * - 步骤1：解析预览真实渲染（无文件时规则引擎确定性返回 9 评分项/100 分），
  *   且「➡️ 一键分发自动填充」面板出现，明示草稿/待办、不自动批准/不发函/不递交，
  *   simulated 时显示琥珀色「规则化模拟（示例）」标签（纯读，与落库分离）；
- * - 步骤2：打开「一键分发自动填充（人工确认）」Modal，六区段默认全选；simulated
+ * - 步骤2：打开「一键分发自动填充（人工确认）」Modal，七区段默认全选；simulated
  *   示例未经二次勾选确认时前端拦截；勾选琥珀色确认框后真实分发——basic 新建
  *   BizProject + Tender、score 建草稿评分卡+9 项、abolishments 落 4 条废标/否决
  *   自查项（仅自查、不自动判定废标）、tasks 建 7 待办、inquiries 建
- *   2 条「待发函」问询（不自动发函）、milestones 倒排七节点；结果面板逐区段
- *   显示「填充完成 / 新增数量」，随后「前往作战项目核对」跳转 /project/{id}
+ *   2 条「待发函」问询（不自动发函）、letters 建 2 封正式澄清函空正文 DRAFT
+ *   （不自动起草/不自动发函，沉淀到澄清函工作台）、milestones 倒排七节点；结果面板
+ *   逐区段显示「填充完成 / 新增数量」，随后「前往作战项目核对」跳转 /project/{id}
  *   呈现 canonical 身份视图；
  * - 步骤3：/scores legacy 页诚实空态——canonical 项目无 legacy score_items
  *   （自动填充写的是 canonical ScoreCard，不是 legacy 集合）→ 预计总分 0.0 / 0、
@@ -45,8 +46,9 @@ async function selectProject(page: import('@playwright/test').Page) {
 
 test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
   test('步骤1：招标文件中心一键解析 — 项目信息 + 9 评分项/100 分真实返回', async ({ page }) => {
-    // 权限面覆盖六区段分发写路径：tender.write（basic+score+abolishments）、
-    // task.write、inquiry.write、milestone.write；外加 project.read 供作战项目核对页读取。
+    // 权限面覆盖七区段分发写路径：tender.write（basic+score+abolishments）、
+    // task.write、inquiry.write（inquiries+letters 复用）、milestone.write；
+    // 外加 project.read 供作战项目核对页读取。
     await establishAuthorizedMember(
       page, [
         'project.read', 'project.write', 'tender.read', 'tender.write',
@@ -78,30 +80,34 @@ test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
     await expect(fillPanel).toBeVisible()
     await expect(fillPanel).toContainText('不自动批准、不发函、不递交')
     await expect(fillPanel.getByText('规则化模拟（示例）')).toBeVisible()
-    // 六区段计数 chip：评分项 9、废标/否决条款 4、投标任务 7、问询草稿 2、里程碑 7
+    // 七区段计数 chip：评分项 9、废标/否决条款 4、投标任务 7、问询草稿 2、正式澄清函 2、里程碑 7
     await expect(fillPanel).toContainText('评分卡与评分项')
     await expect(fillPanel).toContainText('废标/否决条款自查')
+    await expect(fillPanel).toContainText('正式澄清函草稿')
     await expect(page.getByRole('button', { name: /选择区段并一键填充/ })).toBeVisible()
   })
 
-  test('步骤2：一键分发自动填充 Modal — simulated 二次确认 → 六区段真实回填并跳转身份视图', async ({ page }) => {
+  test('步骤2：一键分发自动填充 Modal — simulated 二次确认 → 七区段真实回填并跳转身份视图', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/biddoc')
     await page.getByRole('button', { name: /使用示例一键解析/ }).click()
     await expect(page.getByText(/共 9 项 · 合计 100 分/)).toBeVisible()
 
-    // 打开「一键分发自动填充（人工确认）」Modal（六区段默认全选；目标项目留空 →
+    // 打开「一键分发自动填充（人工确认）」Modal（七区段默认全选；目标项目留空 →
     // 按解析项目名新建）。
     await page.getByRole('button', { name: /选择区段并一键填充/ }).click()
     const modal = page.locator('.mask .modal', { hasText: '一键分发自动填充（人工确认）' })
     await expect(modal).toBeVisible()
     // 警示条明示：解析为建议内容 ≠ 最终数据，仅以草稿/待办态写入
     await expect(modal.locator('.bda-fill-warn')).toContainText('不等于最终数据')
-    // 六区段勾选行齐全
-    await expect(modal.locator('.bda-fill-section')).toHaveCount(6)
+    // 七区段勾选行齐全
+    await expect(modal.locator('.bda-fill-section')).toHaveCount(7)
     // 废标/否决条款自查区段就位，且明示不自动判定废标
     await expect(modal.locator('.bda-fill-section', { hasText: '废标/否决条款自查' }))
       .toContainText('不自动判定废标')
+    // 正式澄清函草稿区段就位，且明示只建空正文 DRAFT、不自动起草/发函
+    await expect(modal.locator('.bda-fill-section', { hasText: '正式澄清函草稿' }))
+      .toContainText('不自动起草/发函')
     // simulated 示例：琥珀色二次确认勾选框出现
     const simConfirm = modal.locator('.bda-fill-sim-confirm input[type=checkbox]')
     await expect(simConfirm).toBeVisible()
@@ -114,13 +120,15 @@ test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
     await simConfirm.check()
     await page.getByRole('button', { name: /确认填充所选区段/ }).click()
 
-    // 结果面板：填充完成（六区段均 ok），逐区段显示真实新增数量
+    // 结果面板：填充完成（七区段均 ok），逐区段显示真实新增数量
     await expect(modal.getByText('填充完成')).toBeVisible()
     await expect(modal.locator('.bda-fill-result')).toContainText('新增评分项 9')
     await expect(modal.locator('.bda-fill-result')).toContainText('新增废标/否决自查项 4 条')
     await expect(modal.locator('.bda-fill-result')).toContainText('不自动判定废标')
     await expect(modal.locator('.bda-fill-result')).toContainText('新增投标任务 7')
     await expect(modal.locator('.bda-fill-result')).toContainText('待发函问询 2')
+    await expect(modal.locator('.bda-fill-result')).toContainText('正式澄清函草稿 2 封')
+    await expect(modal.locator('.bda-fill-result')).toContainText('不自动发函')
     await expect(modal.locator('.bda-fill-result')).toContainText('倒排里程碑：新建 7')
 
     // 跳转 /project/{id} → canonical 身份视图（作用域限定在 Modal footer，避免与

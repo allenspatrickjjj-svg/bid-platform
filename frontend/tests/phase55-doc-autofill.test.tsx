@@ -14,8 +14,8 @@ describe('Phase 55 — 招标文件解析「一键分发自动填充」前端契
     expect(API).toMatch(/distributeDocAutofill[\s\S]{0,200}tenant_id:\s*defaultTenant\(\)/)
   })
 
-  it('类型契约：六区段枚举 + 分发请求/结果结构齐备', () => {
-    expect(DTS).toContain("type DocAutofillSectionKey = 'basic' | 'score' | 'abolishments' | 'tasks' | 'inquiries' | 'milestones'")
+  it('类型契约：七区段枚举 + 分发请求/结果结构齐备', () => {
+    expect(DTS).toContain("type DocAutofillSectionKey = 'basic' | 'score' | 'abolishments' | 'tasks' | 'inquiries' | 'letters' | 'milestones'")
     expect(DTS).toContain('interface DocAutofillRequest')
     expect(DTS).toContain('allow_simulated?: boolean')
     expect(DTS).toContain('interface DocAutofillResult')
@@ -23,15 +23,16 @@ describe('Phase 55 — 招标文件解析「一键分发自动填充」前端契
     expect(DTS).toContain('distributeDocAutofill(payload: DocAutofillRequest)')
   })
 
-  it('页面声明全部六个可分发区段，且默认勾选与 openFillModal 勾选一致含 abolishments', () => {
-    for (const key of ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'milestones']) {
+  it('页面声明全部七个可分发区段，且默认勾选与 openFillModal 勾选一致含 abolishments/letters', () => {
+    for (const key of ['basic', 'score', 'abolishments', 'tasks', 'inquiries', 'letters', 'milestones']) {
       expect(PAGE).toContain(`key: '${key}'`)
     }
-    // 初始 state 与 openFillModal 两处勾选数组都必须是六区段（防止弹窗打开时被硬编码旧五区覆盖）
+    // 初始 state 与 openFillModal 两处勾选数组都必须是七区段（防止弹窗打开时被硬编码旧数组覆盖）
     const selectedArrays = PAGE.match(/\['basic'[^]*?'milestones'\]/g) || []
     expect(selectedArrays.length).toBeGreaterThanOrEqual(2)
     for (const arr of selectedArrays) {
       expect(arr).toContain("'abolishments'")
+      expect(arr).toContain("'letters'")
     }
     // 旧的「评分落库已收敛」直写提示与 legacy apply 应已移除
     expect(PAGE).not.toContain('评分落库已收敛至')
@@ -67,6 +68,13 @@ describe('Phase 55 — 招标文件解析「一键分发自动填充」前端契
     expect(PAGE).toContain("key: 'abolishments'")
     expect(PAGE).toContain('r.abolishments.length')
     expect(PAGE).toMatch(/废标[\s\S]{0,40}自查[\s\S]{0,40}不自动判定废标/)
+  })
+
+  it('letters 区段由疑问点在澄清函工作台建空正文 DRAFT，明示不自动起草/发函', () => {
+    expect(PAGE).toContain("key: 'letters'")
+    // 与 inquiries 同源于疑问点 risks
+    expect(PAGE).toContain("title: '正式澄清函草稿'")
+    expect(PAGE).toMatch(/澄清函工作台[\s\S]{0,30}空正文 DRAFT[\s\S]{0,20}不自动起草\/发函/)
   })
 
   it('零内联：新增 UI 统一走 bda-fill* 语义类（CSS 定义存在性由 design-system 门禁校验）', () => {

@@ -368,7 +368,7 @@ def doc_autofill(payload: dict = Body(...),
     """把一次招标文件解析的结构化结果，按人工勾选区段分发到 canonical 表单。
 
     请求体：
-    - ``sections``：必填，区段子集 basic/score/abolishments/tasks/inquiries/milestones（人工确认）；
+    - ``sections``：必填，区段子集 basic/score/abolishments/tasks/inquiries/letters/milestones（人工确认）；
     - ``document_id`` 或 ``parsed``：解析来源（已持久化的 BidDocument 或直接传结果）；
     - ``project_id`` / ``tender_id``：可选，写入既有目标；缺省时按解析名称新建/复用；
     - ``allow_simulated``：必须显式为 true 才允许 simulated 示例落库（默认拒绝，409）；
