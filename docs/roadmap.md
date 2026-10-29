@@ -685,6 +685,6 @@ HARD STOP：006E-R 实现提交后不修弱路由 / 不恢复 RC / 不 push。�
 
 ### 已知未决项（不阻断当前基线）
 
-- `test_phase47_wave_f_audit.py` reject 用例租户口径错位条件性 skip（测试侧修正，非产品缺陷；静态守卫兜底）。
+- ~~`test_phase47_wave_f_audit.py` reject 用例租户口径错位条件性 skip~~ → **已修复（`7c3a009`，2026-10-29）**：测试侧造「仅绑属于 tid」的单一成员账号消除 `get_tenant_id()` 推导歧义，条件性 skip 守卫移除；聚焦 2 passed / 0 skipped，agent+audit 族 452 tests 全绿，CI `test` job 真实 runner 全绿。**遗留产品侧未决项（另行立项，不代改）**：`routers/agent_execution.py` 5 处端点（approve/reject 等）共用「当前用户首个 LegacyUserMembership」推导租户，多成员用户（如种子账号均预建 legacy-default 成员）语义歧义——fail-closed 方向正确（不信任客户端 tenant_id、绝不跨租户），仅过约束；契约改为「显式租户上下文 + 成员校验」需 Architecture Controller 裁决。
 - Gate B（外部 Agent import-draft 真实闭环）待在线外部 Agent 集成依赖。
 - 弱 legacy 路由（`/api/projects/{project_id}` 族）安全债已由 Wave-1 canonical 收敛绕避；legacy 集合页写路径已有 409 canonical 闸。
