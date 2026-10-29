@@ -378,7 +378,7 @@ READ-ONLY gap discovery：能力矩阵（24 闭环阶段）+ P0/P1/P2/P3 优先�
 分类：COMPLETE=0 / PARTIAL=15 / PLACEHOLDER=5 / MISSING=1（阶段20 递交/开标）/ LEGACY=1 组（双轨并存）。
 Roadmap 决策 A1–A4 / P1–P4 已批准。详见 [phase-31-v1.2-product-gap-discovery.md](phase-31-v1.2-product-gap-discovery.md)。
 
-## Phase 32 — Canonical Business Domain Convergence（进行中）
+## Phase 32 — Canonical Business Domain Convergence（✅ CLOSED 2026-10-29 — PASS）
 
 **架构冻结**：Legacy = read compatibility；Canonical = single future write authority；
 NO dual-write / NO guessed mapping / NO ID-equality inference / NO third Project·Tender aggregate。
@@ -387,7 +387,16 @@ Mapping Matrix 完成前：NO migration / NO table deletion / NO legacy write re
 Phase 32 SPEC 冻结前不实施 migration；无法安全映射的 legacy entity 标记 UNRESOLVED（不猜测、不自动迁移）。
 停止点：PHASE 32 SPEC READY；仅仓库事实无法解决的归属冲突报 ARCHITECTURE DECISION REQUIRED。
 
+**CLOSURE（2026-10-29，报告 `PHASE-32-CLOSURE-FINAL-REPORT.md`，九项判据全 PASS）**：
+Slices 32.2–32.5（bridge 基础 → 读收敛 → canonical 写闸 409 `LEGACY_PROJECT_CANONICAL` → 轻量
+Product/BidTask/Inquiry 域）+ 前端写路径错误面收敛 + 6 个 legacy 闭环 E2E 按交付契约重写（用户裁决
+「选项 A 产品侧完整收敛」）。门禁：本地 backend 2936 passed / 1 skipped（存量口径，根因已定位）
+/ 0 failed；CI run 40854831379 六 job 全 success + docker-build success；迁移单头 142001。
+唯一披露项：`test_phase47_wave_f_audit.py` 1 例存量条件性 skip（服务端租户推导 vs 测试夹具
+platform-admin 跨租户口径错位，非产品缺陷，建议单独立项修正）。
+
 后续提案：Phase 33 分析三域 → 34 定价引擎 → 35 Selection 评分 → 36 投标组装 → 37 AI Task UX → 38 时间控制+提醒 → 39 递交+问询+匹配 → 40 横切治理收口。
+**（Phase 33–64 已全部交付，见文末「Phase 33–64 交付实录与当前基线」。）**
 
 ## 已知技术债
 
@@ -627,3 +636,55 @@ HARD STOP：006D-R-C1 治理纠正完成；006E-R 已由 Architecture Controller
 - next = ARCHITECTURE CONTROLLER 006E-R FINAL ACCEPTANCE AND V1.2.0 RC BASELINE DECISION
 
 HARD STOP：006E-R 实现提交后不修弱路由 / 不恢复 RC / 不 push。等待 Architecture Controller 最终裁决（006E-R 验收 + V1.2.0 RC baseline 决策）。
+
+---
+
+## Phase 33–64 交付实录与当前基线（2026-09-24 ~ 2026-10-29，校准补录 2026-10-29）
+
+> 本节为 roadmap 校准补录：Phase 32 已 closure；Phase 33–64 已全部交付、提交并推送，每项均有
+> 真实 CI 门禁证据（run 级 + job 级 conclusion 实读）。各 Phase 详细设计见 `docs/phase-*.md`；
+> 治理/安全现场见根目录对应 REPORT。以下提交号均为 master 真实祖先（`git log` 可证）。
+
+### 已完成阶段总表
+
+| Phase | 主题 | 代表提交 | 状态 |
+| --- | --- | --- | --- |
+| 33 | 结构化招标分析（READ-ONLY audit + spec 冻结，未实施） | `d76c170` | ✅ SPEC FROZEN |
+| 34 | 定价/报价引擎（Quote 聚合 + 共享确定性定价 + 生命周期/锁定/不可变修订 + 快照 + 单一写权威 + `/pricing` 工作区，迁移 135002） | `58300a1` `8fc9a93` `f84c2a2` `fa320a3` `67aa14f` `7b4f109` | ✅ |
+| 35 | 产品选型与指标匹配（canonical Product + 指标匹配引擎 + 人工复核 + 选型版本生命周期 + 快照 + SelectionWorkspace，迁移 136001） | `92ea892` `311452a` `24aacb1` `c81c9cb` | ✅ |
+| 36 | 投标文件组装（来源解析/校验/冻结 + DOCX 制品 + 36.9 最终制品封存，迁移 137001） | `48cdcdf` `09a8af9` `87f7a7e` `6c7e4b1` | ✅ |
+| 37 | 业务 AI 执行 UX（Task Registry + Context Builder/Preview + Launcher + WORKBUDDY 作业联动 + 幂等） | `ee971bb` `a149c03` `c235994` `3f41d06` + 37.3.2 系（`58917c8` 等） | ✅ |
+| — | Commander 重建 006A-R~006E-R（13 命令契约 + project-scoped API + HOME/INTAKE/ANALYSIS） | 见上文专段（`0df77d29` 等） | ✅ SEALED |
+| — | 租户授权安全清偿（`projects.py` 列表泄露/dashboard 解析误用 + 身份绑合 + 安全回归套件） | `430a7fd` `f17cdfb` `0da831b` `4912bf7` | ✅ |
+| — | V1.2.0 RC 封印（本地发布门禁全绿，release commit `d65836f`） | `d65836f` | ✅ SEALED |
+| — | sole-admin 身份引导恢复 CLI（break-glass 口令重置 + 重新登录实证） | `6c08077` | ✅ |
+| — | Wave-1 canonical 权威收敛（BizProject 写权威 + biz_admin 最小供给 + Commercial Terms + Result 血缘入终版 DOCX） | `987283b` `99640da` `6e9f793` `a1d51ec` `70ecdd9` | ✅ |
+| — | WAVE2-002 AI Provider Runtime / Gateway / B01-B03 / C01 知识溯源 / C02 质量评估（迁移 139002） | `fc732ed`~`4135b1f` | ✅ |
+| — | TASK-AI-BID-005 外部 Agent MCP 协作运行时（18080 真实联调至 dispatch；Gate B 待在线外部 Agent） | `35a4880` | ✅（外部依赖项如实记录） |
+| — | R1 审计清偿 + 配置基线（starsea/volcark 双通道 + 模型映射修正 + json_mode） | `8ae4c78` `8f9a52d` `bdaf45e` `ea376e6` `5835fdf` `1ef7208` | ✅ |
+| — | 前端 canonical 收敛 + 租户口径统一（X-Tenant-ID 全局注入）+ 去 mock + 全面中文化 + 可观测性布尔解析修复（10-20~21 治理批） | `f168d9f` `e787bae` `0f932e5` `3cf1cd3` `ef4cbd2` 等 | ✅ |
+| — | V1.0-42 legacy→canonical 写收敛（409 闸 + 前端错误面 + 6 spec 重写 + E2E 剥离 AI 密钥）+ TD-13 内联样式收尾 | `7a488b2` `e4ae47d` `8e5e751` `b3dc29a` `20fa5ea` | ✅ |
+| — | 孤儿死代码清理 + bidops 全端点租户成员校验（用户裁决 D2） | `5c4fdca` `2b09fb1` | ✅ |
+| 38 | 项目时间控制（里程碑/提醒持久化 140001 + 倒排计划服务 + 定时扫描通知 + 驾驶舱 Timeline 面板） | `20ea463`~`d7aa6f2` | ✅ |
+| 39 | 递交/封装/开标物流留痕 + 问询函产品化（AI 起草/发函/回函跟踪）+ 寻源指标自动比对 | `e79bcab`~`4398262` | ✅ |
+| 40 | 横切治理收口（legacy 写点审计补齐 + 「409 路由可用性先于 403」+ llm 弃用收口） | `787fbf2`~`00db7b9` | ✅ |
+| 41 | 执行可观测性（AI 执行状态轮询 + 尝试日志，P2/P3 裁决披露） | `98d99c5` `517b9a1` | ✅ |
+| 42–48 | 业务写审计清偿 Wave A–G（评分/策略/方案/企业项目/开标 → 飞轮/业务 AI → 租户归属 → 账号会话/AI 脱敏 → 工作流 RAG → Agent 执行 → 收口，真实缺口收敛至 0） | `53680e3`~`995c271` | ✅ |
+| 49–52 | D-01 平台内置 executor（Human Gate 不变）/ D-02 内置官方模板包 / D-03 AI 投与否建议+人工否决留痕 / 兜底候选扫描 | `eaeedd7`~`79c0b8d` | ✅ |
+| 53–55 | 模板库 UI / AI 建议 vs 人工决策分歧率报表 / 招标文件解析结果一键分发自动填充中枢 | `408594a`~`81e88fd` | ✅ |
+| 56–64 | 废标/否决自查闭环族（条款自动填充 → 只读区块 → 人工核对状态持久化 142001 → 列表汇总/筛选/倒计时 → 递交前人工把关 → canonical 招标下拉契约修复） | `7261d3b`~`9b6aff4` | ✅ |
+
+### 当前基线（2026-10-29 实测）
+
+- **Git**：HEAD = `9b6aff4b17b231d2a3d882a9e8db4a08e57f7280`（= origin/master，tracked 树干净，untracked 仅为历史 REPORT 工件）。
+- **版本**：四元组 v1.2.1（tag `a10f337`，GitHub Release id=421677159）；`scripts/verify_release.py` = `release contract valid: v1.2.1`；`v1.1.0` annotated tag 未动（immutable）；CHANGELOG [1.2.1] 在位。
+- **CI（真实 runner，HEAD exact-SHA 逐 job 实读）**：run **40854831379** 六 job 全 success（classify / docs-gate / frontend-test / test-postgres 真实 PG16 / test 全量 + Strict `-W error` + compileall / browser-e2e retries=0）；docker-build run **40854831382** success。
+- **迁移**：`alembic heads` 单头 **142001**（Phase 59 自查状态列），无多头/分叉。
+- **回归**：backend 全量 2936 passed / 1 skipped（存量口径，根因已定位并披露）/ 0 failed；frontend vitest 419 passed（35 文件）+ tsc 0 + build ok；本地生产容器 `bid-platform-local-prod-api-1` healthy（与 HEAD 同周期）。
+- **Phase 32 closure**：`PHASE-32-CLOSURE-FINAL-REPORT.md`（九项判据全 PASS）。
+
+### 已知未决项（不阻断当前基线）
+
+- `test_phase47_wave_f_audit.py` reject 用例租户口径错位条件性 skip（测试侧修正，非产品缺陷；静态守卫兜底）。
+- Gate B（外部 Agent import-draft 真实闭环）待在线外部 Agent 集成依赖。
+- 弱 legacy 路由（`/api/projects/{project_id}` 族）安全债已由 Wave-1 canonical 收敛绕避；legacy 集合页写路径已有 409 canonical 闸。
