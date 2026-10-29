@@ -58,7 +58,9 @@ function AutoMatchPanel() {
     api.listCanonicalTenders(defaultTenant())
       .then((data) => {
         if (!alive) return
-        const list = (Array.isArray(data) ? data : (data?.tenders || [])) as Array<{ tender_id: number }>
+        // 后端 /api/canonical/tenders 契约为 { tenant_id, count, items }
+        // （Phase 64 修复按不存在的 data.tenders 解析导致寻源自动比对招标下拉恒空的缺陷）。
+        const list = (Array.isArray(data) ? data : (data?.items || data?.tenders || [])) as Array<{ tender_id: number }>
         setTenders(list)
         const first = list[0]
         if (first) setTenderId(first.tender_id)

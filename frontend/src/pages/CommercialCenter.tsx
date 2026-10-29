@@ -76,8 +76,12 @@ export default function CommercialCenter() {
   const loadTenders = useCallback(async () => {
     const tenant = defaultTenant()
     try {
-      const data = await api.listCanonicalTenders(tenant) as { tenders?: CanonicalTender[] } | CanonicalTender[]
-      const list = Array.isArray(data) ? data : (data.tenders || [])
+      const data = await api.listCanonicalTenders(tenant) as
+        { tenders?: CanonicalTender[]; items?: CanonicalTender[] } | CanonicalTender[]
+      // 后端 /api/canonical/tenders 契约为 { tenant_id, count, items }
+      // （与 AnalysisCenter / SelectionWorkspace 同口径；Phase 64 修复按不存在的
+      //  data.tenders 解析导致商务条款页招标下拉恒空的缺陷）。
+      const list = Array.isArray(data) ? data : (data.items || data.tenders || [])
       setTenders(list)
       if (list.length && selectedTenderId == null) {
         const first = list[0]

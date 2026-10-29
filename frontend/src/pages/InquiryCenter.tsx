@@ -70,8 +70,11 @@ export default function InquiryCenter() {
   const loadTenders = useCallback(async () => {
     try {
       const data = await api.listCanonicalTenders(defaultTenant()) as
-        { tenders?: Array<{ tender_id: number }> } | Array<{ tender_id: number }>
-      const list = Array.isArray(data) ? data : (data.tenders || [])
+        { tenders?: Array<{ tender_id: number }>; items?: Array<{ tender_id: number }> } | Array<{ tender_id: number }>
+      // 后端 /api/canonical/tenders 契约为 { tenant_id, count, items }
+      // （与 AnalysisCenter / SelectionWorkspace 同口径；Phase 64 修复按不存在的
+      //  data.tenders 解析导致问询函页招标下拉恒空的缺陷）。
+      const list = Array.isArray(data) ? data : (data.items || data.tenders || [])
       setTenders(list)
       setTenderId((prev) => {
         if (prev != null && list.some((t) => t.tender_id === prev)) return prev
