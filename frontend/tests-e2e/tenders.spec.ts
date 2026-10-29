@@ -16,7 +16,7 @@
 import { test, expect } from './isolated'
 import {
   loginViaUI, navItem, assertDeliveryTenantReady, establishAuthorizedMember,
-  createTenderViaUI,
+  createTenderViaUI, fillFormInput,
   ADMIN, MEMBER,
 } from './helpers'
 
@@ -472,5 +472,195 @@ test.describe('招标基本链路', () => {
     await expect(page.locator('.tc-abol-summary')).toBeVisible()
     const row1 = listPanel.locator('tbody tr').filter({ hasText: g1 })
     await expect(row1.locator('.tc-abol-badge')).toHaveClass(/is-risk/)
+  })
+
+  test('投标截止倒计时 × 自查核对临期投影（Phase 62）', async ({ page }) => {
+    // 截止倒计时是 Phase 60 汇总上的 additive 只读投影（零新端点、零迁移）：
+    // days_left / bid_deadline / pressure 全部由后端 abolition_check_overview
+    // 计算（单一真相，与 Tender.bid_deadline 同库口径），前端只做展示派生
+    // （页面禁用 new Date() 自算日期，由契约测试断言）。权限同汇总端点
+    // （tender.read；种入/核对写为 tender.write）。同一 spec 隔离 backend 内
+    // 复用已装配成员身份（establishAuthorizedMember 幂等）。
+    const tenantId = await establishAuthorizedMember(
+      page, ['tender.read', 'tender.write'], 'p62dl', MEMBER, 3)
+    await navItem(page, '招标作战中心').click()
+
+    // 1) UI 建 4 个招标，经 FormModal「投标截止时间」填真实截止（原文回显）：
+    //    h1 临期（+2 天）× 1 条未核   → 芯片 T-N / 明细红色强调
+    //    h2 已过（−1 天）× 1 条不满足 → 芯片「已截止」/ 预警条 is-risk
+    //    h3 远期（+30 天）× 已全清    → 无芯片、不打扰
+    //    h4 无截止 × 1 条未核          → 不预警、不编造天数
+    //    日期在 Node 侧按本地时区偏移生成（与后端 datetime.now() 同机同时区），
+    //    期望值一律由 API 实读派生，不硬编码天数；跨午夜边界最多整体偏移 1 天，
+    //    档位断言按边界闭合设计（+2 天落在 0–3 临界档内，−1 天恒为已过）。
+    const dayStr = (offset: number): string => {
+      const d = new Date()
+      d.setDate(d.getDate() + offset)
+      const p = (n: number) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 09:30`
+    }
+    const ts = Date.now()
+    const h1 = `E2E 倒计时临期 ${ts}`
+    const h2 = `E2E 倒计时已过 ${ts}`
+    const h3 = `E2E 倒计时远期 ${ts}`
+    const h4 = `E2E 倒计时无期 ${ts}`
+    const h1Deadline = dayStr(2)
+    const h2Deadline = dayStr(-1)
+    const h3Deadline = dayStr(30)
+    const createWithDeadline = async (title: string, deadline: string | null) => {
+      await page.getByRole('button', { name: /新建招标/ }).click()
+      await expect(page.getByText('新建招标项目')).toBeVisible()
+      await page.getByPlaceholder('如：XX 信息化平台建设项目').fill(title)
+      if (deadline) await fillFormInput(page, '投标截止时间', deadline)
+      await page.getByRole('button', { name: '创建招标' }).click()
+      await expect(page.getByText(title)).toBeVisible()
+    }
+    await createWithDeadline(h1, h1Deadline)
+    await createWithDeadline(h2, h2Deadline)
+    await createWithDeadline(h3, h3Deadline)
+    await createWithDeadline(h4, null)
+
+    const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }
+    const listResp = await page.request.get(`/api/tenants/${tenantId}/tenders`, { headers: auth })
+    expect(listResp.ok()).toBe(true)
+    const allTenders = (await listResp.json()) as { id: number; title: string }[]
+    const id1 = allTenders.find((x) => x.title === h1)!.id
+    const id2 = allTenders.find((x) => x.title === h2)!.id
+    const id3 = allTenders.find((x) => x.title === h3)!.id
+    const id4 = allTenders.find((x) => x.title === h4)!.id
+
+    // 2) 种自查项 + 人工核对（PATCH；状态只能人工设置，服务端派生核对人/时间）
+    const seedDisq = async (tenderId: number, name: string): Promise<number> => {
+      const r = await page.request.post(`/api/tenders/${tenderId}/requirements`, {
+        headers: auth,
+        data: { tenant_id: tenantId, name, category: 'disqualification', requirement_type: 'must', content: '', source_ref: '招标文件解析自动填充（废标/否决条款自查）' },
+      })
+      expect(r.ok(), `种入废标项失败：${r.status()}`).toBe(true)
+      return ((await r.json()) as { id: number }).id
+    }
+    const check = async (tenderId: number, requirementId: number, status: string) => {
+      const r = await page.request.patch(
+        `/api/tenders/${tenderId}/requirements/${requirementId}/check`,
+        { headers: auth, data: { tenant_id: tenantId, check_status: status } })
+      expect(r.ok(), `核对失败：${r.status()} ${await r.text()}`).toBe(true)
+    }
+    await seedDisq(id1, '投标人须具备一级资质')               // h1：未核 1（临期待办）
+    const b1 = await seedDisq(id2, '投标报价不得超过最高限价')
+    await check(id2, b1, 'unsatisfied')                     // h2：不满足 1（已过 × 有待办）
+    const c1 = await seedDisq(id3, '投标文件须法定代表人或授权代表签字')
+    await check(id3, c1, 'satisfied')                       // h3：全清（不打扰）
+    await seedDisq(id4, '投标保证金须从基本户转出')           // h4：未核 1（无截止不预警）
+
+    // 3) 服务端契约实读：additive 三字段 + 压力档 + 临期/已过集合全部由实读派生。
+    //    前序用例（Phase 59/60/61）所建招标均无截止（days_left null），不进入
+    //    临期集合，故集合期望可由全量实读安全派生。
+    const ovResp = await page.request.get(
+      `/api/tenants/${tenantId}/tenders/abolition-check-overview`, { headers: auth })
+    expect(ovResp.ok(), `读取核对汇总失败：${ovResp.status()} ${await ovResp.text()}`).toBe(true)
+    const ov = (await ovResp.json()) as {
+      tenders: {
+        tender_id: number; bid_deadline: string | null; days_left: number | null
+        pressure: string; unchecked: number; unsatisfied: number
+      }[]
+    }
+    const s1 = ov.tenders.find((x) => x.tender_id === id1)!
+    const s2 = ov.tenders.find((x) => x.tender_id === id2)!
+    const s3 = ov.tenders.find((x) => x.tender_id === id3)!
+    const s4 = ov.tenders.find((x) => x.tender_id === id4)!
+    // 原文回显 + fail closed（不可解析/缺失 → null + pressure none）
+    expect(s1.bid_deadline).toBe(h1Deadline)
+    expect(s2.bid_deadline).toBe(h2Deadline)
+    expect(s3.bid_deadline).toBe(h3Deadline)
+    expect(s4.bid_deadline).toBeNull()
+    const pressureOf = (days: number | null): string =>
+      days == null ? 'none' : (days < 0 ? 'overdue' : (days <= 3 ? 'critical' : (days <= 7 ? 'soon' : 'normal')))
+    expect(s1.days_left).not.toBeNull()
+    expect(s1.days_left as number).toBeGreaterThan(0)
+    expect(s1.days_left as number).toBeLessThanOrEqual(3)   // +2 天（午夜边界最多 +1 仍闭合）
+    expect(s1.pressure).toBe(pressureOf(s1.days_left))
+    expect(s1.pressure).toBe('critical')
+    expect(s2.days_left as number).toBeLessThan(0)
+    expect(s2.pressure).toBe('overdue')
+    expect(s3.days_left as number).toBeGreaterThan(7)
+    expect(s3.pressure).toBe('normal')
+    expect(s4.days_left).toBeNull()
+    expect(s4.pressure).toBe('none')
+    const urgentAll = ov.tenders.filter((x) =>
+      x.days_left != null && x.days_left <= 7 && (x.unchecked + x.unsatisfied) > 0)
+    const overdueAll = urgentAll.filter((x) => (x.days_left ?? 0) < 0)
+    expect(urgentAll.map((x) => x.tender_id).sort((a, b) => a - b)).toEqual([id1, id2].sort((a, b) => a - b))
+    expect(overdueAll.map((x) => x.tender_id)).toEqual([id2])
+
+    // additive 契约：倒计时/预警零新端点——监听刷新与全部交互期间的请求，
+    // 不得出现任何 deadline/countdown/reminder 路径（数据全部来自既有
+    // abolition-check-overview，单一真相）。
+    const badApi: string[] = []
+    page.on('request', (req) => {
+      const u = req.url()
+      if (u.includes('/api/') && /deadline|countdown|reminder/i.test(u)) badApi.push(u)
+    })
+
+    // 4) 刷新 → 列表（overview 随页面加载重拉）
+    await page.reload()
+    await navItem(page, '招标作战中心').click()
+
+    // 预警条：有已过 → is-risk；仅临期 → is-pending。文案与实读集合同口径 + 红线。
+    const banner = page.locator('.tc-abol-deadline')
+    await expect(banner).toBeVisible()
+    await expect(banner).toHaveClass(overdueAll.length > 0 ? /is-risk/ : /is-pending/)
+    if (overdueAll.length > 0) {
+      await expect(banner).toHaveText(new RegExp(
+        `${urgentAll.length} 个招标临近或已过投标截止时间，其中 ${overdueAll.length} 个已过截止`))
+    } else {
+      await expect(banner).toHaveText(new RegExp(`${urgentAll.length} 个招标将在 7 天内投标截止`))
+    }
+    await expect(banner).toHaveText(/系统仅提示，不自动判定废标/)
+
+    // 芯片三档：仅「临期 × 有待办」出现；已全清 / 无截止 / 远期不出现
+    const row1 = page.locator('tbody tr').filter({ hasText: h1 })
+    const chip1 = row1.locator('.tc-abol-dl')
+    await expect(chip1).toHaveText(new RegExp(`⏰ T-${s1.days_left as number}`))
+    await expect(chip1).toHaveClass(/is-critical/)
+    await expect(chip1).toHaveAttribute('title', new RegExp(`还有 ${s1.days_left as number} 天`))
+    await expect(chip1).toHaveAttribute('title', /未核 1 · 不满足 0/)
+    await expect(chip1).toHaveAttribute('title', /系统仅提示，不自动判定废标/)
+
+    const row2 = page.locator('tbody tr').filter({ hasText: h2 })
+    const chip2 = row2.locator('.tc-abol-dl')
+    await expect(chip2).toHaveText('⏰ 已截止')
+    await expect(chip2).toHaveClass(/is-overdue/)
+    await expect(chip2).toHaveAttribute('title', new RegExp(`已过 ${-(s2.days_left as number)} 天`))
+    await expect(chip2).toHaveAttribute('title', /未核 0 · 不满足 1/)
+
+    await expect(page.locator('tbody tr').filter({ hasText: h3 }).locator('.tc-abol-dl')).toHaveCount(0)
+    await expect(page.locator('tbody tr').filter({ hasText: h4 }).locator('.tc-abol-dl')).toHaveCount(0)
+
+    // 5) 明细倒计时行：临期且未清 → is-urgent 红色强调；全清 / 无截止 → 普通行
+    const openDetail = async (title: string) => {
+      await page.locator('tbody tr').filter({ hasText: title }).getByRole('button', { name: '查看' }).click()
+      return page.locator('.panel', { hasText: /废标\/否决条款自查（/ })
+    }
+    const panel1 = await openDetail(h1)
+    const dlRow1 = panel1.locator('.tc-abol-deadline-row')
+    await expect(dlRow1).toHaveText(new RegExp(`距投标截止还有 ${s1.days_left as number} 天`))
+    await expect(dlRow1).toHaveClass(/is-urgent/)
+
+    const panel2 = await openDetail(h2)
+    const dlRow2 = panel2.locator('.tc-abol-deadline-row')
+    await expect(dlRow2).toHaveText(new RegExp(`投标截止时间已过 ${-(s2.days_left as number)} 天`))
+    await expect(dlRow2).toHaveClass(/is-urgent/)
+
+    const panel3 = await openDetail(h3)
+    const dlRow3 = panel3.locator('.tc-abol-deadline-row')
+    await expect(dlRow3).toHaveText(new RegExp(`距投标截止还有 ${s3.days_left as number} 天`))
+    await expect(dlRow3).not.toHaveClass(/is-urgent/)
+
+    const panel4 = await openDetail(h4)
+    const dlRow4 = panel4.locator('.tc-abol-deadline-row')
+    await expect(dlRow4).toHaveText('⏰ 未设置投标截止时间')
+    await expect(dlRow4).not.toHaveClass(/is-urgent/)
+
+    expect(badApi, '倒计时投影不得引入任何新端点（零请求 additive）').toEqual([])
   })
 })

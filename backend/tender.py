@@ -224,8 +224,55 @@ def set_requirement_check(db: Session, tenant_id: int, tender_id: int,
 # 仅统计 category='disqualification' 行；汇总状态仅作人工核对提示，
 # 绝不据此自动判定废标/否决。无自查项的招标不列入结果。
 
-def abolition_check_overview(db: Session, tenant_id: int) -> dict:
+# Phase 62 — 投标截止倒计时 × 自查核对的临期风险投影（只读，additive 扩展
+# Phase 60 overview）。截止时间取 ``Tender.bid_deadline``（字符串列），
+# 归一口径与 ``routers/home.py::_deadline_date`` 一致（前 10 字符
+# "%Y-%m-%d"，解析失败 fail closed 为 None）。压力档仅作人工把关提示，
+# 不触发任何提醒/推送/废标判定。
+
+def _deadline_date(value):
+    """把 ``Tender.bid_deadline`` 归一为 ``date``；无法解析时 None（fail closed）。
+
+    ``bid_deadline`` 是字符串列（如 ``'2026-12-20 09:30'``），兼容
+    datetime/date 对象与字符串；空白/非法文本一律视为「无截止」。
+    """
+    if value is None:
+        return None
+    if hasattr(value, "date"):
+        return value.date()
+    s = str(value).strip()
+    if not s:
+        return None
+    try:
+        return datetime.datetime.strptime(s[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _deadline_pressure(days_left):
+    """日历日差 → 临期压力档（Phase 62）。
+
+    ``overdue`` 已过截止 / ``critical`` 0–3 天 / ``soon`` 4–7 天 /
+    ``normal`` 8 天以上 / ``none`` 无截止或不可解析。
+    """
+    if days_left is None:
+        return "none"
+    if days_left < 0:
+        return "overdue"
+    if days_left <= 3:
+        return "critical"
+    if days_left <= 7:
+        return "soon"
+    return "normal"
+
+
+def abolition_check_overview(db: Session, tenant_id: int, *,
+                             now: datetime.datetime | None = None) -> dict:
     """按招标汇总废标/否决自查项的人工核对状态（Phase 60，只读）。
+
+    Phase 62 additive：每招标附投标截止倒计时投影（``bid_deadline`` /
+    ``days_left`` / ``pressure``），把「临期 × 待核对」风险显式化；
+    存量字段与 totals 结构不变（Phase 60 前端/测试零破坏）。
 
     返回结构::
 
@@ -233,7 +280,9 @@ def abolition_check_overview(db: Session, tenant_id: int) -> dict:
           "tenders": [
             {"tender_id": int, "tender_title": str,
              "total": int, "satisfied": int, "unsatisfied": int,
-             "unchecked": int, "last_checked_at": str | None},
+             "unchecked": int, "last_checked_at": str | None,
+             "bid_deadline": str | None, "days_left": int | None,
+             "pressure": "overdue"|"critical"|"soon"|"normal"|"none"},
             ...
           ],
           "totals": {"tenders": int, "total": int, "satisfied": int,
@@ -249,7 +298,12 @@ def abolition_check_overview(db: Session, tenant_id: int) -> dict:
     - 无自查项的招标不出现（不制造「零项=已清」的假象）。
     - ``last_checked_at`` 取该招标非空 ``checked_at`` 的最大值
       （服务端生成的 "%Y-%m-%d %H:%M" 定长格式，字典序即时序）。
+    - Phase 62 倒计时同样只读：``days_left`` 为日历日差
+      （截止日 − 今天；负数=已过），``pressure`` 为时间压力档；
+      不联动 Phase 38 提醒/推送（自查待核数动态变化，exactly-once
+      语义不匹配，推送类提醒继续搁置）。
     """
+    now = now or datetime.datetime.now()
     rows = (db.query(Requirement)
             .filter(Requirement.tenant_id == tenant_id,
                     Requirement.category == "disqualification")
@@ -281,6 +335,10 @@ def abolition_check_overview(db: Session, tenant_id: int) -> dict:
     for tender_id in sorted(per_tender):
         agg = per_tender[tender_id]
         t = db.query(Tender).filter(Tender.id == tender_id).first()
+        raw_deadline = ((str(t.bid_deadline).strip() or None)
+                        if t is not None and t.bid_deadline else None)
+        d = _deadline_date(raw_deadline)
+        days_left = (d - now.date()).days if d is not None else None
         tenders.append({
             "tender_id": tender_id,
             "tender_title": t.title if t is not None else "",
@@ -289,6 +347,10 @@ def abolition_check_overview(db: Session, tenant_id: int) -> dict:
             "unsatisfied": agg["unsatisfied"],
             "unchecked": agg["unchecked"],
             "last_checked_at": agg["_last_checked_at"],
+            # Phase 62 additive：截止倒计时投影（只读）
+            "bid_deadline": raw_deadline,
+            "days_left": days_left,
+            "pressure": _deadline_pressure(days_left),
         })
 
     totals = {

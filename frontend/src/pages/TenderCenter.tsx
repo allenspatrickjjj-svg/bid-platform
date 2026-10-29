@@ -100,6 +100,47 @@ function sortTendersByAbolitionRisk<T>(rows: T[], severityOf: (row: T) => string
     .map((x) => x.row)
 }
 
+// Phase 62：投标截止倒计时 × 自查核对的临期风险投影（只读视图辅助；零请求零写）。
+// days_left / bid_deadline / pressure 均由后端 abolition_check_overview 计算
+// （单一真相，与 Tender.bid_deadline 同库口径），前端只做展示派生：
+// - 「临期」= days_left ≤ 7（含已过截止）；无截止（None）不预警、不编造天数；
+// - 预警/芯片只看「临期 × 仍有未核/不满足项」——已全清的招标不打扰；
+// - 倒计时仅作人工把关提示，不触发任何提醒/推送，不自动判定废标。
+type AbolitionDeadlineChip = { cls: string; text: string; title: string }
+const ABOLISH_DEADLINE_WINDOW_DAYS = 7
+// 临期窗口（含已截止）；days_left 为 None（无截止/不可解析）时恒 false
+const abolishDeadlineUrgent = (s?: AbolitionCheckTenderSummary): boolean => {
+  if (!s || s.days_left == null) return false
+  return s.days_left <= ABOLISH_DEADLINE_WINDOW_DAYS
+}
+// 待办 = 未核 + 不满足（已全清即无待办）
+const abolishDeadlinePending = (s: AbolitionCheckTenderSummary): number =>
+  s.unchecked + s.unsatisfied
+// 徽标旁倒计时芯片（纯展示派生）：仅临期且仍有待办时出现
+const abolishDeadlineChip = (s?: AbolitionCheckTenderSummary): AbolitionDeadlineChip | null => {
+  if (!s) return null
+  const days = s.days_left
+  if (days == null || days > ABOLISH_DEADLINE_WINDOW_DAYS) return null
+  if (abolishDeadlinePending(s) <= 0) return null
+  const cls = days < 0 ? 'is-overdue' : (days <= 3 ? 'is-critical' : 'is-soon')
+  const text = days < 0 ? '⏰ 已截止' : (days === 0 ? '⏰ 今天' : `⏰ T-${days}`)
+  const title = `投标截止：${s.bid_deadline || '未设置'}；`
+    + (days < 0 ? `已过 ${-days} 天` : (days === 0 ? '今天截止' : `还有 ${days} 天`))
+    + `；未核 ${s.unchecked} · 不满足 ${s.unsatisfied}（系统仅提示，不自动判定废标）`
+  return { cls, text, title }
+}
+// 明细面板倒计时行文案（纯派生）：无截止/不可解析 → 明示，不编造天数
+const abolishDeadlineText = (s: AbolitionCheckTenderSummary): string => {
+  if (s.days_left == null) {
+    return s.bid_deadline
+      ? `⏰ 投标截止时间「${s.bid_deadline}」无法解析，未纳入倒计时`
+      : '⏰ 未设置投标截止时间'
+  }
+  if (s.days_left < 0) return `⏰ 投标截止时间已过 ${-s.days_left} 天`
+  if (s.days_left === 0) return '⏰ 今天投标截止'
+  return `⏰ 距投标截止还有 ${s.days_left} 天`
+}
+
 export default function TenderCenter() {
   const [tenders, setTenders] = useState<TenderRow[] | null>(null)
   const [projects, setProjects] = useState<UnknownRecord[]>([])
@@ -317,12 +358,53 @@ export default function TenderCenter() {
     }
   }
 
+  // Phase 62：临期预警条（列表级）。条件：截止 ≤7 天（含已过）且仍有未核/不满足项。
+  // 有已过截止 → is-risk（红）；仅临期 → is-pending（黄）。不隐藏、不自动判定。
+  let abolishDeadlineBanner: { cls: string; text: string } | null = null
+  if (abolishOverview) {
+    const urgent = abolishOverview.tenders.filter((s) => {
+      const days = s.days_left
+      return days != null && days <= ABOLISH_DEADLINE_WINDOW_DAYS
+        && abolishDeadlinePending(s) > 0
+    })
+    if (urgent.length > 0) {
+      const overdue = urgent.filter((s) => (s.days_left ?? 0) < 0)
+      if (overdue.length > 0) {
+        abolishDeadlineBanner = {
+          cls: 'is-risk',
+          text: `⏰ ${urgent.length} 个招标临近或已过投标截止时间，其中 ${overdue.length} 个已过截止，废标/否决自查仍未核对完毕，请立即人工复核确认（系统仅提示，不自动判定废标）。`,
+        }
+      } else {
+        abolishDeadlineBanner = {
+          cls: 'is-pending',
+          text: `⏰ ${urgent.length} 个招标将在 7 天内投标截止，废标/否决自查尚未全部核对完毕，请抓紧逐条核对（系统仅提示，不自动判定废标）。`,
+        }
+      }
+    }
+  }
+
+  // Phase 62：明细自查面板倒计时行（只读派生；汇总不可用时降级为不显示，
+  // 明细核对功能不受影响）
+  const abolishDeadlineRow = (() => {
+    if (!detail) return null
+    const s = abolishSummaryOf(detail.tender.id)
+    if (!s) return null
+    return {
+      urgent: abolishDeadlineUrgent(s) && abolishDeadlinePending(s) > 0,
+      text: abolishDeadlineText(s),
+    }
+  })()
+
   // Phase 61：按核对状态筛选 + 风险优先排序（纯函数；计数基于全量列表，
   // 与徽标/汇总条同口径——severity 缺失（无自查项）只计入「全部」）。
   const abolishSeverity = (t: TenderRow) => abolishSeverityOf(abolishSummaryOf(t.id))
   // 类名经辅助函数生成（勿改为模板字符串直接内联 className——design-system
   // 守卫的类名收集正则会被 `${}` 内的引号截断，误报「类未定义」）。
   const abolishFilterBtnCls = (active: boolean) => `tc-abol-filter${active ? ' is-active' : ''}`
+  // Phase 62 类名同走辅助函数（动态修饰类）
+  const abolishDeadlineBannerCls = (cls: string) => `tc-abol-deadline ${cls}`
+  const abolishDeadlineChipCls = (cls: string) => `tc-abol-dl ${cls}`
+  const abolishDeadlineRowCls = (urgent: boolean) => `tc-abol-deadline-row${urgent ? ' is-urgent' : ''}`
   const abolishCountOf = (f: AbolitionFilter) =>
     tenders.filter((t) => matchesAbolitionFilter(abolishSeverity(t), f)).length
   const visibleTenders = sortTendersByAbolitionRisk(
@@ -351,6 +433,13 @@ export default function TenderCenter() {
       <Panel title="招标项目列表">
         {abolishBanner && (
           <div className={`tc-abol-summary ${abolishBanner.cls}`}>{abolishBanner.text}</div>
+        )}
+        {/* Phase 62：临期预警条（截止 ≤7 天含已过 × 仍有未核/不满足）。
+            仅作人工把关提示，不触发任何提醒/推送，不自动判定废标。 */}
+        {abolishDeadlineBanner && (
+          <div className={abolishDeadlineBannerCls(abolishDeadlineBanner.cls)}>
+            {abolishDeadlineBanner.text}
+          </div>
         )}
         {/* Phase 61：按核对状态筛选（只读视图辅助）。仅汇总可用时渲染；
             计数实时反映当前列表，点击即筛，不发起任何请求。 */}
@@ -384,6 +473,7 @@ export default function TenderCenter() {
               )}
               {visibleTenders.map((t) => {
                 const abol = abolishSummaryOf(t.id)
+                const dlChip = abolishDeadlineChip(abol)
                 return (
                 <tr key={t.id}>
                   <td className="tc-strong">{t.title}</td>
@@ -395,12 +485,19 @@ export default function TenderCenter() {
                   <td><Tag tone={STATUS_TONE[t.status] || 'gray'}>{STATUS_LABEL[t.status] || t.status}</Tag></td>
                   <td>
                     {abol ? (
-                      <button type="button"
-                        className={`tc-abol-badge ${abolishBadgeTone(abol)}`}
-                        title={abolishBadgeTitle(abol)}
-                        onClick={() => loadDetail(t)}>
-                        核 {abol.satisfied}/{abol.total}
-                      </button>
+                      <>
+                        <button type="button"
+                          className={`tc-abol-badge ${abolishBadgeTone(abol)}`}
+                          title={abolishBadgeTitle(abol)}
+                          onClick={() => loadDetail(t)}>
+                          核 {abol.satisfied}/{abol.total}
+                        </button>
+                        {/* Phase 62：徽标旁倒计时芯片（仅临期且仍有待办） */}
+                        {dlChip && (
+                          <span className={abolishDeadlineChipCls(dlChip.cls)}
+                            title={dlChip.title}>{dlChip.text}</span>
+                        )}
+                      </>
                     ) : <span className="tc-muted">—</span>}
                   </td>
                   <td>
@@ -455,6 +552,12 @@ export default function TenderCenter() {
                 核对进度：满足 {abolishSatisfied} · 不满足 {abolishUnsatisfied} · 未核 {abolishPending}
                 （共 {abolishItems.length} 条）
               </div>
+              {/* Phase 62：投标截止倒计时行（只读派生；临期且未清时红色强调） */}
+              {abolishDeadlineRow && (
+                <div className={abolishDeadlineRowCls(abolishDeadlineRow.urgent)}>
+                  {abolishDeadlineRow.text}
+                </div>
+              )}
               {abolishPending > 0 && (
                 <div className="tc-abol-pending">
                   ⚠️ 还有 {abolishPending} 条废标/否决条款尚未核对，请在投标前逐条核对完毕。

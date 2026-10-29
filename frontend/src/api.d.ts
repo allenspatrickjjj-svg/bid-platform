@@ -203,6 +203,9 @@ export interface BusinessAILaunchResponse extends BusinessAIExecutionView {
 }
 
 // ---- Phase 60 废标/否决自查核对状态「招标级」汇总（只读）----
+// Phase 62 additive：截止倒计时投影（后端 abolition_check_overview 输出，
+// 与 Tender.bid_deadline 同库口径；days_left 为日历日差，负数=已过）。
+export type AbolitionDeadlinePressure = 'overdue' | 'critical' | 'soon' | 'normal' | 'none'
 export interface AbolitionCheckTenderSummary extends UnknownRecord {
   tender_id: Id
   tender_title: string
@@ -211,6 +214,11 @@ export interface AbolitionCheckTenderSummary extends UnknownRecord {
   unsatisfied: number
   unchecked: number
   last_checked_at: string | null
+  // Phase 62 additive：投标截止倒计时投影（只读；pressure 仅时间压力，
+  // 不构成任何废标/否决判定）
+  bid_deadline: string | null
+  days_left: number | null
+  pressure: AbolitionDeadlinePressure
 }
 export interface AbolitionCheckOverview extends UnknownRecord {
   tenders: AbolitionCheckTenderSummary[]
