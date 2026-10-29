@@ -65,6 +65,41 @@ interface TenderDetail {
   documents: TenderDocument[]
 }
 
+// Phase 61：废标/否决自查核对状态筛选 + 风险优先排序（只读视图辅助；零新端点、零迁移）。
+// 口径与 Phase 60 徽标/汇总条完全一致：不满足 > 未核 > 全清；无自查项（none）不属于
+// 任何核对态，仅出现在「全部」——「没有自查项」不等于「核对已清」，不制造虚假安全感。
+// 筛选是视图辅助，不隐藏风险：「全部」始终可见全量，且风险行因优先排序恒在最前。
+type AbolitionFilter = 'all' | 'unsatisfied' | 'unchecked' | 'clear'
+const ABOLISH_FILTER_OPTIONS: { value: AbolitionFilter; label: string; hint: string }[] = [
+  { value: 'all', label: '全部', hint: '显示全部招标（按废标/否决自查风险优先排序）' },
+  { value: 'unsatisfied', label: '有不满足项', hint: '只看有「不满足」自查项的招标' },
+  { value: 'unchecked', label: '有待核对', hint: '只看还有「未核」自查项的招标' },
+  { value: 'clear', label: '已全清', hint: '只看自查项全部核对为「满足」的招标' },
+]
+// 筛选为空时的明确空态（与「列表本身为空」区分：筛选是视图辅助，切回「全部」即可恢复）
+const ABOLISH_FILTER_EMPTY: Record<AbolitionFilter, string> = {
+  all: '暂无招标项目，点击右上角「新建招标」开始',
+  unsatisfied: '当前没有核对为「不满足」的废标/否决自查项（系统仅提示，不自动判定废标）',
+  unchecked: '当前没有待核对的招标：所有废标/否决自查项均已人工核对（系统仅提示，不自动判定废标）',
+  clear: '当前没有「已全清」的招标：有自查项的招标均还有未核或不满足项',
+}
+// 严重度（纯函数）：summary 缺失 = 无自查项 = none；与徽标三态同优先级。
+const abolishSeverityOf = (s?: AbolitionCheckTenderSummary): string =>
+  !s ? 'none' : (s.unsatisfied > 0 ? 'unsatisfied' : (s.unchecked > 0 ? 'unchecked' : 'clear'))
+const matchesAbolitionFilter = (severity: string, filter: AbolitionFilter): boolean =>
+  filter === 'all' ? true : severity === filter
+const ABOLISH_SEVERITY_RANK: Record<string, number> = {
+  unsatisfied: 0, unchecked: 1, clear: 2, none: 3,
+}
+// 风险优先排序（纯函数）：严重度升序，同级保持原列表顺序（稳定排序）；
+// 汇总不可用（403 降级）时全为 none，排序退化为原顺序。
+function sortTendersByAbolitionRisk<T>(rows: T[], severityOf: (row: T) => string): T[] {
+  return rows
+    .map((row, index) => ({ row, index, rank: ABOLISH_SEVERITY_RANK[severityOf(row)] ?? 9 }))
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+    .map((x) => x.row)
+}
+
 export default function TenderCenter() {
   const [tenders, setTenders] = useState<TenderRow[] | null>(null)
   const [projects, setProjects] = useState<UnknownRecord[]>([])
@@ -84,6 +119,8 @@ export default function TenderCenter() {
   // Phase 60：废标/否决自查核对状态「招标级」汇总（只读）。403/失败时置 null，
   // 列表本身不受影响（无 tender.read 的成员看不到汇总徽标，属预期降级）。
   const [abolishOverview, setAbolishOverview] = useState<AbolitionCheckOverview | null>(null)
+  // Phase 61：按核对状态筛选（默认「全部」）。汇总不可用时筛选条不渲染（无数据可筛）。
+  const [abolishFilter, setAbolishFilter] = useState<AbolitionFilter>('all')
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
@@ -280,6 +317,19 @@ export default function TenderCenter() {
     }
   }
 
+  // Phase 61：按核对状态筛选 + 风险优先排序（纯函数；计数基于全量列表，
+  // 与徽标/汇总条同口径——severity 缺失（无自查项）只计入「全部」）。
+  const abolishSeverity = (t: TenderRow) => abolishSeverityOf(abolishSummaryOf(t.id))
+  // 类名经辅助函数生成（勿改为模板字符串直接内联 className——design-system
+  // 守卫的类名收集正则会被 `${}` 内的引号截断，误报「类未定义」）。
+  const abolishFilterBtnCls = (active: boolean) => `tc-abol-filter${active ? ' is-active' : ''}`
+  const abolishCountOf = (f: AbolitionFilter) =>
+    tenders.filter((t) => matchesAbolitionFilter(abolishSeverity(t), f)).length
+  const visibleTenders = sortTendersByAbolitionRisk(
+    tenders.filter((t) => matchesAbolitionFilter(abolishSeverity(t), abolishFilter)),
+    abolishSeverity,
+  )
+
   return (
     <>
       <PageTitle
@@ -302,18 +352,37 @@ export default function TenderCenter() {
         {abolishBanner && (
           <div className={`tc-abol-summary ${abolishBanner.cls}`}>{abolishBanner.text}</div>
         )}
+        {/* Phase 61：按核对状态筛选（只读视图辅助）。仅汇总可用时渲染；
+            计数实时反映当前列表，点击即筛，不发起任何请求。 */}
+        {abolishOverview && (
+          <div className="tc-abol-filters" role="group" aria-label="按废标自查核对状态筛选">
+            <span className="tc-abol-filters-label">核对状态筛选：</span>
+            {ABOLISH_FILTER_OPTIONS.map((opt) => {
+              const active = abolishFilter === opt.value
+              return (
+                <button key={opt.value} type="button"
+                  className={abolishFilterBtnCls(active)}
+                  aria-pressed={active}
+                  title={opt.hint}
+                  onClick={() => setAbolishFilter(opt.value)}>
+                  {opt.label}（{abolishCountOf(opt.value)}）
+                </button>
+              )
+            })}
+          </div>
+        )}
         <div className="tc-scroll">
           <table>
             <thead>
               <tr><th>招标名称</th><th>编号</th><th>招标人</th><th>代理机构</th><th>预算(万)</th><th>截止时间</th><th>状态</th><th>废标自查</th><th>详情</th></tr>
             </thead>
             <tbody>
-              {tenders.length === 0 && (
+              {visibleTenders.length === 0 && (
                 <tr><td colSpan={9} className="tc-empty">
-                  暂无招标项目，点击右上角「新建招标」开始
+                  {tenders.length === 0 ? ABOLISH_FILTER_EMPTY.all : ABOLISH_FILTER_EMPTY[abolishFilter]}
                 </td></tr>
               )}
-              {tenders.map((t) => {
+              {visibleTenders.map((t) => {
                 const abol = abolishSummaryOf(t.id)
                 return (
                 <tr key={t.id}>

@@ -336,4 +336,141 @@ test.describe('招标基本链路', () => {
     await expect(abolPanel.getByText(/有 1 条核对为「不满足」/)).toBeVisible()
     await expect(abolPanel.getByText(/系统仅提示，不自动判定废标/)).toBeVisible()
   })
+
+  test('列表按核对状态筛选 + 风险优先排序（Phase 61）', async ({ page }) => {
+    // 筛选/排序是 Phase 60 汇总数据上的只读视图辅助（零新端点、零迁移）：
+    // 权限同汇总端点（tender.read；种入/核对写为 tender.write）。同一 spec 隔离
+    // backend 内复用已装配成员身份（establishAuthorizedMember 幂等）。
+    const tenantId = await establishAuthorizedMember(
+      page, ['tender.read', 'tender.write'], 'p61flt', MEMBER, 3)
+    await navItem(page, '招标作战中心').click()
+
+    // 1) UI 建 4 个招标，分别喂出：风险（不满足）/ 待核（未核）/ 全清 / 无自查项。
+    //    注意：本 spec 前序用例（Phase 59/60）已在同库种入四种状态的招标，
+    //    故断言一律用「本用例四个标题的相对关系 + API 实读的期望计数」，
+    //    绝不硬编码行号或全量计数。
+    const ts = Date.now()
+    const g1 = `E2E 筛选风险 ${ts}`
+    const g2 = `E2E 筛选待核 ${ts}`
+    const g3 = `E2E 筛选全清 ${ts}`
+    const g4 = `E2E 筛选无项 ${ts}`
+    await createTenderViaUI(page, g1)
+    await createTenderViaUI(page, g2)
+    await createTenderViaUI(page, g3)
+    await createTenderViaUI(page, g4)
+
+    const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }
+    const listResp = await page.request.get(`/api/tenants/${tenantId}/tenders`, { headers: auth })
+    expect(listResp.ok()).toBe(true)
+    const allTenders = (await listResp.json()) as { id: number; title: string }[]
+    const id1 = allTenders.find((x) => x.title === g1)!.id
+    const id2 = allTenders.find((x) => x.title === g2)!.id
+    const id3 = allTenders.find((x) => x.title === g3)!.id
+
+    // 2) 种自查项 + 人工核对（PATCH；状态只能人工设置，服务端派生核对人/时间）
+    const seedDisq = async (tenderId: number, name: string): Promise<number> => {
+      const r = await page.request.post(`/api/tenders/${tenderId}/requirements`, {
+        headers: auth,
+        data: { tenant_id: tenantId, name, category: 'disqualification', requirement_type: 'must', content: '', source_ref: '招标文件解析自动填充（废标/否决条款自查）' },
+      })
+      expect(r.ok(), `种入废标项失败：${r.status()}`).toBe(true)
+      return ((await r.json()) as { id: number }).id
+    }
+    const check = async (tenderId: number, requirementId: number, status: string) => {
+      const r = await page.request.patch(
+        `/api/tenders/${tenderId}/requirements/${requirementId}/check`,
+        { headers: auth, data: { tenant_id: tenantId, check_status: status } })
+      expect(r.ok(), `核对失败：${r.status()} ${await r.text()}`).toBe(true)
+    }
+    const a1 = await seedDisq(id1, '投标人须具备一级资质')
+    await check(id1, a1, 'unsatisfied')                     // g1：不满足 1 → 风险
+    await seedDisq(id2, '投标报价不得超过最高限价')           // g2：未核 1 → 待核
+    const c1 = await seedDisq(id3, '投标文件须法定代表人或授权代表签字')
+    await check(id3, c1, 'satisfied')                       // g3：全清
+    // g4 不种自查项 → 无汇总条目 → severity='none'，仅出现在「全部」
+
+    // 3) 期望计数全部由 API 实读派生（含本 spec 前序用例的招标，不硬编码）
+    const ovResp = await page.request.get(
+      `/api/tenants/${tenantId}/tenders/abolition-check-overview`, { headers: auth })
+    expect(ovResp.ok(), `读取核对汇总失败：${ovResp.status()} ${await ovResp.text()}`).toBe(true)
+    const ov = (await ovResp.json()) as {
+      tenders: { tender_id: number; unsatisfied: number; unchecked: number }[]
+    }
+    const expAll = allTenders.length
+    const expUnsat = ov.tenders.filter((x) => x.unsatisfied > 0).length
+    const expUnchk = ov.tenders.filter((x) => x.unsatisfied === 0 && x.unchecked > 0).length
+    const expClear = ov.tenders.filter((x) => x.unsatisfied === 0 && x.unchecked === 0).length
+    expect(expUnsat, '本 spec 前序用例已保证至少一个风险招标').toBeGreaterThan(0)
+    expect(expUnchk, '本 spec 前序用例已保证至少一个待核招标').toBeGreaterThan(0)
+    expect(expClear, '本 spec 前序用例已保证至少一个全清招标').toBeGreaterThan(0)
+
+    // 4) 刷新 → 列表
+    await page.reload()
+    await navItem(page, '招标作战中心').click()
+
+    const listPanel = page.locator('.panel', { hasText: '招标项目列表' })
+    const filters = listPanel.locator('.tc-abol-filters')
+    await expect(filters).toBeVisible()
+    await expect(filters).toHaveAttribute('aria-label', '按废标自查核对状态筛选')
+    // 四档计数与 API 实读同口径（全部=列表全量；其余=汇总条目按严重度分档）
+    await expect(filters.getByRole('button', { name: `全部（${expAll}）` })).toBeVisible()
+    await expect(filters.getByRole('button', { name: `有不满足项（${expUnsat}）` })).toBeVisible()
+    await expect(filters.getByRole('button', { name: `有待核对（${expUnchk}）` })).toBeVisible()
+    await expect(filters.getByRole('button', { name: `已全清（${expClear}）` })).toBeVisible()
+    // 默认激活「全部」
+    await expect(filters.getByRole('button', { name: /^全部（/ }))
+      .toHaveAttribute('aria-pressed', 'true')
+
+    // 5) 默认「全部」：风险优先排序——本用例四标的相对次序
+    //    风险 > 待核 > 全清 > 无自查项（汇总缺失不参与任何核对态，排最后）。
+    const rowOrder = async (): Promise<string[]> =>
+      listPanel.locator('tbody tr').evaluateAll((rows) => rows.map((r) => r.textContent || ''))
+    const texts = await rowOrder()
+    const idx = (title: string) => texts.findIndex((t) => t.includes(title))
+    expect(idx(g1), '风险招标应在列表中').toBeGreaterThanOrEqual(0)
+    expect(idx(g1)).toBeLessThan(idx(g2))
+    expect(idx(g2)).toBeLessThan(idx(g3))
+    expect(idx(g3)).toBeLessThan(idx(g4))
+
+    // 6) 点击筛选 = 纯前端态切换，不得发起任何 /api/ 请求（零新端点的契约证据）
+    let apiCalls = 0
+    page.on('request', (req) => { if (req.url().includes('/api/')) apiCalls++ })
+
+    // 「有不满足项」→ 本用例只剩风险招标；其余三标被筛掉（前序用例的招标不影响本断言）
+    await filters.getByRole('button', { name: /^有不满足项（/ }).click()
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g1 })).toHaveCount(1)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g2 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g3 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g4 })).toHaveCount(0)
+    await expect(filters.getByRole('button', { name: /^有不满足项（/ }))
+      .toHaveAttribute('aria-pressed', 'true')
+    await expect(filters.getByRole('button', { name: /^全部（/ }))
+      .toHaveAttribute('aria-pressed', 'false')
+
+    // 「有待核对」→ 只剩待核招标（风险招标的未核数为 0，不在本档）
+    await filters.getByRole('button', { name: /^有待核对（/ }).click()
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g2 })).toHaveCount(1)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g1 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g3 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g4 })).toHaveCount(0)
+
+    // 「已全清」→ 只剩全清招标
+    await filters.getByRole('button', { name: /^已全清（/ }).click()
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g3 })).toHaveCount(1)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g1 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g2 })).toHaveCount(0)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g4 })).toHaveCount(0)
+
+    // 回「全部」→ 四标全部回归（无自查项只出现在「全部」：视图辅助不隐藏任何招标）
+    await filters.getByRole('button', { name: /^全部（/ }).click()
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g4 })).toHaveCount(1)
+    await expect(listPanel.locator('tbody tr').filter({ hasText: g1 })).toHaveCount(1)
+    expect(apiCalls, '筛选点击不得触发任何 API 请求（纯前端态切换）').toBe(0)
+
+    // 7) 筛选不破坏 Phase 60 徽标/汇总条（同一数据源，口径一致）
+    await expect(page.locator('.tc-abol-summary')).toBeVisible()
+    const row1 = listPanel.locator('tbody tr').filter({ hasText: g1 })
+    await expect(row1.locator('.tc-abol-badge')).toHaveClass(/is-risk/)
+  })
 })

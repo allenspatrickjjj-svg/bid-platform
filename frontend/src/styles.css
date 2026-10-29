@@ -720,6 +720,13 @@ tr:last-child td { border-bottom: none; }
 .tc-abol-summary.is-pending { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
 .tc-abol-summary.is-clear { border-color: var(--green); background: var(--green-bg); color: var(--green); }
 
+/* 废标/否决自查核对状态筛选 + 风险优先排序（Phase 61，只读视图辅助；与徽标同口径） */
+.tc-abol-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.tc-abol-filters-label { color: var(--text-2); font-size: 12.5px; }
+.tc-abol-filter { padding: 3px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.tc-abol-filter:hover { border-color: var(--text-2); color: var(--text); }
+.tc-abol-filter.is-active { color: var(--text); border-color: var(--text-2); background: var(--panel); font-weight: 600; }
+
 /* ---- Users 语义类（V1.0-86 内联收敛，内联 style 已清零） ---- */
 .us-modal-w420 { width: 420px; }
 .us-err-mb { margin-bottom: 12px; }
