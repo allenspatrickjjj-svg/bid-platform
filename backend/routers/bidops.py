@@ -34,6 +34,11 @@ TASK-007~017 新增的投标作战核心域此前只有服务层 + MCP 工具暴
     POST   /api/tenders/{tid}/sections             新增章节
     GET    /api/tenders/{tid}/requirements         列出要求
     POST   /api/tenders/{tid}/requirements         新增要求
+    PATCH  /api/tenders/{tid}/requirements/{rid}/check
+                                                    人工核对废标自查项（Phase 59）
+    GET    /api/tenants/{tid}/tenders/abolition-check-overview
+                                                    废标自查核对状态招标级汇总
+                                                    （Phase 60，只读，tender.read）
     GET    /api/tenders/{tid}/documents            列出招标文档
     POST   /api/tenders/{tid}/documents            新增招标文档
 """
@@ -63,6 +68,7 @@ from enterprise import (
 from tender import (
     TenderError,
     TenderNotFoundError,
+    abolition_check_overview,
     add_requirement,
     add_tender_document,
     add_tender_section,
@@ -428,6 +434,23 @@ def set_tender_requirement_check_api(tender_id: int, requirement_id: int,
                action="check", entity_id=r.id,
                detail=f"tender={tender_id} check_status={r.check_status}")
         return serialize(r)
+    except Exception as e:
+        raise _err(e)
+
+
+@router.get("/tenants/{tenant_id}/tenders/abolition-check-overview")
+def abolition_check_overview_api(tenant_id: int, db: Session = Depends(get_db),
+                                 user=Depends(require_password_current)):
+    """Phase 60：废标/否决自查项核对状态「招标级」汇总（只读）。
+
+    按招标汇总 disqualification 自查项的 satisfied/unsatisfied/unchecked
+    计数与 last_checked_at，附全局 totals；无自查项的招标不列入。
+    仅作「投标前逐条核对完毕」的人工把关提示，系统不据此判定废标。
+    需 tender.read；无写操作、无审计。
+    """
+    try:
+        _authorize(db, user, tenant_id, "tender.read")
+        return abolition_check_overview(db, tenant_id)
     except Exception as e:
         raise _err(e)
 

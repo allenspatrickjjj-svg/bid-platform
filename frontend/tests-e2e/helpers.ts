@@ -159,6 +159,22 @@ export async function provisionTenantUserViaGovernance(
   const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
   const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
+  // 0) 幂等复用：目标已是绑定的租户成员时直接返回其既有租户身份。
+  //    同一 spec 内重复装配（per-spec 隔离 backend 跨用例复用同一库）时，
+  //    服务端会拒绝重复 provision（「目标用户不是未绑定的租户成员」）与
+  //    重复绑定（「该成员关系已绑定」）；此前置探测成员列表，命中即复用，
+  //    不影响各 spec 首次调用时的全新 provision 语义。
+  const membersResp = await page.request.get(
+    `/api/governance/tenants/${tenantId}/members`, { headers: auth })
+  expect(membersResp.status(),
+    `读取租户成员失败：${membersResp.status()} ${await membersResp.text()}`).toBe(200)
+  const members = (await membersResp.json()) as
+    { user_id: number; tenant_user_id: number | null }[]
+  const boundMember = members.find((m) => m.user_id === targetUserId)
+  if (boundMember && boundMember.tenant_user_id) {
+    return boundMember.tenant_user_id
+  }
+
   // 1) 确保目标是租户成员（幂等：已是成员则「已是成员」4xx，跳过）。
   const addResp = await page.request.post(`/api/governance/tenants/${tenantId}/members`, {
     headers: auth,
@@ -228,6 +244,39 @@ export async function establishAuthorizedMember(
   )
   const managerToken = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
   const managerAuth = { Authorization: `Bearer ${managerToken}`, 'Content-Type': 'application/json' }
+
+  // 幂等复用（同一 spec 内二次装配；per-spec 隔离 backend 跨用例复用同库）：
+  // 目标已是绑定的租户身份时，上方 provision 已返回既有 tenant_user_id。
+  // 后端模型下一个租户身份仅一条组织成员关系（单一 role_code），重复
+  // grant 会 403「已有组织成员关系，请先核对有效权限」——故按后端指引
+  // 先读有效权限端点：请求集已被既有角色覆盖 → 跳过新建角色/授权/重复
+  // 绑定，直接复用既有身份（页面切回目标账号）；未覆盖 → 明确失败
+  // （同一 spec 不应给同一目标用户请求不同权限集，请换 targetUserId，
+  // 绝不伪造授权）。各 spec 首次调用时成员未绑定，本分支不触发。
+  const reuseResp = await page.request.get(
+    `/api/governance/tenants/${tenantId}/members`, { headers: managerAuth })
+  expect(reuseResp.status(),
+    `读取租户成员失败：${reuseResp.status()} ${await reuseResp.text()}`).toBe(200)
+  const membersNow = (await reuseResp.json()) as
+    { user_id: number; tenant_user_id: number | null }[]
+  const boundMember = membersNow.find((m) => m.user_id === targetUserId)
+  if (boundMember && boundMember.tenant_user_id === tenantUserId) {
+    const effResp = await page.request.get(
+      `/api/governance/tenants/${tenantId}/principals/${tenantUserId}/permissions`,
+      { headers: managerAuth })
+    expect(effResp.status(),
+      `读取有效权限失败：${effResp.status()} ${await effResp.text()}`).toBe(200)
+    const effective = new Set(
+      ((await effResp.json()) as { permissions: string[] }).permissions)
+    const missing = permissions.filter((p) => !effective.has(p))
+    expect(missing.length,
+      `同一 spec 内二次装配用户 ${targetUserId} 时权限集不一致：既有角色缺少 `
+      + `${missing.join(', ')}（后端模型：一个租户身份仅一条组织成员关系/单一角色；`
+      + '请为不同权限集使用不同 targetUserId）').toBe(0)
+    await reLogin(page, targetAccount)
+    return tenantId
+  }
+
   const roleResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles`, {
     headers: managerAuth,
     data: {

@@ -202,6 +202,27 @@ export interface BusinessAILaunchResponse extends BusinessAIExecutionView {
   idempotent: boolean
 }
 
+// ---- Phase 60 废标/否决自查核对状态「招标级」汇总（只读）----
+export interface AbolitionCheckTenderSummary extends UnknownRecord {
+  tender_id: Id
+  tender_title: string
+  total: number
+  satisfied: number
+  unsatisfied: number
+  unchecked: number
+  last_checked_at: string | null
+}
+export interface AbolitionCheckOverview extends UnknownRecord {
+  tenders: AbolitionCheckTenderSummary[]
+  totals: {
+    tenders: number
+    total: number
+    satisfied: number
+    unsatisfied: number
+    unchecked: number
+  }
+}
+
 // ---- Phase 53 / D-02 内置官方模板包 ----
 export interface BuiltinTemplateSummary extends UnknownRecord {
   code: string
@@ -379,6 +400,8 @@ export interface ApiClient {
   listTenderRequirements(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderRequirement(id: Id, data: UnknownRecord): Promise<UnknownRecord>
   setTenderRequirementCheck(tenderId: Id, requirementId: Id, checkStatus: string): Promise<UnknownRecord>
+  // Phase 60：废标/否决自查项核对状态「招标级」汇总（只读，需 tender.read）
+  getAbolitionCheckOverview(tenantId?: number): Promise<AbolitionCheckOverview>
   listTenderDocuments(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   createTenderDocument(id: Id, data: UnknownRecord): Promise<UnknownRecord>
 

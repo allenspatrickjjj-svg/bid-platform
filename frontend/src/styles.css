@@ -709,6 +709,17 @@ tr:last-child td { border-bottom: none; }
 .tc-check-btn:disabled { opacity: .55; cursor: not-allowed; }
 .tc-check-btn[aria-pressed="true"] { color: var(--text); border-color: var(--text-2); background: var(--panel); font-weight: 600; }
 
+/* 废标/否决自查核对状态「招标级」汇总（Phase 60，只读；点击徽标展开该招标明细） */
+.tc-abol-badge { display: inline-block; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.tc-abol-badge:hover { border-color: var(--text-2); color: var(--text); }
+.tc-abol-badge.is-risk { border-color: var(--red); background: var(--red-bg); color: var(--red); font-weight: 600; }
+.tc-abol-badge.is-pending { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
+.tc-abol-badge.is-clear { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+.tc-abol-summary { margin-bottom: 12px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); color: var(--text-2); font-size: 12.5px; line-height: 1.6; }
+.tc-abol-summary.is-risk { border-color: var(--red); background: var(--red-bg); color: var(--red); font-weight: 600; }
+.tc-abol-summary.is-pending { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
+.tc-abol-summary.is-clear { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+
 /* ---- Users 语义类（V1.0-86 内联收敛，内联 style 已清零） ---- */
 .us-modal-w420 { width: 420px; }
 .us-err-mb { margin-bottom: 12px; }

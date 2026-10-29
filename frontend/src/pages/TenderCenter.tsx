@@ -4,6 +4,7 @@ import {
   StatGrid, EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
 import { api, defaultTenant, type ParseBasicInfoResult, type UnknownRecord } from '../api'
+import type { AbolitionCheckOverview, AbolitionCheckTenderSummary } from '../api'
 
 const TENANT = defaultTenant()
 
@@ -80,6 +81,9 @@ export default function TenderCenter() {
   const [docForm, setDocForm] = useState(false)
   const [savingCheckId, setSavingCheckId] = useState<number | null>(null)
   const [reloadKey, setReload] = useState(0)
+  // Phase 60：废标/否决自查核对状态「招标级」汇总（只读）。403/失败时置 null，
+  // 列表本身不受影响（无 tender.read 的成员看不到汇总徽标，属预期降级）。
+  const [abolishOverview, setAbolishOverview] = useState<AbolitionCheckOverview | null>(null)
 
   const reload = useCallback(() => setReload((k) => k + 1), [])
 
@@ -90,6 +94,11 @@ export default function TenderCenter() {
         setProjects(ps)
       })
       .catch((e) => { notify((e as Error).message, 'err'); setTenders([]) })
+    // Phase 60：汇总独立加载、独立容错——绝不并入上方 Promise.all，
+    // 避免无 tender.read 成员的 403 阻断整个招标列表加载。
+    api.getAbolitionCheckOverview(TENANT)
+      .then((o) => setAbolishOverview(o))
+      .catch(() => setAbolishOverview(null))
   }, [reloadKey])
 
   const loadDetail = useCallback(async (t: TenderRow) => {
@@ -178,6 +187,10 @@ export default function TenderCenter() {
     try {
       await api.setTenderRequirementCheck(detailId, r.id, checkStatus)
       notify('核对状态已更新'); await refreshDetail()
+      // Phase 60：同步刷新列表级核对汇总徽标（独立容错，不阻塞主流程）
+      api.getAbolitionCheckOverview(TENANT)
+        .then(setAbolishOverview)
+        .catch(() => { /* 汇总不可用不影响明细核对结果 */ })
     } catch (e) {
       notify((e as Error).message, 'err')
     } finally {
@@ -234,6 +247,39 @@ export default function TenderCenter() {
   const normCheck = (s?: string | null) =>
     (s === 'satisfied' || s === 'unsatisfied') ? s : 'unchecked'
 
+  // Phase 60：列表级核对汇总辅助（只读）。无自查项的招标无徽标；
+  // 徽标仅作人工把关提示，不自动判定废标。
+  const abolishSummaryOf = (tenderId: number): AbolitionCheckTenderSummary | undefined =>
+    abolishOverview?.tenders.find((x) => x.tender_id === tenderId)
+  const abolishBadgeTone = (s: AbolitionCheckTenderSummary) =>
+    s.unsatisfied > 0 ? 'is-risk' : (s.unchecked > 0 ? 'is-pending' : 'is-clear')
+  const abolishBadgeTitle = (s: AbolitionCheckTenderSummary) =>
+    `废标/否决自查共 ${s.total} 条：满足 ${s.satisfied} · 不满足 ${s.unsatisfied} · 未核 ${s.unchecked}`
+    + (s.last_checked_at ? `；最近核对 ${s.last_checked_at}` : '')
+    + '（系统仅提示，不自动判定废标）'
+  // Phase 60：列表级汇总提示条。totals.total=0 不显示——「没有自查项」
+  // 不等于「核对已清」，不制造虚假的安全感。严重度：不满足 > 未核 > 全清。
+  let abolishBanner: { cls: string; text: string } | null = null
+  if (abolishOverview && abolishOverview.totals.total > 0) {
+    const tt = abolishOverview.totals
+    if (tt.unsatisfied > 0) {
+      abolishBanner = {
+        cls: 'is-risk',
+        text: `⛔ 废标/否决自查共 ${tt.total} 条，其中 ${tt.unsatisfied} 条核对为「不满足」，存在废标/否决风险，请重点处置（系统仅提示，不自动判定废标）。`,
+      }
+    } else if (tt.unchecked > 0) {
+      abolishBanner = {
+        cls: 'is-pending',
+        text: `⚠️ 废标/否决自查共 ${tt.total} 条，还有 ${tt.unchecked} 条尚未核对，请在投标前逐条核对完毕（系统仅提示，不自动判定废标）。`,
+      }
+    } else {
+      abolishBanner = {
+        cls: 'is-clear',
+        text: `✅ 全部 ${tt.total} 条废标/否决自查项均已人工核对且满足。系统仅作提示，不自动判定废标。`,
+      }
+    }
+  }
+
   return (
     <>
       <PageTitle
@@ -253,18 +299,23 @@ export default function TenderCenter() {
       </StatGrid>
 
       <Panel title="招标项目列表">
+        {abolishBanner && (
+          <div className={`tc-abol-summary ${abolishBanner.cls}`}>{abolishBanner.text}</div>
+        )}
         <div className="tc-scroll">
           <table>
             <thead>
-              <tr><th>招标名称</th><th>编号</th><th>招标人</th><th>代理机构</th><th>预算(万)</th><th>截止时间</th><th>状态</th><th>详情</th></tr>
+              <tr><th>招标名称</th><th>编号</th><th>招标人</th><th>代理机构</th><th>预算(万)</th><th>截止时间</th><th>状态</th><th>废标自查</th><th>详情</th></tr>
             </thead>
             <tbody>
               {tenders.length === 0 && (
-                <tr><td colSpan={8} className="tc-empty">
+                <tr><td colSpan={9} className="tc-empty">
                   暂无招标项目，点击右上角「新建招标」开始
                 </td></tr>
               )}
-              {tenders.map((t) => (
+              {tenders.map((t) => {
+                const abol = abolishSummaryOf(t.id)
+                return (
                 <tr key={t.id}>
                   <td className="tc-strong">{t.title}</td>
                   <td>{t.code || '—'}</td>
@@ -274,13 +325,24 @@ export default function TenderCenter() {
                   <td className="tc-muted">{t.bid_deadline || '—'}</td>
                   <td><Tag tone={STATUS_TONE[t.status] || 'gray'}>{STATUS_LABEL[t.status] || t.status}</Tag></td>
                   <td>
+                    {abol ? (
+                      <button type="button"
+                        className={`tc-abol-badge ${abolishBadgeTone(abol)}`}
+                        title={abolishBadgeTitle(abol)}
+                        onClick={() => loadDetail(t)}>
+                        核 {abol.satisfied}/{abol.total}
+                      </button>
+                    ) : <span className="tc-muted">—</span>}
+                  </td>
+                  <td>
                     <button className="btn ghost tc-btn-sm"
                       onClick={() => loadDetail(t)}>
                       {detailId === t.id ? '收起' : '查看'}
                     </button>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

@@ -305,6 +305,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ tenant_id: defaultTenant(), check_status: checkStatus }),
     }),
+  // Phase 60：废标/否决自查项核对状态「招标级」汇总（只读；仅人工把关提示，
+  // 不自动判定废标）。无 tender.read 权限的成员调用会 403，调用方须独立容错。
+  getAbolitionCheckOverview: (tenantId = defaultTenant()) =>
+    request(`/api/tenants/${tenantId}/tenders/abolition-check-overview`),
   listTenderDocuments: (id, tenantId = defaultTenant()) => request(`/api/tenders/${id}/documents?tenant_id=${tenantId}`),
   createTenderDocument: (id, data) => request(`/api/tenders/${id}/documents`, body({ tenant_id: defaultTenant(), ...data })),
 

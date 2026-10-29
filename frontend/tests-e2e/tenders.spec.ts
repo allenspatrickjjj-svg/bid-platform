@@ -16,6 +16,7 @@
 import { test, expect } from './isolated'
 import {
   loginViaUI, navItem, assertDeliveryTenantReady, establishAuthorizedMember,
+  createTenderViaUI,
   ADMIN, MEMBER,
 } from './helpers'
 
@@ -195,5 +196,144 @@ test.describe('招标基本链路', () => {
     // 普通技术要求所在的通用招标要求表内不出现任何人工核对控件
     const normalPanel2 = page.locator('.panel', { hasText: '招标要求（1）' })
     await expect(normalPanel2.getByRole('button', { name: '满足', exact: true })).toHaveCount(0)
+  })
+
+  test('列表级废标自查核对汇总：徽标三态 + 汇总提示条 + 点击徽标展开（Phase 60）', async ({ page }) => {
+    // 汇总端点 GET .../tenders/abolition-check-overview 与 PATCH 核对端点同权：
+    // 身份桥 + tender.read（种入/核对写操作为 tender.write）。同一 spec 隔离
+    // backend 内复用 Phase 59 已装配的成员身份（establishAuthorizedMember 幂等，
+    // 见 helpers.ts），结束 page 已以该 MEMBER 登录。
+    const tenantId = await establishAuthorizedMember(
+      page, ['tender.read', 'tender.write'], 'p60ovw', MEMBER, 3)
+    await navItem(page, '招标作战中心').click()
+
+    // 1) UI 建 4 个招标，分别喂出徽标三态 + 无自查项回落：
+    //    T1 风险（1 条不满足）、T2 未决（2 条：1 满足 1 未核）、
+    //    T3 全清（1 条满足）、T4 无自查项（无徽标、不进汇总）。
+    const ts = Date.now()
+    const t1 = `E2E 汇总风险 ${ts}`
+    const t2 = `E2E 汇总未决 ${ts}`
+    const t3 = `E2E 汇总全清 ${ts}`
+    const t4 = `E2E 汇总无项 ${ts}`
+    await createTenderViaUI(page, t1)
+    await createTenderViaUI(page, t2)
+    await createTenderViaUI(page, t3)
+    await createTenderViaUI(page, t4)
+
+    const token = (await page.evaluate(() => localStorage.getItem('token') || '')) as string
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Tenant-ID': String(tenantId) }
+    const listResp = await page.request.get(`/api/tenants/${tenantId}/tenders`, { headers: auth })
+    expect(listResp.ok()).toBe(true)
+    const tenders = (await listResp.json()) as { id: number; title: string }[]
+    const id1 = tenders.find((x) => x.title === t1)!.id
+    const id2 = tenders.find((x) => x.title === t2)!.id
+    const id3 = tenders.find((x) => x.title === t3)!.id
+    const id4 = tenders.find((x) => x.title === t4)!.id
+
+    // 2) 种废标/否决自查项（模拟 Phase 56 解析落库血缘）+ 人工核对（PATCH；
+    //    状态只能人工设置，核对人/时间由服务端派生，前端不传）。
+    const seedDisq = async (tenderId: number, name: string): Promise<number> => {
+      const r = await page.request.post(`/api/tenders/${tenderId}/requirements`, {
+        headers: auth,
+        data: { tenant_id: tenantId, name, category: 'disqualification', requirement_type: 'must', content: '', source_ref: '招标文件解析自动填充（废标/否决条款自查）' },
+      })
+      expect(r.ok(), `种入废标项失败：${r.status()}`).toBe(true)
+      return ((await r.json()) as { id: number }).id
+    }
+    const check = async (tenderId: number, requirementId: number, status: string) => {
+      const r = await page.request.patch(
+        `/api/tenders/${tenderId}/requirements/${requirementId}/check`,
+        { headers: auth, data: { tenant_id: tenantId, check_status: status } })
+      expect(r.ok(), `核对失败：${r.status()} ${await r.text()}`).toBe(true)
+    }
+    const a1 = await seedDisq(id1, '投标人须具备一级资质')
+    await check(id1, a1, 'unsatisfied')                     // T1：不满足 1
+    const b1 = await seedDisq(id2, '投标报价不得超过最高限价')
+    await check(id2, b1, 'satisfied')                       // T2：满足 1
+    await seedDisq(id2, '投标保证金须从基本户转出')           // T2：未核 1
+    const c1 = await seedDisq(id3, '投标文件须法定代表人或授权代表签字')
+    await check(id3, c1, 'satisfied')                       // T3：全清
+
+    // 3) 服务端契约实读：逐招标三态计数、最近核对时间、无自查项不进汇总、
+    //    totals 与逐招标算术一致（含本 spec 前序用例的招标）。
+    const ovResp = await page.request.get(
+      `/api/tenants/${tenantId}/tenders/abolition-check-overview`, { headers: auth })
+    expect(ovResp.ok(), `读取核对汇总失败：${ovResp.status()} ${await ovResp.text()}`).toBe(true)
+    const ov = (await ovResp.json()) as {
+      tenders: { tender_id: number; total: number; satisfied: number; unsatisfied: number; unchecked: number; last_checked_at: string | null }[]
+      totals: { tenders: number; total: number; satisfied: number; unsatisfied: number; unchecked: number }
+    }
+    const s1 = ov.tenders.find((x) => x.tender_id === id1)!
+    expect(s1).toMatchObject({ total: 1, satisfied: 0, unsatisfied: 1, unchecked: 0 })
+    expect(s1.last_checked_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+    const s2 = ov.tenders.find((x) => x.tender_id === id2)!
+    expect(s2).toMatchObject({ total: 2, satisfied: 1, unsatisfied: 0, unchecked: 1 })
+    expect(s2.last_checked_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+    const s3 = ov.tenders.find((x) => x.tender_id === id3)!
+    expect(s3).toMatchObject({ total: 1, satisfied: 1, unsatisfied: 0, unchecked: 0 })
+    // 无自查项的招标不出现（零项 ≠ 已清，不制造虚假安全感）
+    expect(ov.tenders.some((x) => x.tender_id === id4)).toBe(false)
+    expect(ov.totals.total).toBe(ov.tenders.reduce((s, x) => s + x.total, 0))
+    expect(ov.totals.satisfied).toBe(ov.tenders.reduce((s, x) => s + x.satisfied, 0))
+    expect(ov.totals.unsatisfied).toBe(ov.tenders.reduce((s, x) => s + x.unsatisfied, 0))
+    expect(ov.totals.unchecked).toBe(ov.tenders.reduce((s, x) => s + x.unchecked, 0))
+
+    // 4) 刷新页面（路由保持 /tenders）→ 列表级汇总随页面加载重新拉取后断言 UI。
+    await page.reload()
+    await navItem(page, '招标作战中心').click()
+
+    // 徽标三态：不满足（红）> 未核（琥珀）> 全清（绿）；文案 = 核 满足/总数；
+    // title 含四态计数 + 最近核对 + 红线声明。
+    const row1 = page.locator('tbody tr').filter({ hasText: t1 })
+    const badge1 = row1.locator('.tc-abol-badge')
+    await expect(badge1).toHaveText('核 0/1')
+    await expect(badge1).toHaveClass(/is-risk/)
+    await expect(badge1).toHaveAttribute('title', /共 1 条：满足 0/)
+    await expect(badge1).toHaveAttribute('title', /不满足 1/)
+    await expect(badge1).toHaveAttribute('title', /未核 0；最近核对 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    await expect(badge1).toHaveAttribute('title', /系统仅提示，不自动判定废标/)
+
+    const row2 = page.locator('tbody tr').filter({ hasText: t2 })
+    const badge2 = row2.locator('.tc-abol-badge')
+    await expect(badge2).toHaveText('核 1/2')
+    await expect(badge2).toHaveClass(/is-pending/)
+    await expect(badge2).toHaveAttribute('title', /共 2 条：满足 1/)
+    await expect(badge2).toHaveAttribute('title', /未核 1/)
+
+    const row3 = page.locator('tbody tr').filter({ hasText: t3 })
+    const badge3 = row3.locator('.tc-abol-badge')
+    await expect(badge3).toHaveText('核 1/1')
+    await expect(badge3).toHaveClass(/is-clear/)
+    await expect(badge3).toHaveAttribute('title', /共 1 条：满足 1/)
+
+    // 无自查项的招标：徽标列回落「—」，且不出现在汇总端点中
+    const row4 = page.locator('tbody tr').filter({ hasText: t4 })
+    await expect(row4.locator('.tc-abol-badge')).toHaveCount(0)
+    await expect(row4.locator('td').nth(7)).toHaveText('—')
+
+    // 汇总提示条：与 API 实读的 totals 同口径（严重度 不满足 > 未核 > 全清），
+    // 并重申「系统仅提示，不自动判定废标」。
+    const tt = ov.totals
+    const expectCls = tt.unsatisfied > 0 ? 'is-risk' : (tt.unchecked > 0 ? 'is-pending' : 'is-clear')
+    const summary = page.locator('.tc-abol-summary')
+    await expect(summary).toBeVisible()
+    await expect(summary).toHaveClass(new RegExp(expectCls))
+    await expect(summary).toHaveText(new RegExp(`废标/否决自查共 ${tt.total} 条`))
+    if (tt.unsatisfied > 0) {
+      await expect(summary).toHaveText(new RegExp(`其中 ${tt.unsatisfied} 条核对为「不满足」`))
+    } else if (tt.unchecked > 0) {
+      await expect(summary).toHaveText(new RegExp(`还有 ${tt.unchecked} 条尚未核对`))
+    }
+    await expect(summary).toHaveText(/系统仅提示，不自动判定废标/)
+
+    // 5) 点击徽标 = 展开该招标详情（与「查看」同链路）：明细红色区块与
+    //    不满足风险提醒在位，进度行与徽标口径一致。
+    await badge1.click()
+    const abolPanel = page.locator('.panel', { hasText: /废标\/否决条款自查（1）/ })
+    await expect(abolPanel).toBeVisible()
+    await expect(abolPanel.locator('.tc-abol-progress'))
+      .toHaveText(/满足\s*0[\s\S]{0,40}?不满足\s*1[\s\S]{0,40}?未核\s*0/)
+    await expect(abolPanel.getByText(/有 1 条核对为「不满足」/)).toBeVisible()
+    await expect(abolPanel.getByText(/系统仅提示，不自动判定废标/)).toBeVisible()
   })
 })

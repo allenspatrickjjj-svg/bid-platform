@@ -220,6 +220,87 @@ def set_requirement_check(db: Session, tenant_id: int, tender_id: int,
     return r
 
 
+# Phase 60：废标自查项「招标级」核对汇总（只读聚合，零迁移/零写操作）。
+# 仅统计 category='disqualification' 行；汇总状态仅作人工核对提示，
+# 绝不据此自动判定废标/否决。无自查项的招标不列入结果。
+
+def abolition_check_overview(db: Session, tenant_id: int) -> dict:
+    """按招标汇总废标/否决自查项的人工核对状态（Phase 60，只读）。
+
+    返回结构::
+
+        {
+          "tenders": [
+            {"tender_id": int, "tender_title": str,
+             "total": int, "satisfied": int, "unsatisfied": int,
+             "unchecked": int, "last_checked_at": str | None},
+            ...
+          ],
+          "totals": {"tenders": int, "total": int, "satisfied": int,
+                     "unsatisfied": int, "unchecked": int},
+        }
+
+    红线：
+    - 只读：不写库、不改任何核对状态、不触发任何废标/否决判定；
+      汇总仅服务于「投标前逐条核对完毕」的人工把关提示。
+    - 仅 ``category == 'disqualification'`` 计入；普通资格/技术/商务
+      要求（即使挂在同招标下）不进入统计。
+    - 严格按 tenant_id 隔离，跨租户不可见。
+    - 无自查项的招标不出现（不制造「零项=已清」的假象）。
+    - ``last_checked_at`` 取该招标非空 ``checked_at`` 的最大值
+      （服务端生成的 "%Y-%m-%d %H:%M" 定长格式，字典序即时序）。
+    """
+    rows = (db.query(Requirement)
+            .filter(Requirement.tenant_id == tenant_id,
+                    Requirement.category == "disqualification")
+            .order_by(Requirement.tender_id, Requirement.id)
+            .all())
+
+    per_tender: dict[int, dict] = {}
+    for r in rows:
+        agg = per_tender.get(r.tender_id)
+        if agg is None:
+            agg = {"tender_id": r.tender_id,
+                   "total": 0, "satisfied": 0, "unsatisfied": 0,
+                   "unchecked": 0, "_last_checked_at": None}
+            per_tender[r.tender_id] = agg
+        agg["total"] += 1
+        status = r.check_status or "unchecked"
+        if status == "satisfied":
+            agg["satisfied"] += 1
+        elif status == "unsatisfied":
+            agg["unsatisfied"] += 1
+        else:
+            agg["unchecked"] += 1
+        checked_at = (r.checked_at or "").strip()
+        if checked_at and (agg["_last_checked_at"] is None
+                           or checked_at > agg["_last_checked_at"]):
+            agg["_last_checked_at"] = checked_at
+
+    tenders = []
+    for tender_id in sorted(per_tender):
+        agg = per_tender[tender_id]
+        t = db.query(Tender).filter(Tender.id == tender_id).first()
+        tenders.append({
+            "tender_id": tender_id,
+            "tender_title": t.title if t is not None else "",
+            "total": agg["total"],
+            "satisfied": agg["satisfied"],
+            "unsatisfied": agg["unsatisfied"],
+            "unchecked": agg["unchecked"],
+            "last_checked_at": agg["_last_checked_at"],
+        })
+
+    totals = {
+        "tenders": len(tenders),
+        "total": sum(t["total"] for t in tenders),
+        "satisfied": sum(t["satisfied"] for t in tenders),
+        "unsatisfied": sum(t["unsatisfied"] for t in tenders),
+        "unchecked": sum(t["unchecked"] for t in tenders),
+    }
+    return {"tenders": tenders, "totals": totals}
+
+
 # ----------------------------------------------------------------------
 # 序列化
 # ----------------------------------------------------------------------
