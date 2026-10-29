@@ -4,8 +4,8 @@ import {
 } from '../components'
 import { api, defaultTenant } from '../api'
 import type {
-  BackplanResult, LogisticsCreateInput, LogisticsProgress, LogisticsRecord,
-  Milestone, Reminder,
+  AbolitionCheckOverview, BackplanResult, LogisticsCreateInput, LogisticsProgress,
+  LogisticsRecord, Milestone, Reminder,
 } from '../api'
 import {
   LOGISTICS_STATUS_LABELS, LOGISTICS_STATUS_TONES, LOGISTICS_TYPE_LABELS,
@@ -16,6 +16,9 @@ import {
   chainSummary, formatDeviation, milestoneLabel, milestoneTone,
   sortMilestones,
 } from '../timeline'
+import {
+  abolitionGatePromptNotice, abolitionGateView, type AbolitionGateView,
+} from '../abolition'
 
 /* ------------------------------------------------------------------
  * Phase 38 — 项目时间控制台（/timeline）
@@ -54,8 +57,22 @@ const TAG_TONE: Readonly<Record<string, string>> = {
 }
 
 /* Phase 39.1 — 递交留痕（复用里程碑域：里程碑=计划，物流记录=实际发生）
- * 红线：确认留痕的 confirmed_by 由服务端写入；前端不提供改状态的入口。 */
-function LogisticsSection({ tenderId, onChanged }: { tenderId: number | null; onChanged?: () => void }) {
+ * 红线：确认留痕的 confirmed_by 由服务端写入；前端不提供改状态的入口。
+ *
+ * Phase 63 — 递交前人工把关（additive，只读投影）：
+ * 把关条与 prompt 前置提示均由 abolition.ts 纯函数派生（数据源自 Phase 60
+ * 既有只读端点 abolition_check_overview），仅提示、不阻断任何递交操作。 */
+// 类名经辅助函数生成（勿改为模板字符串直接内联 className——design-system
+// 守卫的类名收集正则会被 `${}` 内的引号截断，误报「类未定义」）。
+const lgGateCls = (cls: string) => `lg-abol-gate ${cls}`
+function LogisticsSection({
+  tenderId, onChanged, gate, gateNotice,
+}: {
+  tenderId: number | null
+  onChanged?: () => void
+  gate?: AbolitionGateView | null
+  gateNotice?: string | null
+}) {
   const [rows, setRows] = useState<LogisticsRecord[]>([])
   const [progress, setProgress] = useState<LogisticsProgress | null>(null)
   const [busy, setBusy] = useState(false)
@@ -80,11 +97,15 @@ function LogisticsSection({ tenderId, onChanged }: { tenderId: number | null; on
   const create = async (recordType: 'package' | 'upload_receipt' | 'final_submit' | 'opening') => {
     if (tenderId == null) return
     const label = LOGISTICS_TYPE_LABELS[recordType]
-    const asked = window.prompt(
-      recordType === 'package' ? '封装：填写承运方或经办人（留痕证据）'
-        : recordType === 'upload_receipt' ? '电子上传：填写回执编号'
-          : recordType === 'final_submit' ? '最终递交：填写回执编号（现场递交可填“现场”）'
-            : '开标：填写开标地点', '')
+    const basePrompt = recordType === 'package' ? '封装：填写承运方或经办人（留痕证据）'
+      : recordType === 'upload_receipt' ? '电子上传：填写回执编号'
+        : recordType === 'final_submit' ? '最终递交：填写回执编号（现场递交可填“现场”）'
+          : '开标：填写开标地点'
+    // Phase 63：递交前人工把关提示——仅前置到 package / upload_receipt /
+    // final_submit 三类递交窗口内的动作；opening（开标）已过递交窗口，不加提示。
+    // 仅文案前置：不校验、不拦截、不改变任何写入语义。
+    const notice = recordType === 'opening' ? null : gateNotice
+    const asked = window.prompt(notice ? `${notice}\n${basePrompt}` : basePrompt, '')
     if (asked === null) return
     const payload: LogisticsCreateInput = { record_type: recordType, tender_id: tenderId }
     if (recordType === 'package') payload.carrier = asked.trim()
@@ -131,6 +152,14 @@ function LogisticsSection({ tenderId, onChanged }: { tenderId: number | null; on
   return (
     <Panel title="递交留痕（封装 / 上传回执 / 最终递交 / 开标）"
            extra={logisticsProgressText(progress)}>
+      {/* Phase 63：递交前人工把关提示条（只读投影；仅提示，不阻断递交）。
+          无 summary / 无自查项（total=0）→ 不渲染，零打扰不制造虚假安全感。 */}
+      {gate && (
+        <div className={lgGateCls(gate.cls)} role="note">
+          <span>{gate.text}</span>
+          {gate.deadline && <span className="lg-abol-gate-dl">（{gate.deadline}）</span>}
+        </div>
+      )}
       <div className="lg-toolbar">
         <button type="button" className="tl-btn-sm" disabled={busy || tenderId == null}
                 onClick={() => create('package')}>登记封装</button>
@@ -207,6 +236,10 @@ function LogisticsSection({ tenderId, onChanged }: { tenderId: number | null; on
 export default function TimelineWorkspace() {
   const [tenders, setTenders] = useState<CanonicalTender[]>([])
   const [tenderId, setTenderId] = useState<number | null>(null)
+  // Phase 63：废标/否决自查核对态概览（只读）。独立加载、独立容错——
+  // 403（无 tender.read）或失败时置 null，递交留痕面板不渲染把关条
+  // （无数据不投影；递交功能本身不受影响）。
+  const [abolishOverview, setAbolishOverview] = useState<AbolitionCheckOverview | null>(null)
   const [milestones, setMilestones] = useState<Milestone[]>([])
   const [reminders, setReminders] = useState<Reminder[]>([])
   const [loading, setLoading] = useState(true)
@@ -218,8 +251,11 @@ export default function TimelineWorkspace() {
   const loadTenders = useCallback(async () => {
     try {
       const data = await api.listCanonicalTenders(defaultTenant()) as
-        { tenders?: CanonicalTender[] } | CanonicalTender[]
-      const list = Array.isArray(data) ? data : (data.tenders || [])
+        { tenders?: CanonicalTender[]; items?: CanonicalTender[] } | CanonicalTender[]
+      // 后端 /api/canonical/tenders 契约为 { tenant_id, count, items }
+      // （与 AnalysisCenter / SelectionWorkspace 同口径；Phase 38 曾按不存在的
+      //  data.tenders 解析，导致招标下拉恒空——Phase 63 E2E 实测复现后修正）。
+      const list = Array.isArray(data) ? data : (data.items || data.tenders || [])
       setTenders(list)
       if (list.length && tenderId == null) {
         const first = list[0]
@@ -255,8 +291,27 @@ export default function TimelineWorkspace() {
 
   useEffect(() => { loadTenders() }, [loadTenders])
   useEffect(() => { if (tenderId != null) loadChain(tenderId) }, [tenderId, loadChain])
+  // Phase 63：概览一次性加载（覆盖全部招标，无需随 tenderId 重取）；
+  // 与上方两个 effect 完全独立，失败绝不波及招标列表 / 里程碑链路。
+  useEffect(() => {
+    api.getAbolitionCheckOverview(defaultTenant())
+      .then(setAbolishOverview)
+      .catch(() => setAbolishOverview(null))
+  }, [])
 
   const summary = useMemo(() => chainSummary(milestones, now), [milestones, now])
+
+  // Phase 63：按当前招标派生递交前人工把关投影（纯函数；无 summary /
+  // 无自查项 → null → 不渲染把关条、不加 prompt 提示）。
+  const abolishSummary = useMemo(
+    () => (tenderId == null
+      ? undefined
+      : abolishOverview?.tenders.find((x) => x.tender_id === tenderId)),
+    [abolishOverview, tenderId],
+  )
+  const abolishGate = useMemo(() => abolitionGateView(abolishSummary), [abolishSummary])
+  const abolishGateNotice = useMemo(
+    () => abolitionGatePromptNotice(abolishSummary), [abolishSummary])
 
   const runBackplan = async (replan: boolean) => {
     if (tenderId == null) return
@@ -567,7 +622,12 @@ export default function TimelineWorkspace() {
         )}
       </Panel>
 
-      <LogisticsSection tenderId={tenderId} onChanged={() => { if (tenderId != null) loadChain(tenderId) }} />
+      <LogisticsSection
+        tenderId={tenderId}
+        gate={abolishGate}
+        gateNotice={abolishGateNotice}
+        onChanged={() => { if (tenderId != null) loadChain(tenderId) }}
+      />
     </div>
   )
 }

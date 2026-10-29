@@ -5,6 +5,11 @@
 // design-system 守卫的 className=["'`] 收集正则不会收录，故此处直接补验）。
 // .tsx 测试严禁 import node:*（npm ci 无 @types/node，tsc 必须干净）——
 // 这正是本文件用 .js 的原因；checkJs:false 下 .js 不做类型检查。
+//
+// 2026-10-30（Phase 63）：截止倒计时纯函数（窗口常量 / abolishDeadlineUrgent /
+// abolishDeadlinePending / abolishDeadlineChip / abolishDeadlineText）已自本页
+// 抽取至共享模块 src/abolition.ts，行为等价单测见 src/abolition.test.ts（直调
+// 函数，全分支）；本文件只保留下列页面级锚点 + 抽取接线证明，防回归。
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -16,49 +21,16 @@ const CSS = readFileSync(join(HERE, '..', 'src', 'styles.css'), 'utf8')
 const DTS = readFileSync(join(HERE, '..', 'src', 'api.d.ts'), 'utf8')
 
 describe('Phase 62 — 截止倒计时 × 自查核对临期风险投影前端契约', () => {
-  it('临期窗口常量与口径：days_left ≤ 7 含已过；None 恒 false', () => {
-    expect(PAGE).toContain('const ABOLISH_DEADLINE_WINDOW_DAYS = 7')
-    expect(PAGE).toContain('abolishDeadlineUrgent')
-    // 无 summary / days_left 为 None（无截止或不可解析）→ 不预警、不编造天数
-    expect(PAGE).toMatch(/if \(!s \|\| s\.days_left == null\) return false/)
-    expect(PAGE).toMatch(/return s\.days_left <= ABOLISH_DEADLINE_WINDOW_DAYS/)
-  })
-
-  it('待办口径：未核 + 不满足（已全清即无待办，不打扰）', () => {
+  it('纯函数已抽取至共享模块 ../abolition（单一真相，防两页各写一份漂移）', () => {
+    // 页面改为 import 引用，不再页内定义（行为零变化；行为单测在 abolition.test.ts）
     expect(PAGE).toMatch(
-      /const abolishDeadlinePending = \(s: AbolitionCheckTenderSummary\): number =>\s*s\.unchecked \+ s\.unsatisfied/,
+      /import \{\s*ABOLISH_DEADLINE_WINDOW_DAYS, abolishDeadlineChip, abolishDeadlinePending,\s*abolishDeadlineText, abolishDeadlineUrgent,\s*\} from '\.\.\/abolition'/,
     )
-  })
-
-  it('芯片纯函数：仅临期且仍有待办；三档与文案（已截止/今天/T-N）', () => {
-    expect(PAGE).toContain('abolishDeadlineChip')
-    // 非临期 / 无待办 → null（不出现）
-    expect(PAGE).toMatch(/if \(days == null \|\| days > ABOLISH_DEADLINE_WINDOW_DAYS\) return null/)
-    expect(PAGE).toMatch(/if \(abolishDeadlinePending\(s\) <= 0\) return null/)
-    // 档位：已过 → is-overdue；≤3 天 → is-critical；4–7 天 → is-soon
-    expect(PAGE).toMatch(
-      /const cls = days < 0 \? 'is-overdue' : \(days <= 3 \? 'is-critical' : 'is-soon'\)/,
-    )
-    // 文案：⏰ 已截止 / ⏰ 今天 / ⏰ T-N
-    expect(PAGE).toMatch(/const text = days < 0 \? '⏰ 已截止' : \(days === 0 \? '⏰ 今天' : `⏰ T-\$\{days\}`\)/)
-    // 芯片是纯函数：不碰 api / 不写状态 / 不发请求
-    const fnBlock = PAGE.match(/const abolishDeadlineChip[\s\S]{0,700}?\n}/)?.[0] || ''
-    expect(fnBlock).not.toMatch(/api\.|setAbolish|fetch|useState/)
-  })
-
-  it('芯片 title 含截止原文 + 未核/不满足 + 红线声明', () => {
-    expect(PAGE).toMatch(/投标截止：\$\{s\.bid_deadline \|\| '未设置'\}；/)
-    expect(PAGE).toMatch(/；未核 \$\{s\.unchecked\} · 不满足 \$\{s\.unsatisfied\}（系统仅提示，不自动判定废标）/)
-  })
-
-  it('明细倒计时行文案：还有 N 天 / 已过 N 天 / 今天截止 / 未设 / 不可解析明示', () => {
-    expect(PAGE).toContain('abolishDeadlineText')
-    expect(PAGE).toMatch(/if \(s\.days_left < 0\) return `⏰ 投标截止时间已过 \$\{-s\.days_left\} 天`/)
-    expect(PAGE).toMatch(/if \(s\.days_left === 0\) return '⏰ 今天投标截止'/)
-    expect(PAGE).toMatch(/return `⏰ 距投标截止还有 \$\{s\.days_left\} 天`/)
-    // 无截止 → 明示「未设置」；有原文但不可解析 → 明示「无法解析」——均不编造天数
-    expect(PAGE).toMatch(/'⏰ 未设置投标截止时间'/)
-    expect(PAGE).toMatch(/无法解析，未纳入倒计时/)
+    expect(PAGE).not.toContain('const ABOLISH_DEADLINE_WINDOW_DAYS = 7')
+    expect(PAGE).not.toMatch(/const abolishDeadlineUrgent = /)
+    expect(PAGE).not.toMatch(/const abolishDeadlinePending = /)
+    expect(PAGE).not.toMatch(/const abolishDeadlineChip = /)
+    expect(PAGE).not.toMatch(/const abolishDeadlineText = /)
   })
 
   it('临期预警条：列表级派生；有已过 → is-risk；仅临期 → is-pending', () => {

@@ -5,6 +5,12 @@ import {
 } from '../components'
 import { api, defaultTenant, type ParseBasicInfoResult, type UnknownRecord } from '../api'
 import type { AbolitionCheckOverview, AbolitionCheckTenderSummary } from '../api'
+// Phase 62 截止倒计时投影纯函数已抽取至共享模块 abolition.ts（Phase 63 递交前
+// 人工把关同口径复用，杜绝两页各写一份导致口径漂移）；此处 import 引用，行为零变化。
+import {
+  ABOLISH_DEADLINE_WINDOW_DAYS, abolishDeadlineChip, abolishDeadlinePending,
+  abolishDeadlineText, abolishDeadlineUrgent,
+} from '../abolition'
 
 const TENANT = defaultTenant()
 
@@ -100,46 +106,9 @@ function sortTendersByAbolitionRisk<T>(rows: T[], severityOf: (row: T) => string
     .map((x) => x.row)
 }
 
-// Phase 62：投标截止倒计时 × 自查核对的临期风险投影（只读视图辅助；零请求零写）。
-// days_left / bid_deadline / pressure 均由后端 abolition_check_overview 计算
-// （单一真相，与 Tender.bid_deadline 同库口径），前端只做展示派生：
-// - 「临期」= days_left ≤ 7（含已过截止）；无截止（None）不预警、不编造天数；
-// - 预警/芯片只看「临期 × 仍有未核/不满足项」——已全清的招标不打扰；
-// - 倒计时仅作人工把关提示，不触发任何提醒/推送，不自动判定废标。
-type AbolitionDeadlineChip = { cls: string; text: string; title: string }
-const ABOLISH_DEADLINE_WINDOW_DAYS = 7
-// 临期窗口（含已截止）；days_left 为 None（无截止/不可解析）时恒 false
-const abolishDeadlineUrgent = (s?: AbolitionCheckTenderSummary): boolean => {
-  if (!s || s.days_left == null) return false
-  return s.days_left <= ABOLISH_DEADLINE_WINDOW_DAYS
-}
-// 待办 = 未核 + 不满足（已全清即无待办）
-const abolishDeadlinePending = (s: AbolitionCheckTenderSummary): number =>
-  s.unchecked + s.unsatisfied
-// 徽标旁倒计时芯片（纯展示派生）：仅临期且仍有待办时出现
-const abolishDeadlineChip = (s?: AbolitionCheckTenderSummary): AbolitionDeadlineChip | null => {
-  if (!s) return null
-  const days = s.days_left
-  if (days == null || days > ABOLISH_DEADLINE_WINDOW_DAYS) return null
-  if (abolishDeadlinePending(s) <= 0) return null
-  const cls = days < 0 ? 'is-overdue' : (days <= 3 ? 'is-critical' : 'is-soon')
-  const text = days < 0 ? '⏰ 已截止' : (days === 0 ? '⏰ 今天' : `⏰ T-${days}`)
-  const title = `投标截止：${s.bid_deadline || '未设置'}；`
-    + (days < 0 ? `已过 ${-days} 天` : (days === 0 ? '今天截止' : `还有 ${days} 天`))
-    + `；未核 ${s.unchecked} · 不满足 ${s.unsatisfied}（系统仅提示，不自动判定废标）`
-  return { cls, text, title }
-}
-// 明细面板倒计时行文案（纯派生）：无截止/不可解析 → 明示，不编造天数
-const abolishDeadlineText = (s: AbolitionCheckTenderSummary): string => {
-  if (s.days_left == null) {
-    return s.bid_deadline
-      ? `⏰ 投标截止时间「${s.bid_deadline}」无法解析，未纳入倒计时`
-      : '⏰ 未设置投标截止时间'
-  }
-  if (s.days_left < 0) return `⏰ 投标截止时间已过 ${-s.days_left} 天`
-  if (s.days_left === 0) return '⏰ 今天投标截止'
-  return `⏰ 距投标截止还有 ${s.days_left} 天`
-}
+// Phase 62：截止倒计时纯函数（abolishDeadlineUrgent / abolishDeadlinePending /
+// abolishDeadlineChip / abolishDeadlineText 与窗口常量 ABOLISH_DEADLINE_WINDOW_DAYS）
+// 已抽取至 ../abolition 共享模块，本页仅保留列表级/明细级的派生与渲染接线。
 
 export default function TenderCenter() {
   const [tenders, setTenders] = useState<TenderRow[] | null>(null)

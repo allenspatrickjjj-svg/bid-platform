@@ -1233,12 +1233,14 @@ tr:last-child td { border-bottom: none; }
 .tl-row-missed .tl-name { color: var(--red); }
 .tl-row-due { background: var(--amber-bg); }
 .tl-row-due .tl-name { color: var(--amber); }
+.tl-row-pending .tl-name { color: var(--text); }
 .tl-row-cancelled { opacity: .6; }
 .tl-reminders { list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .tl-reminder {
   padding: 10px 12px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--panel-2);
 }
+.tl-reminder-pending { border-color: var(--amber); }
 .tl-reminder-sent { border-color: var(--green); }
 .tl-reminder-cancelled, .tl-reminder-dismissed { opacity: .65; }
 .tl-reminder-main { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
@@ -1314,6 +1316,17 @@ tr:last-child td { border-bottom: none; }
 .lg-step { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); }
 .lg-step-done { color: var(--green); background: var(--green-bg); border-color: var(--green); }
 .lg-step-todo { color: var(--text-3); }
+/* Phase 63：递交前人工把关提示条（只读投影，不阻断递交；严重度不满足 > 未核 > 全清） */
+.lg-abol-gate {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: 9px; background: var(--panel-2); color: var(--text-2);
+  font-size: 12.5px; line-height: 1.6;
+}
+.lg-abol-gate.is-risk { border-color: var(--red); background: var(--red-bg); color: var(--red); font-weight: 600; }
+.lg-abol-gate.is-pending { border-color: var(--amber); background: var(--amber-bg); color: var(--amber); }
+.lg-abol-gate.is-clear { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+.lg-abol-gate-dl { font-weight: 600; white-space: nowrap; }
 
 /* ---- 指标自动比对（SourcingCenter AutoMatchPanel，mt- 语义类前缀） ---- */
 .mt-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
