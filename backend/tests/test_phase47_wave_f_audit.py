@@ -17,7 +17,7 @@ from database import Base, get_db
 from models import AuditLog, User, LegacyUserMembership
 from governance_helpers import (
     auth, bootstrap_orphan_governor, bootstrap_platform_admin, create_tenant,
-    user_id_by_username,
+    login, user_id_by_username,
 )
 
 
@@ -80,8 +80,25 @@ class TestAgentDecisionAudit:
 
     def test_reject_execution_is_audited(self, client, monkeypatch):
         c, db = client
-        tok, tid = _ctx(c, db, monkeypatch, "p47a")
+        from auth import hash_password
         from agent_runtime.models import AgentDefinition, AgentTask
+        tok, tid = _ctx(c, db, monkeypatch, "p47a")
+        # reject 端点以 get_tenant_id()（当前用户的首个 LegacyUserMembership）服务端
+        # 推导租户（fail-closed，不信任客户端 tenant_id）。种子账号 admin/manager/
+        # member 均由 seed 预建 legacy-default 租户成员关系；无同批 membership 的新
+        # User 还会被 before_flush 守卫补插默认租户成员——任何种子用户的推导都落到
+        # 默认租户，与夹具租户错位 404（历史条件性 skip 根因，已实证）。
+        # 故造一个「仅绑属于 tid」的成员账号（user 与 membership 同批落库以避开
+        # 守卫）使推导确定；多成员推导歧义属产品侧已知未决项，另行立项。
+        # 路由为静态注册，缺路由必须硬失败而非静默跳过，故移除条件性 skip 守卫
+        # （审计存在性另有静态守卫 test_phase42_audit_coverage 兜底）。
+        rejecter = User(username="p47rejecter", name="驳回员", role="member",
+                        title="测试驳回员", password_hash=hash_password("123456"))
+        db.add(rejecter)
+        db.add(LegacyUserMembership(user=rejecter, tenant_id=tid, role_code="member"))
+        db.commit()
+        actor_tok = login(c, "p47rejecter")
+
         adef = AgentDefinition(tenant_id=tid, name="bid_analysis")
         db.add(adef)
         db.commit()
@@ -91,9 +108,7 @@ class TestAgentDecisionAudit:
 
         r = c.post(f"/api/agent/executions/{task.id}/reject"
                    f"?tenant_id={tid}&reason={'结论缺乏依据'}",
-                   headers={**auth(tok), "X-Tenant-ID": str(tid)})
-        if r.status_code == 404:      # 路由前缀差异时跳过（由静态守卫兜底）
-            pytest.skip(f"route mismatch: {r.text}")
+                   headers={**auth(actor_tok), "X-Tenant-ID": str(tid)})
         assert r.status_code == 200, r.text
         rows = _rows(db, tid, "agent_task", "reject")
         assert len(rows) == 1
