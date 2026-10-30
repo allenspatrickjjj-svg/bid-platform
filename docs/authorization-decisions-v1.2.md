@@ -134,7 +134,7 @@
   + `@classmethod`（错误信息与语义逐字不变，36/36 复跑通过）；全仓 grep 确认
   此为唯一 V1 校验器用法。**未**给 strict 加 pydantic ignore——该弃用由项目代码
   触发，加 ignore 属掩蔽（违背本文件「不得代替用户决策/不得降低门禁」精神）。
-- **状态**：**IMPLEMENTED**（待 commit + 真实 runner CI 核验后更新为已封）
+- **状态**：**已封**（commit `1a31e75` 已 push，remote master SHA 实测 == 本地 HEAD；真实 runner CI run **41026989871**（head_sha exact 40 位过滤）六 job 全 success：test Full regression **2977 passed**（504.79s）/ Strict `-W error` **2977 passed**（486.55s，V1→V2 根因修复于 runner 复验成立）/ frontend-test **419 passed** / browser-e2e **98 passed** / test-postgres / docs-gate / classify；docker-build run **41026989886** success）
 
 ## D-06 — agent_execution 租户推导契约（2026-10-30 Architecture Controller 授权）
 
@@ -163,7 +163,7 @@
   改写 `tests/agent_optimization_tests/test_integration.py` 两处结构断言
   （原 import 已删除的 `get_tenant_id` → 断言 canonical 依赖接线）；
   既有 `test_phase47_wave_f_audit.py` 等受影响文件 14 例复跑通过。
-- **状态**：**IMPLEMENTED**（待 commit + 真实 runner CI 核验后更新为已封）
+- **状态**：**已封**（commit `1a31e75` 已 push，remote master SHA 实测 == 本地 HEAD；真实 runner CI run **41026989871**（head_sha exact 40 位过滤）六 job 全 success：test Full regression **2977 passed**（504.79s）/ Strict `-W error` **2977 passed**（486.55s，V1→V2 根因修复于 runner 复验成立）/ frontend-test **419 passed** / browser-e2e **98 passed** / test-postgres / docs-gate / classify；docker-build run **41026989886** success）
 
 ## D-07 — R3 §13 seal artifact（2026-10-30 Architecture Controller 授权）
 
@@ -183,7 +183,7 @@
      隔离复跑 4/4）+ 合并范围门禁 2973 passed（normal+strict 双跑）+
      本地生产三容器 healthy 实测。
 - **边界**：Gate B 外部依赖不纳入封印（D-08）；封印仅覆盖 R3/Wave-1 范围。
-- **状态**：**IMPLEMENTED**（artifact 已落盘；#408 待本系列提交过 CI 后销项）
+- **状态**：**已封**（artifact 已落盘 `R3-SEC13-WAVE1-CANONICAL-SEAL-2026-10-30.md`；随 `1a31e75` 过真实 runner CI run **41026989871** 六 job 全 success（test 2977+2977 / frontend 419 / e2e 98 全绿）；#408 已销项）
 
 ## D-08 — Gate B 外部依赖状态（2026-10-30 Architecture Controller 授权）
 
