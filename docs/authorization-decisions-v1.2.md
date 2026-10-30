@@ -289,7 +289,7 @@
   （五端点：dependencies GET/POST/DELETE + closure + topological）；
   RBAC **复用** C-5.1 的 `mcp.read`/`mcp.manage`（读 vs 写分离，不新增
   权限点）；新测试 ≥14 例（镜像 `test_mcp_http_contract.py` 夹具范式）。
-- **状态**：**已授权（C-5.2 分片已落地，本地门禁全绿，CI 核验中）** —— 实现：
+- **状态**：**已封（真实 runner CI 逐 job 实证）** —— 实现：
   143002 迁移 + MCPToolDependency 模型 + registry 依赖图服务八方法 +
   executor 传递闭包可用性门禁（ToolDependencyError 落库可区分）+
   routers/mcp.py 五端点 + test_mcp_tool_dependency_contract.py 20 例
@@ -300,8 +300,16 @@
   pg_smoke **ALL PASSED**（131 表 schema/ORM 零漂移 + downgrade
   base/re-upgrade 对称 + seed/飞轮 demo 幂等重建）+ 前端 tsc=0 /
   vitest 419 passed / vite build exit 0（零 /api/mcp 前端调用方，
-  不受影响）+ 本地全量 Browser E2E **98 passed（3.7m）零失败**；最终以
-  真实 runner CI FULL 门禁逐 job 核验收口。踩坑备忘：strict 复跑首发
+  不受影响）+ 本地全量 Browser E2E **98 passed（3.7m）零失败**。真实
+  runner CI：push `ecab438`（remote master SHA 已核）触发 run
+  **41071401760**，classify 判定 `gate=FULL`（high-risk 8 命中 +
+  `SECURITY_CHANGE_FULL_GATE=1 MIGRATION_CHANGE_FULL_GATE=1` 强制），
+  **六 job 全 success**：test Full **3015 passed**（492.56s）/ Strict
+  **3015 passed**（485.32s）/ frontend-test **419 passed**（35
+  files）/ browser-e2e **98 passed**（6.9m）/ test-postgres PG-SMOKE
+  **ALL PASSED**（131 表 schema/ORM 零漂移）/ docs-gate
+  `git diff --check` clean；另 docker-build run **41071401560**
+  （classify + docker-build 双 job）success。踩坑备忘：strict 复跑首发
   242 ERROR 系 pytest 显式 `--basetemp` 复用触发 safe-delete shim 批量
   删除护栏（SystemExit 级联），换全新 basetemp 后 3015 全绿——环境
   因素非代码缺陷（full 模式同代码全新 basetemp 3015/3015 反证）。
