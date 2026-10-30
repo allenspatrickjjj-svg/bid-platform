@@ -62,6 +62,38 @@ class MCPTool(Base):
     tenant = relationship("Tenant", backref="mcp_tools")
 
 
+class MCPToolVersion(Base):
+    """MCP Tool Version Record (Phase C-5.1, D-09).
+
+    Semantic version history for registered tools. A tool keeps its
+    identity in ``mcp_tools``; every definition change produces a new
+    immutable version row here. Existing tools were backfilled with the
+    ``1.0.0`` baseline by migration 143001. Strictly tenant-isolated.
+    """
+    __tablename__ = "mcp_tool_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "mcp_tool_id", "version",
+                         name="uq_mcp_tool_version_tenant_tool_version"),
+        Index("ix_mcp_tool_version_tenant", "tenant_id"),
+        Index("ix_mcp_tool_version_tool", "mcp_tool_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    mcp_tool_id = Column(Integer, ForeignKey("mcp_tools.id"), nullable=False)
+
+    version = Column(String(50), nullable=False)  # e.g. "1.0.0" / "1.1.0"
+    changelog = Column(Text)  # What changed in this version
+    deprecated = Column(Boolean, default=False)  # Excluded from latest-version resolution; flagged in marketplace
+
+    # Audit fields
+    created_at = Column(DateTime, default=utcnow)
+
+    # Relationships
+    tenant = relationship("Tenant", backref="mcp_tool_versions")
+    tool = relationship("MCPTool", backref="versions")
+
+
 class MCPExecution(Base):
     """MCP Tool Execution Record (Phase C-1).
     
@@ -99,6 +131,13 @@ class MCPExecution(Base):
     # Result summary (safe for logging, no sensitive data)
     result_summary = Column(Text)
     
+    # C-5.1 audit extensions (D-09: additive columns replacing the
+    # contradictory parallel mcp_execution_audit table; nullable so
+    # pre-C-5.1 execution rows keep working untouched)
+    tool_version = Column(String(50))  # Tool version at execution time
+    token_count = Column(Integer)  # Tokens consumed (when applicable)
+    success = Column(Boolean)  # True/False; NULL for legacy rows
+
     # Audit fields
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

@@ -16,12 +16,13 @@ Security Constraints:
 from .registry import ToolRegistry
 from .tools import ToolDefinition
 from .executor import ToolExecutor
-from .models import MCPTool, MCPExecution
+from .models import MCPTool, MCPToolVersion, MCPExecution
 
 __all__ = [
     "ToolRegistry",
     "ToolDefinition",
     "ToolExecutor",
     "MCPTool",
+    "MCPToolVersion",
     "MCPExecution",
 ]

@@ -197,9 +197,16 @@ Human Gate (enhanced)
 | Table | Purpose | Migration Impact |
 |-------|---------|-------------------|
 | `mcp_tool_versions` | Tool version history | Add new table |
-| `mcp_execution_audit` | Extended execution audit | Add new table |
+| `mcp_execution_audit` | Extended execution audit | ~~Add new table~~ **见下方 D-09 修正** |
 | `context_cache` | Cached context snapshots | Add new table |
 | `agent_execution_dependencies` | Execution step dependencies | Add new table |
+
+> **D-09 修正（2026-10-30 Architecture Controller 裁决，docs/authorization-decisions-v1.2.md）**：
+> 本表 `mcp_execution_audit`「Add new table」表述与 §10 L339「(extend existing MCPExecution)」
+> 及 L90-91 加列口径自相矛盾。按 D-09 裁决，**不建并行审计表**（第二权威违 R3 canonical
+> 收敛方向），改为 `mcp_executions` 加列扩展（`tool_version` / `token_count` / `success`，
+> nullable additive；`execution_duration` 映射既有 `duration_ms`）。C-5.1 分片已按此实现
+> （迁移 143001），本表该行以裁决为准。
 
 ### Tool Marketplace API
 ```
@@ -336,7 +343,7 @@ POST /api/agent/executions/batch/reject
 1. **mcp_tool_versions**: `id, mcp_tool_id, version, changelog, deprecated, created_at`
 2. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
 3. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
-4. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` (extend existing MCPExecution)
+4. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` ~~(extend existing MCPExecution)~~ — **D-09 修正：不建此并行表**；按裁决改为 `mcp_executions` 加列（`tool_version` / `token_count` / `success`，nullable additive；`execution_duration` 映射既有 `duration_ms`），见 §5 修正注与 docs/authorization-decisions-v1.2.md D-09。C-5.1 分片已按修正口径实现（迁移 143001）。
 
 ### Existing Table Changes
 1. **agent_execution_steps**: Add `order` (int), `relevance_score` (float)

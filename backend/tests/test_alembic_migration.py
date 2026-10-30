@@ -46,7 +46,8 @@ import main  # noqa: E402,F401
 # Phase 38 项目时间控制 +2（project_milestones / reminders）→ 127。
 # Phase 39.1 递交物流 +1（submission_logistics）→ 128。
 # Phase 39.2 问询函 +1（inquiry_letters）→ 129。
-EXPECTED_HEAD_TABLES = 129
+# Phase C-5.1（D-09）MCP 工具版本化 +1（mcp_tool_versions）→ 130。
+EXPECTED_HEAD_TABLES = 130
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -302,6 +303,50 @@ class TestBaselineMigration:
         command.downgrade(cfg, "72a003")
         restored = {c["name"] for c in inspect(tmp_engine).get_columns("knowledge_documents")}
         assert not {"source_type", "source_id", "content_hash"} & restored
+
+
+    def test_c51_mcp_tool_versions_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.1（D-09）：mcp_tool_versions 建表 + mcp_executions 三加列
+        + 存量工具回填 1.0.0 基线；对称降级移除表与列。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "142001")
+        assert not inspect(tmp_engine).has_table("mcp_tool_versions")
+        exec_cols_before = {c["name"] for c in
+                            inspect(tmp_engine).get_columns("mcp_executions")}
+        assert not {"tool_version", "token_count", "success"} & exec_cols_before
+
+        # 存量工具行：升级后必须被回填 1.0.0 基线版本（NOT EXISTS 守卫）
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (903, 'c51-t', 'C51 T')"))
+            conn.execute(text(
+                "INSERT INTO mcp_tools (id, tenant_id, tool_name, "
+                "permission_required, enabled) "
+                "VALUES (903, 903, 'c51_tool', 'mcp.read', 1)"))
+
+        command.upgrade(cfg, "head")
+        assert inspect(tmp_engine).has_table("mcp_tool_versions")
+        exec_cols = {c["name"] for c in
+                     inspect(tmp_engine).get_columns("mcp_executions")}
+        assert {"tool_version", "token_count", "success"} <= exec_cols
+        with tmp_engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT version, changelog, deprecated FROM mcp_tool_versions "
+                "WHERE tenant_id=903 AND mcp_tool_id=903")).all()
+        assert len(rows) == 1, f"存量工具应回填且仅回填一条基线版本，实际 {rows}"
+        assert rows[0][0] == "1.0.0"
+        assert rows[0][2] in (0, False)
+        # 表数 130（本次 +1）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+        command.downgrade(cfg, "142001")
+        assert not inspect(tmp_engine).has_table("mcp_tool_versions")
+        exec_cols_after = {c["name"] for c in
+                           inspect(tmp_engine).get_columns("mcp_executions")}
+        assert not {"tool_version", "token_count", "success"} & exec_cols_after
 
 
 class TestInitDbStateMachine:

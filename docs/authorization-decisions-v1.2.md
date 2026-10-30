@@ -233,4 +233,13 @@
   `backend/rbac.py`（新增 `mcp.read`/`mcp.manage` 两点）、
   `backend/main.py`（PROTECTED 挂载）；新测试 ≥10 例（HTTP 租户契约
   镜像 D-06 夹具范式 + marketplace 租户隔离 + 版本化 + audit）。
-- **状态**：**已授权（实施中，C-5.1 分片）**
+- **状态**：**已授权（C-5.1 分片已落地，本地门禁全绿，CI 核验中）** —— 实现：
+  143001 迁移 + MCPToolVersion 模型 + registry/executor 版本化 +
+  routers/mcp.py canonical 修复挂载 + mcp.read/manage RBAC +
+  test_mcp_http_contract.py 16 例。本地门禁实测：backend full 回归
+  **2994 passed / 0 failed**（RC=0）+ strict 模式（-W error + CI 三条
+  既有忽略）**2994 passed / 0 failed**（RC=0）+ compileall exit 0 +
+  PG16 pg_smoke **ALL PASSED**（143001 真实 upgrade/downgrade/回填 +
+  seed/demo 幂等重建，130 表）+ 前端 tsc=0 / vitest 419 passed /
+  vite build exit 0（零 /api/mcp 前端调用方，不受影响）；最终以真实
+  runner CI FULL 门禁逐 job 核验收口。

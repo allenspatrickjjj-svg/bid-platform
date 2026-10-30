@@ -23,7 +23,7 @@ from time_utils import utcnow
 
 import datetime
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from uuid import uuid4
 
@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from .models import MCPExecution
 
-from mcp_tools import MCPAuthContext as ExternalMCPAuthContext
+from mcp_tools import MCPAuthContext as ExternalMCPAuthContext, MCPAuthError
 
 
 
@@ -52,7 +52,9 @@ from .tools import ToolDefinition, ToolExecutionError, PREDEFINED_TOOLS
 MCPAuthContext = ExternalMCPAuthContext
 
 
-
+# C-5.1 (D-09): implicit baseline version for tools without explicit
+# version rows — same baseline assigned by migration 143001 backfill.
+_BASELINE_TOOL_VERSION = "1.0.0"
 
 
 class ToolExecutor:
@@ -129,7 +131,13 @@ class ToolExecutor:
 
         # 1. Auth & Permission Check (from backend/mcp_tools.py MCPAuthContext)
 
-        self._auth._authorize()  # Ensure tenant_id exists
+        # C-5.1 (D-09 repair-and-mount): MCPAuthContext is a dataclass;
+        # the historical `self._auth._authorize()` call referenced a method
+        # that only ever existed on MCPTools -> AttributeError at runtime
+        # (the execute path was unreachable while the router stayed
+        # unmounted). Equivalent explicit tenant_id check, fail closed.
+        if not self._auth or not self._auth.tenant_id:
+            raise MCPAuthError("缺少认证上下文（tenant_id）")
 
         self._check_permission(tool_name)
 
@@ -173,9 +181,13 @@ class ToolExecutor:
 
         
 
-        # 5. Create Execution Record (STARTED)
+        # 5. Resolve tool version (C-5.1 audit: record the version used)
 
-        execution = self._create_execution_record(exec_id, tool_name)
+        tool_version = self._resolve_tool_version(tool_name)
+
+        # 6. Create Execution Record (STARTED)
+
+        execution = self._create_execution_record(exec_id, tool_name, tool_version)
 
         
 
@@ -222,8 +234,6 @@ class ToolExecutor:
             MCPAuthError: If permission denied
 
         """
-
-        from mcp_tools import MCPAuthError
 
         # Get tool definition to get required permission
 
@@ -297,7 +307,29 @@ class ToolExecutor:
 
     
 
-    def _create_execution_record(self, execution_id: str, tool_name: str) -> MCPExecution:
+    def _resolve_tool_version(self, tool_name: str) -> str:
+
+        """Resolve the tool version to record for an execution (C-5.1).
+
+
+
+        Latest non-deprecated version row if present; otherwise the implicit
+
+        baseline 1.0.0 (same baseline migration 143001 backfilled for
+
+        pre-C-5.1 tools).
+
+        """
+
+        version_row = self._registry.get_latest_version(tool_name)
+
+        return version_row.version if version_row else _BASELINE_TOOL_VERSION
+
+
+
+    def _create_execution_record(self, execution_id: str, tool_name: str,
+
+                                  tool_version: Optional[str] = None) -> MCPExecution:
 
         """Create a new execution record in database."""
 
@@ -312,6 +344,8 @@ class ToolExecutor:
             status="running",
 
             started_at=utcnow(),
+
+            tool_version=tool_version,
 
         )
 
@@ -337,6 +371,10 @@ class ToolExecutor:
 
         execution.result_summary = str(result)[:500]  # Truncate for storage
 
+        execution.success = True
+
+        execution.token_count = self._extract_token_count(result)
+
         self._db.commit()
 
         self._db.refresh(execution)
@@ -359,6 +397,8 @@ class ToolExecutor:
 
         execution.error_message = str(error)[:1000]  # Truncate error
 
+        execution.success = False
+
         self._db.commit()
 
         self._db.refresh(execution)
@@ -373,7 +413,9 @@ class ToolExecutor:
 
         # Create and fail execution record
 
-        execution = self._create_execution_record(execution_id, tool_name)
+        execution = self._create_execution_record(
+
+            execution_id, tool_name, self._resolve_tool_version(tool_name))
 
         execution = self._fail_execution(execution, ToolExecutionError(error_message))
 
@@ -382,6 +424,48 @@ class ToolExecutor:
         return self._format_result(None, success=False, execution_id=execution_id, error=error_message)
 
     
+
+    def _extract_token_count(self, result: Any) -> Optional[int]:
+
+        """Pass through tool-reported token usage (C-5.1 audit).
+
+
+
+        Only records an integer token_count when the tool result explicitly
+
+        reports one; otherwise NULL (no fabrication of usage numbers).
+
+        """
+
+        if isinstance(result, dict):
+
+            value = result.get("token_count")
+
+            if isinstance(value, int) and not isinstance(value, bool):
+
+                return value
+
+        return None
+
+
+
+    def list_executions(self, tool_name: str, limit: int = 50) -> List[MCPExecution]:
+        """Execution audit trail for a tool (C-5.1), newest first.
+
+        Tenant-scoped: only the calling tenant's executions for this tool.
+        Returns rows only — response formatting (coordinates/
+        statistics, no result/error bodies) is the router's job.
+        """
+        return (
+            self._db.query(MCPExecution)
+            .filter(
+                MCPExecution.tenant_id == self._auth.tenant_id,
+                MCPExecution.tool_name == tool_name,
+            )
+            .order_by(MCPExecution.id.desc())
+            .limit(limit)
+            .all()
+        )
 
     def _format_existing_execution(self, execution: MCPExecution) -> Dict[str, Any]:
 
@@ -402,6 +486,10 @@ class ToolExecutor:
             "duration_ms": execution.duration_ms,
 
             "result_summary": execution.result_summary,
+
+            "tool_version": execution.tool_version,
+
+            "success": execution.success,
 
             "from_cache": True,  # Mark as cached/existing
 

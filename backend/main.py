@@ -301,6 +301,13 @@ PROTECTED.append(inquiries_router)
 # Phase 39.3 — 指标自动比对（product_match 接线，advisory 只读）
 from routers import matches as matches_router
 PROTECTED.append(matches_router)
+# Wave2 C-5.1（D-09 repair-and-mount）— MCP Runtime API：原孤儿 router
+# （从未挂载 + get_auth_context 租户推导歧义）已按 canonical 契约修复
+# （require_legacy_tenant + 身份桥 principal + mcp.read/manage RBAC），
+# 挂载受 PROTECTED 保护；端点内 Depends(require_legacy_tenant) 与路由级
+# 依赖缓存复用同一解析（单次解析/绑定）。
+from routers import mcp as mcp_router
+PROTECTED.append(mcp_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 

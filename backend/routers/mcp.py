@@ -1,55 +1,57 @@
-"""MCP Runtime API endpoints (Phase C-1).
+"""MCP Runtime API endpoints (Phase C-1 / Wave2 C-5.1).
 
+D-09 repair-and-mount：本 router 原为孤儿模块（从未挂载），且租户推导存在
+歧义（get_auth_context：无排序取首个 LegacyUserMembership + 独立
+`next(get_db())` 会话；MCPAuthContext.user_id 直传 legacy User.id）。现按
+平台 canonical 契约修复后挂载：
 
-
-Exposes REST API for MCP Tool Execution Layer, strictly following:
-
-- Tenant Isolation: all endpoints require MCPAuthContext
-
-- RBAC Permission: each endpoint checks required permissions
-
-- No direct DB access: all calls through service layer
-
-- No real API keys exposed
-
-- Tenanat A cannot access Tenant B's data
-
-
+- 租户上下文：``require_legacy_tenant``（CTL-2 / D-06）——显式 X-Tenant-ID
+  请求头 + 活跃租户成员校验（fail closed：未指定且成员关系不唯一 → 403；
+  指定但不属于该用户 → 404）；
+- 身份主体：身份桥 ``resolve_principal`` 解析 TenantUser principal，
+  MCPAuthContext.user_id 恒为 TenantUser 主键（mcp_tools.py 契约）——绝不再
+  把 legacy User.id 传入 permissions_of_user 的 TenantUser 主键查询（身份
+  体系最高风险：数字碰撞越权/误拒）；
+- RBAC（C-5.1）：发现/审计/调用类端点 ``mcp.read``，版本定义写操作
+  ``mcp.manage``（最小授权、职责分离）；工具执行另由 executor 按工具自身
+  ``permission_required`` 复核；
+- 审计（Phase 48）：写操作经 audit_ops 留痕，detail 只记坐标/统计；
+- 无直接 DB 访问：全部经 ToolRegistry / ToolExecutor 服务层（租户隔离）。
 
 Endpoints:
 
-- GET /api/mcp/tools: List available MCP tools for current tenant
-
+- GET  /api/mcp/tools: List available MCP tools for current tenant
 - POST /api/mcp/execute: Execute an MCP tool
-
+- GET  /api/mcp/marketplace: Marketplace discovery view（C-5.1）
+- GET  /api/mcp/tools/{tool_name}/versions: 版本历史 + 最新版（C-5.1）
+- POST /api/mcp/tools/{tool_name}/versions: 登记不可变新版本（C-5.1）
+- POST /api/mcp/tools/{tool_name}/versions/{version}/deprecate（C-5.1）
+- GET  /api/mcp/tools/{tool_name}/audit: 执行审计轨迹（C-5.1）
 """
 
 from __future__ import annotations
 
-
-
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-
-
 from database import get_db
-
-from auth import get_current_user
+from auth import require_password_current
+# W2-B03 P0 修复模式：require_legacy_tenant 定义在 legacy_tenant_http
+# （auth 无此符号），原 `from auth import ..., require_legacy_tenant`
+# 会导致本路由模块 ImportError → main.py 全应用崩溃。
+from legacy_tenant_http import require_legacy_tenant
+from identity_bridge import resolve_principal
 
 from models import User
 
-
-
 from mcp_runtime import ToolRegistry, ToolExecutor
 
-from mcp_runtime.tools import PREDEFINED_TOOLS
+from mcp_tools import MCPAuthContext, MCPAuthError
 
-from mcp_tools import MCPAuthContext, MCPAuthError, TOOL_PERMISSIONS
-
+from rbac import has_permission
 
 
 def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
@@ -64,211 +66,271 @@ def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 
+def _resolve_context(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+    tenant_id: int = Depends(require_legacy_tenant),
+) -> MCPAuthContext:
+    """服务端解析 MCP 调用上下文（CTL-2 / D-06 / C-5.1）。
 
-
-
-def get_auth_context(current_user: User = Depends(get_current_user)) -> MCPAuthContext:
-
-    """Get MCP authentication context from current user.
-
-    
-
-    Enforces tenant isolation: current user must be associated with a tenant.
-
+    - 租户来自 canonical ``require_legacy_tenant``（显式 X-Tenant-ID + 活跃
+      成员校验，fail closed），绝不取客户端声明；
+    - 主体经身份桥解析为 TenantUser principal；未绑定 → 403（fail closed）；
+    - MCPAuthContext.user_id 语义恒为 TenantUser 主键（mcp_tools.py 契约）。
     """
-
-    # Get tenant from user's membership (identity bridge)
-
-    from models import LegacyUserMembership
-
-    from sqlalchemy.orm import Session
-
-    
-
-    # Note: This is a simplified version, real implementation uses proper tenant resolver
-
-    # For Phase C-1, we assume current user has one tenant (standard case)
-
-    db = next(get_db())
-
-    membership = db.query(LegacyUserMembership).filter(
-
-        LegacyUserMembership.user_id == current_user.id
-
-    ).first()
-
-    
-
-    if not membership or not membership.tenant_id:
-
-        raise HTTPException(
-
-            status_code=403,
-
-            detail="User is not associated with any tenant",
-
-        )
-
-    
-
-    return MCPAuthContext(
-
-        tenant_id=membership.tenant_id,
-
-        user_id=current_user.id,
-
-    )
+    principal = resolve_principal(db, user.id, tenant_id)
+    if principal is None:
+        raise HTTPException(status_code=403, detail="未绑定身份主体（fail closed）")
+    return MCPAuthContext(tenant_id=tenant_id, user_id=principal.id)
 
 
+def _require_mcp_permission(db: Session, auth: MCPAuthContext, code: str) -> None:
+    """C-5.1 RBAC 门禁（与 knowledge 域同款 fail-closed 判定）。"""
+    if not has_permission(db, auth.tenant_id, auth.user_id, code):
+        raise HTTPException(status_code=403, detail=f"权限不足: 需要 {code}")
 
+
+class _VersionRegistration(BaseModel):
+    """登记新工具版本的请求体（版本语义不可变：重复版本 → 409）。"""
+    version: str
+    changelog: str = ""
+
+
+class _ExecuteRequest(BaseModel):
+    """执行 MCP 工具的请求体（C-5.1 repair-and-mount：显式契约）。
+
+    原孤儿 router 的 ``params: dict`` 裸注解依赖 FastAPI 隐式绑定（dict → body），
+    契约模糊且无法自文档化；本端点无任何既有调用方，统一修为显式请求体。
+    """
+    tool_name: str
+    params: dict = {}
+    execution_id: Optional[str] = None
 
 
 @router.get("/tools")
-
 def list_mcp_tools(
-
-    auth: MCPAuthContext = Depends(get_auth_context),
-
+    auth: MCPAuthContext = Depends(_resolve_context),
     db: Session = Depends(get_db),
-
 ):
-
     """List available MCP tools for current tenant.
 
-    
-
     Returns:
-
         List of tool definitions with names, descriptions, and permissions
-
     """
-
+    _require_mcp_permission(db, auth, "mcp.read")
     registry = ToolRegistry(db, auth.tenant_id)
-
     tools = registry.list_tools()
 
-    
-
     return {
-
         "tools": [
-
             {
-
                 "tool_name": t.tool_name,
-
                 "display_name": t.display_name,
-
                 "description": t.description,
-
                 "permission_required": t.permission_required,
-
                 "enabled": t.enabled,
-
             } for t in tools
-
         ],
-
         "total": len(tools),
-
     }
 
 
-
-
-
 @router.post("/execute")
-
 def execute_mcp_tool(
-
-    tool_name: str,
-
-    params: dict,
-
-    execution_id: Optional[str] = None,
-
-    auth: MCPAuthContext = Depends(get_auth_context),
-
+    body: _ExecuteRequest,
+    auth: MCPAuthContext = Depends(_resolve_context),
     db: Session = Depends(get_db),
-
+    user: User = Depends(require_password_current),
 ):
-
     """Execute an MCP tool.
 
-    
-
     Args:
-
-        tool_name: Name of tool to execute (from /api/mcp/tools)
-
-        params: Input parameters (must match tool's JSON schema)
-
-        execution_id: Optional idempotency key (generated if not provided)
-
-    
+        body: tool_name / params（须匹配工具 JSON schema）/ execution_id（可选幂等键）
 
     Returns:
-
         Execution result with status and data
 
-    
-
     Raises:
-
         400: Invalid parameters or tool not found
-
         403: Permission denied
-
         404: Tool not found
-
     """
+    _require_mcp_permission(db, auth, "mcp.read")
+    tool_name = body.tool_name
 
     # Check if tool exists and is enabled
-
     registry = ToolRegistry(db, auth.tenant_id)
-
     tool = registry.get_tool(tool_name)
 
-    
-
     if not tool:
-
         raise HTTPException(
-
             status_code=404,
-
             detail=f"Tool '{tool_name}' not found or disabled for this tenant",
-
         )
-
-    
 
     # Create executor and run
-
     executor = ToolExecutor(db, auth)
-
     try:
-
         result = executor.execute_tool(
-
             tool_name=tool_name,
-
-            params=params,
-
-            execution_id=execution_id,
-
+            params=body.params,
+            execution_id=body.execution_id,
         )
-
         # Phase 48：MCP 工具执行（可能有真实副作用）→ 审计；不记 params 内容
-        _audit(db, getattr(auth, "tenant_id", None), None,
+        _audit(db, auth.tenant_id, user,
                entity_type="mcp_tool", action="execute",
-               detail=f"tool={tool_name} execution={execution_id}")
+               detail=f"tool={tool_name} execution={result.get('execution_id')}")
         return result
 
     except MCPAuthError as e:
-
         raise HTTPException(status_code=403, detail=str(e))
 
     except Exception as e:
-
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ----------------------------------------------------------------------
+# C-5.1 — Tool versioning / marketplace / audit surface（D-09）
+# ----------------------------------------------------------------------
+
+@router.get("/marketplace")
+def list_marketplace(
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """Marketplace discovery view for current tenant.
+
+    每个已登记工具一条（含 disabled，打标），附最新可解析版本与版本总数；
+    严格租户隔离，绝不返回其他租户的工具。
+    """
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    tools = registry.list_marketplace()
+    return {"tools": tools, "total": len(tools)}
+
+
+@router.get("/tools/{tool_name}/versions")
+def list_tool_versions(
+    tool_name: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """版本历史（新→旧）+ 最新非弃用版本（C-5.1）。"""
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    latest = registry.get_latest_version(tool_name)
+    versions = registry.list_versions(tool_name)
+    return {
+        "tool_name": tool_name,
+        "latest_version": latest.version if latest else None,
+        "versions": [
+            {
+                "version": v.version,
+                "changelog": v.changelog,
+                "deprecated": v.deprecated,
+                "created_at": v.created_at.isoformat() if v.created_at else None,
+            } for v in versions
+        ],
+        "total": len(versions),
+    }
+
+
+@router.post("/tools/{tool_name}/versions")
+def register_tool_version(
+    tool_name: str,
+    body: _VersionRegistration,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+):
+    """登记新的不可变工具版本（mcp.manage；重复版本 → 409）。"""
+    _require_mcp_permission(db, auth, "mcp.manage")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    try:
+        row = registry.register_version(tool_name, body.version, body.changelog)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    _audit(db, auth.tenant_id, user,
+           entity_type="mcp_tool_version", action="register",
+           entity_id=row.id, detail=f"tool={tool_name} version={body.version}")
+    return {
+        "id": row.id,
+        "tool_name": tool_name,
+        "version": row.version,
+        "changelog": row.changelog,
+        "deprecated": row.deprecated,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.post("/tools/{tool_name}/versions/{version}/deprecate")
+def deprecate_tool_version(
+    tool_name: str,
+    version: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+):
+    """弃用某工具版本（mcp.manage；仅从 latest 解析排除 + marketplace 标记，
+    不硬阻断执行——C-5.1 语义）。"""
+    _require_mcp_permission(db, auth, "mcp.manage")
+    registry = ToolRegistry(db, auth.tenant_id)
+    row = registry.deprecate_version(tool_name, version)
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Version '{version}' of tool '{tool_name}' not found",
+        )
+
+    _audit(db, auth.tenant_id, user,
+           entity_type="mcp_tool_version", action="deprecate",
+           entity_id=row.id, detail=f"tool={tool_name} version={version}")
+    return {"tool_name": tool_name, "version": row.version, "deprecated": row.deprecated}
+
+
+@router.get("/tools/{tool_name}/audit")
+def list_tool_audit(
+    tool_name: str,
+    limit: int = 50,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """执行审计轨迹（C-5.1）：新→旧，仅坐标/统计，不含结果/错误正文。"""
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    bounded_limit = min(max(limit, 1), 200)
+    executor = ToolExecutor(db, auth)
+    rows = executor.list_executions(tool_name, limit=bounded_limit)
+    return {
+        "tool_name": tool_name,
+        "total": len(rows),
+        "executions": [
+            {
+                "execution_id": r.execution_id,
+                "status": r.status,
+                "success": r.success,
+                "tool_version": r.tool_version,
+                "token_count": r.token_count,
+                "duration_ms": r.duration_ms,
+                "started_at": r.started_at.isoformat() if r.started_at else None,
+                "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+                "error_code": r.error_code,
+            } for r in rows
+        ],
+    }

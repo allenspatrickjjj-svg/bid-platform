@@ -147,6 +147,12 @@ SYSTEM_PERMISSIONS = {
     "bid.proposal_generation.assemble": "组装已人工接受的章节为草稿方案",
     "bid.proposal_generation.quality": "运行方案质量门禁检查",
     "bid.proposal_generation.admin": "方案生成编排域管理（治理配置）",
+    # Wave2 C-5.1（D-09）— MCP Tool Ecosystem：两个独立权限点（最小授权）。
+    # mcp.read 覆盖工具目录/marketplace/版本历史/执行审计与工具调用；
+    # mcp.manage 覆盖版本登记/弃用等工具定义写操作（治理面）。
+    # platform_admin 为系统级、不自动获得租户 mcp 权限（同 analysis.confirm）。
+    "mcp.read": "查看 MCP 工具目录/市场/版本历史与执行审计，并调用 MCP 工具",
+    "mcp.manage": "登记/弃用 MCP 工具版本（工具定义写，治理面）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
