@@ -196,3 +196,41 @@
   伪造 Gate B——违背禁假成功红线。状态继续如实记录为外部依赖，
   触发条件（在线外部 Agent 就绪）满足前不销项。
 - **状态**：**BLOCKED（外部依赖，如实记录）**
+
+## D-09 — Wave2 C-5 授权 + 孤儿 mcp router repair-and-mount + audit 加列裁决（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权 Architecture Controller 自主裁决：
+  「你作为 Architecture Controller，去自主裁决，做下一步的任务」）。
+- **背景**：任务板 622/622 清零后按 roadmap 推进下一阶段。经 git 考古，
+  Wave2 C-1（MCP Runtime）～C-4（集成）已落地（提交链 0b7521c~4135b1f
+  实证），**C-5 为下一未实施阶段**（`docs/wave2/C5-ARCHITECTURE-PLAN.md`
+  449 行，PLAN APPROVED）。C-5 动工前勘察发现关键安全问题：
+  1. `backend/routers/mcp.py` 是**孤儿 router**——不在 `main.py`
+     PROTECTED/LEGACY 任何列表，全仓无挂载、零 HTTP 覆盖；其
+     `get_auth_context()` 用 `db.query(LegacyUserMembership).filter(
+     user_id==current_user.id).first()` 无排序推导租户（注释自认
+     "simplified version"），且 `next(get_db())` 独立会话——与 D-06
+     （agent_execution 租户推导歧义，已封）**同型缺陷**；
+  2. C-5 计划 §10 对 `mcp_execution_audit` 自相矛盾：L200 表格行标
+     "Add new table"，L339 括注却写 "(extend existing MCPExecution)"，
+     而 L90-91 明确「Extend `mcp_executions` with audit fields：
+     `tool_version`, `execution_duration`, `token_count`, `success`」。
+- **裁决**（三项）：
+  1. **授权 C-5 实施**，按能力域分片推进，首切片 = **C-5.1 MCP Tool
+     Ecosystem**（versioning + marketplace + audit + 权限细化）；
+  2. 孤儿 router 取 **repair-and-mount**：删除歧义推导，端点改 canonical
+     `require_legacy_tenant`（X-Tenant-ID 头 + 活跃成员校验，镜像 D-06
+     修法）+ `require_password_current`，保留 Phase 48 审计，挂载入
+     `main.py` PROTECTED。**不删除**（C-1 设计的 MCP HTTP 面 + C-5
+     端点宿主），**不裸挂**（裸挂即把歧义推导暴露成 HTTP 面）；
+  3. `mcp_execution_audit` 取**加列扩展** `mcp_executions`
+     （`tool_version`/`token_count`/`success`，nullable additive；
+     `execution_duration` 映射既有 `duration_ms` 列，不重复建列）——
+     并行审计表 = 第二权威，违 R3 canonical 收敛方向。计划 §10 表格行
+     的 "Add new table" 表述以本裁决为准修正。
+- **影响面**：`backend/routers/mcp.py`（修复 + 三新端点）、
+  `backend/mcp_runtime/{models,registry,executor}.py`、迁移 **143001**、
+  `backend/rbac.py`（新增 `mcp.read`/`mcp.manage` 两点）、
+  `backend/main.py`（PROTECTED 挂载）；新测试 ≥10 例（HTTP 租户契约
+  镜像 D-06 夹具范式 + marketplace 租户隔离 + 版本化 + audit）。
+- **状态**：**已授权（实施中，C-5.1 分片）**
