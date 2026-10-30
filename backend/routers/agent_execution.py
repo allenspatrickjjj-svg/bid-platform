@@ -40,14 +40,14 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 
-from auth import get_current_user
+from auth import require_password_current
 
 # W2-B03 P0 修复：require_legacy_tenant 定义在 legacy_tenant_http
 # （auth 无此符号），原 `from auth import ..., require_legacy_tenant`
 # 导致本路由模块 ImportError → main.py 全应用崩溃。
 from legacy_tenant_http import require_legacy_tenant
 
-from models import User, LegacyUserMembership
+from models import User
 
 from agent_runtime import AgentExecutor, HumanGate
 
@@ -64,35 +64,11 @@ router = APIRouter(prefix="/api/agent", tags=["agent-execution"])
 
 
 
-
-def get_tenant_id(db: Session, user_id: int) -> int:
-
-    """Get tenant ID from current user membership (security boundary)."""
-
-    membership = db.query(LegacyUserMembership).filter(
-
-        LegacyUserMembership.user_id == user_id
-
-    ).first()
-
-    
-
-    if not membership or not membership.tenant_id:
-
-        raise HTTPException(
-
-            status_code=403,
-
-            detail="User not associated with any tenant"
-
-        )
-
-    
-
-    return membership.tenant_id
-
-
-
+# CTL-2（Architecture Controller 裁决 D-06）：租户上下文改用平台 canonical 依赖
+# require_legacy_tenant——显式 X-Tenant-ID 请求头 + 活跃租户成员校验（fail closed：
+# 未指定且成员关系不唯一 → 403；指定但不属于该用户 → 404），替换原「当前用户首个
+# LegacyUserMembership」无排序推导（多成员用户语义歧义）。原 get_tenant_id() 删除，
+# 杜绝两条并行的租户推导路径。
 
 
 @router.post("/executions", response_model=Dict[str, Any])
@@ -105,7 +81,9 @@ def execute_agent_task(
 
     request_id: Optional[str] = Query(None, description="Idempotency key"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -147,12 +125,6 @@ def execute_agent_task(
 
     """
 
-    # Get tenant ID (security boundary - never trust request data)
-
-    tenant_id = get_tenant_id(db, current_user.id)
-
-    
-
     try:
 
         # Initialize AgentExecutor with tenant isolation
@@ -171,7 +143,7 @@ def execute_agent_task(
 
             request_id=request_id,
 
-            user_id=current_user.id,
+            user_id=user.id,
 
         )
 
@@ -180,7 +152,7 @@ def execute_agent_task(
         # Phase 47：Agent 执行会创建执行记录（真实落库）→ 审计；不记任务输入内容
         from audit_ops import audit_write, principal_of
         audit_write(db, tenant_id, entity_type="agent_execution", action="execute",
-                    principal=principal_of(db, tenant_id, current_user),
+                    principal=principal_of(db, tenant_id, user),
                     detail=f"agent={agent_name} project={project_id}")
 
         return {
@@ -225,7 +197,9 @@ def get_agent_execution(
 
     execution_id: int,
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -257,11 +231,7 @@ def get_agent_execution(
 
     """
 
-    # Get tenant ID
-
-    tenant_id = get_tenant_id(db, current_user.id)
-
-    
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     # Get task with tenant isolation
 
@@ -369,7 +339,9 @@ def approve_agent_execution(
 
     notes: Optional[str] = Query(None, description="Review notes"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -409,9 +381,7 @@ def approve_agent_execution(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
-
-    
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     # Verify task exists and belongs to tenant
 
@@ -439,7 +409,7 @@ def approve_agent_execution(
 
             task_id=execution_id,
 
-            approved_by=current_user.username,
+            approved_by=user.username,
 
             notes=notes,
 
@@ -450,8 +420,8 @@ def approve_agent_execution(
         # Phase 47：人工批准（Human Gate 决策）→ 审计
         from audit_ops import audit_write, principal_of
         audit_write(db, tenant_id, entity_type="agent_task", action="approve",
-                    principal=principal_of(db, tenant_id, current_user),
-                    entity_id=execution_id, detail=f"by={current_user.username}")
+                    principal=principal_of(db, tenant_id, user),
+                    entity_id=execution_id, detail=f"by={user.username}")
 
         return {
 
@@ -461,7 +431,7 @@ def approve_agent_execution(
 
             "status": approved_task.status,
 
-            "message": f"Execution approved by {current_user.username}",
+            "message": f"Execution approved by {user.username}",
 
             "notes": notes,
 
@@ -485,7 +455,9 @@ def reject_agent_execution(
 
     reason: str = Query(..., description="Rejection reason"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -525,9 +497,7 @@ def reject_agent_execution(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
-
-    
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     # Verify task exists and belongs to tenant
 
@@ -555,7 +525,7 @@ def reject_agent_execution(
 
             task_id=execution_id,
 
-            rejected_by=current_user.username,
+            rejected_by=user.username,
 
             reason=reason,
 
@@ -566,8 +536,8 @@ def reject_agent_execution(
         # Phase 47：人工驳回（Human Gate 决策）→ 审计；reason 属主观评语不入审计
         from audit_ops import audit_write, principal_of
         audit_write(db, tenant_id, entity_type="agent_task", action="reject",
-                    principal=principal_of(db, tenant_id, current_user),
-                    entity_id=execution_id, detail=f"by={current_user.username}")
+                    principal=principal_of(db, tenant_id, user),
+                    entity_id=execution_id, detail=f"by={user.username}")
 
         return {
 
@@ -577,7 +547,7 @@ def reject_agent_execution(
 
             "status": rejected_task.status,
 
-            "message": f"Execution rejected by {current_user.username}",
+            "message": f"Execution rejected by {user.username}",
 
             "reason": reason,
 
@@ -599,7 +569,9 @@ def get_agent_context(
 
     project_id: int,
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -635,9 +607,7 @@ def get_agent_context(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
-
-    
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     try:
 

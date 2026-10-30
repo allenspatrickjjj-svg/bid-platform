@@ -131,14 +131,17 @@ jobs:
 
       - name: Full regression
         working-directory: backend
-        run: python -m pytest tests -p no:warnings
+        # CTL-1（裁决 #470，Option B）：agent_governance/__tests__ 纳入门禁。
+        # 该包含 policy_engine fail-closed 租户隔离与 provider config 安全约束，
+        # 此前在 tests/ 零覆盖；测试 hermetic（patch.dict env，无网络/无真实密钥）。
+        run: python -m pytest tests agent_governance/__tests__ -p no:warnings
 
       - name: Strict test
         working-directory: backend
         # 第三方已知基线告警（非项目代码）需显式忽略，否则 -W error 会把
         # 弃用告警升级为失败，掩盖真实问题。
         run: |
-          python -m pytest tests -W error \
+          python -m pytest tests agent_governance/__tests__ -W error \
             -W "ignore::starlette.exceptions.StarletteDeprecationWarning" \
             -W "ignore:The anyio.abc.BlockingPortal alias is deprecated" \
             -W "ignore::pytest.PytestUnraisableExceptionWarning"

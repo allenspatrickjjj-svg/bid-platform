@@ -688,3 +688,13 @@ HARD STOP：006E-R 实现提交后不修弱路由 / 不恢复 RC / 不 push。�
 - ~~`test_phase47_wave_f_audit.py` reject 用例租户口径错位条件性 skip~~ → **已修复（`7c3a009`，2026-10-29）**：测试侧造「仅绑属于 tid」的单一成员账号消除 `get_tenant_id()` 推导歧义，条件性 skip 守卫移除；聚焦 2 passed / 0 skipped，agent+audit 族 452 tests 全绿，CI `test` job 真实 runner 全绿。**遗留产品侧未决项（另行立项，不代改）**：`routers/agent_execution.py` 5 处端点（approve/reject 等）共用「当前用户首个 LegacyUserMembership」推导租户，多成员用户（如种子账号均预建 legacy-default 成员）语义歧义——fail-closed 方向正确（不信任客户端 tenant_id、绝不跨租户），仅过约束；契约改为「显式租户上下文 + 成员校验」需 Architecture Controller 裁决。
 - Gate B（外部 Agent import-draft 真实闭环）待在线外部 Agent 集成依赖。
 - 弱 legacy 路由（`/api/projects/{project_id}` 族）安全债已由 Wave-1 canonical 收敛绕避；legacy 集合页写路径已有 409 canonical 闸。
+
+### Architecture Controller 裁决批（2026-10-30，用户显式授权自主裁决）
+
+授权依据：用户本轮对话「你作为 Architecture Controller，去自主裁决，做下一步的任务」。裁决全文（授权人/背景/依据/影响面/状态）见 `docs/authorization-decisions-v1.2.md` D-05~D-08。
+
+- **D-05（#470 收集范围，Option B）**：`agent_governance/__tests__`（36 例，policy_engine fail-closed 租户隔离 + provider config 安全约束）纳入标准收集范围——`pytest.ini testpaths` 与 `ci.yml` 两处 pytest 调用同扩。依据：tests/ 对该包 grep 零覆盖实证；36 例 hermetic；考古证实三文件从未在 tests/（0b7521c 直入 __tests__ 路径），「迁回」前提不成立；排除则安全代码永久无门禁（违红线）。**根因修复**：本地 strict 预跑暴露 `config/ai_provider_config.py` V1 `@validator` 导入期弃用告警（此前 strict 从未覆盖该模块）→ 迁移 V2 `@field_validator`（语义逐字不变），未加 ignore 掩蔽。合并范围门禁 **2973 passed**（normal + strict 双跑，exit 0）。
+- **D-06（agent_execution 租户契约）**：`routers/agent_execution.py` 5 处 + `agent_optimization/api.py` 7 处（已挂载 live router，同型缺陷并案）端点租户上下文改用 canonical `require_legacy_tenant`（显式 X-Tenant-ID + 活跃租户成员校验，fail closed 403/404），删除两模块本地 `get_tenant_id()`；auth 依赖升格 `require_password_current`。新增 `tests/test_agent_execution_tenant_contract.py` 4 例锁定接线；改写 optimization 集成测试两处结构断言；受影响文件 strict 72 passed。
+- **D-07（#408 R3 §13 seal）**：R3 §13 报告+seal artifact 从未落盘（全历史 0 命中）→ 产出 `R3-SEC13-WAVE1-CANONICAL-SEAL-2026-10-30.md`，三字段（COMMERCIAL DOCX CONTENT / WAVE-1 READY TO SEAL / LOCAL DELIVERY READY=YES）逐字段附可核验证据（70ecdd9 ANCESTOR + 35 例实证跑测 + 五提交链 ANCESTOR + CI run 40854831379 + R3-SEC10 94/94 + 2973 门禁 + 三容器 healthy）。
+- **D-08（Gate B）**：维持 **BLOCKED（外部依赖）**——需在线外部执行器实例，本地无满足条件，不虚构完成；触发条件满足前不销项。
+- **当前树态基线（2026-10-30 本批实测）**：backend 合并收集范围（tests + agent_governance/__tests__）**2973 passed / exit 0**（normal 966.14s + strict 1042.94s）；CTL-2 受影响文件 normal 18 + strict 72 passed；本地生产三容器 healthy；HEAD==origin/master。CI 真实 runner 核验随本批提交后进行。

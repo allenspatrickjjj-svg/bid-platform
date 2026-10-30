@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional, List
 from enum import Enum
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 import os
 
 
@@ -58,14 +58,16 @@ class ProviderConfig(BaseModel):
     timeout_seconds: int = Field(default=60, ge=10, le=300, description="Request timeout in seconds")
     retry_policy: RetryPolicy = Field(default_factory=RetryPolicy)
     
-    @validator('api_key_ref')
+    @field_validator('api_key_ref')
+    @classmethod
     def validate_api_key_ref(cls, v):
         """Validate API key references environment, not hardcoded value."""
         if not v.startswith('env:'):
             raise ValueError("api_key_ref must reference environment variable (format: env:VAR_NAME)")
         return v
-    
-    @validator('provider_name')
+
+    @field_validator('provider_name')
+    @classmethod
     def validate_provider_name(cls, v):
         """Validate provider name is allowed."""
         allowed_providers = {'starsea', 'volcark'}

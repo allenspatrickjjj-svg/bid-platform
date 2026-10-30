@@ -102,3 +102,97 @@
 
 - **裁决**：本轮先推进 **Wave E 工程债**（`rbac` 4 + `workflow` 5 + 知识系 7 = 16 个写端点）。
 - **理由**：无需产品/架构前置，可当日闭环并过 CI；D-01/D-02/D-03 随后续 Phase 实施。
+
+## D-05 — #470 agent_governance 测试收集范围（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权「你作为 Architecture Controller，去自主裁决，做下一步的任务」）。
+- **背景**：`backend/agent_governance/__tests__/`（3 文件 36 例，覆盖 policy_engine
+  fail-closed 租户隔离与 provider config 安全约束）位于 pytest 标准收集范围之外——
+  裸 `pytest`（`pytest.ini testpaths = tests`）与 CI 显式路径（`ci.yml` 两处
+  `python -m pytest tests`）均不覆盖，`tests/` 对该包 grep 零命中。
+- **裁决**：**Option B —— 显式扩大收集范围**（`testpaths` 与 CI 两处调用同扩），
+  而非迁回 `tests/`（Option A）或维持排除（Option C）。
+- **依据（四项，均可核验）**：
+  1. **零覆盖实证**：`grep -rn "policy_engine\|PolicyEnforcement" tests/` 零命中；
+     `grep -rln "ai_provider_config\|provider_integration" tests/` 零命中。
+  2. **hermetic**：36 例环境依赖全部走 `patch.dict('os.environ', {...})` 测试值，
+     无网络、无真实密钥，可安全纳入 CI 门禁。
+  3. **考古纠正**：`git log --diff-filter=A -- backend/tests/test_*.py` 三路径均无
+     记录；`0b7521c`（10-13）直入 `agent_governance/__tests__/` 路径，`31f0df9`
+     （10-20 coherence）提交未跟踪文件于原位——**三文件从未在 `tests/`**，
+     Option A「迁回」前提不成立。
+  4. **红线**：Option C 使 fail-closed 安全代码永久无门禁覆盖，违背质量红线。
+- **落地**：`backend/pytest.ini` `testpaths = tests agent_governance/__tests__`；
+  `.github/workflows/ci.yml` Full regression / Strict test 两处调用同扩
+  （`python -m pytest tests agent_governance/__tests__ ...`，strict 的 -W 过滤
+  参数原样保留）。静态守卫 `tests/test_ci_workflow_structure.py` 只锁 job 结构
+  （needs/if/timeout/step 名），不断言 pytest 命令行，不受影响。
+- **根因修复（strict 门禁实证价值）**：本地 strict 预跑暴露
+  `config/ai_provider_config.py` 两处 Pydantic V1 `@validator` 在**导入期**触发
+  `PydanticDeprecatedSince20`，被 `-W error` 升级为收集期错误（2 errors）——
+  此前 strict 从未覆盖该模块（tests/ 零导入）。已迁移为 V2 `@field_validator`
+  + `@classmethod`（错误信息与语义逐字不变，36/36 复跑通过）；全仓 grep 确认
+  此为唯一 V1 校验器用法。**未**给 strict 加 pydantic ignore——该弃用由项目代码
+  触发，加 ignore 属掩蔽（违背本文件「不得代替用户决策/不得降低门禁」精神）。
+- **状态**：**IMPLEMENTED**（待 commit + 真实 runner CI 核验后更新为已封）
+
+## D-06 — agent_execution 租户推导契约（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权 Architecture Controller 自主裁决）。
+- **背景**：`routers/agent_execution.py` 5 处端点（execute/get/approve/reject/context）
+  以 `get_tenant_id()` = 「当前用户**首个** `LegacyUserMembership`」无排序推导租户；
+  多成员用户（种子账号均预建 legacy-default 成员）语义歧义——fail-closed 方向
+  正确（不信任客户端 tenant_id、绝不跨租户），仅过约束且不确定。
+  同型缺陷另见 `agent_optimization/api.py` 7 处端点（**已挂载** live router，
+  main.py L284；roadmap 原记录未含，本轮作为同一缺陷类并案修复）。
+- **裁决**：契约改为「**显式租户上下文 + 成员校验**」——全面改用平台 canonical
+  依赖 `legacy_tenant_http.require_legacy_tenant`（`X-Tenant-ID` 请求头 +
+  **活跃**租户成员校验，fail closed：未指定且成员关系不唯一 → 403；指定但不
+  属于该用户 → 404 不泄露存在性；单一成员且未指定 → 取之）。同时
+  `Depends(get_current_user)` → `Depends(require_password_current)`（= 前者 +
+  首登/被重置需改密 403 门禁，平台 PROTECTED 范式，`routers/agents.py` 同款）。
+- **影响面**：
+  1. 删除两模块本地 `get_tenant_id()`（杜绝两条并行推导路径）；导入面同步收敛；
+  2. `bind_tenant(db, tenant_id)` 随依赖激活：已实证 `agent_runtime` 无 Core 写
+     （`query.update()`/bulk delete 零命中），不会触发 `LegacyTenantDenied`→404；
+  3. 前端零改动：`api.js request()` 全局注入 `X-Tenant-ID`（L31-35）；
+  4. E2E 零触及：grep 实证无 spec 调用 `/api/agent/executions|optimization` 端点；
+  5. MCP 零复用：`mcp_transport` 未以纯函数方式调用该 router。
+- **测试**：新增 `tests/test_agent_execution_tenant_contract.py` 4 例
+  （多成员无头 → 403 歧义反转；非成员 → 404；成员带头 → 200；单一成员无头 → 200）；
+  改写 `tests/agent_optimization_tests/test_integration.py` 两处结构断言
+  （原 import 已删除的 `get_tenant_id` → 断言 canonical 依赖接线）；
+  既有 `test_phase47_wave_f_audit.py` 等受影响文件 14 例复跑通过。
+- **状态**：**IMPLEMENTED**（待 commit + 真实 runner CI 核验后更新为已封）
+
+## D-07 — R3 §13 seal artifact（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权 Architecture Controller 自主裁决）。
+- **背景**：#408 要求的 R3 §13 最终报告 + seal artifact 全历史不存在
+  （`git log --all -S` 双字符串 0 命中 + 工作区 grep 0 命中）——从未落盘，
+  非丢失。decision B 前置已满足（`70ecdd9` ANCESTOR of HEAD，其 DOCX 内容
+  测试 + 3 安全测试均在 `tests/` 标准门禁内）。
+- **裁决**：**产出 seal artifact**（`R3-SEC13-WAVE1-CANONICAL-SEAL-2026-10-30.md`），
+  三字段逐字段附可核验证据，不虚构任何字段：
+  1. **COMMERCIAL DOCX CONTENT satisfied**——70ecdd9 ANCESTOR 实证 +
+     test_phase36_docx.py 4 passed + test_security_tenant_auth.py 31 passed
+     （本session 实跑，exit 0）；
+  2. **WAVE-1 READY TO SEAL**——五提交链全部 ANCESTOR 实证 + CI run
+     40854831379 六 job success + alembic 单头 142001 + HEAD==origin/master；
+  3. **LOCAL DELIVERY READY=YES**——R3-SEC10 浏览器验收 94/94（失败诊断+
+     隔离复跑 4/4）+ 合并范围门禁 2973 passed（normal+strict 双跑）+
+     本地生产三容器 healthy 实测。
+- **边界**：Gate B 外部依赖不纳入封印（D-08）；封印仅覆盖 R3/Wave-1 范围。
+- **状态**：**IMPLEMENTED**（artifact 已落盘；#408 待本系列提交过 CI 后销项）
+
+## D-08 — Gate B 外部依赖状态（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权 Architecture Controller 自主裁决）。
+- **背景**：TASK-AI-BID-005 Gate B = 外部 Agent import-draft **真实闭环**
+  （在线外部 Agent 经 MCP claim → 执行 → submit 回传），roadmap L663/L689
+  已如实记录为「待在线外部 Agent 集成依赖」。
+- **裁决**：**维持外部依赖状态，不虚构完成**。本地环境无满足条件
+  （需在线外部执行器实例 + 其真实 MCP 连接），任何「本地模拟通过」都等同于
+  伪造 Gate B——违背禁假成功红线。状态继续如实记录为外部依赖，
+  触发条件（在线外部 Agent 就绪）满足前不销项。
+- **状态**：**BLOCKED（外部依赖，如实记录）**

@@ -54,9 +54,10 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 
-from auth import get_current_user
+from auth import require_password_current
+from legacy_tenant_http import require_legacy_tenant
 
-from models import User, LegacyUserMembership
+from models import User
 
 
 
@@ -78,31 +79,10 @@ from .failure_analyzer import FailureAnalyzer, FailureInsight
 
 
 
-def get_tenant_id(db: Session, user_id: int) -> int:
-
-    """Get tenant ID from current user membership (security boundary)."""
-
-    membership = db.query(LegacyUserMembership).filter(
-
-        LegacyUserMembership.user_id == user_id
-
-    ).first()
-
-    
-
-    if not membership or not membership.tenant_id:
-
-        raise HTTPException(
-
-            status_code=status.HTTP_403_FORBIDDEN,
-
-            detail="User not associated with any tenant"
-
-        )
-
-    
-
-    return membership.tenant_id
+# CTL-2（Architecture Controller 裁决 D-06）：租户上下文改用平台 canonical 依赖
+# require_legacy_tenant（显式 X-Tenant-ID + 活跃租户成员校验，fail closed），替换
+# 原「当前用户首个 LegacyUserMembership」无排序推导（多成员用户语义歧义）。
+# 原 get_tenant_id() 已删除，杜绝两条并行的租户推导路径。
 
 
 
@@ -130,7 +110,9 @@ def get_performance_optimization(
 
     execution_id: str,
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -156,7 +138,7 @@ def get_performance_optimization(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -198,7 +180,9 @@ def get_agent_evaluation(
 
     execution_id: str,
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -238,7 +222,7 @@ def get_agent_evaluation(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -284,7 +268,9 @@ def get_optimization_recommendations(
 
     include: List[str] = Query(["all"], description="Types of recommendations to include (graph, tool, prompt, context, all)"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -320,7 +306,7 @@ def get_optimization_recommendations(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -408,7 +394,9 @@ def get_tool_performance(
 
     tool_name: Optional[str] = Query(None, description="Filter by specific tool"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -438,7 +426,7 @@ def get_tool_performance(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -468,7 +456,9 @@ def get_tool_recommendations(
 
     min_success_rate: float = Query(0.8, description="Minimum success rate (0-1)"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -502,7 +492,7 @@ def get_tool_recommendations(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -548,7 +538,9 @@ def get_cost_analysis(
 
     execution_id: str,
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -574,7 +566,7 @@ def get_cost_analysis(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 
@@ -616,7 +608,9 @@ def get_failure_insights(
 
     severity: Optional[str] = Query(None, description="Filter by severity: low, medium, high, critical"),
 
-    current_user: User = Depends(get_current_user),
+    user: User = Depends(require_password_current),
+
+    tenant_id: int = Depends(require_legacy_tenant),
 
     db: Session = Depends(get_db),
 
@@ -650,7 +644,7 @@ def get_failure_insights(
 
     """
 
-    tenant_id = get_tenant_id(db, current_user.id)
+    # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
     
 

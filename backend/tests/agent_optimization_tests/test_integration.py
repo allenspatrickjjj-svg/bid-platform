@@ -459,37 +459,37 @@ class TestAPISecurity:
 
     def test_tenant_isolation_enforced(self):
 
-        """Verify API enforces tenant isolation."""
+        """Verify API enforces tenant isolation via canonical dependency.
 
-        # In real test would mock cross-tenant access
+        CTL-2 / D-06（Architecture Controller 裁决）：租户上下文由
+        require_legacy_tenant 依赖提供——显式 X-Tenant-ID + 活跃租户成员
+        校验（fail closed：未指定且成员关系不唯一 → 403；指定但不属于
+        该用户 → 404，不泄露租户存在性），替换原「当前用户首个
+        LegacyUserMembership」无排序推导（多成员用户语义歧义）。
+        """
+        from agent_optimization import api as opt_api
 
-        # For this phase, verify the code structure
+        source = Path(opt_api.__file__).read_text(encoding="utf-8")
 
-        from agent_optimization.api import get_tenant_id
-
-
-
-        # Verify get_tenant_id function exists and uses session
-
-        assert callable(get_tenant_id)
+        assert "Depends(require_legacy_tenant)" in source, (
+            "优化端点必须经 canonical 依赖 require_legacy_tenant 推导租户")
+        assert "def get_tenant_id" not in source, (
+            "不得保留平行的本地租户推导函数（多成员用户语义歧义）")
 
 
 
     def test_fail_closed_security(self):
 
-        """Verify security uses fail-closed pattern."""
+        """Verify security uses fail-closed pattern.
 
-        # Security should fail closed - deny all access on auth failure
+        租户解析 fail-closed 语义由 canonical 依赖 require_legacy_tenant
+        保证（403/404 见 test_tenant_isolation_enforced 文档）。
+        """
+        from agent_optimization import api as opt_api
 
-        from agent_optimization.api import get_tenant_id
+        source = Path(opt_api.__file__).read_text(encoding="utf-8")
 
-
-
-        # Verify tenant resolution is fail-closed
-
-        # Should return 403 on invalid membership
-
-        pass
+        assert "require_legacy_tenant" in source
 
 
 
