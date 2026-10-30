@@ -243,3 +243,65 @@
   seed/demo 幂等重建，130 表）+ 前端 tsc=0 / vitest 419 passed /
   vite build exit 0（零 /api/mcp 前端调用方，不受影响）；最终以真实
   runner CI FULL 门禁逐 job 核验收口。
+
+## D-10 — Wave2 C-5.2 授权 + Tool Dependency Graph scope 裁决（2026-10-30 Architecture Controller 授权）
+
+- **授权人**：用户（本轮对话显式授权 Architecture Controller 自主裁决：
+  「你作为 Architecture Controller，去自主裁决，做下一步的任务」；
+  「继续下一阶段」）。
+- **背景**：D-09 授权框架「C-5 按能力域分片推进」下，C-5.1（MCP Tool
+  Ecosystem：版本化 + marketplace + 审计 + 孤儿 router repair-and-mount）
+  已封（commit `3af0db1`，真实 runner CI run **41057861250** 六 job 全
+  success）。C5 计划 §3.2「Tool Dependency Graph」为 C-5 下一分片：
+  - Tools can declare dependencies on other tools
+  - Enforce dependency ordering during execution
+  - Prevent circular dependencies
+  - Enable tool composition for complex workflows
+  勘察确认 MCP 域无任何工具级持久化依赖概念（`agent_planner` 步骤级
+  depends_on、`workflow_runtime` 节点绑定均为其他域既有实现，不冲突）。
+- **裁决**（五项 scope 边界）：
+  1. **新表 `mcp_tool_dependencies`**（迁移 **143002**）：`(id, tenant_id,
+     mcp_tool_id, depends_on_tool_id, created_at)`，双 FK 指向 `mcp_tools.id`
+     + tenant 隔离，`UNIQUE(tenant_id, mcp_tool_id, depends_on_tool_id)`
+     防重复声明；镜像 143001 幂等范式（has_table 守卫、对称 downgrade）。
+     业务表数 130 → 131（`test_alembic_migration` 同步）。
+  2. **声明校验 fail closed**（Registry 服务层）：两端工具必须同租户已登记
+     （否则 404）；禁自依赖；禁环——声明时以「depends_on 的依赖闭包是否
+     含 tool」做全图环检测（重复声明 409；环/自依赖 409）。
+  3. **Executor transitive closure 可用性门禁**（fail closed）：执行前计算
+     被调工具依赖闭包，任一闭包内工具未登记/已禁用 → 拒绝执行，失败记录
+     落 `mcp_executions`（error_code = `ToolDependencyError`，与参数校验
+     失败同款审计落库路径）。门禁置于幂等检查之后（已成功执行的重放不受
+     依赖状态变化影响）、工具定义解析之后、参数校验之前（结构性前置）。
+     闭包遍历自身带 visited 集合防环死循环（纵深防御）。
+  4. **拓扑排序计划面**：`GET /api/mcp/graph/topological` 返回租户全图
+     拓扑序（依赖在前，tool_name 字典序保确定性），环存在时 409——纯计划
+     视图，不触发任何执行。
+  5. **Composition 多工具编排执行留待后续分片**：C5 计划 §3.2
+     "Enable tool composition" 属独立能力域（多工具编排执行 + 结果传递 +
+     Human Gate 边界审视），本分片**不实施**，防范围蔓延；后续分片授权时
+     另行记录。
+- **影响面**：`backend/mcp_runtime/models.py`（MCPToolDependency）、
+  `backend/alembic/versions/143002_*.py`（新表）、
+  `backend/mcp_runtime/registry.py`（依赖图服务六方法）、
+  `backend/mcp_runtime/executor.py`（可用性门禁 + ToolDependencyError）、
+  `backend/mcp_runtime/tools.py`（异常类）、`backend/routers/mcp.py`
+  （五端点：dependencies GET/POST/DELETE + closure + topological）；
+  RBAC **复用** C-5.1 的 `mcp.read`/`mcp.manage`（读 vs 写分离，不新增
+  权限点）；新测试 ≥14 例（镜像 `test_mcp_http_contract.py` 夹具范式）。
+- **状态**：**已授权（C-5.2 分片已落地，本地门禁全绿，CI 核验中）** —— 实现：
+  143002 迁移 + MCPToolDependency 模型 + registry 依赖图服务八方法 +
+  executor 传递闭包可用性门禁（ToolDependencyError 落库可区分）+
+  routers/mcp.py 五端点 + test_mcp_tool_dependency_contract.py 20 例
+  + test_alembic_migration 143002 用例（表数 130 → 131）。本地门禁实测：
+  backend full 回归 **3015 passed / 0 failed**（RC=0，2994 基线 + 20
+  依赖契约 + 1 迁移例精确对账）+ strict 模式（-W error + CI 三条既有
+  忽略）**3015 passed / 0 failed**（RC=0）+ compileall exit 0 + PG16
+  pg_smoke **ALL PASSED**（131 表 schema/ORM 零漂移 + downgrade
+  base/re-upgrade 对称 + seed/飞轮 demo 幂等重建）+ 前端 tsc=0 /
+  vitest 419 passed / vite build exit 0（零 /api/mcp 前端调用方，
+  不受影响）+ 本地全量 Browser E2E **98 passed（3.7m）零失败**；最终以
+  真实 runner CI FULL 门禁逐 job 核验收口。踩坑备忘：strict 复跑首发
+  242 ERROR 系 pytest 显式 `--basetemp` 复用触发 safe-delete shim 批量
+  删除护栏（SystemExit 级联），换全新 basetemp 后 3015 全绿——环境
+  因素非代码缺陷（full 模式同代码全新 basetemp 3015/3015 反证）。

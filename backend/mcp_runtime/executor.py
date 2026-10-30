@@ -41,7 +41,7 @@ from mcp_tools import MCPAuthContext as ExternalMCPAuthContext, MCPAuthError
 
 from .registry import ToolRegistry
 
-from .tools import ToolDefinition, ToolExecutionError, PREDEFINED_TOOLS
+from .tools import ToolDefinition, ToolExecutionError, ToolDependencyError, PREDEFINED_TOOLS
 
 
 
@@ -166,6 +166,21 @@ class ToolExecutor:
         # 3. Get Tool Definition
 
         tool_def = self._get_tool_definition(tool_name)
+
+        # 3.5 Dependency availability gate (C-5.2, D-10): the transitive
+        # dependency closure must be fully registered + enabled; any
+        # missing/disabled dependency makes the tool non-executable
+        # (fail closed). Placed after idempotency (a previously
+        # successful execution replays untouched) and after tool
+        # definition resolution, before parameter validation (structural
+        # precondition first). The closure walk itself is cycle-safe.
+        unavailable = self._registry.check_dependencies_available(tool_name)
+        if unavailable:
+            return self._log_failed_execution(
+                exec_id, tool_name,
+                f"Tool dependencies unavailable: {', '.join(unavailable)}",
+                error_cls=ToolDependencyError,
+            )
 
         
 
@@ -407,9 +422,16 @@ class ToolExecutor:
 
     
 
-    def _log_failed_execution(self, execution_id: str, tool_name: str, error_message: str) -> Dict[str, Any]:
+    def _log_failed_execution(self, execution_id: str, tool_name: str, error_message: str,
+                              error_cls=ToolExecutionError) -> Dict[str, Any]:
 
-        """Log failed execution due to parameter validation."""
+        """Log a pre-execution failure (parameter validation / dependency gate).
+
+        ``error_cls`` selects the recorded ``error_code`` (exception class
+        name) so audit rows stay distinguishable — e.g. C-5.2 dependency
+        gate failures record ``ToolDependencyError`` instead of the
+        generic ``ToolExecutionError``.
+        """
 
         # Create and fail execution record
 
@@ -417,7 +439,7 @@ class ToolExecutor:
 
             execution_id, tool_name, self._resolve_tool_version(tool_name))
 
-        execution = self._fail_execution(execution, ToolExecutionError(error_message))
+        execution = self._fail_execution(execution, error_cls(error_message))
 
         # Return formatted error
 

@@ -29,6 +29,16 @@ class ToolParameterError(ToolExecutionError):
     """Invalid tool parameters."""
 
 
+class ToolDependencyError(ToolExecutionError):
+    """Dependency availability gate failure (Phase C-5.2, D-10).
+
+    Raised when a tool's transitive dependency closure contains a tool
+    that is missing or disabled — the tool is not executable (fail
+    closed). Recorded in mcp_executions with this class name as
+    error_code, distinguishable from parameter-validation failures.
+    """
+
+
 class ToolDefinition:
     """Standard MCP Tool interface.
     

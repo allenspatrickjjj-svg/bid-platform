@@ -27,6 +27,11 @@ Endpoints:
 - POST /api/mcp/tools/{tool_name}/versions: 登记不可变新版本（C-5.1）
 - POST /api/mcp/tools/{tool_name}/versions/{version}/deprecate（C-5.1）
 - GET  /api/mcp/tools/{tool_name}/audit: 执行审计轨迹（C-5.1）
+- GET  /api/mcp/tools/{tool_name}/dependencies: 直接依赖列表（C-5.2）
+- GET  /api/mcp/tools/{tool_name}/dependencies/closure: 传递闭包可用性（C-5.2）
+- POST /api/mcp/tools/{tool_name}/dependencies: 声明依赖（C-5.2，禁环/自依赖/重复）
+- DELETE /api/mcp/tools/{tool_name}/dependencies/{depends_on}: 移除依赖（C-5.2）
+- GET  /api/mcp/graph/topological: 租户依赖图拓扑序（C-5.2，计划视图）
 """
 
 from __future__ import annotations
@@ -105,6 +110,11 @@ class _ExecuteRequest(BaseModel):
     tool_name: str
     params: dict = {}
     execution_id: Optional[str] = None
+
+
+class _DependencyDeclaration(BaseModel):
+    """声明工具依赖的请求体（C-5.2：tool_name 来自路径）。"""
+    depends_on: str
 
 
 @router.get("/tools")
@@ -334,3 +344,151 @@ def list_tool_audit(
             } for r in rows
         ],
     }
+
+
+# ----------------------------------------------------------------------
+# C-5.2 — Tool dependency graph surface（D-10）
+#
+# 声明（mcp.manage）/ 查询（mcp.read）分离，复用 C-5.1 权限点；
+# 环/自依赖/重复声明 fail closed（409），未登记工具 404；
+# executor 侧对传递闭包做可用性门禁（见 mcp_runtime/executor.py）。
+# ----------------------------------------------------------------------
+
+@router.get("/tools/{tool_name}/dependencies")
+def list_tool_dependencies(
+    tool_name: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """直接依赖边列表（C-5.2，mcp.read）。"""
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    edges = registry.list_dependencies(tool_name)
+    return {
+        "tool_name": tool_name,
+        "dependencies": [
+            {
+                "depends_on": e.depends_on_tool.tool_name,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            } for e in edges
+        ],
+        "total": len(edges),
+    }
+
+
+@router.get("/tools/{tool_name}/dependencies/closure")
+def get_tool_dependency_closure(
+    tool_name: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """传递闭包 + 可用性视图（C-5.2，mcp.read）。
+
+    ``unavailable`` 即 executor 可用性门禁的判定输入：任一传递依赖
+    未登记/已禁用 → 该工具当前不可执行（fail closed）。
+    """
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    closure = registry.get_dependency_closure(tool_name)
+    unavailable = registry.check_dependencies_available(tool_name)
+    return {
+        "tool_name": tool_name,
+        "closure": closure,
+        "unavailable": unavailable,
+        "available": not unavailable,
+    }
+
+
+@router.post("/tools/{tool_name}/dependencies")
+def declare_tool_dependency(
+    tool_name: str,
+    body: _DependencyDeclaration,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+):
+    """声明工具依赖（C-5.2，mcp.manage）。
+
+    404：工具或依赖目标未在本租户登记；
+    409：自依赖 / 重复声明 / 会形成环（服务层全图环检测，fail closed）。
+    """
+    _require_mcp_permission(db, auth, "mcp.manage")
+    registry = ToolRegistry(db, auth.tenant_id)
+    if not registry.tool_exists(tool_name):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{tool_name}' not registered for this tenant",
+        )
+    if not registry.tool_exists(body.depends_on):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Tool '{body.depends_on}' not registered for this tenant",
+        )
+    try:
+        edge = registry.add_dependency(tool_name, body.depends_on)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    _audit(db, auth.tenant_id, user,
+           entity_type="mcp_tool_dependency", action="declare",
+           entity_id=edge.id,
+           detail=f"tool={tool_name} depends_on={body.depends_on}")
+    return {
+        "id": edge.id,
+        "tool_name": tool_name,
+        "depends_on": body.depends_on,
+        "created_at": edge.created_at.isoformat() if edge.created_at else None,
+    }
+
+
+@router.delete("/tools/{tool_name}/dependencies/{depends_on}")
+def remove_tool_dependency(
+    tool_name: str,
+    depends_on: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+):
+    """移除工具依赖边（C-5.2，mcp.manage；边不存在 → 404）。"""
+    _require_mcp_permission(db, auth, "mcp.manage")
+    registry = ToolRegistry(db, auth.tenant_id)
+    removed = registry.remove_dependency(tool_name, depends_on)
+    if not removed:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Dependency '{tool_name}' -> '{depends_on}' not found",
+        )
+
+    _audit(db, auth.tenant_id, user,
+           entity_type="mcp_tool_dependency", action="remove",
+           detail=f"tool={tool_name} depends_on={depends_on}")
+    return {"tool_name": tool_name, "depends_on": depends_on, "removed": True}
+
+
+@router.get("/graph/topological")
+def get_tool_graph_topological(
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """租户工具依赖图拓扑序（C-5.2，mcp.read；纯计划视图，不触发执行）。
+
+    依赖在前、tool_name 字典序保确定性；409 = 图中存在环（声明时已预防，
+    此处为纵深防御）。
+    """
+    _require_mcp_permission(db, auth, "mcp.read")
+    registry = ToolRegistry(db, auth.tenant_id)
+    try:
+        order = registry.topological_order()
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"order": order, "total": len(order)}

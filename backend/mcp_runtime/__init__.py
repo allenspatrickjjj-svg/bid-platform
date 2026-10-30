@@ -6,6 +6,7 @@ Core Components:
 - Tool Executor: Execute tool calls with tenant isolation
 - Tool Permission: RBAC boundary enforcement
 - Tool Result: Execution logging and result formatting
+- Tool Dependency Graph: declared edges + availability gate (C-5.2, D-10)
 
 Security Constraints:
 - All operations tenant-isolated via MCPAuthContext
@@ -16,13 +17,14 @@ Security Constraints:
 from .registry import ToolRegistry
 from .tools import ToolDefinition
 from .executor import ToolExecutor
-from .models import MCPTool, MCPToolVersion, MCPExecution
+from .models import MCPTool, MCPToolDependency, MCPToolVersion, MCPExecution
 
 __all__ = [
     "ToolRegistry",
     "ToolDefinition",
     "ToolExecutor",
     "MCPTool",
+    "MCPToolDependency",
     "MCPToolVersion",
     "MCPExecution",
 ]

@@ -96,6 +96,13 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   - Enforce dependency ordering during execution
   - Prevent circular dependencies
   - Enable tool composition for complex workflows
+- **D-10 修正注（2026-10-30）**：C-5.2 分片按裁决落地**声明 + 循环预防 +
+  执行时传递闭包可用性门禁（fail closed）+ 拓扑排序计划面**——迁移
+  143002 新表 `mcp_tool_dependencies` + Registry 依赖图服务 + Router
+  五端点（dependencies GET/POST/DELETE + closure + topological）；
+  "Enable tool composition"（多工具编排执行）属独立能力域，**留待后续
+  分片**（防范围蔓延），授权时另行记录。计划 §10 新表清单相应增补
+  `mcp_tool_dependencies`。
 
 ### 3.3 AI Gateway Runtime Enhancement
 
@@ -341,7 +348,8 @@ POST /api/agent/executions/batch/reject
 
 ### New Tables Required
 1. **mcp_tool_versions**: `id, mcp_tool_id, version, changelog, deprecated, created_at`
-2. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
+2. **mcp_tool_dependencies**: `id, tenant_id, mcp_tool_id, depends_on_tool_id, created_at` —— **D-10 落地（C-5.2，迁移 143002）**：工具级依赖边，同租户，UNIQUE(tenant_id, mcp_tool_id, depends_on_tool_id) 防重复，双 FK CASCADE；声明时禁环/自依赖，执行时传递闭包可用性门禁
+3. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
 3. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
 4. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` ~~(extend existing MCPExecution)~~ — **D-09 修正：不建此并行表**；按裁决改为 `mcp_executions` 加列（`tool_version` / `token_count` / `success`，nullable additive；`execution_duration` 映射既有 `duration_ms`），见 §5 修正注与 docs/authorization-decisions-v1.2.md D-09。C-5.1 分片已按修正口径实现（迁移 143001）。
 
@@ -370,6 +378,13 @@ POST /api/agent/executions/batch/reject
 GET /api/mcp/marketplace
 POST /api/mcp/tools/{tool_name}/versions
 GET /api/mcp/tools/{tool_name}/audit
+
+# MCP Tool Dependency Graph（C-5.2, D-10）
+GET /api/mcp/tools/{tool_name}/dependencies
+GET /api/mcp/tools/{tool_name}/dependencies/closure
+POST /api/mcp/tools/{tool_name}/dependencies
+DELETE /api/mcp/tools/{tool_name}/dependencies/{depends_on}
+GET /api/mcp/graph/topological
 
 # AI Gateway
 GET /api/ai/providers

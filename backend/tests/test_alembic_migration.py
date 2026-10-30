@@ -46,8 +46,9 @@ import main  # noqa: E402,F401
 # Phase 38 项目时间控制 +2（project_milestones / reminders）→ 127。
 # Phase 39.1 递交物流 +1（submission_logistics）→ 128。
 # Phase 39.2 问询函 +1（inquiry_letters）→ 129。
-# Phase C-5.1（D-09）MCP 工具版本化 +1（mcp_tool_versions）→ 130。
-EXPECTED_HEAD_TABLES = 130
+# Phase C-5.1（D-09）MCP 工具版本化 +1（mcp_tool_versions）→ 130；
+# Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131。
+EXPECTED_HEAD_TABLES = 131
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -347,6 +348,43 @@ class TestBaselineMigration:
         exec_cols_after = {c["name"] for c in
                            inspect(tmp_engine).get_columns("mcp_executions")}
         assert not {"tool_version", "token_count", "success"} & exec_cols_after
+
+    def test_c52_mcp_tool_dependencies_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.2（D-10）：mcp_tool_dependencies 建表（双 FK + UNIQUE 防重复
+        + 三索引）；对称降级移除表与索引；存量零依赖无需回填。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "143001")
+        assert not inspect(tmp_engine).has_table("mcp_tool_dependencies")
+
+        command.upgrade(cfg, "head")
+        assert inspect(tmp_engine).has_table("mcp_tool_dependencies")
+        cols = {c["name"] for c in
+                inspect(tmp_engine).get_columns("mcp_tool_dependencies")}
+        assert {"id", "tenant_id", "mcp_tool_id", "depends_on_tool_id",
+                "created_at"} <= cols
+        dep_indexes = {ix["name"] for ix in
+                       inspect(tmp_engine).get_indexes("mcp_tool_dependencies")}
+        assert {"ix_mcp_tool_dep_tenant", "ix_mcp_tool_dep_tool",
+                "ix_mcp_tool_dep_depends_on"} <= dep_indexes
+        dep_constraints = {c["name"] for c in
+                           inspect(tmp_engine).get_unique_constraints(
+                               "mcp_tool_dependencies")}
+        assert "uq_mcp_tool_dep_tenant_pair" in dep_constraints
+        # 表数 131（本次 +1）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+        # 存量零依赖：升级后依赖表必须为空（无回填语义）
+        with tmp_engine.connect() as conn:
+            count = conn.execute(text(
+                "SELECT COUNT(*) FROM mcp_tool_dependencies")).scalar()
+        assert count == 0
+
+        command.downgrade(cfg, "143001")
+        assert not inspect(tmp_engine).has_table("mcp_tool_dependencies")
+        # 降级后表数回到 130（C-5.1 head）
+        assert len(_biz_table_names(tmp_engine)) == 130
 
 
 class TestInitDbStateMachine:

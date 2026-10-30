@@ -1,7 +1,8 @@
-"""MCP Runtime Database Models (Phase C-1).
+"""MCP Runtime Database Models (Phase C-1 / C-5.2).
 
-Defines the database schema for MCP tools and executions,
-strictly adhering to security constraints:
+Defines the database schema for MCP tools, executions, and the
+tool dependency graph (C-5.2, D-10), strictly adhering to security
+constraints:
 - All tables have tenant_id for isolation
 - Foreign key to tenants table
 - Required audit fields (created_at, updated_at)
@@ -92,6 +93,41 @@ class MCPToolVersion(Base):
     # Relationships
     tenant = relationship("Tenant", backref="mcp_tool_versions")
     tool = relationship("MCPTool", backref="versions")
+
+
+class MCPToolDependency(Base):
+    """MCP Tool Dependency Edge (Phase C-5.2, D-10).
+
+    One row per declared edge "tool depends on another tool" (both in the
+    same tenant). Edges are declared before execution; the executor gates
+    execution on the transitive closure of these edges (a tool is not
+    executable while any tool it transitively depends on is missing or
+    disabled). Cycles are rejected at declaration time (fail closed), so
+    the persisted graph is always a DAG. Strictly tenant-isolated.
+    """
+    __tablename__ = "mcp_tool_dependencies"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "mcp_tool_id", "depends_on_tool_id",
+                         name="uq_mcp_tool_dep_tenant_pair"),
+        Index("ix_mcp_tool_dep_tenant", "tenant_id"),
+        Index("ix_mcp_tool_dep_tool", "mcp_tool_id"),
+        Index("ix_mcp_tool_dep_depends_on", "depends_on_tool_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    mcp_tool_id = Column(Integer, ForeignKey("mcp_tools.id"), nullable=False)
+    depends_on_tool_id = Column(Integer, ForeignKey("mcp_tools.id"), nullable=False)
+
+    # Audit fields
+    created_at = Column(DateTime, default=utcnow)
+
+    # Relationships
+    tenant = relationship("Tenant", backref="mcp_tool_dependencies")
+    tool = relationship("MCPTool", foreign_keys=[mcp_tool_id],
+                        backref="dependencies")
+    depends_on_tool = relationship("MCPTool", foreign_keys=[depends_on_tool_id],
+                                   backref="dependents")
 
 
 class MCPExecution(Base):
