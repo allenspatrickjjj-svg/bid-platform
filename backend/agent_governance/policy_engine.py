@@ -144,10 +144,18 @@ class PolicyEnforcementEngine:
         Raises:
             PermissionError: If agent belongs to different tenant
         """
-        # Get agent and verify tenant match
+        # Get agent and verify tenant match.
+        # AgentDefinition.id is an Integer PK while the declared contract is
+        # agent_id: str (api.py passes Optional[str]). A non-integer string can
+        # never match an integer PK, so fail closed with the same domain error
+        # as a missing agent instead of leaking an uncaught ValueError.
         from agent_runtime.models import AgentDefinition
+        try:
+            agent_key = int(agent_id)
+        except (TypeError, ValueError):
+            raise PolicyViolation(f"Agent {agent_id} not found")
         agent = self._db.query(AgentDefinition).filter(
-            AgentDefinition.id == int(agent_id)
+            AgentDefinition.id == agent_key
         ).first()
         
         if not agent:

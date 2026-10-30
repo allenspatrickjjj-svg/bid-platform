@@ -77,37 +77,80 @@ class TestPolicyEngine:
         assert PolicyViolation is not None
     
     def test_validate_pre_execution(self):
-        """Test pre-execution validation passes."""
+        """Test pre-execution validation passes.
+
+        Fixture note: the validation chain performs real ORM queries
+        (AgentDefinition / Agent lookups) against ``db``, so the mock must be
+        configured to resolve those queries to a tenant-matched, ACTIVE agent.
+        Plan attributes iterated by the validators (capabilities / tools /
+        tool_names) must be real lists. A bare Mock() crashes the chain with
+        TypeError / ValueError before any assertion runs.
+        """
         from agent_governance.policy_engine import PolicyEnforcementEngine
         from agent_governance.agent_governance import AgentPolicy
-        
+
         mock_db = Mock()
+        agent_row = Mock()
+        agent_row.tenant_id = 1
+        agent_row.state = "ACTIVE"
+        mock_db.query.return_value.filter.return_value.first.return_value = agent_row
         engine = PolicyEnforcementEngine(mock_db, tenant_id=1)
-        
-        # Mock plan
+
+        # Mock plan — attributes iterated by validators must be real lists
         mock_plan = Mock()
         mock_plan.nodes = [Mock(), Mock(), Mock()]  # 3 nodes
-        
-        # Mock policy
+        mock_plan.capabilities = ["analysis"]
+        mock_plan.tools = []
+        mock_plan.tool_names = []
+
+        # Mock policy (engine fetches its own simulated policy internally)
         mock_policy = AgentPolicy(
-            agent_id="test",
+            agent_id="1",
             tenant_id=1,
             allowed_capabilities=["analysis"],
             max_node_count=10,
             max_tool_calls=5,
             max_execution_duration=300
         )
-        
-        # Test validation
+
+        # Test validation — agent_id must satisfy the Integer PK contract
         result = engine.validate_pre_execution(
-            agent_id="test",
+            agent_id="1",
             plan=mock_plan,
             estimated_cost=0.05,
             estimated_tokens=5000,
             tool_count=3
         )
-        
+
         assert result["allowed"] == True
+
+    def test_validate_pre_execution_rejects_non_integer_agent_id(self):
+        """Non-integer agent_id must fail closed (PolicyViolation), never leak ValueError.
+
+        Covers the Integer-PK vs str-contract mismatch in
+        ``_validate_tenant_isolation``: a non-numeric agent_id can never match
+        an integer primary key, so it must surface as the domain "not found"
+        error instead of an uncaught ValueError (fail-closed).
+        """
+        from agent_governance.policy_engine import (
+            PolicyEnforcementEngine,
+            PolicyViolation,
+        )
+
+        mock_db = Mock()
+        engine = PolicyEnforcementEngine(mock_db, tenant_id=1)
+
+        mock_plan = Mock()
+        mock_plan.nodes = [Mock(), Mock(), Mock()]
+
+        with pytest.raises(PolicyViolation):
+            engine.validate_pre_execution(
+                agent_id="not-an-integer",
+                plan=mock_plan,
+                estimated_cost=0.05,
+                estimated_tokens=5000,
+                tool_count=3
+            )
 
 
 class TestAuditCenter:
