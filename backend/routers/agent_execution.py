@@ -30,7 +30,16 @@ from __future__ import annotations
 
 
 
-from typing import Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+from agent_runtime.batch_gate import (
+    BatchHumanGate,
+    BatchNotFoundError,
+    BatchRequestError,
+    BatchStateError,
+)
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -329,6 +338,106 @@ def get_agent_execution(
 
 
 
+
+
+# ---------------------------------------------------------------------------
+# C-5.7 / D-16 — Batch Human Gate（批处理审批）
+#
+# 路由声明位置是硬约束：FastAPI 按声明顺序匹配，`/executions/{execution_id}/approve`
+# 的 execution_id 声明为 int；若批处理端点在其后声明，`/executions/batch/approve`
+# 会先命中带参路由、因 "batch" 无法转 int 而返回 422。故批处理端点必须在所有
+# `/executions/{execution_id}/...` 声明之前注册。见 docs/authorization-decisions-v1.2.md D-16。
+# ---------------------------------------------------------------------------
+
+
+class BatchApproveRequest(BaseModel):
+    """批处理批准请求体（D-16 §1）。"""
+
+    execution_ids: List[int] = Field(default_factory=list)
+    notes: Optional[str] = None
+
+
+class BatchRejectRequest(BaseModel):
+    """批处理驳回请求体（D-16 §1）：reason 为必填驳回理由。"""
+
+    execution_ids: List[int] = Field(default_factory=list)
+    reason: Optional[str] = None
+
+
+def _run_batch_gate(
+    *,
+    db: Session,
+    tenant_id: int,
+    user: User,
+    execution_ids: List[int],
+    action: str,
+    note: Optional[str],
+) -> Dict[str, Any]:
+    """执行一批人工决策，并把服务层异常映射为 400/404/409（D-16 §1）。"""
+    from audit_ops import principal_of
+
+    gate = BatchHumanGate(db, tenant_id)
+    try:
+        return gate.decide(
+            execution_ids,
+            action=action,
+            actor=getattr(user, "username", None) or "unknown",
+            note=note,
+            principal=principal_of(db, tenant_id, user),
+        )
+    except BatchRequestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except BatchNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except BatchStateError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_code": "BATCH_NOT_WAITING_HUMAN",
+                "message": "One or more executions are not awaiting human review",
+                "blocked": {str(k): v for k, v in exc.blocked.items()},
+            },
+        )
+
+
+@router.post("/executions/batch/approve", response_model=Dict[str, Any])
+def batch_approve_agent_executions(
+    payload: BatchApproveRequest,
+    user: User = Depends(require_password_current),
+    tenant_id: int = Depends(require_legacy_tenant),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """批量批准 Agent 执行结果（Human Gate，D-16）。
+
+    语义与单条端点逐字一致：每条仍要求 WAITING_HUMAN、仍逐条写审计、仍禁止
+    自动写业务数据；批量 ≠ 免审。预校验不通过时整批拒绝且零写入。
+    """
+    return _run_batch_gate(
+        db=db,
+        tenant_id=tenant_id,
+        user=user,
+        execution_ids=payload.execution_ids,
+        action="approve",
+        note=payload.notes,
+    )
+
+
+@router.post("/executions/batch/reject", response_model=Dict[str, Any])
+def batch_reject_agent_executions(
+    payload: BatchRejectRequest,
+    user: User = Depends(require_password_current),
+    tenant_id: int = Depends(require_legacy_tenant),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """批量驳回 Agent 执行结果（Human Gate，D-16）；reason 必填。"""
+    return _run_batch_gate(
+        db=db,
+        tenant_id=tenant_id,
+        user=user,
+        execution_ids=payload.execution_ids,
+        action="reject",
+        note=payload.reason,
+    )
 
 
 @router.post("/executions/{execution_id}/approve", response_model=Dict[str, Any])

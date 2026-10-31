@@ -215,6 +215,17 @@ SERVICE_LAYER_AUDIT["tenant.py"] = [
      "tenant.role_granted"),
 ]
 
+#: C-5.7（D-16）：批处理审批的审计在服务层 `BatchHumanGate.decide` 内**逐条**
+#: 写入（D-16 §1 明确禁止批量汇总审计——N 条目必须产生 N 条决策留痕），
+#: 故按本机制登记「路由 → 服务方法 → 审计 action」链路；
+#: 逐条审计行的存在性由 tests/test_human_gate_batch_contract.py 实证。
+SERVICE_LAYER_AUDIT["agent_execution.py"] = [
+    ("batch_approve_agent_executions", "agent_runtime/batch_gate.py",
+     "decide", "approve"),
+    ("batch_reject_agent_executions", "agent_runtime/batch_gate.py",
+     "decide", "reject"),
+]
+
 #: 恒 403 的「保留但禁用」端点：不产生任何写入 → 无需审计，但必须证明它真的没写。
 ALWAYS_FORBIDDEN = {
     "tenant.py": {

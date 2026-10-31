@@ -29,6 +29,7 @@ from .selector import ToolSelector
 from .executor import AgentExecutor
 from .collector import ResultCollector
 from .gate import HumanGate
+from .batch_gate import BatchHumanGate, MAX_BATCH
 
 __all__ = [
     # Models
@@ -44,4 +45,6 @@ __all__ = [
     "AgentExecutor",
     "ResultCollector",
     "HumanGate",
+    "BatchHumanGate",
+    "MAX_BATCH",
 ]
