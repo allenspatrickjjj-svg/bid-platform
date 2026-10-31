@@ -130,6 +130,28 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   - Global tenant budget limit
   - Block execution if budget exceeded
 - **Audit**: Token usage tracking complete with `TokenUsage` table (already exists in Phase B)
+- **D-12 修正注（2026-10-31）**：C-5.4 分片按裁决落地 **Tenant Token
+  Budget**（docs/authorization-decisions-v1.2.md D-12 八项 scope）——
+  新表 `ai_tenant_budgets`（迁移 **144001**，tenant_id UNIQUE、
+  monthly_token_limit nullable=无限制、enabled 停用开关；业务表
+  131 → 132）+ `ai_executions` 补列 `total_tokens`（同迁移，修复
+  Phase B 存量缺陷：services.py L115/L209 意图引用但列不存在，
+  GET /api/ai/executions 恒 500 且零测试覆盖）；服务
+  `ai_infra/budget.py`（日历月窗口、本地时间基准、now 可注入、
+  全状态计 token 保守口径；三分强制语义：未配置/停用/显式无限制
+  → 不强制，enabled+limit → used≥limit 阻断）；`AIGateway.execute()`
+  预算闸（幂等早返回后、start_execution 后、provider 前；仅 db
+  模式强制；阻断经 fail_execution 落库 error_code=
+  BudgetExceededError；检查自身异常 fail closed）；端点
+  `GET/PUT /api/ai/budget`（租户经 canonical require_legacy_tenant，
+  **不采用**本计划 §6/§11 的 `/api/ai/budget/{tenant_id}` 路径参数
+  形态——路径传租户违背 CTL-2；**删除**计划中
+  `POST /api/ai/budget/reset`——用量由 ai_executions 聚合派生，
+  reset 需删执行历史 = 毁审计，窗口随日历月自然滚动）；RBAC 新增
+  `ai.budget.manage`（SYSTEM + BIZ_ADMIN）并附带修复 `mcp.read`
+  补入 BIZ_ADMIN（C-5.1 起运行态缺口）。**生产边界**：生产 AI
+  调用仍走 legacy `llm.py`，预算闸位于 gateway choke point；把
+  真实调用迁入 gateway 属 TASK-002+ 范围，另行授权，不虚构接通。
 
 ### 3.4 Context Intelligence Enhancement
 
@@ -272,12 +294,18 @@ GET /api/ai/providers
 POST /api/ai/routing/config
 - Update routing configuration per tenant
 
-GET /api/ai/budget/{tenant_id}
+GET /api/ai/budget
 - Get current budget usage
 
 POST /api/ai/budget/reset
 - Reset monthly budget
 ```
+> **D-12 修正（2026-10-31，C-5.4）**：租户解析改 canonical
+> `require_legacy_tenant`（X-Tenant-ID 头 + 活跃成员校验），落地形态为
+> `GET /api/ai/budget` + `PUT /api/ai/budget`（租户不再走路径参数）；
+> `POST /api/ai/budget/reset` **不实现**（用量由 `ai_executions` 聚合
+> 派生，reset 需删执行历史 = 毁审计；月度窗口随日历月自然滚动，
+> 限额变更走 PUT）。两点均需 `ai.budget.manage`。
 
 ---
 
@@ -359,14 +387,16 @@ POST /api/agent/executions/batch/reject
 ### New Tables Required
 1. **mcp_tool_versions**: `id, mcp_tool_id, version, changelog, deprecated, created_at`
 2. **mcp_tool_dependencies**: `id, tenant_id, mcp_tool_id, depends_on_tool_id, created_at` —— **D-10 落地（C-5.2，迁移 143002）**：工具级依赖边，同租户，UNIQUE(tenant_id, mcp_tool_id, depends_on_tool_id) 防重复，双 FK CASCADE；声明时禁环/自依赖，执行时传递闭包可用性门禁
-3. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
-3. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
-4. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` ~~(extend existing MCPExecution)~~ — **D-09 修正：不建此并行表**；按裁决改为 `mcp_executions` 加列（`tool_version` / `token_count` / `success`，nullable additive；`execution_duration` 映射既有 `duration_ms`），见 §5 修正注与 docs/authorization-decisions-v1.2.md D-09。C-5.1 分片已按修正口径实现（迁移 143001）。
+3. **ai_tenant_budgets**: `id, tenant_id UNIQUE FK, monthly_token_limit nullable, enabled, created_at, updated_at` —— **D-12 落地（C-5.4，迁移 144001）**：租户月度 token 预算；nullable limit = 无限制；enabled = 停用开关；业务表数 131 → 132
+4. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
+5. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
+6. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` ~~(extend existing MCPExecution)~~ — **D-09 修正：不建此并行表**；按裁决改为 `mcp_executions` 加列（`tool_version` / `token_count` / `success`，nullable additive；`execution_duration` 映射既有 `duration_ms`），见 §5 修正注与 docs/authorization-decisions-v1.2.md D-09。C-5.1 分片已按修正口径实现（迁移 143001）。
 
 ### Existing Table Changes
 1. **agent_execution_steps**: Add `order` (int), `relevance_score` (float)
 2. **agent_tasks**: Add `budget_exceeded` (boolean), `workflow_id` (int)
 3. **mcp_executions**: Add `token_count`, `estimated_cost`, `provider` (extends existing table)
+4. **ai_executions**: Add `total_tokens` (nullable Integer, 回填 `total_input_tokens + total_output_tokens`) —— **D-12 落地（C-5.4，迁移 144001）**：修复 Phase B 存量缺陷（`services.py` L115 赋值意图持久化但列不存在静默丢失、L209 `func.sum(AIExecution.total_tokens)` 必 AttributeError → `GET /api/ai/executions` 恒 500，零测试覆盖未暴露）
 
 ### Migration Strategy
 - Create new tables first
@@ -401,9 +431,9 @@ POST /api/mcp/compositions/execute
 GET /api/mcp/compositions/{execution_id}
 
 # AI Gateway
-GET /api/ai/providers
-POST /api/ai/routing/config
-GET /api/ai/budget/{tenant_id}
+GET /api/ai/budget
+PUT /api/ai/budget
+（C-5.4, D-12；租户经 canonical require_legacy_tenant；均需 ai.budget.manage）
 
 # Context Intelligence
 GET /api/context/cache/{project_id}

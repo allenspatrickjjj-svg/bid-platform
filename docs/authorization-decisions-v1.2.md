@@ -386,5 +386,92 @@
   / Strict **3037 passed**（511.80s）/ frontend-test **419 passed**
   （35 files）/ browser-e2e **98 passed**（5.5m）/ test-postgres
   PG-SMOKE **ALL PASSED**（131 表 schema/ORM 零漂移）/ docs-gate
-  `git diff --check` clean；另 docker-build run **41153151461**
+  `git diff --check` clean；另 docker-build run   **41153151461**
   （classify + docker-build 双 job）success。
+
+## D-12 — Wave2 C-5.4 授权 + Tenant Token Budget scope 裁决（2026-10-31 Architecture Controller 授权）
+
+- **授权人**：用户（「继续下一阶段」，承 D-09「C-5 按能力域分片推进」
+  授权框架；本地优先模式：本地全量门禁 + local-prod 真实冒烟为当期准入
+  证据，push/远程 CI 不作开发前置）。
+- **背景**：C-5.1/2/3 已封（`3af0db1`/`ecab438`/`afaa73a`）。C5 计划
+  §3.3「AI Gateway Runtime Enhancement」剩余未实施域经勘察确认：
+  Multi-Provider Routing 的基础设施（`ai_infra/router.py` 静态路由 +
+  注册表解析）已在 C-1 落地，**Token Budget 为零实现**（全仓 grep 无
+  budget 持久化概念）；`ai_executions.total_tokens`/`estimated_cost` +
+  `AIExecutionTokenUsage` 已在 Phase B 建；**关键边界**：
+  `AIGateway.execute()` 当前**无生产调用方**（真实 AI 调用走 legacy
+  `llm.py:chat_json`，无租户上下文、无用量记录）——预算闸只能落在
+  gateway choke point，生产接线属 routing.json 声明的 TASK-002+
+  范围，**本分片不虚构接通**。
+- **裁决**（八项 scope 边界）：
+  1. **新表 `ai_tenant_budgets`**（迁移 **144001**）：
+     `(id, tenant_id UNIQUE FK→tenants.id, monthly_token_limit nullable,
+     enabled, created_at, updated_at)`；`monthly_token_limit` nullable
+     语义 = **无限制**；`enabled` = 显式停用开关（暂停强制而不丢配置）。
+     无存量回填（新表天然从空开始）。业务表数 131 → 132
+     （`test_alembic_migration.EXPECTED_HEAD_TABLES` 同步）。幂等范式
+     镜像 143002（has_table 守卫 + 索引存在性检查 + 对称 downgrade）。
+  2. **同迁移顺带修复 Phase B 存量缺陷**：`ai_executions` 加列
+     `total_tokens`（nullable Integer + 回填
+     `total_input_tokens + total_output_tokens`，inspect 守卫幂等）。
+     实证：`models.AIExecution` **无** `total_tokens` 列
+     （`hasattr` False），而 `ai_infra/services.py` L115 已意图赋值
+     持久化（当前静默丢失）、L209 `func.sum(models.AIExecution.
+     total_tokens)` 必抛 AttributeError → `GET /api/ai/executions`
+     恒 500（该端点零测试覆盖故未暴露）。补列后两处自然修复，与
+     C5 计划 §3.3「`ai_executions` table extended」的既定方向一致。
+  3. **服务 `ai_infra/budget.py`**：`get_budget` / `upsert_budget` /
+     `window_usage` / `check` + 类型化异常 `BudgetExceededError` /
+     `BudgetCheckError`。窗口 = **日历月**（本地时间基准，与
+     Phase 62 `_deadline_date` 等同代码库一致；`now` 可注入保确定性）。
+     用量口径 = **全状态** sum(total_tokens)（保守：pending/error
+     执行也可能已消耗 provider 额度，只计 success 会低估支出）。
+     强制语义三分：未配置行 / `enabled=false` / `enabled=true 且
+      limit=None` → **不强制**（向后兼容：未配置租户行为不变）；
+     `enabled=true 且 limit 非空` → `used >= limit` 即阻断。
+     **实现细化（budget.py 落地时记入）**：闸门在 provider 调用前
+     执行，唯一可得的调用前消耗信号为 `request.max_tokens`，故
+     阻断式为 `used + estimate >= limit`（`estimate` 缺省 0，无
+     max_tokens 时退化为上述基准式；estimate 经 Gateway 传入）。
+  4. **gateway.execute 预算闸**（fail closed）：置于**幂等早返回之后、
+     start_execution 之后、provider.generate 之前**——幂等重放
+     （status=success 早返回）不受预算状态变化影响；阻断时经既有
+     `except → fail_execution` 落库 `error_code=BudgetExceededError`
+     （镜像 D-10/D-11「门禁失败落 `mcp_executions` 可区分」范式）。
+     **仅 db 模式强制**（`db=None` 时无持久化、无预算存储，跳过
+     强制而非伪造）；检查自身异常（DB 故障等）→ `BudgetCheckError`
+     **阻断**（不静默放行——支出管控安全方向）。
+  5. **端点**：`GET /api/ai/budget` + `PUT /api/ai/budget`。租户经
+     canonical `require_legacy_tenant`（显式 X-Tenant-ID + 活跃成员
+     校验，镜像 D-06），**不采用**计划 §6/§11 的
+     `GET /api/ai/budget/{tenant_id}` 路径参数形态（路径传租户 =
+     客户端声明租户，违背 CTL-2 canonical 契约）。**删除**计划中的
+     `POST /api/ai/budget/reset`：用量由 `ai_executions` 聚合派生，
+     reset 需删执行历史 = 第二权威 + 毁审计；月度窗口随日历月自然
+     滚动，限额变更走 PUT。两点均需 `ai.budget.manage`（预算面为
+     治理面，最小暴露；GET 同时暴露配置与用量）。
+  6. **RBAC**：新增 `ai.budget.manage`（入 `SYSTEM_PERMISSIONS` +
+     `BIZ_ADMIN_PERMISSIONS`）；**附带修复** `mcp.read` 补入
+     `BIZ_ADMIN_PERMISSIONS`（C-5.1 起运行态缺口：本轮 local-prod
+     冒烟实证 biz_admin 调 `/api/mcp/compositions` 403，手动授权不随
+     新卷重建存活；入集后启动期 `provision_tenant_business_admin`
+     自动授予，根治）。platform_admin 不自动获得租户 ai.budget
+     权限（同 analysis.confirm 范式）。
+  7. **测试**：服务层（窗口聚合/三分强制语义/upsert 幂等/check 异常
+     fail closed）+ HTTP（租户契约四态 + 403 + PUT→GET roundtrip +
+     跨租户隔离）+ 迁移（144001 upgrade/downgrade/re-upgrade 对称 +
+     表数 132 + total_tokens 回填断言）。
+  8. **边界记录（不虚构接通）**：生产 AI 调用仍走 legacy `llm.py`；
+     预算闸位于 gateway choke point，当日**配置与状态 API 可用**；
+     把真实调用迁入 gateway（含租户上下文与用量记录）属后续
+     TASK-002+ 决策，另行授权。
+- **影响面**：`backend/models.py`（AITenantBudget + AIExecution
+  total_tokens）、`backend/alembic/versions/144001_*.py`、
+  `backend/ai_infra/budget.py`（新）、`backend/ai_infra/gateway.py`
+  （预算闸 + 导出）、`backend/ai_infra/services.py`（total_tokens
+  随补列自然生效）、`backend/routers/ai_infra.py`（两端点 +
+  canonical 依赖）、`backend/rbac.py`（ai.budget.manage 两点集 +
+  mcp.read 补 BIZ_ADMIN）、`tests/test_alembic_migration.py`（132 +
+  144001 用例）；新测试文件 `backend/tests/test_ai_budget_contract.py`。
+- **状态**：**已授权（实现中）**

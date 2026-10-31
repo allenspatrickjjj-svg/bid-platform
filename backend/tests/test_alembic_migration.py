@@ -47,8 +47,9 @@ import main  # noqa: E402,F401
 # Phase 39.1 递交物流 +1（submission_logistics）→ 128。
 # Phase 39.2 问询函 +1（inquiry_letters）→ 129。
 # Phase C-5.1（D-09）MCP 工具版本化 +1（mcp_tool_versions）→ 130；
-# Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131。
-EXPECTED_HEAD_TABLES = 131
+# Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131；
+# Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
+EXPECTED_HEAD_TABLES = 132
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -385,6 +386,68 @@ class TestBaselineMigration:
         assert not inspect(tmp_engine).has_table("mcp_tool_dependencies")
         # 降级后表数回到 130（C-5.1 head）
         assert len(_biz_table_names(tmp_engine)) == 130
+
+    def test_c54_ai_tenant_budgets_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.4（D-12）：ai_tenant_budgets 建表（UNIQUE tenant + 索引 + FK）
+        + ai_executions 补列 total_tokens 并回填既有行；对称降级移除。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "143002")
+        assert not inspect(tmp_engine).has_table("ai_tenant_budgets")
+        exec_cols_before = {c["name"] for c in
+                            inspect(tmp_engine).get_columns("ai_executions")}
+        assert "total_tokens" not in exec_cols_before
+
+        # 存量执行行：升级后 total_tokens 必须回填为 input + output
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (904, 'c54-t', 'C54 T')"))
+            conn.execute(text(
+                "INSERT INTO ai_executions (id, tenant_id, request_id, "
+                "model_id, provider_id, task_type, status, started_at, "
+                "created_at, total_input_tokens, total_output_tokens) "
+                "VALUES (904, 904, 'c54-req-1', 'm', 'p', 'analysis', "
+                "'success', '2026-10-01T00:00:00', '2026-10-01T00:00:00', "
+                "40, 80)"))
+
+        command.upgrade(cfg, "head")
+        assert inspect(tmp_engine).has_table("ai_tenant_budgets")
+        budget_cols = {c["name"] for c in
+                       inspect(tmp_engine).get_columns("ai_tenant_budgets")}
+        assert {"id", "tenant_id", "monthly_token_limit", "enabled",
+                "created_at", "updated_at"} <= budget_cols
+        budget_indexes = {ix["name"] for ix in
+                          inspect(tmp_engine).get_indexes("ai_tenant_budgets")}
+        assert "ix_ai_tenant_budget_tenant" in budget_indexes
+        budget_constraints = {c["name"] for c in
+                              inspect(tmp_engine).get_unique_constraints(
+                                  "ai_tenant_budgets")}
+        assert "uq_ai_tenant_budget_tenant" in budget_constraints
+        # 表数 132（本次 +1）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+        exec_cols = {c["name"] for c in
+                     inspect(tmp_engine).get_columns("ai_executions")}
+        assert "total_tokens" in exec_cols
+        with tmp_engine.connect() as conn:
+            total = conn.execute(text(
+                "SELECT total_tokens FROM ai_executions WHERE id=904")).scalar()
+        assert total == 120, f"存量行应回填 input+output=120，实际 {total}"
+        # 预算表天然从空开始（无回填语义）
+        with tmp_engine.connect() as conn:
+            count = conn.execute(text(
+                "SELECT COUNT(*) FROM ai_tenant_budgets")).scalar()
+        assert count == 0
+
+        command.downgrade(cfg, "143002")
+        assert not inspect(tmp_engine).has_table("ai_tenant_budgets")
+        exec_cols_after = {c["name"] for c in
+                           inspect(tmp_engine).get_columns("ai_executions")}
+        assert "total_tokens" not in exec_cols_after
+        # 降级后表数回到 131（C-5.2 head）
+        assert len(_biz_table_names(tmp_engine)) == 131
 
 
 class TestInitDbStateMachine:

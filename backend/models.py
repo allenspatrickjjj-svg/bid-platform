@@ -2558,6 +2558,12 @@ class AIExecution(Base):
     # 关联使用量
     total_input_tokens = Column(Integer, default=0)
     total_output_tokens = Column(Integer, default=0)
+    # Wave2 C-5.4（D-12）补列：input+output 合计。Phase B 起
+    # ai_infra/services.py 即意图读写该列（complete_execution 赋值 +
+    # get_execution_stats_by_tenant 聚合），但列从未落地——赋值静默
+    # 丢失、聚合必 AttributeError（GET /api/ai/executions 恒 500）。
+    # 迁移 144001 补列并回填既有行；新写入由 ORM 保证非空派生值。
+    total_tokens = Column(Integer, default=0)
     estimated_cost = Column(Float, default=0.0)  # 预估成本（CNY）
     # 错误信息（仅在失败时）
     error_code = Column(String)
@@ -2599,6 +2605,33 @@ class AIExecutionTokenUsage(Base):
     output_cost_per_1k = Column(Float, nullable=False)
     # 时间戳
     created_at = Column(String, nullable=False)
+
+
+class AITenantBudget(Base):
+    """租户月度 Token 预算（Wave2 C-5.4，D-12 裁决）。
+
+    设计约束：
+    - 一租户一行（tenant_id UNIQUE）：预算为租户级治理配置；
+    - ``monthly_token_limit`` nullable 语义 = **无限制**（显式不限流）；
+    - ``enabled`` = 停用开关：暂停强制而不丢失限额配置；
+    - 未配置行 / enabled=False / limit=None → 不强制（向后兼容：
+      未配置租户的 AI 执行行为不变）；
+    - **用量不落本表**：由 ``ai_executions`` 按日历月聚合派生
+      （禁第二权威）；阻断时 provider 从未调用，无 token 发生。
+    """
+    __tablename__ = "ai_tenant_budgets"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", name="uq_ai_tenant_budget_tenant"),
+        Index("ix_ai_tenant_budget_tenant", "tenant_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    monthly_token_limit = Column(Integer)  # nullable = 无限制
+    enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
 
 class BidOpeningRecord(Base):
     """开标结果记录（投标结束后登记各投标单位的报价与名次）。
