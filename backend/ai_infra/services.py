@@ -68,10 +68,10 @@ class AIExecutionService:
             context: 执行上下文，含 tenant_id / request_id / trace_id
             request: AI 请求，含 task_type / input_text / system_prompt
             model_id / provider_id: 路由决策坐标（Gateway 路由后传入）
-        
+
         返回：
             刚创建的 AIExecution 记录（状态为 pending）
-        
+
         C-5.4（D-12 scope ④）修订：model_id / provider_id 由调用方显式
         传入，idempotency_key 经 getattr 容缺——原实现引用
         ``context.model_id`` / ``context.provider_id`` /
