@@ -240,6 +240,25 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   - Tenant admin approver + user roles
   - Audit trail with multiple approvals
   - Still no automatic data modification
+- **D-16 修正注（2026-10-31）**：C-5.7 分片按裁决落地 **Human Gate
+  Evolution 批处理能力**（docs/authorization-decisions-v1.2.md D-16 三项
+  scope + 一项暂缓，已封 `f48e2d5`）——① 批处理审批端点
+  `POST /api/agent/executions/batch/approve` / `.../batch/reject`：
+  结构校验 400（空 / 重复 / 超 `MAX_BATCH=50` / 非法 id）+ 预校验 fail
+  closed 零副作用（不存在 404 / 非 `WAITING_HUMAN` 409 携 `blocked`
+  清单）+ 逐条走 `HumanGate` 原生路径 + **每条一条审计**（禁批量汇总
+  审计）+ 执行期并发失败如实 `partial=true`；**批量 ≠ 免审**——
+  `requires_human_review` 与状态机零变更；② 服务层
+  `agent_runtime/batch_gate.py`（`BatchHumanGate` **组合**既有
+  `HumanGate`，不改动 C-4 组件，承 §2「No modification」约束）；
+  ③ 端点 additive 追加且须**前置**于 `/executions/{execution_id}/...`
+  （int 路径参数会把 `batch` 吞成 422）。**Approval Workflow 暂缓**
+  （D-16 ④）：本块要求的 `approval_workflows` 表 + steps/approvers/roles
+  + `agent_tasks.approval_workflow_id` 在全仓零流程定义数据、零
+  approver 角色配置、零前端入口、零需求载体——建流程引擎而无流程
+  定义 = 虚构产品能力（同 D-14 Ranking 口径），数据基础就绪后另行裁决。
+  **零迁移 / 零新表 / 零新权限点 / 零前端改动**（§10 新表清单与 §11
+  端点块对本节的相应条目不生效）。
 
 ---
 
