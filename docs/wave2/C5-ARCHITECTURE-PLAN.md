@@ -199,6 +199,32 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   - Extend `agent_context_snapshots` with version, previous_hash
   - Full history for compliance and debugging
   - Time-travel query for context at point in execution
+- **D-14 修正注（2026-10-31）**：C-5.6 分片按裁决落地 **Context
+  Intelligence 补完**（docs/authorization-decisions-v1.2.md D-14 六项
+  scope + Ranking 暂缓，已封 `4de7b41`）——① **孤儿 router
+  repair-and-mount**（镜像 D-09/C-5.1 先例）：四端点 `LegacyUserMembership
+  .first()` 无排序租户推导（D-06 同型）改 canonical `require_legacy_tenant`，
+  挂载入 main.py `PROTECTED`；顺带修复 Phase C-3 遗留断裂
+  （`snapshot.py _get_model()` 绝对导入 ImportError → `/snapshots` 端点恒
+  500，孤儿从未执行故未暴露）；② 新表 `context_cache`（迁移 **144003**，
+  **加表：业务表数 132 → 133**；`UNIQUE(tenant_id, project_id,
+  context_hash)` + 租户/项目/过期三索引；幂等范式镜像 900001/144001）；
+  ③ Cache 服务 `context_intelligence/cache.py`（get/get_latest/put/
+  invalidate_project；tenant 构造注入强制；TTL 默认 3600s；**过期 = 读时
+  过滤不 purge**——清理走显式 invalidate，禁定时 purge）；④ Snapshot
+  Versioning additive（同迁移给 `agent_context_snapshots` 加 `version`/
+  `previous_hash` 两 nullable 列，存量行 NULL；`create_versioned_snapshot`
+  / `get_version_chain`；**存量 `create_snapshot` 同 execution 幂等拒绝
+  语义不改**）；⑤ 三新端点（`GET /api/context/cache/{project_id}` 诚实
+  空态 hit=false 200 / `POST /api/context/cache/invalidate` 写端点需
+  `context.cache.manage` / `GET /api/context/history/{execution_id}`
+  版本链只读投影）。**Ranking 暂缓**（D-14 ⑥）：五步算法要求的客观信号源
+  （用户反馈/历史采纳/人工评分）全仓为零，无信号源排名 = 虚构智能
+  （D-03 约束 ①），数据基础就绪后再裁。**新待裁项（D-15 候选）**：
+  `context_cache`/`agent_context_snapshots` 的 `project_id` FK→legacy
+  `projects.id`，canonical 租户（`biz_projects`）无 legacy projects 行 →
+  写路径生产不可达（local-prod 实证：PG 强制 FK 拒绝 insert）；当前零生产
+  写侧调用方故不阻塞，resolver→cache 接线时先裁坐标靶。
 
 ### 3.5 Human Gate Evolution (No Relaxation)
 
@@ -426,7 +452,7 @@ POST /api/agent/executions/batch/reject
 1. **mcp_tool_versions**: `id, mcp_tool_id, version, changelog, deprecated, created_at`
 2. **mcp_tool_dependencies**: `id, tenant_id, mcp_tool_id, depends_on_tool_id, created_at` —— **D-10 落地（C-5.2，迁移 143002）**：工具级依赖边，同租户，UNIQUE(tenant_id, mcp_tool_id, depends_on_tool_id) 防重复，双 FK CASCADE；声明时禁环/自依赖，执行时传递闭包可用性门禁
 3. **ai_tenant_budgets**: `id, tenant_id UNIQUE FK, monthly_token_limit nullable, enabled, created_at, updated_at` —— **D-12 落地（C-5.4，迁移 144001）**：租户月度 token 预算；nullable limit = 无限制；enabled = 停用开关；业务表数 131 → 132
-4. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at`
+4. **context_cache**: `id, tenant_id, project_id, context_hash, cached_data, created_at, expires_at` —— **D-14 落地（C-5.6，迁移 144003）**：`UNIQUE(tenant_id, project_id, context_hash)` 防重复（put upsert 同键刷新）+ 租户/项目/过期三索引；`expires_at` NULL = 不过期，**过期 = 读时过滤不 purge**（清理走显式 invalidate）；业务表数 132 → 133；`project_id` FK→`projects.id` 的 canonical 收敛缺口记录为 D-15 候选待裁
 5. **agent_execution_dependencies**: `id, step_id, depends_on_step_id, created_at`
 6. **mcp_execution_audit**: `id, execution_id, tool_version, token_count, success, error, created_at` ~~(extend existing MCPExecution)~~ — **D-09 修正：不建此并行表**；按裁决改为 `mcp_executions` 加列（`tool_version` / `token_count` / `success`，nullable additive；`execution_duration` 映射既有 `duration_ms`），见 §5 修正注与 docs/authorization-decisions-v1.2.md D-09。C-5.1 分片已按修正口径实现（迁移 143001）。
 
@@ -477,6 +503,10 @@ PUT /api/ai/budget
 GET /api/context/cache/{project_id}
 POST /api/context/cache/invalidate
 GET /api/context/history/{execution_id}
+（C-5.6, D-14；租户经 canonical require_legacy_tenant；cache 读只读零权限点，
+invalidate 写端点需 context.cache.manage；同挂载面另有 Phase C-3 修复的
+四端点：projects/{project_id}、snapshots/{snapshot_id}、
+snapshots/execution/{execution_id}、explain/{execution_id}）
 
 # Planner (optional)
 POST /api/agent/planner/plan
