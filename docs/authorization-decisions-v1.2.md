@@ -362,5 +362,29 @@
   `executor.py` 增公共 `resolve_tool_definition` 包装（composition
   预校验取工具定义，禁跨模块摸私有方法）；新测试约 14–16 例（镜像
   `test_mcp_tool_dependency_contract.py` 夹具范式）。
-- **状态**：**已授权（实现中）** —— 门禁数字与真实 runner CI 实证在
-  分片收官时回填（同 D-10 范式）。
+- **状态**：**已封（真实 runner CI 逐 job 实证）** —— 实现：
+  `backend/mcp_runtime/composition.py`（CompositionExecutor +
+  CompositionValidationError/CompositionOrderError/CompositionConflictError
+  三类类型化异常）+ `executor.py` 公共 `resolve_tool_definition` 包装 +
+  `tools.py` validate_parameters 可选 schema 参数（并修复 C-1 起
+  `GetProjectContextTool.execute` 残留 import 致 ImportError 的隐藏
+  缺陷——该工具自 C-1 起实际不可执行）+ `routers/mcp.py` execute /
+  read-back 两端点（audit entity_type="mcp_composition"）+
+  `__init__.py` 导出 + test_mcp_composition_contract.py **22 例**
+  （授权时估计约 14–16 例）。本地门禁实测：backend full 回归
+  **3037 passed / 0 failed**（RC=0，3015 基线 + 22 编排契约精确
+  对账）+ strict 模式（-W error + CI 三条既有忽略）**3037 passed /
+  0 failed**（804.58s，RC=0）+ compileall exit 0 + PG16 pg_smoke
+  **ALL PASSED**（131 表 schema/ORM 零漂移 + downgrade base/
+  re-upgrade 对称 + seed/飞轮 demo 幂等重建，零新表）+ 前端 tsc=0 /
+  vitest 419 passed（35 files）/ vite build exit 0（零 /api/mcp
+  前端调用方，不受影响）+ 本地全量 Browser E2E **98 passed（3.5m）
+  零失败**。真实 runner CI：push `afaa73a`（remote master SHA 已核）
+  触发 run **41153151466**，classify 判定 `gate=FULL`（high-risk 6
+  命中 + `SECURITY_CHANGE_FULL_GATE=1 MIGRATION_CHANGE_FULL_GATE=1`
+  强制），**六 job 全 success**：test Full **3037 passed**（517.31s）
+  / Strict **3037 passed**（511.80s）/ frontend-test **419 passed**
+  （35 files）/ browser-e2e **98 passed**（5.5m）/ test-postgres
+  PG-SMOKE **ALL PASSED**（131 表 schema/ORM 零漂移）/ docs-gate
+  `git diff --check` clean；另 docker-build run **41153151461**
+  （classify + docker-build 双 job）success。
