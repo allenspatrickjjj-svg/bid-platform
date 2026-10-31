@@ -59,15 +59,26 @@ class AIExecutionService:
         self,
         context: AIExecutionContext,
         request: AIInfraRequest,
+        model_id: Optional[str] = None,
+        provider_id: Optional[str] = None,
     ) -> models.AIExecution:
         """开始一次 AI 执行 — 创建执行记录，返回 pending 状态。
         
         参数：
             context: 执行上下文，含 tenant_id / request_id / trace_id
             request: AI 请求，含 task_type / input_text / system_prompt
+            model_id / provider_id: 路由决策坐标（Gateway 路由后传入）
         
         返回：
             刚创建的 AIExecution 记录（状态为 pending）
+        
+        C-5.4（D-12 scope ④）修订：model_id / provider_id 由调用方显式
+        传入，idempotency_key 经 getattr 容缺——原实现引用
+        ``context.model_id`` / ``context.provider_id`` /
+        ``context.idempotency_key``（``AIExecutionContext`` 无此三字段，
+        Phase B 存量缺陷：db 模式 ``execute()`` 必抛 AttributeError；
+        该路径零调用方零测试故未暴露）。缺省 ``"unrouted"`` /
+        ``None`` 仅防其他调用方静默入库。
         """
         # 生成摘要（不可反推，安全）
         input_digest = hashlib.sha1(request.input_text.encode("utf-8")).hexdigest()[:20]
@@ -76,16 +87,45 @@ class AIExecutionService:
             tenant_id=context.tenant_id,
             request_id=context.request_id,
             trace_id=context.trace_id,
-            model_id=context.model_id,
-            provider_id=context.provider_id,
+            model_id=model_id or "unrouted",
+            provider_id=provider_id or "unrouted",
             task_type=request.task_type,
-            idempotency_key=context.idempotency_key,
+            idempotency_key=getattr(context, "idempotency_key", None),
             status="pending",
             started_at=datetime.datetime.now().isoformat(),
             input_digest=input_digest,
             created_at=datetime.datetime.now().isoformat(),
         )
         self.db.add(execution)
+        self.db.commit()
+        self.db.refresh(execution)
+        return execution
+
+    def retry_execution(
+        self,
+        execution: models.AIExecution,
+        model_id: Optional[str] = None,
+        provider_id: Optional[str] = None,
+    ) -> models.AIExecution:
+        """重试一次已失败执行 — 同行复位为 pending（latest-attempt-wins）。
+
+        C-5.4（D-12 scope ④）随预算闸路径修复：原 Gateway「其他状态
+        继续重试」分支对 error 行再插同 ``request_id`` 行——
+        ``request_id`` UNIQUE 必冲突（Phase B 存量缺陷，同零覆盖）。
+        改为同行复位：保留审计行与唯一约束；``started_at`` /
+        ``created_at`` 刷新为重试时刻（重试即新发起——防止跨月重试
+        把 token 记进已关闭的预算窗口，窗口归属随实际消耗时刻）。
+        """
+        now_iso = datetime.datetime.now().isoformat()
+        execution.status = "pending"
+        execution.error_code = None
+        execution.error_message = None
+        execution.model_id = model_id or execution.model_id or "unrouted"
+        execution.provider_id = provider_id or execution.provider_id or "unrouted"
+        execution.started_at = now_iso
+        execution.created_at = now_iso
+        execution.completed_at = None
+        execution.duration_ms = None
         self.db.commit()
         self.db.refresh(execution)
         return execution

@@ -442,6 +442,22 @@
      **仅 db 模式强制**（`db=None` 时无持久化、无预算存储，跳过
      强制而非伪造）；检查自身异常（DB 故障等）→ `BudgetCheckError`
      **阻断**（不静默放行——支出管控安全方向）。
+     **实现修订（scope ④ 落地时实证追加，Phase B 存量缺陷族第三/四例，
+     与 ② 同源：services.py 按不存在的 ExecutionContext 形态编写、
+     db 路径零调用方零测试故未暴露）**：① `start_execution` 引用
+     `context.model_id` / `context.provider_id` /
+     `context.idempotency_key`——`AIExecutionContext` 无此三字段
+     （运行时 AttributeError 实证）→ db 模式 `execute()` 自 Phase B
+     起 100% 必抛，预算闸无可依附路径；② 幂等「error 继续重试」
+     分支对同 `request_id` 再插行 → UNIQUE 必冲突。修复：model/
+     provider 坐标改由 Gateway 路由决策显式传入（路由前置——
+      start_execution 随之移至路由后，执行记录自始携带准确坐标；
+      **行为增量**：路由失败不再落执行行——路由错误是执行前配置
+     失败，非执行；幂等检查仍先于路由，success 重放不受影响）、
+     `idempotency_key` getattr 容缺、error 行改 `retry_execution`
+     同行复位（latest-attempt-wins，保审计行与唯一约束，
+     started_at/created_at 刷新为重试时刻——防跨月重试把 token
+     记进已关闭预算窗口）。
   5. **端点**：`GET /api/ai/budget` + `PUT /api/ai/budget`。租户经
      canonical `require_legacy_tenant`（显式 X-Tenant-ID + 活跃成员
      校验，镜像 D-06），**不采用**计划 §6/§11 的
@@ -469,8 +485,9 @@
 - **影响面**：`backend/models.py`（AITenantBudget + AIExecution
   total_tokens）、`backend/alembic/versions/144001_*.py`、
   `backend/ai_infra/budget.py`（新）、`backend/ai_infra/gateway.py`
-  （预算闸 + 导出）、`backend/ai_infra/services.py`（total_tokens
-  随补列自然生效）、`backend/routers/ai_infra.py`（两端点 +
+  （预算闸 + 路由前置 + 导出）、`backend/ai_infra/services.py`
+  （total_tokens 随补列自然生效 + Phase B 幽灵属性/重试 UNIQUE
+  缺陷修复）、`backend/routers/ai_infra.py`（两端点 +
   canonical 依赖）、`backend/rbac.py`（ai.budget.manage 两点集 +
   mcp.read 补 BIZ_ADMIN）、`tests/test_alembic_migration.py`（132 +
   144001 用例）；新测试文件 `backend/tests/test_ai_budget_contract.py`。

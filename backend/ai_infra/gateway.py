@@ -14,6 +14,10 @@
       ↓ 4. Accounting         TokenAccounting.record()，
       |                        execution_id = context.request_id
       ↓ 5. Persist Start      Phase B: 执行开始时记录 pending 状态
+      ↓ 5.5 Budget Gate       C-5.4 (D-12): db 模式下执行前租户月度
+      |                        Token 预算闸（fail closed）；阻断经
+      |                        except → fail_execution 落库
+      |                        error_code=BudgetExceededError
       ↓ 6. Provider Response  获取 Provider 响应
       ↓ 7. Persist Complete   Phase B: 更新执行记录为 success，
       |                        记录 Token 使用量、耗时、输出摘要
@@ -38,6 +42,7 @@ from typing import Dict, List, Mapping, Optional
 from sqlalchemy.orm import Session
 
 from .accounting import TokenAccounting, TokenUsage
+from .budget import TenantBudgetService
 from .context import AIExecutionContext
 from .entities import (
     CAPABILITIES,
@@ -103,6 +108,15 @@ class AIGateway:
         - 支持完整审计与追溯（request_id 全局唯一）；
         - 失败执行也会完整记录（便于调试/重试）；
         - 无完整 prompt/response 内容落库（仅存 SHA-1 摘要）。
+
+        C-5.4 Budget Gate（D-12，db 模式强制）：
+        - provider 调用前执行租户月度 Token 预算检查（未配置/
+          enabled=False/limit=None → 不强制；超限抛
+          BudgetExceededError 并经既有失败路径落库）；
+        - 检查自身异常（DB 故障等）→ BudgetCheckError 阻断
+          （fail closed，支出管控不静默放行）；
+        - 幂等重放（status=success 早返回）不受预算状态变化影响；
+        - db=None 时无预算存储，跳过强制而非伪造。
         """
         # 1. Context Validate（tenant 强制已在 context 构造时保证）
         if not isinstance(context, AIExecutionContext):
@@ -113,7 +127,8 @@ class AIGateway:
                 f"({request.task_type!r} != {context.task_type!r})"
             )
 
-        # Phase B: Execution Persistence（启动）
+        # Phase B: Execution Persistence（幂等检查先行——已成功执行的
+        # 重放不受路由/预算状态变化影响）
         execution = None
         execution_service: Optional[AIExecutionService] = None
         if db is not None:
@@ -133,7 +148,7 @@ class AIGateway:
                     return AIInfraResponse(
                         content=f"[cached] execution already completed: request_id={context.request_id}",
                         provider_id="cache",
-                        model_id=context.model_id,
+                        model_id=existing.model_id,
                         request_id=context.request_id,
                         trace_id=context.trace_id,
                     )
@@ -141,8 +156,10 @@ class AIGateway:
                     raise GatewayError(
                         f"execution already in progress: request_id={context.request_id}"
                     )
-                # 其他状态继续重试
-            execution = execution_service.start_execution(context, request)
+                # 其他状态（error）继续重试：暂存待复位行，路由成功后
+                # 同行复位（request_id UNIQUE——再插同键行必冲突，
+                # Phase B 存量缺陷随 C-5.4 修复，见 services.retry_execution）
+                execution = existing
 
         try:
             # 2. Router（静态决策 + 注册表解析，fail-closed）
@@ -155,6 +172,43 @@ class AIGateway:
                     f"no provider instance registered for {decision.provider_id!r}"
                 )
             model: ModelDescriptor = self._registry.get_model(decision.model_id)
+
+            # 5. Persist Start（路由决策后落 pending：执行记录携带准确的
+            # model/provider 坐标——原实现在路由前调用 start_execution
+            # 且引用 context.model_id / context.provider_id /
+            # context.idempotency_key（AIExecutionContext 无此三字段），
+            # db 模式 execute 必抛 AttributeError；该路径零调用方零测试
+            # 故未暴露，随 D-12 scope ④ 预算闸依赖一并修复）
+            if execution_service is not None:
+                if execution is not None:
+                    # 重试复位（同行 latest-attempt-wins，保审计行）
+                    execution = execution_service.retry_execution(
+                        execution,
+                        model_id=decision.model_id,
+                        provider_id=decision.provider_id,
+                    )
+                else:
+                    execution = execution_service.start_execution(
+                        context,
+                        request,
+                        model_id=decision.model_id,
+                        provider_id=decision.provider_id,
+                    )
+
+            # 5.5 Budget Gate（C-5.4, D-12）：db 模式下执行前预算闸。
+            # 位置：幂等早返回 / start_execution 之后、provider 之前——
+            # 已成功执行的重放不受预算状态变化影响；未配置租户不受影响
+            # （三分强制语义，budget.py）。阻断与检查自身异常均经下方
+            # except → fail_execution 落库（error_code 分别为
+            # BudgetExceededError / BudgetCheckError，镜像 D-10/D-11
+            # 门禁失败落库范式）；fail closed：预算检查失败不静默放行。
+            # db=None 时无持久化、无预算存储 → 跳过强制而非伪造。
+            if execution_service is not None:
+                TenantBudgetService(db).check(
+                    tenant_id=context.tenant_id,
+                    estimate_tokens=request.max_tokens or 0,
+                )
+
             response = provider.generate(request, context, model)
 
             # 4. Accounting（execution_id = request_id，租户标识随上下文带入）
