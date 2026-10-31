@@ -153,6 +153,11 @@ SYSTEM_PERMISSIONS = {
     # platform_admin 为系统级、不自动获得租户 mcp 权限（同 analysis.confirm）。
     "mcp.read": "查看 MCP 工具目录/市场/版本历史与执行审计，并调用 MCP 工具",
     "mcp.manage": "登记/弃用 MCP 工具版本（工具定义写，治理面）",
+    # Wave2 C-5.4（D-12）— Tenant Token Budget：租户月度 Token 预算治理面
+    # （GET/PUT /api/ai/budget）。预算面为治理面，最小暴露——配置即支出
+    # 管控，不设只读独立点；platform_admin 不自动获得租户 ai.budget 权限
+    # （同 analysis.confirm 范式）。
+    "ai.budget.manage": "管理租户月度 Token 预算（查看用量/配置限额，治理面）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
@@ -416,6 +421,15 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     # review.accept 保留为「AI 结果人工接受」的既有语义；knowledge.approve 为
     # 知识资产终审（Human Accept：AI 不得自行通过）。
     "knowledge.read", "knowledge.write", "knowledge.approve",
+    # Wave2 C-5.4（D-12）— Tenant Token Budget：预算治理面随租户业务管理员
+    # 最小授权（启动期 provision 自动授予，根治 C-5.1 起手动授权不随新卷
+    # 重建存活的缺口）。
+    "ai.budget.manage",
+    # Wave2 C-5.1（D-09）附带修复（D-12 ⑥实证）：mcp.read 补入 biz_admin
+    # 最小授权集——local-prod 冒烟实证 biz_admin 调 /api/mcp/compositions
+    # 403（C-5.1 起运行态缺口）；只读发现/调用面，不含 mcp.manage（治理写
+    # 不随业务管理员自动授予）。
+    "mcp.read",
 })
 
 
