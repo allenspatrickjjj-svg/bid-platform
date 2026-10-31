@@ -334,6 +334,24 @@ GET /api/mcp/tools/{tool_name}/audit
 - Per-tool permission per tenant
 - Tool version permissions can differ
 - Tool dependency validation before execution
+- **D-17 修正注（2026-10-31）**：C-5.8 分片按裁决落地 **Tool Version
+  Permission 分级**（docs/authorization-decisions-v1.2.md D-17 五项 scope，
+  已封 `c2f881b`）——① 迁移 **144004** 加列
+  `mcp_tool_versions.permission_required`（String(100) nullable，**加列非
+  加表 → 表数 133 不变**，存量 NULL = 继承，零行为变化）；②
+  `effective_permission(tool, version) = version.permission_required or
+  tool.permission_required`——版本级为空是**显式继承**（工具级 NOT NULL
+  兜底，永不「缺失即放行」）；③ 登记期 **fail closed**：未知/空白/非字符串
+  权限码一律拒绝（`UnknownPermissionError`）**且不留版本行**，路由 400
+  （须先于 `ValueError → 409` 捕获）；④ 执行期按**本次将记录的版本**
+  （`get_latest_version`，与 `_resolve_tool_version` 同坐标）取生效权限；
+  ⑤ 端点 additive（`POST versions` 请求体可选字段 + `GET versions`
+  逐版本权限与 `effective_permission` + marketplace
+  `effective_permission`/`latest_version_permission`），零新权限点、零前端。
+  **本节另两项已满足**：per-tool permission per tenant（工具行 tenant-scoped，
+  Phase C-1）+ dependency validation before execution（C-5.2 传递闭包门禁）。
+  **仍暂缓**：版本级权限的租户自助配置面（无前端需求载体）、版本级权限审计
+  差异视图（需求未提出）。
 
 ---
 
