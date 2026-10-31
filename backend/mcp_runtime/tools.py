@@ -39,6 +39,17 @@ class ToolDependencyError(ToolExecutionError):
     """
 
 
+class UnknownPermissionError(ValueError):
+    """Version-level permission references an unknown RBAC code (Phase C-5.8, D-17).
+
+    Registration-time guard: a typo'd or non-existent permission code would
+    make the version permanently un-executable (403) while the registration
+    itself looked successful — a silent failure. Subclasses ``ValueError`` so
+    existing callers keep working, but routers must catch it *before* the
+    ``ValueError → 409`` duplicate-version branch and map it to 400.
+    """
+
+
 class ToolDefinition:
     """Standard MCP Tool interface.
     

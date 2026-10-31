@@ -575,6 +575,57 @@ class TestBaselineMigration:
         # 降级后表数回到 132（144002 head）
         assert len(_biz_table_names(tmp_engine)) == 132
 
+    def test_c58_mcp_tool_version_permission_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.8（D-17 scope ①）：mcp_tool_versions 加列 permission_required
+        （String(100) nullable）——**加列非加表，head 表数 133 不变**；
+        存量版本行保持 NULL（= 继承工具级权限，无回填）；对称降级删列。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "144003")
+        ver_cols_before = {c["name"] for c in
+                           inspect(tmp_engine).get_columns("mcp_tool_versions")}
+        assert "permission_required" not in ver_cols_before
+
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (907, 'c58-t', 'C58 T')"))
+            conn.execute(text(
+                "INSERT INTO mcp_tools (id, tenant_id, tool_name, "
+                "permission_required) VALUES (907, 907, 'c58_tool', 'mcp.read')"))
+            conn.execute(text(
+                "INSERT INTO mcp_tool_versions (id, tenant_id, mcp_tool_id, "
+                "version) VALUES (907, 907, 907, '1.0.0')"))
+
+        command.upgrade(cfg, "head")
+        ver_cols = {c["name"] for c in
+                    inspect(tmp_engine).get_columns("mcp_tool_versions")}
+        assert "permission_required" in ver_cols
+        # 加列非加表：head 表数仍 133
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+        with tmp_engine.connect() as conn:
+            perm = conn.execute(text(
+                "SELECT permission_required FROM mcp_tool_versions "
+                "WHERE id=907")).scalar()
+        assert perm is None, f"存量版本行应保持 NULL（继承工具级），实际 {perm!r}"
+        # 新写入版本级权限可读回
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "UPDATE mcp_tool_versions SET permission_required='mcp.manage' "
+                "WHERE id=907"))
+        with tmp_engine.connect() as conn:
+            perm = conn.execute(text(
+                "SELECT permission_required FROM mcp_tool_versions "
+                "WHERE id=907")).scalar()
+        assert perm == "mcp.manage"
+
+        command.downgrade(cfg, "144003")
+        ver_cols_after = {c["name"] for c in
+                          inspect(tmp_engine).get_columns("mcp_tool_versions")}
+        assert "permission_required" not in ver_cols_after
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
 
 class TestInitDbStateMachine:
     """init_db() 四种库状态的分支选择（幂等、不删数据）。"""

@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from .models import MCPTool, MCPToolDependency, MCPToolVersion
-from .tools import ToolDefinition
+from .tools import ToolDefinition, UnknownPermissionError
 
 
 class ToolRegistry:
@@ -169,6 +169,7 @@ class ToolRegistry:
         tool_name: str,
         version: str,
         changelog: str = "",
+        permission_required: Optional[str] = None,
     ) -> MCPToolVersion:
         """Register a new immutable version row for a tool.
 
@@ -176,12 +177,19 @@ class ToolRegistry:
             tool_name: Existing tool for current tenant
             version: Semantic version string, e.g. "1.1.0"
             changelog: What changed in this version
+            permission_required: Optional version-level RBAC code. ``None``
+                means "inherit the tool-level code" (explicit inheritance,
+                not an unchecked path). Must reference an existing RBAC
+                permission (Phase C-5.8, D-17).
 
         Returns:
             Created MCPToolVersion record
 
         Raises:
-            ValueError: If tool not found or version already registered
+            ToolNotFoundError/ValueError: If tool not found or version
+                already registered
+            UnknownPermissionError: If ``permission_required`` does not
+                reference an existing RBAC permission code
         """
         tool = self._db.query(MCPTool).filter(
             MCPTool.tenant_id == self._tenant_id,
@@ -200,12 +208,15 @@ class ToolRegistry:
             raise ValueError(
                 f"Version '{version}' already registered for tool '{tool_name}'")
 
+        version_permission = self._validate_permission_code(permission_required)
+
         row = MCPToolVersion(
             tenant_id=self._tenant_id,
             mcp_tool_id=tool.id,
             version=version,
             changelog=changelog,
             deprecated=False,
+            permission_required=version_permission,
         )
         self._db.add(row)
         self._db.commit()
@@ -250,6 +261,77 @@ class ToolRegistry:
         if not include_deprecated:
             query = query.filter(MCPToolVersion.deprecated == False)  # noqa: E712
         return query.order_by(MCPToolVersion.id.desc()).first()
+
+    # ------------------------------------------------------------------
+    # Version-level permission (Phase C-5.8, D-17)
+    # ------------------------------------------------------------------
+    def _validate_permission_code(self, permission_required: Optional[str]) -> Optional[str]:
+        """Return the normalized code, or raise for blank/unknown codes.
+
+        Fail closed: an unknown code must never be registered — otherwise the
+        version would be permanently denied at execution time while the
+        registration looked successful (silent failure, D-17 scope ③).
+        """
+        if permission_required is None:
+            return None
+        if not isinstance(permission_required, str):
+            raise UnknownPermissionError(
+                "permission_required must be a string or null")
+        code = permission_required.strip()
+        if not code:
+            raise UnknownPermissionError("permission_required must not be blank")
+        from models import Permission  # local import: avoid module-load cycle
+
+        exists = self._db.query(Permission.id).filter(
+            Permission.code == code).first()
+        if not exists:
+            raise UnknownPermissionError(f"Unknown permission code: '{code}'")
+        return code
+
+    def effective_permission(
+        self,
+        tool: MCPTool,
+        version: Optional[MCPToolVersion] = None,
+    ) -> str:
+        """Permission code that governs executing ``tool`` at ``version``.
+
+        Version-level code wins; ``None`` explicitly inherits the tool-level
+        code (which is ``NOT NULL`` in ``mcp_tools``, so the result is never
+        empty — this is inheritance, not a "skip the check" path).
+        """
+        if version is not None and version.permission_required:
+            return version.permission_required
+        return tool.permission_required
+
+    def resolve_effective_permission(
+        self,
+        tool_name: str,
+        version: Optional[str] = None,
+    ) -> Optional[str]:
+        """Convenience: effective code by tool name (+ optional version label).
+
+        ``version=None`` resolves the same latest non-deprecated row that the
+        executor records on an execution (``_resolve_tool_version``), keeping
+        "permission checked" and "version audited" on the same coordinate.
+        Returns ``None`` if the tool is not registered for this tenant.
+        """
+        tool = self._db.query(MCPTool).filter(
+            MCPTool.tenant_id == self._tenant_id,
+            MCPTool.tool_name == tool_name,
+        ).first()
+        if not tool:
+            return None
+        if version is None:
+            row = self.get_latest_version(tool_name)
+        else:
+            row = self._db.query(MCPToolVersion).filter(
+                MCPToolVersion.tenant_id == self._tenant_id,
+                MCPToolVersion.mcp_tool_id == tool.id,
+                MCPToolVersion.version == version,
+            ).first()
+            if row is None:
+                return None
+        return self.effective_permission(tool, row)
 
     def deprecate_version(self, tool_name: str, version: str) -> Optional[MCPToolVersion]:
         """Mark a version as deprecated.
@@ -297,8 +379,13 @@ class ToolRegistry:
                 "display_name": tool.display_name,
                 "description": tool.description,
                 "permission_required": tool.permission_required,
-                "enabled": tool.enabled,
+                # C-5.8 (D-17): code actually enforced at execution time for
+                # the latest resolvable version (version-level wins).
+                "effective_permission": self.effective_permission(tool, latest),
                 "latest_version": latest.version if latest else None,
+                "latest_version_permission": (
+                    latest.permission_required if latest else None),
+                "enabled": tool.enabled,
                 "version_count": len(versions),
             })
         return marketplace

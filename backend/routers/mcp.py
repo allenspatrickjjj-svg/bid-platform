@@ -63,6 +63,9 @@ from mcp_runtime import (
 
 from mcp_tools import MCPAuthContext, MCPAuthError
 
+# C-5.8 (D-17)：版本级权限码校验失败必须映射 400（非 409 重复版本）
+from mcp_runtime.tools import UnknownPermissionError
+
 from rbac import has_permission
 
 
@@ -106,6 +109,8 @@ class _VersionRegistration(BaseModel):
     """登记新工具版本的请求体（版本语义不可变：重复版本 → 409）。"""
     version: str
     changelog: str = ""
+    # C-5.8 (D-17): 版本级权限码；None = 继承工具级权限（显式继承）
+    permission_required: Optional[str] = None
 
 
 class _ExecuteRequest(BaseModel):
@@ -262,14 +267,19 @@ def list_tool_versions(
         )
     latest = registry.get_latest_version(tool_name)
     versions = registry.list_versions(tool_name)
+    tool = registry.get_tool(tool_name)
     return {
         "tool_name": tool_name,
         "latest_version": latest.version if latest else None,
+        # C-5.8 (D-17)：执行期实际生效的权限码（版本级优先，NULL 继承工具级）
+        "effective_permission": (
+            registry.effective_permission(tool, latest) if tool else None),
         "versions": [
             {
                 "version": v.version,
                 "changelog": v.changelog,
                 "deprecated": v.deprecated,
+                "permission_required": v.permission_required,
                 "created_at": v.created_at.isoformat() if v.created_at else None,
             } for v in versions
         ],
@@ -294,19 +304,27 @@ def register_tool_version(
             detail=f"Tool '{tool_name}' not registered for this tenant",
         )
     try:
-        row = registry.register_version(tool_name, body.version, body.changelog)
+        row = registry.register_version(tool_name, body.version, body.changelog,
+                                        permission_required=body.permission_required)
+    except UnknownPermissionError as e:
+        # C-5.8 (D-17 scope ③)：未知/空白权限码 → 400 fail closed。
+        # 必须先于 ValueError 分支（子类关系），否则会被误映射为 409 重复版本。
+        raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
     _audit(db, auth.tenant_id, user,
            entity_type="mcp_tool_version", action="register",
-           entity_id=row.id, detail=f"tool={tool_name} version={body.version}")
+           entity_id=row.id,
+           detail=(f"tool={tool_name} version={body.version} "
+                   f"permission={row.permission_required or 'inherit'}"))
     return {
         "id": row.id,
         "tool_name": tool_name,
         "version": row.version,
         "changelog": row.changelog,
         "deprecated": row.deprecated,
+        "permission_required": row.permission_required,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 

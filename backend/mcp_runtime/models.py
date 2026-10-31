@@ -86,6 +86,9 @@ class MCPToolVersion(Base):
     version = Column(String(50), nullable=False)  # e.g. "1.0.0" / "1.1.0"
     changelog = Column(Text)  # What changed in this version
     deprecated = Column(Boolean, default=False)  # Excluded from latest-version resolution; flagged in marketplace
+    # C-5.8 (D-17): version-level permission. NULL = inherit the tool-level
+    # `mcp_tools.permission_required` (explicit inheritance, never "no check").
+    permission_required = Column(String(100), nullable=True)
 
     # Audit fields
     created_at = Column(DateTime, default=utcnow)

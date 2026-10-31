@@ -260,15 +260,22 @@ class ToolExecutor:
 
         
 
+        # C-5.8 (D-17): version-level permission wins over the tool-level
+        # code. Resolve against the same latest non-deprecated version row
+        # that _resolve_tool_version records on this execution, so the
+        # checked permission and the audited version share one coordinate.
+        required = self._registry.effective_permission(
+            tool, self._registry.get_latest_version(tool_name))
+
         # Use existing permission check from mcp_tools
 
         if self._auth.user_id is not None:
 
             from rbac import has_permission
 
-            if not has_permission(self._db, self._auth.tenant_id, self._auth.user_id, tool.permission_required):
+            if not has_permission(self._db, self._auth.tenant_id, self._auth.user_id, required):
 
-                raise MCPAuthError(f"Permission denied: need '{tool.permission_required}' to execute {tool_name}")
+                raise MCPAuthError(f"Permission denied: need '{required}' to execute {tool_name}")
 
     
 
