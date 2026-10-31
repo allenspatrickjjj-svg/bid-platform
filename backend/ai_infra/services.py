@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import json
 from typing import Optional
 import uuid
 from uuid import uuid4
@@ -134,12 +135,17 @@ class AIExecutionService:
         self,
         execution: models.AIExecution,
         response: AIInfraResponse,
+        failover_trail: Optional[list] = None,
     ) -> models.AIExecution:
         """完成一次 AI 执行 — 更新状态为 success，记录输出摘要、Token 使用、耗时。
         
         参数：
             execution: start_execution 返回的执行记录
             response: Provider 返回的 AI 响应，含 usage / finish_reason
+            failover_trail: C-5.5（D-13 scope ④）回退轨迹（Gateway
+                attempt 循环的失败/跳过条目列表）；空/None → 不写列
+                （单 attempt 无回退零行为变化）。落库为 JSON 文本
+                （与响应 metadata["failover_attempts"] 同源）。
         
         返回：
             更新后的 AIExecution 记录（状态为 success）
@@ -155,6 +161,12 @@ class AIExecutionService:
         execution.total_tokens = execution.total_input_tokens + execution.total_output_tokens
         execution.estimated_cost = response.usage.estimated_cost if response.usage else 0.0
         execution.completed_at = datetime.datetime.now().isoformat()
+        # C-5.5（D-13 scope ④）：回退轨迹落库（空则不写——列保持
+        # NULL = 无回退）；JSON 序列化保键序确定性（可 diff）
+        if failover_trail:
+            execution.failover_trail = json.dumps(
+                failover_trail, ensure_ascii=False, sort_keys=True
+            )
         if execution.started_at:
             started = datetime.datetime.fromisoformat(execution.started_at)
             completed = datetime.datetime.fromisoformat(execution.completed_at)

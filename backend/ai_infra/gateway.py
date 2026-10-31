@@ -287,9 +287,12 @@ class AIGateway:
                     )
                 self._accounting.record(usage)
 
-                # Phase B: Execution Persistence（完成）
+                # Phase B: Execution Persistence（完成；trail 同行落库——
+                # 空则不写，列保持 NULL = 无回退）
                 if db is not None and execution is not None and execution_service is not None:
-                    execution_service.complete_execution(execution, response)
+                    execution_service.complete_execution(
+                        execution, response, failover_trail=trail or None
+                    )
 
                 # 8. Response 规范化（回填 request_id / trace_id；
                 #    trail 非空才写 metadata——单 attempt（无回退）

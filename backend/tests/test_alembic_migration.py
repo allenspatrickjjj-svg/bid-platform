@@ -449,6 +449,60 @@ class TestBaselineMigration:
         # 降级后表数回到 131（C-5.2 head）
         assert len(_biz_table_names(tmp_engine)) == 131
 
+    def test_c55_ai_executions_failover_trail_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.5（D-13 scope ④）：ai_executions 加列 failover_trail
+        （Text nullable = 无回退）；**加列非加表**——表数 132 不变；
+        既有行天然 NULL（无回填）；对称降级删列。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "144001")
+        exec_cols_before = {c["name"] for c in
+                            inspect(tmp_engine).get_columns("ai_executions")}
+        assert "failover_trail" not in exec_cols_before
+
+        # 存量执行行：无 failover 语义 → 升级后列保持 NULL
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (905, 'c55-t', 'C55 T')"))
+            conn.execute(text(
+                "INSERT INTO ai_executions (id, tenant_id, request_id, "
+                "model_id, provider_id, task_type, status, started_at, "
+                "created_at, total_input_tokens, total_output_tokens) "
+                "VALUES (905, 905, 'c55-req-1', 'm', 'p', 'analysis', "
+                "'success', '2026-10-01T00:00:00', '2026-10-01T00:00:00', "
+                "10, 20)"))
+
+        command.upgrade(cfg, "head")
+        exec_cols = {c["name"] for c in
+                     inspect(tmp_engine).get_columns("ai_executions")}
+        assert "failover_trail" in exec_cols
+        # 加列非加表：head 表数仍 132（EXPECTED_HEAD_TABLES 不变）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+        # 既有行天然 NULL（nullable = 无回退）
+        with tmp_engine.connect() as conn:
+            trail = conn.execute(text(
+                "SELECT failover_trail FROM ai_executions WHERE id=905")).scalar()
+        assert trail is None, f"存量行应保持 NULL（无回退），实际 {trail!r}"
+        # 新写入 trail 可读回（JSON 文本，services.complete_execution 落库形态）
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "UPDATE ai_executions SET failover_trail = :t WHERE id=905"),
+                {"t": '[{"error_code": "provider_error", "model_id": "m1", '
+                      '"outcome": "retryable_error", "provider_id": "p1"}]'})
+        with tmp_engine.connect() as conn:
+            trail = conn.execute(text(
+                "SELECT failover_trail FROM ai_executions WHERE id=905")).scalar()
+        assert "retryable_error" in trail
+
+        command.downgrade(cfg, "144001")
+        exec_cols_after = {c["name"] for c in
+                           inspect(tmp_engine).get_columns("ai_executions")}
+        assert "failover_trail" not in exec_cols_after
+        # 降级后表数仍 132（144001 head 即 132 张业务表）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
 
 class TestInitDbStateMachine:
     """init_db() 四种库状态的分支选择（幂等、不删数据）。"""

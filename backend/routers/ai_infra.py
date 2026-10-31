@@ -10,6 +10,12 @@ Wave2 C-5.4（D-12）— Tenant Token Budget 治理面（canonical 契约）：
 - GET  /api/ai/budget — 租户月度 Token 预算状态（配置 + 当前日历月窗口用量）
 - PUT  /api/ai/budget — 创建/更新预算配置（幂等 create-or-update）
 
+Wave2 C-5.5（D-13 scope ⑤）— Multi-Provider Routing 只读面：
+- GET  /api/ai/routing — 路由拓扑（task_type → 有效候选序列 + 策略
+  + 静态表原样；无鉴权，与 /health /models /providers 同级）
+- GET  /api/ai/providers — 修正为返 ``_GATEWAY`` 单例真实注册表
+  （消除「每次新建 build_default_registry」与单例的 diverged）
+
 端点不触发任何业务 LLM 执行；与平台既有 ``/api/health`` 同级，
 无需登录态（只读端点，敏感数据返回前过滤）。
 业务 AI 执行入口仍为 WAVE1 封版 ``/api/ai/*``；
@@ -33,6 +39,7 @@ from ai_infra import (
     BudgetInputError,
     CAPABILITIES,
     GatewayError,
+    RoutingError,
     TenantBudgetService,
     build_default_gateway,
 )
@@ -108,13 +115,15 @@ async def get_tenant_id(current_user: User = Depends(get_current_user), db: Sess
 @router.get("/providers")
 def ai_infra_providers():
     """已注册 AI Provider 配置（只读）—— Phase B 端点。
-    
+
     返回已注册的 Provider 描述符，不含任何凭证（api_key_ref 仅示引用）；
     可用于前端 Provider 选择与状态展示。
+
+    C-5.5（D-13 scope ⑤）修正：改返 ``_GATEWAY`` 进程级单例的**真实
+    注册表**（端点所见即网关所用）——原实现每次新建
+    ``build_default_registry()``，与单例 diverged。
     """
-    from ai_infra.registry import build_default_registry
-    registry = build_default_registry()
-    providers = registry.list_providers()
+    providers = _GATEWAY.registry.list_providers()
     return {"providers": [
         {
             "provider_id": p.provider_id,
@@ -123,6 +132,52 @@ def ai_infra_providers():
             "metadata": dict(p.metadata),
         } for p in providers
     ]}
+
+
+@router.get("/routing")
+def ai_infra_routing():
+    """AI Gateway 路由拓扑（只读）—— C-5.5（D-13 scope ⑤）。
+
+    返回每个可路由 task_type 的**有效候选序列**（链模式含 fallback
+    顺序；静态模式单目标）、策略标识与静态路由表原样；无鉴权
+    （与 /health /models /providers 一致的只读可观测面，不引入新
+    权限点）。候选已经注册表验证（无效候选已在链内剔除）；某
+    task_type 全候选无效时以 ``strategy="unavailable"`` + error
+    如实呈现（fail-closed 可观测，禁静默省略）。
+    """
+    model_router = _GATEWAY.router
+    registry = _GATEWAY.registry
+    routes = {}
+    for task_type in model_router.supported_task_types():
+        try:
+            decisions = model_router.candidates(task_type, registry)
+        except RoutingError as exc:
+            routes[task_type] = {
+                "strategy": "unavailable",
+                "candidates": [],
+                "error": str(exc),
+            }
+            continue
+        routes[task_type] = {
+            "strategy": decisions[0].strategy,
+            "candidates": [
+                {
+                    "provider_id": d.provider_id,
+                    "model_id": d.model_id,
+                    "capability": d.capability,
+                }
+                for d in decisions
+            ],
+        }
+    return {
+        "supported_task_types": list(model_router.supported_task_types()),
+        "static_routes": {
+            task_type: {"provider_id": provider_id, "model_id": model_id}
+            for task_type, (provider_id, model_id)
+            in model_router.static_routes.items()
+        },
+        "routes": routes,
+    }
 
 
 @router.get("/executions")

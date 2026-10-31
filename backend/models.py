@@ -2565,6 +2565,12 @@ class AIExecution(Base):
     # 迁移 144001 补列并回填既有行；新写入由 ORM 保证非空派生值。
     total_tokens = Column(Integer, default=0)
     estimated_cost = Column(Float, default=0.0)  # 预估成本（CNY）
+    # Wave2 C-5.5（D-13 scope ④）加列：failover 回退轨迹——
+    # JSON 序列化的 attempt 失败/跳过记录（provider_id / model_id /
+    # outcome / error_code）；**NULL = 无回退**（单 attempt 直接成功
+    # 零行为变化，迁移 144002 加列、无回填）。响应侧
+    # metadata["failover_attempts"] 与列同源。
+    failover_trail = Column(Text)
     # 错误信息（仅在失败时）
     error_code = Column(String)
     error_message = Column(Text)

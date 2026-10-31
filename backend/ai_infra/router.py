@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Dict, List, Mapping, Optional, Tuple
 
 from .entities import (
@@ -89,6 +90,11 @@ class ModelRouter:
     def routing_profile(self) -> Optional[RoutingProfile]:
         """当前链式配置（无则 None）。"""
         return self._routing_profile
+
+    @property
+    def static_routes(self) -> Mapping[str, Tuple[str, str]]:
+        """静态路由表只读视图（供 /api/ai/routing 只读端点观测）。"""
+        return MappingProxyType(dict(self._routes))
 
     def supported_task_types(self) -> Tuple[str, ...]:
         """可路由 task_type（静态表 ∪ 链声明，排序去重）。"""
