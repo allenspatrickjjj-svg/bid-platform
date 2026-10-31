@@ -120,13 +120,19 @@ class ContextSnapshotManager:
         - ``version`` = 链上最新版本 +1；``previous_hash`` = 链上前一
           版本的 ``context_hash``（首版本 NULL）——版本链追溯坐标。
 
+        版本号口径（#665 契约测试实证修正）：**存量行 version NULL 视为
+        1**（与 ``get_version_chain`` 投影口径逐字一致——原实现按 0 计，
+        会使「存量行 + 首个版本化行」在链投影中双双显示 version 1，
+        读写口径自相矛盾）；纯版本化链首版本仍为 1。
+
         Raises:
             ValueError: If source_versions provided but malformed.
         """
         model = self._get_model()
         context_hash = hashlib.sha1(str(context).encode("utf-8")).hexdigest()
 
-        # 链上最新版本（存量行 version 为 NULL → 视为 0）
+        # 链上最新版本（存量行 version 为 NULL → 视为 1，与 get_version_chain
+        # 投影口径一致：存量行即链上第 1 版，首个版本化行从 2 起）
         existing = self._db.query(model).filter(
             model.tenant_id == self._tenant_id,
             model.execution_id == execution_id,
@@ -134,8 +140,8 @@ class ContextSnapshotManager:
         latest_version = 0
         previous_hash = None
         if existing:
-            latest = max(existing, key=lambda s: (s.version or 0))
-            latest_version = latest.version or 0
+            latest = max(existing, key=lambda s: (s.version or 1))
+            latest_version = latest.version or 1
             previous_hash = latest.context_hash
 
         next_version = latest_version + 1

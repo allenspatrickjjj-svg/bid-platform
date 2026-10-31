@@ -106,13 +106,23 @@ class ContextCacheService:
         """删除该项目（本租户）全部缓存条目；返回删除行数。
 
         显式清理入口（D-14 scope ③：不引入定时 purge 的替代手段）。
+
+        实现纪律（契约测试 #665 实证修复）：**禁 bulk delete**——
+        ``query(...).delete()`` 在租户绑定会话（canonical
+        require_legacy_tenant → bind_tenant）上触发
+        ``legacy_tenant_access`` 的 ``do_orm_execute`` 守卫
+        （非 select 语句 → LegacyTenantDenied），使 HTTP 失效端点
+        恒 500。改 ORM 对象级删除（项目既定范式：租户 scoped 会话
+        写侧走 ORM 实例），语义不变（返回删除行数）。
         """
-        deleted = self._db.query(ContextCache).filter(
+        rows = self._db.query(ContextCache).filter(
             ContextCache.tenant_id == self._tenant_id,
             ContextCache.project_id == project_id,
-        ).delete(synchronize_session=False)
+        ).all()
+        for row in rows:
+            self._db.delete(row)
         self._db.commit()
-        return int(deleted)
+        return len(rows)
 
     # ------------------------------------------------------------------ #
     # 内部
