@@ -123,6 +123,31 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   - Cost-based routing (cheapest first, within budget)
 - **Database Impact**: No schema change (config stored in existing `ai_model_configs`)
 - **API Impact**: Add `/api/ai/providers` endpoint for status and routing
+- **D-13 修正注（2026-10-31）**：C-5.5 分片按裁决落地 **Multi-Provider
+  Routing**（docs/authorization-decisions-v1.2.md D-13 八项 scope）——
+  ① `backend/ai_infra/routing_profile.py`：`RoutingProfile`（task_type →
+  有序候选链，primary 在前 fallback 依序；构造期结构校验 fail-closed：
+  空键/空链/非二元组/空元素/链内重复；`chains` MappingProxyType 只读；
+  键取 ai_infra task_type 命名空间，与 routing.json 的 capability 键
+  跨命名空间映射禁按名猜）；② `ProviderError` 显式 `retryable` 分类
+  （回退判定唯一依据，禁消息猜测）；③ `ModelRouter.candidates()` 链
+  决策树（链保序 + `strategy` 标识；未注册/停用/能力不匹配候选逐个
+  剔除；全无效 → RoutingError fail-closed；无链 task_type 维持静态
+  单目标，Phase 4 错误消息逐字保持）；④ `AIGateway.execute()` 有界
+  failover 循环（retryable 失败/实例缺失 → 推进下一候选；非 retryable
+  → fail fast 原错上抛；全链耗尽 → 末位异常；禁双计——记账仅最终
+  成功 attempt；预算闸循环前一次；幂等 success 早返回先于一切路由）；
+  ⑤ **「No schema change」计划表述修正**：迁移 **144002** 为
+  `ai_executions` additive 补列 `failover_trail`（Text，NULL=无回退；
+  回退轨迹 JSON 序列化落库，与响应 `metadata["failover_attempts"]`
+  同源；表数 132 不变）；⑥ `GET /api/ai/routing` 只读端点（无鉴权，
+  拓扑：supported_task_types / static_routes / 每任务 strategy+有效
+  候选序列；全无效链以 `strategy="unavailable"`+error 如实呈现），
+  并修正 `/api/ai/providers` 返 `_GATEWAY` 单例真实注册表（原每次
+  新建 `build_default_registry()`，与单例 diverged）。**暂缓项**
+  （D-13 ⑥，不虚构接通）：负载均衡 / 成本排序路由 / 每租户配置表 +
+  `POST /api/ai/routing/config` / degraded 自动降级 / 真实 provider
+  链生产迁入。
 
 #### Cost Control & Token Budget
 - **Design**: Per-execution token tracking and budget enforcement
@@ -306,6 +331,19 @@ POST /api/ai/budget/reset
 > `POST /api/ai/budget/reset` **不实现**（用量由 `ai_executions` 聚合
 > 派生，reset 需删执行历史 = 毁审计；月度窗口随日历月自然滚动，
 > 限额变更走 PUT）。两点均需 `ai.budget.manage`。
+>
+> **D-13 修正（2026-10-31，C-5.5）**：Fallback Logic 落地为
+> RoutingProfile 有序候选链 + Gateway 有界 failover 循环——仅
+> `ProviderError(retryable=True)`（显式分类）或 provider 实例缺失
+> 触发回退；非 retryable 失败 fail fast 原错上抛（禁静默替换）；
+> 全链耗尽上抛末位异常；回退轨迹（trail）经迁移 **144002** 的
+> `ai_executions.failover_trail` 列持久化（单 attempt 无回退时
+> 列保持 NULL，零行为变化）。`POST /api/ai/routing/config`（每租户
+> 路由配置写入）**暂缓**（D-13 ⑥）：路由链当前由代码注入
+> （`ModelRouter(routing_profile=...)`），落地只读拓扑端点
+> `GET /api/ai/routing` 供观测；每租户配置表 + 写入端点 +
+> degraded 自动降级属后续授权范围。负载均衡与成本排序同样暂缓
+> （计划 §3.3 明列的三项子能力仅落地「Fallback on failure」）。
 
 ---
 
