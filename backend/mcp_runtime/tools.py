@@ -54,17 +54,23 @@ class ToolDefinition:
     parameters: Dict[str, Any] = {}
     permission_required: str = ""
     
-    def validate_parameters(self, params: Dict[str, Any]) -> None:
+    def validate_parameters(self, params: Dict[str, Any],
+                            schema: Optional[Dict[str, Any]] = None) -> None:
         """Validate input parameters against JSON schema.
-        
+
         Args:
             params: Input parameters to validate
-        
+            schema: Optional schema override (C-5.3 composition
+                pre-validation relaxes ``required`` because a required
+                key may be supplied by a ``$ref`` resolved later;
+                the executor re-validates authoritatively afterwards).
+                Defaults to the tool's own ``parameters`` schema.
+
         Raises:
             ToolParameterError: If parameters are invalid
         """
         try:
-            validate(instance=params, schema=self.parameters)
+            validate(instance=params, schema=schema or self.parameters)
         except ValidationError as e:
             raise ToolParameterError(f"Invalid parameters for tool '{self.name}': {str(e)}") from e
     
@@ -167,7 +173,10 @@ class GetProjectContextTool(ToolDefinition):
     
     def execute(self, params: Dict[str, Any], context: "MCPAuthContext") -> Dict[str, Any]:
         """Execute get_project_context tool."""
-        from business_ai_context import get_project_context
+        # C-5.3：移除从未使用的残留 import
+        # （`from business_ai_context import get_project_context` —— 该符号
+        # 不存在，ImportError 使本工具自 C-1 起不可执行；Phase C-1 起即返回
+        # 占位结果，真实实现留待后续分片）。
         return {
             "project_id": params["project_id"],
             "tenant_id": context.tenant_id,

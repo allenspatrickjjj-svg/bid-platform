@@ -32,11 +32,13 @@ Endpoints:
 - POST /api/mcp/tools/{tool_name}/dependencies: 声明依赖（C-5.2，禁环/自依赖/重复）
 - DELETE /api/mcp/tools/{tool_name}/dependencies/{depends_on}: 移除依赖（C-5.2）
 - GET  /api/mcp/graph/topological: 租户依赖图拓扑序（C-5.2，计划视图）
+- POST /api/mcp/compositions/execute: 多工具编排执行（C-5.3，D-11）
+- GET  /api/mcp/compositions/{execution_id}: 编排步骤坐标回放（C-5.3，D-11）
 """
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -52,7 +54,12 @@ from identity_bridge import resolve_principal
 
 from models import User
 
-from mcp_runtime import ToolRegistry, ToolExecutor
+from mcp_runtime import (
+    ToolRegistry,
+    ToolExecutor,
+    CompositionExecutor,
+    CompositionError,
+)
 
 from mcp_tools import MCPAuthContext, MCPAuthError
 
@@ -115,6 +122,26 @@ class _ExecuteRequest(BaseModel):
 class _DependencyDeclaration(BaseModel):
     """声明工具依赖的请求体（C-5.2：tool_name 来自路径）。"""
     depends_on: str
+
+
+class _CompositionStep(BaseModel):
+    """composition 步骤（C-5.3，D-11）。
+
+    ``params`` 的值可为 ``{"$ref": "<tool>.<点分路径>"}`` 引用先前步骤
+    结果（dict 键 / 列表下标段）；静态值在任何执行前预校验。
+    """
+    tool: str
+    params: Dict[str, Any] = {}
+
+
+class _CompositionExecuteRequest(BaseModel):
+    """执行多工具编排的请求体（C-5.3，D-11）。
+
+    ``execution_id`` 为可选幂等键：per-step execution_id 由其确定性派生，
+    重放返回缓存结果（失败编排终态，不复活）。
+    """
+    steps: List[_CompositionStep]
+    execution_id: Optional[str] = None
 
 
 @router.get("/tools")
@@ -492,3 +519,67 @@ def get_tool_graph_topological(
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
     return {"order": order, "total": len(order)}
+
+
+# ----------------------------------------------------------------------
+# C-5.3 — Tool composition execution（D-11）
+# ----------------------------------------------------------------------
+
+@router.post("/compositions/execute")
+def execute_mcp_composition(
+    body: _CompositionExecuteRequest,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_password_current),
+):
+    """执行多工具编排（C-5.3，mcp.read；per-tool 权限在 executor 内强制执行）。
+
+    契约（D-11）：步骤顺序须满足已声明依赖图的线性扩展（违则 409 零执行）；
+    参数 ``$ref`` 引用先前步骤结果（不可解析 → 该步失败并中止）；首败中止；
+    per-step execution_id 确定性派生 → 幂等重放（失败编排终态不复活）；
+    每步经 ``ToolExecutor.execute_tool`` 全门禁链（权限/幂等/依赖可用性/
+    参数校验/版本/审计），不新建执行路径、不引入写能力。
+
+    错误映射：404 步骤工具未登记/禁用；409 顺序违例或 execution_id 复用
+    形态冲突；400 结构/静态参数校验失败。运行时步骤失败不进 HTTP 错误，
+    而在响应体内以 ``success=False`` + ``aborted_at`` 报告。
+    """
+    _require_mcp_permission(db, auth, "mcp.read")
+    executor = CompositionExecutor(db, auth)
+    try:
+        result = executor.execute_composition(
+            steps=[{"tool": s.tool, "params": s.params} for s in body.steps],
+            execution_id=body.execution_id,
+        )
+    except CompositionError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
+
+    # Phase 48：编排调用（逐步可能有真实副作用）→ 审计；只记坐标/统计。
+    _audit(db, auth.tenant_id, user,
+           entity_type="mcp_composition", action="execute",
+           detail=(f"steps={result['total']} execution={result['execution_id']} "
+                   f"success={result['success']}"))
+    return result
+
+
+@router.get("/compositions/{execution_id}")
+def get_mcp_composition(
+    execution_id: str,
+    auth: MCPAuthContext = Depends(_resolve_context),
+    db: Session = Depends(get_db),
+):
+    """composition 只读回放视图（C-5.3，mcp.read）。
+
+    按 execution_id 前缀从 ``mcp_executions`` 重构步骤坐标（不返回 result
+    body，与 audit 端点同款纪律）；本租户无此 composition → 404（不泄露
+    跨租户存在性）。
+    """
+    _require_mcp_permission(db, auth, "mcp.read")
+    executor = CompositionExecutor(db, auth)
+    summary = executor.load_composition(execution_id)
+    if summary is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Composition '{execution_id}' not found for this tenant",
+        )
+    return summary

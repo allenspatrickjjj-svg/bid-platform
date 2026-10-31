@@ -103,6 +103,16 @@ Extend Phase C-4 integrated Agent + Context + MCP platform to become a self-opti
   "Enable tool composition"（多工具编排执行）属独立能力域，**留待后续
   分片**（防范围蔓延），授权时另行记录。计划 §10 新表清单相应增补
   `mcp_tool_dependencies`。
+- **D-11 修正注（2026-10-31）**：C-5.3 分片按裁决落地 **Tool Composition
+  Execution**（docs/authorization-decisions-v1.2.md D-11 六项 scope）——
+  显式步骤列表经 `ToolExecutor.execute_tool` 全门禁链顺序执行（不新建
+  执行路径、不引入写能力）；顺序须为声明依赖图的线性扩展（直接边校验
+  即完备判定，违则 409 零执行）；`{"$ref": "<tool>.<点分路径>"}` 结果
+  传递（dict 键 + 列表下标段，不可解析 → 该步失败并中止）；首败中止 +
+  per-step execution_id 确定性派生（`{comp_id}:{i}:{tool_name}`）幂等
+  重放（失败编排终态不复活；execution_id 复用形态不同 → 409）；**不建
+  新表**（per-step `mcp_executions` 行为 canonical 审计，延续 D-09
+  「禁并行审计表」裁决，comp id 前缀关联）。
 
 ### 3.3 AI Gateway Runtime Enhancement
 
@@ -385,6 +395,10 @@ GET /api/mcp/tools/{tool_name}/dependencies/closure
 POST /api/mcp/tools/{tool_name}/dependencies
 DELETE /api/mcp/tools/{tool_name}/dependencies/{depends_on}
 GET /api/mcp/graph/topological
+
+# MCP Tool Composition（C-5.3, D-11）
+POST /api/mcp/compositions/execute
+GET /api/mcp/compositions/{execution_id}
 
 # AI Gateway
 GET /api/ai/providers

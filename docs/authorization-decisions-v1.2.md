@@ -313,3 +313,54 @@
   242 ERROR 系 pytest 显式 `--basetemp` 复用触发 safe-delete shim 批量
   删除护栏（SystemExit 级联），换全新 basetemp 后 3015 全绿——环境
   因素非代码缺陷（full 模式同代码全新 basetemp 3015/3015 反证）。
+
+## D-11 — Wave2 C-5.3 授权 + Tool Composition Execution scope 裁决（2026-10-31 Architecture Controller 授权）
+
+- **授权人**：用户（「继续下一阶段」，承 D-09「C-5 按能力域分片推进」
+  授权框架 + D-10 ⑤「composition 留待后续分片，授权时另行记录」——
+  本节即该后续分片的授权记录）。
+- **背景**：C-5.1（版本化/marketplace/审计，`3af0db1`）与 C-5.2
+  （依赖图/循环预防/可用性门禁/拓扑面，`ecab438`，真实 runner CI run
+  41071401760 六 job 全 success）已封。C5 计划 §3.2 剩余两项——
+  "Enforce dependency ordering during execution" 的**排序执行**语义与
+  "Enable tool composition"——经勘察确认 MCP 域零 composition 概念
+  （`grep composition backend/mcp_runtime` 零命中）；预定义工具仅 2 个
+  只读上下文工具（`get_task_package`/`get_project_context`，权限
+  `tender.read`/`project.read`），MCP 运行时无写工具。
+- **裁决**（六项 scope 边界）：
+  1. **显式步骤列表顺序编排**：composition = 有序步骤列表，每步经
+     `ToolExecutor.execute_tool` 全门禁链执行（per-tool 权限 → 幂等 →
+     定义解析 → 依赖可用性门禁 → 参数校验 → 版本落库 → 审计），
+     **不新建执行路径**（防第二执行权威）。
+  2. **顺序须满足声明依赖图的线性扩展**：步骤中某工具的已声明依赖若
+     同在该 composition 中，必须出现在更早步骤；违则 **409
+     `COMPOSITION_ORDER_VIOLATION`，零执行**（直接边校验即线性扩展
+     完备判定：违例 ⟺ 存在边 u→v 且 pos(u)<pos(v)）。不自动补跑未列入
+     的依赖（调用方显式控制执行面，防意外副作用/权限跳跃）。
+  3. **`$ref` 结果传递**：步骤参数值可为 `{"$ref": "<tool>.<点分路径>"}`，
+     指向先前步骤结果（dict 键 + 列表下标段）；不可解析 → 该步失败并
+     中止（fail closed，确定性重放同样失败）。静态（非 $ref）参数在
+     **任何执行前**预校验（400）。
+  4. **首败中止 + 幂等重放**：per-step execution_id 确定性派生
+     （`{comp_id}:{i}:{tool_name}`），重放时已完成步骤经既有幂等机制
+     返回 `from_cache`；**已有失败步骤的 composition 重放只返回缓存
+     失败摘要，不复活**；同一 execution_id 复用但步骤形态不同 → 409
+     冲突（fail closed）。
+  5. **不建新表**：per-step `mcp_executions` 行即 canonical 审计
+     （延续 D-09「禁并行审计表」裁决）；composition 关联经
+     execution_id 前缀（`comp-<uuid>:`），read-back 端点按前缀重构
+     步骤坐标（不返回 result  body，与 audit 端点同款纪律）。
+  6. **Human Gate 边界审视**：composition 经 `execute_tool` 执行，
+     per-tool 权限与既有边界不变；**不引入任何写能力**（现预定义工具
+     均只读）。未来若 MCP 增加写工具，其两步可信确认/Human Gate 由
+     该工具自身机制承载，composition 不绕过。
+- **影响面**：新模块 `backend/mcp_runtime/composition.py`
+  （CompositionExecutor + 三类类型化异常）；`backend/routers/mcp.py`
+  两端点（`POST /api/mcp/compositions/execute` + `GET
+  /api/mcp/compositions/{execution_id}`，RBAC 均 `mcp.read`——与
+  execute 端点同款，per-tool 权限在 executor 内强制执行）；
+  `executor.py` 增公共 `resolve_tool_definition` 包装（composition
+  预校验取工具定义，禁跨模块摸私有方法）；新测试约 14–16 例（镜像
+  `test_mcp_tool_dependency_contract.py` 夹具范式）。
+- **状态**：**已授权（实现中）** —— 门禁数字与真实 runner CI 实证在
+  分片收官时回填（同 D-10 范式）。

@@ -322,6 +322,16 @@ class ToolExecutor:
 
     
 
+    def resolve_tool_definition(self, tool_name: str) -> ToolDefinition:
+        """Public tool-definition resolution (C-5.3 composition pre-validation).
+
+        Thin wrapper over :meth:`_get_tool_definition` so cross-module
+        callers (the composition executor) never reach into the private
+        lookup. Same contract: raises ``ToolExecutionError`` when the tool
+        cannot be resolved for this tenant.
+        """
+        return self._get_tool_definition(tool_name)
+
     def _resolve_tool_version(self, tool_name: str) -> str:
 
         """Resolve the tool version to record for an execution (C-5.1).
