@@ -158,6 +158,11 @@ SYSTEM_PERMISSIONS = {
     # 管控，不设只读独立点；platform_admin 不自动获得租户 ai.budget 权限
     # （同 analysis.confirm 范式）。
     "ai.budget.manage": "管理租户月度 Token 预算（查看用量/配置限额，治理面）",
+    # Wave2 C-5.6（D-14）— Context Intelligence 缓存失效：POST
+    # /api/context/cache/invalidate 写端点。缓存读（GET /api/context/cache）
+    # 不设权限点（只读 + 诚实空态，零敏感暴露）；失效操作为写治理面，
+    # 最小暴露（镜像 ai.budget.manage 范式，platform_admin 不自动获得）。
+    "context.cache.manage": "失效 Context Intelligence 项目上下文缓存（缓存写操作，治理面）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
@@ -430,6 +435,11 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     # 403（C-5.1 起运行态缺口）；只读发现/调用面，不含 mcp.manage（治理写
     # 不随业务管理员自动授予）。
     "mcp.read",
+    # Wave2 C-5.6（D-14）— Context Intelligence 缓存失效写端点随租户业务
+    # 管理员最小授权（启动期 provision 自动授予）；缓存读端点无权限点
+    # （只读诚实空态），invalidate 的 context.cache.manage 与 ai.budget.manage
+    # 同为治理写面。
+    "context.cache.manage",
 })
 
 

@@ -28,15 +28,19 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import get_db
 from auth import get_current_user
 from legacy_tenant_http import require_legacy_tenant
+from identity_bridge import resolve_principal
+from rbac import has_permission
 from models import User
 
 from .resolver import ContextResolver
 from .snapshot import ContextSnapshotManager
+from .cache import ContextCacheService
 from .permission import ContextPermissionFilter
 from .explain import ContextExplainer
 
@@ -190,3 +194,82 @@ def get_execution_explanation(
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to get explanation: {str(e)}")
+
+
+# ---------------------------------------------------------------------- #
+# Wave2 C-5.6（D-14 scope ⑤）— Cache 读/失效 + Snapshot 版本链
+# ---------------------------------------------------------------------- #
+
+class _CacheInvalidateRequest(BaseModel):
+    """缓存失效请求体（写端点；project_id 来自显式契约，禁路径/查询歧义）。"""
+    project_id: int
+
+
+@router.get("/cache/{project_id}")
+def get_context_cache(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Read latest non-expired context cache for project（D-14 scope ⑤）。
+
+    **诚实空态**：无缓存 / 已过期一律 ``hit=false`` + 200（禁伪造命中）。
+    读端点不设权限点（只读 + 空态零暴露）；租户隔离经 canonical
+    require_legacy_tenant，服务层 tenant 强制。
+    """
+    service = ContextCacheService(db, tenant_id)
+    entry = service.get_latest(project_id)
+    if entry is None:
+        return {"project_id": project_id, "hit": False}
+    return {"project_id": project_id, "hit": True, "entry": entry}
+
+
+@router.post("/cache/invalidate")
+def invalidate_context_cache(
+    payload: _CacheInvalidateRequest,
+    current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Invalidate all cache entries for project（D-14 scope ⑤，写端点）。
+
+    RBAC：``context.cache.manage``（治理写面，镜像 ai.budget.manage
+    最小暴露范式）。身份主体经身份桥解析为 TenantUser principal
+    （permissions_of_user 按 TenantUser 主键查——禁直传 legacy
+    User.id，身份体系最高风险）；未绑定 → 403（fail closed）。
+    """
+    principal = resolve_principal(db, current_user.id, tenant_id)
+    if principal is None:
+        raise HTTPException(status_code=403, detail="未绑定身份主体（fail closed）")
+    if not has_permission(db, tenant_id, principal.id, "context.cache.manage"):
+        raise HTTPException(status_code=403, detail="权限不足: 需要 context.cache.manage")
+
+    service = ContextCacheService(db, tenant_id)
+    deleted = service.invalidate_project(payload.project_id)
+    return {
+        "project_id": payload.project_id,
+        "invalidated": deleted,
+    }
+
+
+@router.get("/history/{execution_id}")
+def get_snapshot_history(
+    execution_id: str,
+    current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Get snapshot version chain for execution（D-14 scope ⑤，只读投影）。
+
+    链序 = version asc；每条携带 previous_hash 追溯坐标。空链返回
+    count=0（诚实空态，非 404——无快照的执行仍是合法查询）。
+    """
+    manager = ContextSnapshotManager(db, tenant_id)
+    chain = manager.get_version_chain(execution_id)
+    return {
+        "execution_id": execution_id,
+        "tenant_id": tenant_id,
+        "chain": chain,
+        "count": len(chain),
+    }

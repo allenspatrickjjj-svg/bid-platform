@@ -96,7 +96,111 @@ class ContextSnapshotManager:
             "source_versions": source_versions,
             "context_hash": context_hash[:8],  # Short hash for display
         }
-    
+
+    # ------------------------------------------------------------------ #
+    # Snapshot Versioning（D-14 scope ④，additive：不改存量 create_snapshot
+    # 幂等拒绝语义——版本化是新入口，同 execution_id 允许多版本链）
+    # ------------------------------------------------------------------ #
+
+    def create_versioned_snapshot(
+        self,
+        execution_id: str,
+        project_id: int,
+        context: Dict[str, Any],
+        source_versions: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """Create a new versioned context snapshot (append to version chain).
+
+        与存量 ``create_snapshot`` 的差异（裁决边界，D-14 scope ④）：
+
+        - **不拒绝同 execution_id**——版本化的目的就是同执行多版本
+          （每次解析结果不同 → 新版本），幂等拒绝语义只属于存量入口；
+        - ``snapshot_id`` 派生含版本号（``sha1(tenant:execution:vN)``），
+          与存量入口的 ``sha1(tenant:execution)`` 不碰撞（UNIQUE 安全）；
+        - ``version`` = 链上最新版本 +1；``previous_hash`` = 链上前一
+          版本的 ``context_hash``（首版本 NULL）——版本链追溯坐标。
+
+        Raises:
+            ValueError: If source_versions provided but malformed.
+        """
+        model = self._get_model()
+        context_hash = hashlib.sha1(str(context).encode("utf-8")).hexdigest()
+
+        # 链上最新版本（存量行 version 为 NULL → 视为 0）
+        existing = self._db.query(model).filter(
+            model.tenant_id == self._tenant_id,
+            model.execution_id == execution_id,
+        ).all()
+        latest_version = 0
+        previous_hash = None
+        if existing:
+            latest = max(existing, key=lambda s: (s.version or 0))
+            latest_version = latest.version or 0
+            previous_hash = latest.context_hash
+
+        next_version = latest_version + 1
+        snapshot_id = hashlib.sha1(
+            f"{self._tenant_id}:{execution_id}:v{next_version}".encode("utf-8")
+        ).hexdigest()[:16]
+
+        if source_versions is None:
+            source_versions = self._extract_source_versions(context)
+
+        snapshot = model(
+            tenant_id=self._tenant_id,
+            execution_id=execution_id,
+            project_id=project_id,
+            snapshot_id=snapshot_id,
+            source_versions=source_versions or {},
+            context_hash=context_hash,
+            version=next_version,
+            previous_hash=previous_hash,
+            created_at=utcnow(),
+            is_complete=True,
+        )
+        self._db.add(snapshot)
+        self._db.commit()
+        self._db.refresh(snapshot)
+
+        return {
+            "snapshot_id": snapshot_id,
+            "execution_id": execution_id,
+            "project_id": project_id,
+            "version": next_version,
+            "previous_hash": previous_hash,
+            "created_at": snapshot.created_at.isoformat(),
+            "source_versions": source_versions,
+            # 完整哈希（与 previous_hash 同一量纲——链上可对齐追溯）；
+            # 短哈希另键保留 display 惯例（存量 create_snapshot 的
+            # context_hash[:8] 语义不破坏）。
+            "context_hash": context_hash,
+            "context_hash_short": context_hash[:8],
+        }
+
+    def get_version_chain(self, execution_id: str) -> List[Dict[str, Any]]:
+        """Get the full version chain for an execution (current tenant only).
+
+        链序 = version asc（存量行 version NULL 视为 1）+ created_at asc。
+        每条携带 ``previous_hash`` 追溯坐标（父版本 context_hash）。
+        """
+        rows = self._db.query(self._get_model()).filter(
+            self._get_model().tenant_id == self._tenant_id,
+            self._get_model().execution_id == execution_id,
+        ).all()
+        rows.sort(key=lambda s: ((s.version or 1), s.created_at or utcnow()))
+        return [
+            {
+                "snapshot_id": s.snapshot_id,
+                "version": s.version or 1,
+                "previous_hash": s.previous_hash,
+                "context_hash": s.context_hash,
+                "project_id": s.project_id,
+                "is_complete": s.is_complete,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            }
+            for s in rows
+        ]
+
     def verify_snapshot_integrity(self, snapshot_id: str) -> Dict[str, Any]:
         """Verify snapshot integrity (hash verification) — ensure data not tampered.
         
