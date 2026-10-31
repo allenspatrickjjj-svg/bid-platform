@@ -1,12 +1,25 @@
-"""Context Intelligence API (Phase C-3) — REST endpoints for context management.
+"""Context Intelligence API (Phase C-3 / Wave2 C-5.6) — REST endpoints for context management.
+
+D-14 repair-and-mount（镜像 D-09/C-5.1 先例）：本 router 原为孤儿模块
+（四端点自 Phase C-3 实现起从未挂载 main.py，零 HTTP 覆盖、零前端调用方），
+且租户推导存在歧义——四端点均为
+``db.query(LegacyUserMembership).filter(user_id == ...).first()`` 无排序取
+首个成员（D-06 同型缺陷：多成员用户取到任意租户）。现按 canonical 契约
+修复后挂载：租户上下文统一经 ``require_legacy_tenant``（显式 X-Tenant-ID
+头 + 活跃成员校验，fail closed），端点内 Depends 与路由级依赖缓存复用
+同一解析。
 
 Exposes:
 - GET /api/context/projects/{project_id}: Project context with permission filtering
 - GET /api/context/snapshots/{snapshot_id}: Context snapshot details
 - GET /api/context/snapshots/execution/{execution_id}: Snapshots for execution
+- GET /api/context/explain/{execution_id}: Explainability for execution
+- GET /api/context/cache/{project_id}: Context cache read（C-5.6，诚实空态）
+- POST /api/context/cache/invalidate: Context cache invalidation（C-5.6，写端点）
+- GET /api/context/history/{execution_id}: Snapshot version chain（C-5.6）
 
 Security:
-- All endpoints enforce Tenant Isolation via authentication
+- All endpoints enforce Tenant Isolation via canonical require_legacy_tenant
 - Permission filtering via ContextPermissionFilter
 - No sensitive data exposure
 - Enforce Human Gate rules (AI_GENERATED, WAITING_HUMAN)
@@ -19,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from auth import get_current_user
+from legacy_tenant_http import require_legacy_tenant
 from models import User
 
 from .resolver import ContextResolver
@@ -35,29 +49,20 @@ def get_project_context(
     project_id: int,
     capabilities: Optional[List[str]] = Query(None, description="Agent capabilities to filter context"),
     current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get project context for Agent execution (with permission filtering).
-    
+
     Enforces:
-    - Tenant Isolation (current user's tenant)
+    - Tenant Isolation (canonical require_legacy_tenant: explicit X-Tenant-ID
+      header + active membership validation, fail closed — D-06/D-14 repair)
     - Project access permission
     - Capability-based context filtering
-    
+
     Returns:
         Project context package (safe, filtered)
     """
-    # Get tenant ID from current user's membership
-    from models import LegacyUserMembership
-    membership = db.query(LegacyUserMembership).filter(
-        LegacyUserMembership.user_id == current_user.id
-    ).first()
-    
-    if not membership or not membership.tenant_id:
-        raise HTTPException(status_code=403, detail="User not associated with any tenant")
-    
-    tenant_id = membership.tenant_id
-    
     # Create permission filter and validate
     permission_filter = ContextPermissionFilter(db, tenant_id, current_user.id)
     
@@ -100,25 +105,16 @@ def get_project_context(
 def get_snapshot(
     snapshot_id: str,
     current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get context snapshot by ID (for current tenant).
-    
+
     Enforces:
-    - Tenant Isolation
+    - Tenant Isolation (canonical require_legacy_tenant — D-06/D-14 repair)
     - Snapshot exists and accessible
     - No sensitive data exposure
     """
-    from models import LegacyUserMembership
-    membership = db.query(LegacyUserMembership).filter(
-        LegacyUserMembership.user_id == current_user.id
-    ).first()
-    
-    if not membership or not membership.tenant_id:
-        raise HTTPException(status_code=403, detail="User not associated with any tenant")
-    
-    tenant_id = membership.tenant_id
-    
     snapshot_manager = ContextSnapshotManager(db, tenant_id)
     snapshot = snapshot_manager.get_snapshot(snapshot_id)
     
@@ -141,24 +137,15 @@ def get_snapshots_by_execution(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get all snapshots for an Agent execution (current tenant).
-    
+
     Enforces:
-    - Tenant Isolation
+    - Tenant Isolation (canonical require_legacy_tenant — D-06/D-14 repair)
     - Execution exists and accessible
     """
-    from models import LegacyUserMembership
-    membership = db.query(LegacyUserMembership).filter(
-        LegacyUserMembership.user_id == current_user.id
-    ).first()
-    
-    if not membership or not membership.tenant_id:
-        raise HTTPException(status_code=403, detail="User not associated with any tenant")
-    
-    tenant_id = membership.tenant_id
-    
     snapshot_manager = ContextSnapshotManager(db, tenant_id)
     snapshots = snapshot_manager.get_snapshots_by_execution(execution_id)
     
@@ -176,24 +163,15 @@ def get_snapshots_by_execution(
 def get_execution_explanation(
     execution_id: str,
     current_user: User = Depends(get_current_user),
+    tenant_id: int = Depends(require_legacy_tenant),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Get context explainability for an Agent execution.
-    
+
     Enforces:
-    - Tenant Isolation
+    - Tenant Isolation (canonical require_legacy_tenant — D-06/D-14 repair)
     - Provides data source attribution (no blackbox)
     """
-    from models import LegacyUserMembership
-    membership = db.query(LegacyUserMembership).filter(
-        LegacyUserMembership.user_id == current_user.id
-    ).first()
-    
-    if not membership or not membership.tenant_id:
-        raise HTTPException(status_code=403, detail="User not associated with any tenant")
-    
-    tenant_id = membership.tenant_id
-    
     explainers = ContextExplainer(db)
     try:
         sources = explainers.get_execution_sources(execution_id, tenant_id)

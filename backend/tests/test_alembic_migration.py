@@ -49,7 +49,8 @@ import main  # noqa: E402,F401
 # Phase C-5.1（D-09）MCP 工具版本化 +1（mcp_tool_versions）→ 130；
 # Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131；
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
-EXPECTED_HEAD_TABLES = 132
+# Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
+EXPECTED_HEAD_TABLES = 133
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -474,12 +475,12 @@ class TestBaselineMigration:
                 "'success', '2026-10-01T00:00:00', '2026-10-01T00:00:00', "
                 "10, 20)"))
 
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "144002")
         exec_cols = {c["name"] for c in
                      inspect(tmp_engine).get_columns("ai_executions")}
         assert "failover_trail" in exec_cols
-        # 加列非加表：head 表数仍 132（EXPECTED_HEAD_TABLES 不变）
-        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+        # 加列非加表：144002 head 表数仍 132（C-5.6 的 144003 不在本用例链上）
+        assert len(_biz_table_names(tmp_engine)) == 132
         # 既有行天然 NULL（nullable = 无回退）
         with tmp_engine.connect() as conn:
             trail = conn.execute(text(
@@ -501,7 +502,78 @@ class TestBaselineMigration:
                            inspect(tmp_engine).get_columns("ai_executions")}
         assert "failover_trail" not in exec_cols_after
         # 降级后表数仍 132（144001 head 即 132 张业务表）
+        assert len(_biz_table_names(tmp_engine)) == 132
+
+    def test_c56_context_cache_and_snapshot_versioning_upgrade_downgrade(self, tmp_url, tmp_engine):
+        """C-5.6（D-14 scope ②④）：context_cache 新表（UNIQUE 三元组 + 三索引
+        + 双 FK）+ agent_context_snapshots 加列 version/previous_hash
+        （存量行 NULL）；**加表：head 表数 132 → 133**；对称降级先删列
+        再删表，表数回到 132（144002 head）。"""
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        command.upgrade(cfg, "144002")
+        assert not inspect(tmp_engine).has_table("context_cache")
+        snap_cols_before = {c["name"] for c in
+                            inspect(tmp_engine).get_columns("agent_context_snapshots")}
+        assert {"version", "previous_hash"} - snap_cols_before == {"version", "previous_hash"}
+
+        # 存量快照行：无版本链语义 → 升级后两列保持 NULL
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (906, 'c56-t', 'C56 T')"))
+            conn.execute(text(
+                "INSERT INTO projects (id, tenant_id, name) "
+                "VALUES (906, 906, 'C56 P')"))
+            conn.execute(text(
+                "INSERT INTO agent_context_snapshots (id, tenant_id, project_id, "
+                "snapshot_id, execution_id, source_versions, context_hash, "
+                "is_complete, is_archived, created_at, updated_at) "
+                "VALUES (906, 906, 906, 'c56-snap-1', 'c56-exec-1', "
+                "'{\"project\": \"1.0.0\"}', 'a' * 40, 1, 0, "
+                "'2026-10-01T00:00:00', '2026-10-01T00:00:00')"))
+
+        command.upgrade(cfg, "head")
+        # ---- context_cache 新表 ----
+        assert inspect(tmp_engine).has_table("context_cache")
+        cache_cols = {c["name"] for c in
+                      inspect(tmp_engine).get_columns("context_cache")}
+        assert {"id", "tenant_id", "project_id", "context_hash",
+                "cached_data", "created_at", "expires_at"} <= cache_cols
+        cache_indexes = {ix["name"] for ix in
+                         inspect(tmp_engine).get_indexes("context_cache")}
+        assert {"ix_context_cache_tenant", "ix_context_cache_project",
+                "ix_context_cache_expires"} <= cache_indexes
+        cache_constraints = {c["name"] for c in
+                             inspect(tmp_engine).get_unique_constraints(
+                                 "context_cache")}
+        assert "uq_context_cache_tenant_project_hash" in cache_constraints
+        # ---- 版本链两列（加列非加表）----
+        snap_cols = {c["name"] for c in
+                     inspect(tmp_engine).get_columns("agent_context_snapshots")}
+        assert {"version", "previous_hash"} <= snap_cols
+        with tmp_engine.connect() as conn:
+            row = conn.execute(text(
+                "SELECT version, previous_hash FROM agent_context_snapshots "
+                "WHERE id=906")).one()
+        assert row == (None, None), f"存量快照行两列应保持 NULL，实际 {row!r}"
+        # ---- 加表：head 表数 133 ----
         assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+        # 新表天然从空开始（无回填语义）
+        with tmp_engine.connect() as conn:
+            count = conn.execute(text(
+                "SELECT COUNT(*) FROM context_cache")).scalar()
+        assert count == 0
+
+        command.downgrade(cfg, "144002")
+        assert not inspect(tmp_engine).has_table("context_cache")
+        snap_cols_after = {c["name"] for c in
+                           inspect(tmp_engine).get_columns("agent_context_snapshots")}
+        assert "version" not in snap_cols_after
+        assert "previous_hash" not in snap_cols_after
+        # 降级后表数回到 132（144002 head）
+        assert len(_biz_table_names(tmp_engine)) == 132
 
 
 class TestInitDbStateMachine:

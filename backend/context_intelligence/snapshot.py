@@ -220,9 +220,15 @@ class ContextSnapshotManager:
         ]
     
     def _get_model(self):
-        """Get SQLAlchemy model for snapshots (imported from models)."""
+        """Get SQLAlchemy model for snapshots.
+
+        D-14 repair-and-mount 修复：原 ``from models import
+        AgentContextSnapshot``——该模型只定义在 ``context_intelligence/
+        models.py``，主 ``models.py`` 从未导出它（Phase C-3 遗留断裂点：
+        孤儿 router 从未执行故未暴露）。改本包子模块相对导入。
+        """
         # Lazy import to avoid circular dependency
-        from models import AgentContextSnapshot
+        from .models import AgentContextSnapshot
         return AgentContextSnapshot
     
     def _extract_source_versions(self, context: Dict[str, Any]) -> Dict[str, str]:

@@ -53,7 +53,13 @@ class AgentContextSnapshot(Base):
     # source_versions 列漂移，snapshot.py 的写入也随之丢失。
     source_versions = Column(JSON, nullable=True)  # { "project": "1.2.0", "tender": "1.3.1", "score": "2.1.0" }
     context_hash = Column(String(40), nullable=True)  # SHA-1 hash of context for integrity verification
-    
+
+    # Snapshot Versioning（D-14 scope ④，迁移 144003，additive 加列）：
+    # version = 版本号（存量行 NULL，服务层按缺省 1 处理）；previous_hash =
+    # 前一版本 context_hash（版本链追溯坐标，首版本 NULL）。
+    version = Column(Integer, nullable=True)
+    previous_hash = Column(String(40), nullable=True)
+
     # Status control
     is_complete = Column(Boolean, default=True)
     is_archived = Column(Boolean, default=False)
@@ -65,3 +71,43 @@ class AgentContextSnapshot(Base):
     # Relationships
     tenant = relationship("Tenant", backref="context_snapshots")
     project = relationship("Project", backref="context_snapshots")
+
+
+class ContextCache(Base):
+    """Context Cache — project context resolution cache（D-14 scope ②③）。
+
+    Wave2 C-5.6：C5 计划 §3.4「Cache frequently accessed context」落地。
+    语义契约：
+
+    - **键唯一性**：``UNIQUE(tenant_id, project_id, context_hash)``——同一
+      租户同一项目同一 context_hash 的解析结果只存一份（put 走 upsert
+      语义：同键刷新，禁重复行）；
+    - **过期 = 读时过滤**（诚实空态）：``expires_at`` 到期即视为不存在，
+      **不引入定时 purge**（D-14 scope ③）——清理走显式
+      ``invalidate_project`` 或后续单独授权；
+    - **tenant 强制**：服务层构造注入 tenant_id（镜像
+      ContextSnapshotManager），禁调用方传租户参数；
+    - **无敏感数据**：只存解析后的 context 包（references/summaries）。
+    """
+    __tablename__ = "context_cache"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "project_id", "context_hash",
+                         name="uq_context_cache_tenant_project_hash"),
+        Index("ix_context_cache_tenant", "tenant_id"),
+        Index("ix_context_cache_project", "project_id"),
+        Index("ix_context_cache_expires", "expires_at"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+
+    context_hash = Column(String(40), nullable=False)  # SHA-1 hash of resolved context
+    cached_data = Column(JSON, nullable=True)  # Resolved context package (safe, filtered)
+
+    created_at = Column(DateTime, default=utcnow)
+    expires_at = Column(DateTime, nullable=True)  # NULL = 不过期（读时过滤的诚实空态）
+
+    # Relationships
+    tenant = relationship("Tenant", backref="context_cache_entries")
+    project = relationship("Project", backref="context_cache_entries")

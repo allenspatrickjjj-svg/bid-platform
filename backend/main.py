@@ -308,6 +308,13 @@ PROTECTED.append(matches_router)
 # 依赖缓存复用同一解析（单次解析/绑定）。
 from routers import mcp as mcp_router
 PROTECTED.append(mcp_router)
+# Wave2 C-5.6（D-14 repair-and-mount）— Context Intelligence API：原孤儿
+# router（Phase C-3 实现起从未挂载 + 四端点 LegacyUserMembership.first()
+# 无排序租户推导歧义，D-06 同型）已按 canonical 契约修复
+# （require_legacy_tenant + C-5.6 cache/versioning 三端点 +
+# context.cache.manage RBAC），挂载受 PROTECTED 保护。
+from context_intelligence import api as context_intelligence_router
+PROTECTED.append(context_intelligence_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 
