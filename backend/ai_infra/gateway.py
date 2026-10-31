@@ -7,21 +7,28 @@
       |                        AIExecutionContext 构造时 fail-closed；
       |                        此处额外校验 request.task_type 与
       |                        context.task_type 一致。
-      ↓ 2. Router             ModelRouter.route() → (provider, model)
-      |                        （静态表 + 注册表解析 + 能力校验）
-      ↓ 3. Provider           providers[provider_id].generate()
-      |                        （缺失即失败，无静默回退）
-      ↓ 4. Accounting         TokenAccounting.record()，
+      ↓ 2. Router             ModelRouter.candidates() → 有序候选链
+      |                        （RoutingProfile 链剔除无效候选 + 注册表
+      |                        解析 + 能力校验；无链 task_type 静态表）
+      ↓ 3. Provider            attempt 循环（C-5.5, D-13）：retryable
+      |                        ProviderError / provider 实例缺失 → 推进
+      |                        下一候选；非 retryable → 中止；全链耗尽
+      |                        → 上抛（无静默替换、无模拟降级）
+      ↓ 4. Accounting         TokenAccounting.record()（仅最终成功
+      |                        attempt，禁双计），
       |                        execution_id = context.request_id
       ↓ 5. Persist Start      Phase B: 执行开始时记录 pending 状态
+      |                        （候选切换经 retry_execution 同行复位）
       ↓ 5.5 Budget Gate       C-5.4 (D-12): db 模式下执行前租户月度
-      |                        Token 预算闸（fail closed）；阻断经
-      |                        except → fail_execution 落库
+      |                        Token 预算闸（fail closed，每请求一次）；
+      |                        阻断经 except → fail_execution 落库
       |                        error_code=BudgetExceededError
-      ↓ 6. Provider Response  获取 Provider 响应
+      ↓ 6. Provider Response  获取 Provider 响应（成功 attempt）
       ↓ 7. Persist Complete   Phase B: 更新执行记录为 success，
       |                        记录 Token 使用量、耗时、输出摘要
       ↓ 8. Response           回填 request_id / trace_id 后返回
+      |                        （发生过回退时 metadata.failover_attempts
+      |                        携带 trail；单 attempt 无回退零变化）
 
 Phase B Execution Persistence 扩展：
 - 自动记录执行到数据库（AIExecution / AIExecutionTokenUsage）；
@@ -51,6 +58,7 @@ from .entities import (
     ModelDescriptor,
 )
 from .protocols import AIProvider, ProviderHealth
+from .providers.base import ProviderError
 from .registry import ModelRegistry, build_default_registry
 from .router import ModelRouter
 from .services import AIExecutionService
@@ -117,6 +125,22 @@ class AIGateway:
           （fail closed，支出管控不静默放行）；
         - 幂等重放（status=success 早返回）不受预算状态变化影响；
         - db=None 时无预算存储，跳过强制而非伪造。
+
+        C-5.5 Fallback Chain（D-13 scope ③④）：
+        - 路由产出**有序候选链**（``ModelRouter.candidates()``，已剔除
+          未注册/停用/能力不匹配候选；全无效 RoutingError fail-closed）；
+        - attempt 循环：retryable 失败（``ProviderError(retryable=True)``，
+          显式分类，禁消息猜测）或 provider 实例缺失 → 推进下一候选；
+          非 retryable → 立即中止（fail fast，原错面上抛）；全链耗尽
+          → 末位异常 / GatewayError 上抛；
+        - **预算闸循环前一次**（首 attempt、start_execution 之后——
+          每请求一次，禁每 attempt 重复检查防链长放大预算消耗假象）；
+        - **记账仅记最终成功 attempt**（禁双计）；幂等重放语义不变
+          （success 早返回先于一切路由/尝试）；
+        - db 模式候选切换经 ``retry_execution`` 同行复位坐标
+          （latest-attempt-wins 保 UNIQUE 审计行）；
+        - 响应 ``metadata["failover_attempts"]`` 携带 trail
+          （**发生过回退即写**——单 attempt 无回退时零行为变化）。
         """
         # 1. Context Validate（tenant 强制已在 context 构造时保证）
         if not isinstance(context, AIExecutionContext):
@@ -128,7 +152,7 @@ class AIGateway:
             )
 
         # Phase B: Execution Persistence（幂等检查先行——已成功执行的
-        # 重放不受路由/预算状态变化影响）
+        # 重放不受路由/预算/回退状态变化影响）
         execution = None
         execution_service: Optional[AIExecutionService] = None
         if db is not None:
@@ -162,96 +186,133 @@ class AIGateway:
                 execution = existing
 
         try:
-            # 2. Router（静态决策 + 注册表解析，fail-closed）
-            decision = self._router.route(request.task_type, self._registry)
+            # 2. Router（C-5.5: 有序候选链决策 + 注册表解析，fail-closed；
+            #    无效候选已在链内剔除，路由失败不落执行行——路由错误是
+            #    执行前配置失败，非执行）
+            decisions = self._router.candidates(request.task_type, self._registry)
 
-            # 3. Provider（目标缺失即失败，无静默回退）
-            provider = self._providers.get(decision.provider_id)
-            if provider is None:
-                raise GatewayError(
-                    f"no provider instance registered for {decision.provider_id!r}"
-                )
-            model: ModelDescriptor = self._registry.get_model(decision.model_id)
+            # 3. Provider + Fallback 循环（C-5.5, D-13 scope ③）
+            trail: List[Dict[str, str]] = []
+            last_index = len(decisions) - 1
+            for index, decision in enumerate(decisions):
+                # 3a. provider 实例缺失 → 记 trail 后推进（不禁泣中止：
+                #     注册表瞬时抖动不应误伤，末位才 GatewayError）
+                provider = self._providers.get(decision.provider_id)
+                if provider is None:
+                    trail.append({
+                        "provider_id": decision.provider_id,
+                        "model_id": decision.model_id,
+                        "outcome": "provider_missing",
+                        "error_code": "provider_instance_missing",
+                    })
+                    if index == last_index:
+                        raise GatewayError(
+                            f"no provider instance registered for {decision.provider_id!r}"
+                        )
+                    continue
+                model: ModelDescriptor = self._registry.get_model(decision.model_id)
 
-            # 5. Persist Start（路由决策后落 pending：执行记录携带准确的
-            # model/provider 坐标——原实现在路由前调用 start_execution
-            # 且引用 context.model_id / context.provider_id /
-            # context.idempotency_key（AIExecutionContext 无此三字段），
-            # db 模式 execute 必抛 AttributeError；该路径零调用方零测试
-            # 故未暴露，随 D-12 scope ④ 预算闸依赖一并修复）
-            if execution_service is not None:
-                if execution is not None:
-                    # 重试复位（同行 latest-attempt-wins，保审计行）
-                    execution = execution_service.retry_execution(
-                        execution,
-                        model_id=decision.model_id,
-                        provider_id=decision.provider_id,
+                # 5. Persist Start / Retry（候选切换同行复位坐标，
+                #    latest-attempt-wins 保审计行与 UNIQUE 约束）
+                if execution_service is not None:
+                    if execution is not None:
+                        execution = execution_service.retry_execution(
+                            execution,
+                            model_id=decision.model_id,
+                            provider_id=decision.provider_id,
+                        )
+                    else:
+                        execution = execution_service.start_execution(
+                            context,
+                            request,
+                            model_id=decision.model_id,
+                            provider_id=decision.provider_id,
+                        )
+
+                # 5.5 Budget Gate（C-5.4, D-12 + D-13 scope ③）：
+                # db 模式下执行前租户月度 Token 预算闸，**循环前一次**
+                # （首 attempt、start_execution 之后、provider 之前——
+                # 每请求一次，禁每 attempt 重复检查防链长放大预算消耗
+                # 假象；阻断经下方 except → fail_execution 落库，
+                # error_code=BudgetExceededError；检查自身异常 →
+                # BudgetCheckError 阻断，fail closed 不静默放行）。
+                # db=None 时无持久化、无预算存储 → 跳过强制而非伪造。
+                if index == 0 and execution_service is not None:
+                    TenantBudgetService(db).check(
+                        tenant_id=context.tenant_id,
+                        estimate_tokens=request.max_tokens or 0,
                     )
-                else:
-                    execution = execution_service.start_execution(
-                        context,
-                        request,
-                        model_id=decision.model_id,
+
+                # 6. Provider Response（retryable 失败 → 回退下一候选）
+                try:
+                    response = provider.generate(request, context, model)
+                except Exception as exc:
+                    retryable = isinstance(exc, ProviderError) and exc.retryable
+                    trail.append({
+                        "provider_id": decision.provider_id,
+                        "model_id": decision.model_id,
+                        "outcome": "retryable_error" if retryable else "fatal_error",
+                        "error_code": getattr(
+                            exc, "error_code", type(exc).__name__
+                        ),
+                    })
+                    # 仅 retryable（显式分类）且非末位 → 推进下一候选；
+                    # 非 retryable / 末位 → 原错面上抛（禁静默替换）
+                    if retryable and index < last_index:
+                        continue
+                    raise
+
+                # ---- 成功路径：记账仅记最终 attempt（禁双计）----
+                # 4. Accounting（execution_id = request_id，租户标识随上下文带入）
+                usage = response.usage
+                if usage is None:
+                    usage = TokenUsage(
+                        input_tokens=0,
+                        output_tokens=0,
                         provider_id=decision.provider_id,
+                        model_id=decision.model_id,
+                        execution_id=context.request_id,
+                        tenant_id=context.tenant_id,
                     )
+                elif usage.execution_id != context.request_id:
+                    usage = TokenUsage(
+                        input_tokens=usage.input_tokens,
+                        output_tokens=usage.output_tokens,
+                        provider_id=usage.provider_id,
+                        model_id=usage.model_id,
+                        execution_id=context.request_id,
+                        estimated_cost=usage.estimated_cost,
+                        currency=usage.currency,
+                        tenant_id=usage.tenant_id or context.tenant_id,
+                    )
+                self._accounting.record(usage)
 
-            # 5.5 Budget Gate（C-5.4, D-12）：db 模式下执行前预算闸。
-            # 位置：幂等早返回 / start_execution 之后、provider 之前——
-            # 已成功执行的重放不受预算状态变化影响；未配置租户不受影响
-            # （三分强制语义，budget.py）。阻断与检查自身异常均经下方
-            # except → fail_execution 落库（error_code 分别为
-            # BudgetExceededError / BudgetCheckError，镜像 D-10/D-11
-            # 门禁失败落库范式）；fail closed：预算检查失败不静默放行。
-            # db=None 时无持久化、无预算存储 → 跳过强制而非伪造。
-            if execution_service is not None:
-                TenantBudgetService(db).check(
-                    tenant_id=context.tenant_id,
-                    estimate_tokens=request.max_tokens or 0,
+                # Phase B: Execution Persistence（完成）
+                if db is not None and execution is not None and execution_service is not None:
+                    execution_service.complete_execution(execution, response)
+
+                # 8. Response 规范化（回填 request_id / trace_id；
+                #    trail 非空才写 metadata——单 attempt（无回退）
+                #    零行为变化）
+                metadata = dict(response.metadata)
+                if len(trail) > 0:
+                    metadata["failover_attempts"] = list(trail)
+                if response.request_id and response.trace_id and not trail:
+                    return response
+                return AIInfraResponse(
+                    content=response.content,
+                    provider_id=response.provider_id,
+                    model_id=response.model_id,
+                    finish_reason=response.finish_reason,
+                    request_id=response.request_id or context.request_id,
+                    trace_id=response.trace_id or context.trace_id,
+                    usage=usage,
+                    metadata=metadata,
                 )
 
-            response = provider.generate(request, context, model)
-
-            # 4. Accounting（execution_id = request_id，租户标识随上下文带入）
-            usage = response.usage
-            if usage is None:
-                usage = TokenUsage(
-                    input_tokens=0,
-                    output_tokens=0,
-                    provider_id=decision.provider_id,
-                    model_id=decision.model_id,
-                    execution_id=context.request_id,
-                    tenant_id=context.tenant_id,
-                )
-            elif usage.execution_id != context.request_id:
-                usage = TokenUsage(
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                    provider_id=usage.provider_id,
-                    model_id=usage.model_id,
-                    execution_id=context.request_id,
-                    estimated_cost=usage.estimated_cost,
-                    currency=usage.currency,
-                    tenant_id=usage.tenant_id or context.tenant_id,
-                )
-            self._accounting.record(usage)
-
-            # Phase B: Execution Persistence（完成）
-            if db is not None and execution is not None and execution_service is not None:
-                execution_service.complete_execution(execution, response)
-
-            # 5. Response 规范化（回填 request_id / trace_id）
-            if response.request_id and response.trace_id:
-                return response
-            return AIInfraResponse(
-                content=response.content,
-                provider_id=response.provider_id,
-                model_id=response.model_id,
-                finish_reason=response.finish_reason,
-                request_id=response.request_id or context.request_id,
-                trace_id=response.trace_id or context.trace_id,
-                usage=usage,
-                metadata=dict(response.metadata),
-            )
+            # 不可达：decisions 非空（candidates 保证）且末位必
+            # raise/return；防御性兜底，禁静默成功
+            raise GatewayError("fallback chain exhausted without decision")
 
         except Exception as e:
             # Phase B: Execution Persistence（失败）
