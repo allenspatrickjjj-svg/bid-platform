@@ -150,15 +150,16 @@ def test_agent_definition(db_session):
 
 def test_project(db_session):
 
-    """Create test Project（真实 Project 契约：tenant_id / name 必填）。
+    """Create test BizProject（canonical 权威项目源：tenant_id / name 必填）。
 
-    execute_task → TaskPlanner → ContextBuilder.build_project_context 会按
-    (id, tenant_id) 查询项目；无此行即 PermissionError。
+    agent-execution canonicalization：execute_task → ContextBuilder
+    .build_project_context 现在按 (id, tenant_id) 查 **BizProject**（canonical
+    租户只存在 biz_projects 行）；无此行即 PermissionError。
     """
 
-    from models import Project
+    from models import BizProject
 
-    project = Project(id=1, tenant_id=1, name="Test Project", status="active")
+    project = BizProject(id=1, tenant_id=1, name="Test Project", status="active")
 
     db_session.add(project)
 
@@ -432,18 +433,18 @@ class TestContextBuilder:
 
     def test_build_project_context(self, db_session):
 
-        """Test successful project context building."""
+        """Test successful project context building (canonical BizProject)."""
 
-        # Add mock project data to test database（真实 Project 契约：
-        # tenant_id / name 必填；同样禁止 ad-hoc Table('projects') 撞名）
+        # Add mock canonical project data to test database（BizProject 契约：
+        # tenant_id / name 必填；同样禁止 ad-hoc Table('biz_projects') 撞名）
 
-        from models import Project
+        from models import BizProject
 
         with db_session.bind.connect() as conn:
 
-            conn.execute(Project.__table__.insert().values(
+            conn.execute(BizProject.__table__.insert().values(
                 id=1, tenant_id=1, name="Test Project",
-                status="active", budget=100000.00))
+                status="active", code="P-001"))
 
             conn.commit()
 
@@ -457,7 +458,7 @@ class TestContextBuilder:
 
 
 
-        # Verify context structure
+        # Verify context structure（canonical：无 budget 字段）
 
         assert context["project"] is not None
 
@@ -465,7 +466,11 @@ class TestContextBuilder:
 
         assert context["project"]["name"] == "Test Project"
 
-        assert context["project"]["budget"] == 100000.00
+        assert context["project"]["status"] == "active"
+
+        assert context["project"]["code"] == "P-001"
+
+        assert "budget" not in context["project"]
 
 
 
@@ -473,13 +478,13 @@ class TestContextBuilder:
 
         """Test tenant isolation: cannot access project from other tenant."""
 
-        # Add project to tenant 1（真实 Project 契约：tenant_id / name 必填）
+        # Add canonical project to tenant 1（BizProject 契约：tenant_id / name 必填）
 
-        from models import Project
+        from models import BizProject
 
         with db_session.bind.connect() as conn:
 
-            conn.execute(Project.__table__.insert().values(
+            conn.execute(BizProject.__table__.insert().values(
                 id=1, tenant_id=1, name="Tenant 1 Project"))
 
             conn.commit()
@@ -499,6 +504,55 @@ class TestContextBuilder:
 
 
 
+
+    def test_build_project_context_bridges_legacy_score_and_product(self, db_session):
+        """canonical 租户经显式桥回 legacy ScoreItem / Product（NO ID 推断）。
+
+        构造：BizProject(1) ←桥— legacy Project(10)；legacy Project(10) 下挂
+        ScoreItem / Product 各一条。断言 build_project_context(1) 经 bridge 取回
+        score_rules / products，且不触碰 BizProject 外的其它域。
+        """
+        from models import BizProject, Project, ScoreItem, Product, CanonicalEntityLink
+
+        # canonical 权威项目
+        db_session.add(BizProject(id=1, tenant_id=1, name="Canon P", status="active"))
+        # legacy 侧项目（经桥关联）
+        db_session.add(Project(id=10, tenant_id=1, name="Legacy P", status="active"))
+        db_session.add(CanonicalEntityLink(
+            tenant_id=1, legacy_type="project", legacy_id=10,
+            canonical_type="biz_project", canonical_id=1,
+            link_source="proven", created_by="test", created_at="2026-11-01 00:00"))
+        db_session.add(ScoreItem(
+            tenant_id=1, project_id=10, category="技术", name="评分点",
+            max_score=10, target_score=8, current_score=0, status="active"))
+        db_session.add(Product(
+            tenant_id=1, project_id=10, name="产品A", model="M1", category="C1"))
+        db_session.commit()
+
+        context = ContextBuilder(db_session, tenant_id=1).build_project_context(project_id=1)
+
+        assert context["project"]["id"] == 1
+        assert len(context["score_rules"]) == 1
+        assert context["score_rules"][0]["name"] == "评分点"
+        assert len(context["products"]) == 1
+        assert context["products"][0]["name"] == "产品A"
+
+    def test_build_project_context_canonical_only_returns_empty_legacy(self, db_session):
+        """canonical-only 租户（无 legacy 桥）score_rules / products 返回空，不崩溃。
+
+        生产默认租户只存在 biz_projects、无 legacy 行 → 桥不存在 = UNRESOLVED，
+        旧实现会因查 legacy Project 崩溃；新实现应优雅返回空列表。
+        """
+        from models import BizProject
+
+        db_session.add(BizProject(id=1, tenant_id=1, name="Canon Only", status="active"))
+        db_session.commit()
+
+        context = ContextBuilder(db_session, tenant_id=1).build_project_context(project_id=1)
+
+        assert context["project"]["id"] == 1
+        assert context["score_rules"] == []
+        assert context["products"] == []
 
 class TestToolSelector:
 

@@ -91,7 +91,11 @@ class AgentTask(Base):
     agent_id = Column(Integer, ForeignKey("agent_definitions.id"), nullable=False)
     
     # 任务关联（项目/招标）
-    project_id = Column(Integer, ForeignKey("projects.id"))
+    # agent-execution canonicalization：project_id 实存 canonical biz_project id
+    # （canonical 租户只存在 biz_projects 行，legacy projects 无行），故 FK 靶
+    # 改指 biz_projects.id，与平台 canonical 收敛范式（ProjectMember / Tender /
+    # context_cache / agent_context_snapshots 一致）。legacy 语义见 docs 裁决 D-15+。
+    project_id = Column(Integer, ForeignKey("biz_projects.id"))
     tender_id = Column(Integer, ForeignKey("tenders.id"))
     
     # 幂等支持：外部请求唯一标识，用于避免重复执行

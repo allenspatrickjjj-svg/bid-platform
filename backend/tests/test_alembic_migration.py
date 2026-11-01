@@ -678,11 +678,11 @@ class TestBaselineMigration:
         command.upgrade(cfg, "head")
 
         insp = inspect(tmp_engine)
-        # 1) 版本落地
+        # 1) 版本落地（head 现为 144006；144005 的 FK 重指效果由下方断言证明）
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        assert "144005" in applied, f"144005 应已应用，实际 {applied}"
+        assert applied == {"144006"}, f"head 应为 144006，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         for tbl in ("context_cache", "agent_context_snapshots"):
@@ -713,6 +713,99 @@ class TestBaselineMigration:
 
         # 4) 表数仍 133（加列非加表）
         assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+
+    def test_agent_task_project_fk_repoint_144006(self, tmp_url, tmp_engine):
+        """agent-execution canonicalization：144006 在**已存在历史数据的库**上必须成功——
+        而非让应用启动期因 ForeignKeyViolation 失败，且不删除核心审计记录。
+
+        构造：legacy ``projects`` 有 {1,5}，``biz_projects`` 仅 {1}（canonical
+        收敛后部分 legacy 项目未进入 canonical 域，id 不对齐）；``agent_tasks`` 塞
+        一行孤儿（project_id=5，不在 biz_projects）与一行合法（project_id=1，
+        新旧交集）。断言：迁移成功、孤儿被置 NULL（记录保留）、合法行保留、
+        FK 靶改为 biz_projects、且不再残留指向缺失父行的孤儿行、表数仍 133。
+        """
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        # 停在 144005：agent_tasks.project_id FK 仍指向 legacy projects。
+        command.upgrade(cfg, "144005")
+
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (1600, 'aec-t', 'AEC T')"))
+            # legacy projects：id 1 与 5 都存在（旧 FK 合法）
+            conn.execute(text(
+                "INSERT INTO projects (id, tenant_id, name) "
+                "VALUES (1, 1600, 'legacy p1'), (5, 1600, 'legacy p5')"))
+            # canonical biz_projects：仅 id 1（id 5 未进入 canonical 域）
+            conn.execute(text(
+                "INSERT INTO biz_projects (id, tenant_id, name) "
+                "VALUES (1, 1600, 'canon p1')"))
+            # agent_tasks：孤儿(project_id=5) + 合法(project_id=1)。
+            # 列齐全（tenant_id / agent_id / request_id 为 NOT NULL）。
+            conn.execute(text(
+                "INSERT INTO agent_definitions (id, tenant_id, name, enabled) "
+                "VALUES (1, 1600, 'aec-agent', 1)"))
+            conn.execute(text(
+                "INSERT INTO agent_tasks "
+                "(id, tenant_id, agent_id, project_id, request_id, status) "
+                "VALUES (1, 1600, 1, 5, 'orphan-req', 'CREATED'), "
+                "(2, 1600, 1, 1, 'keep-req', 'CREATED')"))
+
+        # 升级到 head：144006 必须成功（不得 ForeignKeyViolation）。
+        command.upgrade(cfg, "head")
+
+        insp = inspect(tmp_engine)
+        # 1) 版本落地
+        with tmp_engine.connect() as conn:
+            applied = {r[0] for r in conn.execute(
+                text("SELECT version_num FROM alembic_version")).all()}
+        assert "144006" in applied, f"144006 应已应用，实际 {applied}"
+
+        # 2) FK 靶改为 biz_projects，且不再指向 projects
+        proj_fks = [fk for fk in insp.get_foreign_keys("agent_tasks")
+                    if fk.get("constrained_columns") == ["project_id"]]
+        assert len(proj_fks) == 1, f"agent_tasks project_id FK 应恰 1 条，实际 {proj_fks}"
+        assert proj_fks[0]["referred_table"] == "biz_projects", \
+            f"FK 应指向 biz_projects，实际 {proj_fks[0]['referred_table']}"
+
+        # 3) 孤儿被置 NULL（审计记录保留）、合法行保留、其它约束不受影响
+        with tmp_engine.connect() as conn:
+            orphan_pid = conn.execute(text(
+                "SELECT project_id FROM agent_tasks WHERE id=1")).scalar()
+            keep_pid = conn.execute(text(
+                "SELECT project_id FROM agent_tasks WHERE id=2")).scalar()
+            residual = conn.execute(text(
+                "SELECT COUNT(*) FROM agent_tasks "
+                "WHERE project_id IS NOT NULL "
+                "AND project_id NOT IN (SELECT id FROM biz_projects)"
+            )).scalar()
+        assert orphan_pid is None, f"孤儿行 project_id 应置 NULL（记录保留），实际 {orphan_pid}"
+        assert keep_pid == 1, f"合法行 project_id 应保留为 1，实际 {keep_pid}"
+        assert residual == 0, f"不应残留指向缺失父行的孤儿行，实际 {residual}"
+
+        # 4) agent_tasks 的其它约束（唯一 + 其余 FK）未被 batch 破坏
+        uniques = {c["name"] for c in insp.get_unique_constraints("agent_tasks")}
+        assert "uq_agent_task_tenant_request" in uniques, \
+            f"唯一约束应保留，实际 {uniques}"
+        fk_tables = {fk["referred_table"] for fk in insp.get_foreign_keys("agent_tasks")}
+        assert {"tenants", "agent_definitions", "tenders"} <= fk_tables, \
+            f"其余 FK 应保留，实际 {fk_tables}"
+
+        # 5) 表数仍 133（加列非加表，且无表增减）
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+        # 对称降级：回到 144005（FK 靶还原 projects，孤儿再次置 NULL）
+        command.downgrade(cfg, "144005")
+        # 降级后重建 inspector：Inspector 对 get_foreign_keys 有缓存，复用会读到
+        # 降级前的 stale 状态（仍显示 biz_projects），必须重新反射。
+        insp = inspect(tmp_engine)
+        proj_fks_down = [fk for fk in insp.get_foreign_keys("agent_tasks")
+                         if fk.get("constrained_columns") == ["project_id"]]
+        assert proj_fks_down and proj_fks_down[0]["referred_table"] == "projects", \
+            f"降级后 FK 应还原 projects，实际 {proj_fks_down}"
 
 
 class TestInitDbStateMachine:
