@@ -16,6 +16,8 @@ canonical 依赖 ``require_legacy_tenant``——显式 ``X-Tenant-ID`` 请求头
 """
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -66,7 +68,8 @@ def _make_task(db, tenant_id: int) -> int:
     adef = AgentDefinition(tenant_id=tenant_id, name="bid_analysis")
     db.add(adef)
     db.commit()
-    task = AgentTask(tenant_id=tenant_id, agent_id=adef.id, status="WAITING_HUMAN")
+    task = AgentTask(tenant_id=tenant_id, agent_id=adef.id, status="WAITING_HUMAN",
+                     request_id=str(uuid.uuid4()))
     db.add(task)
     db.commit()
     return task.id

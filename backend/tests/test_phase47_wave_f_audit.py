@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -102,7 +104,8 @@ class TestAgentDecisionAudit:
         adef = AgentDefinition(tenant_id=tid, name="bid_analysis")
         db.add(adef)
         db.commit()
-        task = AgentTask(tenant_id=tid, agent_id=adef.id, status="WAITING_HUMAN")
+        task = AgentTask(tenant_id=tid, agent_id=adef.id, status="WAITING_HUMAN",
+                         request_id=str(uuid.uuid4()))
         db.add(task)
         db.commit()
 

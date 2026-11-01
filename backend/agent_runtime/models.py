@@ -95,7 +95,9 @@ class AgentTask(Base):
     tender_id = Column(Integer, ForeignKey("tenders.id"))
     
     # 幂等支持：外部请求唯一标识，用于避免重复执行
-    request_id = Column(String(100))
+    # 与迁移 800001 对齐：PG 侧为 NOT NULL（真实 DB 强制），ORM 缺失声明属漂移，
+    # 补齐 nullable=False 以让 SQLite 同样在 flush 期强制（避免测试假绿）。
+    request_id = Column(String(100), nullable=False)
     
     # 执行状态（生命周期）
     status = Column(String(30), nullable=False, default="CREATED")

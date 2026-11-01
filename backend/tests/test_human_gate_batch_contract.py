@@ -81,7 +81,8 @@ def _make_task(db, tenant_id: int, status: str = "WAITING_HUMAN") -> int:
     db.add(adef)
     db.commit()
     task = AgentTask(tenant_id=tenant_id, agent_id=adef.id, status=status,
-                     output_summary="AI_GENERATED: 批量测试结果")
+                     output_summary="AI_GENERATED: 批量测试结果",
+                     request_id=str(uuid.uuid4()))
     db.add(task)
     db.commit()
     return task.id
