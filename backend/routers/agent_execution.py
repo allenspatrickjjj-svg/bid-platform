@@ -531,6 +531,11 @@ def approve_agent_execution(
 
     # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
+    # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
+    # 判定先于存在性查询 —— fail closed：无权限一律 403，不泄露「执行是否存在」
+    # （与批处理端点语义一致：权限判定前置，存在性 404 仅在有权时可见）。
+    _enforce_review_permission(db, tenant_id, user)
+
     # Verify task exists and belongs to tenant
 
     task = db.query(AgentTask).filter(
@@ -552,9 +557,6 @@ def approve_agent_execution(
     try:
 
         gate = HumanGate(db)
-
-        # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
-        _enforce_review_permission(db, tenant_id, user)
 
         approved_task = gate.approve(
 
@@ -650,6 +652,11 @@ def reject_agent_execution(
 
     # 租户上下文来自 require_legacy_tenant 依赖（CTL-2 / D-06）
 
+    # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
+    # 判定先于存在性查询 —— fail closed：无权限一律 403，不泄露「执行是否存在」
+    # （与批处理端点语义一致：权限判定前置，存在性 404 仅在有权时可见）。
+    _enforce_review_permission(db, tenant_id, user)
+
     # Verify task exists and belongs to tenant
 
     task = db.query(AgentTask).filter(
@@ -671,9 +678,6 @@ def reject_agent_execution(
     try:
 
         gate = HumanGate(db)
-
-        # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
-        _enforce_review_permission(db, tenant_id, user)
 
         rejected_task = gate.reject(
 

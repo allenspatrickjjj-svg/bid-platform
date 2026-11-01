@@ -198,6 +198,17 @@ class TestForbidden:
                    json={"execution_ids": ids, "reason": "x"}, headers=hdrs)
         assert r.status_code == 403, r.text
 
+    def test_unauthorized_nonexistent_execution_403_not_404(self, client, monkeypatch):
+        """fail closed：无权限时即使执行不存在也返 403，不泄露「执行是否存在」。
+
+        权限判定必须前置于存在性查询（与批处理端点语义一致）——否则未授权用户
+        可用 404/403 之差探测同租户内执行 id 的存在性。
+        """
+        c, db = client, client._test_db
+        _, hdrs = _ctx(c, db, monkeypatch, "f5", approver_role="member")
+        r = c.post("/api/agent/executions/999999/approve", headers=hdrs)
+        assert r.status_code == 403, r.text
+
 
 # =====================================================================
 # 200 — 有权
@@ -249,3 +260,10 @@ class TestAllowed:
                    json={"execution_ids": ids, "reason": "x"}, headers=hdrs)
         assert r.status_code == 200, r.text
         assert r.json()["rejected"] == 2
+
+    def test_authorized_nonexistent_execution_404(self, client, monkeypatch):
+        """有权限时不存在仍返 404（存在性语义仅在授权通过后才可见）。"""
+        c, db = client, client._test_db
+        _, hdrs = _ctx(c, db, monkeypatch, "a6", approver_role="manager")
+        r = c.post("/api/agent/executions/999999/approve", headers=hdrs)
+        assert r.status_code == 404, r.text
