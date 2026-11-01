@@ -1,6 +1,6 @@
 # PROJECT STATUS — 双执行器运行状态
 
-## Current Authority — V1.2.0 RC Governance Seal (2026-10-06)
+## Current Authority — V1.4.0 Seal (2026-11-01)
 
 - Technical baseline `34a1acaf1fc94a595e48906d1d2cb94464014814`; previous governance baseline `4912bf7cb8b285fa96febf2a8dad9515fad495a4`.
 - Correction baseline: E2E/test-only; production/backend/backend-test/migration/dependency/lockfile/tracked-Docker-config/new-table changes: `0`.
