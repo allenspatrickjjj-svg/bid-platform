@@ -171,3 +171,30 @@
 **A1 + A2（本地封印），A3 待账单解除后执行。**
 
 理由：A1/A2 零运行风险、可在本地完整验证（`verify_release.py` + `test_release_contract.py` + 全量门禁），且把「版本一致」这一长期事实固化到仓库；A3 涉及远程与 CI，受账单阻断（#648），不宜与代码封印绑在同一次授权内。
+
+---
+
+## 10. 执行记录（A1 + A2 已授权并执行，2026-11-01）
+
+- **授权**：用户 2026-11-01 明确「A1 + A2」。
+- **A1（bump）已执行** —— 封印提交 **`7af3266`**（`chore(release): V1.4.0 封印`，7 files +22/−15）：
+  - E1 `VERSION` = `1.4.0`；E2 `frontend/package.json` = `1.4.0`；
+  - E3 `frontend/package-lock.json` **仅 root 与 `packages[""]` 两行**（实测该文件存在**第三处** `"version": "1.2.1"`，属依赖 `node_modules/source-map-js@1.2.1` —— **严禁改动**，已用断言固定并验证依赖值未变）；
+  - E4 `backend/main.py` `FastAPI(version="1.4.0")`；
+  - E5 `CHANGELOG.md`：新增 `## [1.4.0] - 2026-11-01`（含 WAVE2 seal 概要）+ `[Unreleased]` 清空 + **Wave2 C-5 条目按 5.1→5.8 归位**（原序 5.8/5.7/5.4/5.5/5.6/5.3/5.2/5.1 错乱已修正）；
+  - E6 `backend/tests/test_release_contract.py` 断言与注释同步 `v1.4.0`；
+  - E7 `docs/PROJECT_STATUS.md` Current Authority 校准为 `V1.4.0 Seal (2026-11-01)`。
+- **A1 门禁（全部实测）**：
+  | 门禁 | 结果 |
+  |------|------|
+  | `verify_release.py`（无 tag / `--tag v1.4.0`） | 均 `release contract valid: v1.4.0`（exit 0） |
+  | `test_release_contract.py` | **10 passed** |
+  | backend full | **3216 passed / 0 failed**（22m08s，exit 0） |
+  | backend strict（`-W error` + 三忽略） | **3216 passed / 0 failed**（32m11s，机器负载偏高） |
+  | compileall | exit 0 |
+  | PG16 pg_smoke | **ALL PASSED**（**133 表**；downgrade/re-upgrade 对称） |
+  | 前端 tsc / vitest / build | exit 0 / **419 passed**（35 files）/ exit 0 |
+  | 本地全量 E2E | **98 passed（7.6m）零失败**（exit 0） |
+- **A2（本地 tag）已执行**：annotated tag **`v1.4.0`** → `7af3266eadf7d9b44cd968ba5be052172d45bf9a`（`git cat-file -t` = `tag`；`git describe --exact-match --tags HEAD` = `v1.4.0`）。**未推送**：`master` 本地领先 25 提交，远程无 `v1.4.0`。
+- **未执行（待 A3 授权 + 账单解除）**：`git push origin master` → `workflow_dispatch` FULL gate（exact SHA）→ `git push origin v1.4.0`。
+- **回退方式（如需）**：`git tag -d v1.4.0` + `git revert 7af3266`（版本元数据回 1.2.1；无运行行为影响）。
