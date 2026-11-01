@@ -48,6 +48,7 @@ from database import Base, get_db
 from governance_helpers import auth, bootstrap_platform_admin, create_tenant, login
 from legacy_tenant_access import bind_tenant
 from models import (
+    BizProject,
     LegacyUserMembership,
     Membership,
     Organization,
@@ -626,3 +627,114 @@ class TestContextHistoryHTTPContract:
         assert body["execution_id"] == "exec-empty"
         assert body["snapshots"] == []
         assert body["count"] == 0
+
+
+# --------------------------------------------------------------------------- #
+# 3. D-15 — FK 靶可达性（PRAGMA foreign_keys=ON 模拟 PG 强制）+ resolver→cache 写穿
+# --------------------------------------------------------------------------- #
+
+def _fk_engine():
+    """隔离内存 SQLite + 强制外键（模拟 PG 的 FK 强制语义，关闭 SQLite 盲区）。"""
+    from sqlalchemy import event
+    tmp_engine = create_engine("sqlite:///:memory:",
+                               connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+    event.listen(tmp_engine, "connect",
+                lambda conn, _rec: conn.execute("PRAGMA foreign_keys=ON"))
+    # 全部模型注册到同一 Base.metadata（create_all 全覆盖，含 biz_projects）
+    import models  # noqa: F401
+    Base.metadata.create_all(bind=tmp_engine)
+    return tmp_engine, sessionmaker(bind=tmp_engine)
+
+
+def _seed_canonical(db, *tenant_ids: int) -> None:
+    for tid in tenant_ids:
+        db.add(Tenant(id=tid, code=f"fk-{tid}", name=f"FK租户{tid}"))
+    db.commit()  # 先落租户（FK 父行），再插 canonical 项目——避免 PRAGMA 即时校验乱序
+    db.add(BizProject(id=901, tenant_id=3, name="CP1", code="cp1",
+                      status="active", created_at="2026-01-01 00:00"))
+    db.add(BizProject(id=902, tenant_id=3, name="CP2", code="cp2",
+                      status="active", created_at="2026-01-01 00:00"))
+    db.commit()
+
+
+class TestContextCanonicalFKReachability:
+    """D-15 裁决实证：project_id FK 靶 = canonical biz_projects.id。
+
+    SQLite 默认不强制 FK（盲区），此处显式 PRAGMA foreign_keys=ON，使以下
+    测试在内存库上复现 PG 的 FK 强制语义——证明生产写路径可达 / 不可达边界。
+    """
+
+    def test_cache_put_with_valid_canonical_project_succeeds(self):
+        tmp_engine, S = _fk_engine()
+        db = S()
+        _seed_canonical(db, 3, 4)
+        ContextCacheService(db, 3).put(901, "hash-ok", {"summary": "ok"})
+        assert db.query(ContextCache).filter_by(project_id=901).first() is not None
+
+    def test_cache_put_with_invalid_project_raises_integrity_error(self):
+        """无对应 canonical 父行 → FK 违反（PG 等价强制）。证明写路径在生产
+        只对合法 canonical 项目可达，杜绝孤儿/伪造 id。"""
+        tmp_engine, S = _fk_engine()
+        db = S()
+        _seed_canonical(db, 3, 4)
+        from sqlalchemy import exc as sa_exc
+        with pytest.raises(sa_exc.IntegrityError):
+            ContextCacheService(db, 3).put(99999, "hash-bad", {"v": 1})
+
+    def test_snapshot_with_valid_canonical_project_succeeds(self):
+        tmp_engine, S = _fk_engine()
+        db = S()
+        _seed_canonical(db, 3, 4)
+        mgr = ContextSnapshotManager(db, 3)
+        snap = mgr.create_versioned_snapshot("exec-d15", 901, {"ctx": "x"})
+        assert snap["project_id"] == 901
+        assert db.query(AgentContextSnapshot).filter_by(
+            project_id=901).first() is not None
+
+
+class TestResolverCacheWiring:
+    """D-15：resolver→cache 写穿（write-through）端到端实证。
+
+    GET /api/context/projects/{canonical_id} 解析后写入 cache；随后
+    GET /api/context/cache/{canonical_id} 命中同一解析上下文。
+    """
+
+    def test_resolve_then_cache_hit(self, client, monkeypatch):
+        c, db = client
+        tok = bootstrap_platform_admin(c, monkeypatch)
+        tid, h = _setup_member(c, db, tok, "ctx_wire", "ctxwire",
+                               "上下文WIRE", permissions=[])
+        bp = BizProject(tenant_id=tid, name="Wire Proj", code="wire-1",
+                        status="active", created_at="2026-01-01 00:00")
+        db.add(bp)
+        db.commit()
+        db.refresh(bp)
+
+        # 解析（写穿到 cache）
+        r1 = c.get(f"/api/context/projects/{bp.id}", headers=h)
+        assert r1.status_code == 200, r1.text
+        body = r1.json()
+        assert body["project_id"] == bp.id
+        assert body["context"]["project"]["id"] == bp.id
+        resolved_context = body["context"]
+
+        # 缓存命中：同一解析上下文
+        r2 = c.get(f"/api/context/cache/{bp.id}", headers=h)
+        assert r2.status_code == 200, r2.text
+        cbody = r2.json()
+        assert cbody["hit"] is True
+        assert cbody["entry"]["project_id"] == bp.id
+        assert cbody["entry"]["cached_data"] == resolved_context
+
+    def test_resolve_is_canonical_project_authority(self, client, monkeypatch):
+        """解析端以 canonical BizProject 为权威：传入的 project_id 视为
+        biz_projects.id；不存在的 canonical 项目 → 404（fail closed，不泄露）。"""
+        c, db = client
+        tok = bootstrap_platform_admin(c, monkeypatch)
+        tid, h = _setup_member(c, db, tok, "ctx_auth", "ctxauth",
+                               "上下文AUTH", permissions=[])
+        r = c.get("/api/context/projects/99999", headers=h)
+        assert r.status_code == 403, r.text  # validate_project_access → PermissionError
+        assert "not found or access denied" in r.json()["detail"]
+

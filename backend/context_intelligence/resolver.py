@@ -17,6 +17,9 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Any
 from sqlalchemy.orm import Session
 
+from models import BizProject, Product, ScoreItem, Tender
+from canonical_bridge import resolve_legacy
+
 
 class ContextResolver:
     """Context Resolver — aggregate project context for Agent execution.
@@ -48,16 +51,17 @@ class ContextResolver:
         Raises:
             PermissionError: If project not found or tenant mismatch
         """
-        # Validate project belongs to current tenant (Tenant Isolation)
-        from models import Project
-        project = self._db.query(Project).filter(
-            Project.id == project_id,
-            Project.tenant_id == self._tenant_id,
+        # D-15 裁决：project_id 现在语义为 canonical `biz_projects.id`（与
+        # context_cache / agent_context_snapshots 的 FK 靶一致）。解析前先以
+        # canonical BizProject 校验归属（tenant 强制，fail closed）。
+        project = self._db.query(BizProject).filter(
+            BizProject.id == project_id,
+            BizProject.tenant_id == self._tenant_id,
         ).first()
-        
+
         if not project:
             raise PermissionError(f"Project {project_id} not found or access denied")
-        
+
         # Build context package (strict read-only, no modification)
         context = {
             "project": self._serialize_project(project, capabilities),
@@ -76,45 +80,30 @@ class ContextResolver:
         return context
     
     def _serialize_project(self, project: Any, capabilities: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Serialize project to safe dict (no sensitive data)."""
-        # W2-B03 P0 修复：legacy Project 模型无 created_at 列（该项目实体从未定义
-        # 该字段），原直取在运行期 AttributeError。用 getattr 兜底为 None。
+        """Serialize canonical BizProject to safe dict (no sensitive data).
+
+        D-15：project_id 现在为 canonical ``biz_projects.id``，故序列化源改为
+        ``BizProject``。BizProject 无 ``budget`` 列（预算属独立财务域，且 canonical
+        租户无 legacy Project 行可取）——budget 不再出现在项目切片中（诚实：
+        无 canonical 数据源即不声称有值）。
+        """
         data = {
             "id": project.id,
             "name": project.name,
             "status": project.status,
-            "created_at": getattr(project, "created_at", None),
+            "created_at": project.created_at,
         }
-        # Add budget only if allowed by capabilities (cost/finance related)
-        if not capabilities or "cost" in capabilities or "finance" in capabilities:
-            data["budget"] = float(project.budget) if project.budget else None
-        
         return data
-    
+
     def _get_tender(self, project_id: int, capabilities: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
-        """Get tender data for project (tenant-isolated, via canonical bridge).
+        """Get tender data for project (tenant-isolated, canonical-native).
 
-        W2-B03 P0 修复：原实现直接按 ``Tender.project_id`` / ``tender.name`` 查询，
-        但 canonical Tender 模型既无 ``project_id`` 也无 ``name`` 列（链接经
-        ``biz_project_id`` → biz_projects，名称为 ``title``），查询在 ORM 编译期
-        即 AttributeError。按 Phase 32 架构红线（NO ID-equality inference），
-        legacy project → canonical BizProject 只走显式桥（canonical_entity_links），
-        再按 ``Tender.biz_project_id`` 取招标；无桥 = UNRESOLVED，返回 None。
+        D-15：``project_id`` 现在为 canonical ``biz_projects.id``，而 canonical
+        ``Tender`` 已直接经 ``biz_project_id`` 归属（无需再走 legacy→canonical
+        桥）。无对应招标 = UNRESOLVED，返回 None（诚实空态）。
         """
-        from models import Tender
-        from canonical_bridge import list_links
-
-        links = list_links(
-            self._db, self._tenant_id,
-            legacy_type="project", canonical_type="biz_project",
-            legacy_id=project_id,
-        )
-        if not links:
-            return None
-        biz_project_id = links[0].canonical_id
-
         tender = self._db.query(Tender).filter(
-            Tender.biz_project_id == biz_project_id,
+            Tender.biz_project_id == project_id,
             Tender.tenant_id == self._tenant_id,
         ).order_by(Tender.created_at.desc()).first()
 
@@ -127,18 +116,37 @@ class ContextResolver:
             "status": tender.status,
             "bid_deadline": tender.bid_deadline,
         }
-    
+
+    def _legacy_project_id(self, project_id: int) -> Optional[int]:
+        """D-15：canonical ``biz_projects.id`` → legacy ``projects.id`` 桥接。
+
+        仅走显式桥（canonical_entity_links，NO ID-equality inference）。无桥 =
+        该 canonical 项目无 legacy 对应（canonical 租户常态）→ 返回 None，
+        调用方据此返回空切片（诚实，不伪造 legacy 数据）。
+        """
+        links = resolve_legacy(
+            self._db, self._tenant_id, "biz_project", project_id,
+            legacy_type="project",
+        )
+        return links.get("project")
+
     def _get_score_rules(self, project_id: int, capabilities: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        """Get score rules for project (filter by capability if needed)."""
-        from models import ScoreItem
+        """Get score rules for project (filter by capability if needed).
+
+        D-15：canonical project_id 先桥接到 legacy project_id（若存在）再查
+        legacy ``ScoreItem``；无桥 → 空列表（canonical 租户无 legacy 评分数据）。
+        """
+        legacy_pid = self._legacy_project_id(project_id)
+        if legacy_pid is None:
+            return []
         rules = self._db.query(ScoreItem).filter(
-            ScoreItem.project_id == project_id,
+            ScoreItem.project_id == legacy_pid,
             ScoreItem.tenant_id == self._tenant_id,
         ).all()
-        
+
         if capabilities and "scoring" not in capabilities:
             return []
-        
+
         return [
             {
                 "id": r.id,
@@ -147,21 +155,24 @@ class ContextResolver:
                 "type": r.type,
             } for r in rules
         ]
-    
+
     def _get_products(self, project_id: int, capabilities: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        """Get products for project (filter by capability if needed)."""
-        from models import Product
-        # W2-B03 P0 修复：原按 ``Product.status == "active"`` 过滤，但 legacy Product
-        # 模型无 status 列（寻源状态为 sourcing_status）→ ORM 编译期 AttributeError。
-        # 收敛为 tenant + project 作用域（最小权限由显式字段序列化保证）。
+        """Get products for project (filter by capability if needed).
+
+        D-15：同 ``_get_score_rules``——canonical project_id 桥接 legacy 后查
+        legacy ``Product``；无桥 → 空列表。
+        """
+        legacy_pid = self._legacy_project_id(project_id)
+        if legacy_pid is None:
+            return []
         products = self._db.query(Product).filter(
-            Product.project_id == project_id,
+            Product.project_id == legacy_pid,
             Product.tenant_id == self._tenant_id,
         ).limit(50).all()
-        
+
         if capabilities and "products" not in capabilities:
             return []
-        
+
         return [
             {
                 "id": p.id,

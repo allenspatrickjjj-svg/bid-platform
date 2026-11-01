@@ -80,13 +80,19 @@ def tenant2_resolver(test_db):
 
 
 def test_resolve_project_context(tenant1_resolver):
-    """Test resolving full project context."""
+    """Test resolving full project context (canonical BizProject authority).
+
+    D-15：project_id 现在语义为 canonical ``biz_projects.id``，project 切片
+    来自 BizProject（非 legacy Project）。
+    """
     context = tenant1_resolver.resolve_project_context(project_id=1)
     
     assert context is not None
     assert "project" in context
     assert context["project"]["id"] == 1
-    assert context["project"]["name"] == "Test Project"
+    assert context["project"]["name"] == "Test Biz Project"  # canonical 名称
+    # canonical BizProject 无 budget 列 → 项目切片不声称有 budget
+    assert "budget" not in context["project"]
 
 
 def test_tenant_isolation(tenant1_resolver, tenant2_resolver):
@@ -112,19 +118,19 @@ def test_capability_filtering(tenant1_resolver):
 
 
 def test_safe_data_filtering(tenant1_resolver):
-    """Test sensitive fields are filtered."""
-    # Cost capability should include budget
+    """Test sensitive fields handling (canonical project slice has no budget).
+
+    D-15：canonical BizProject 无 budget 列（预算属独立财务域且 canonical 租户
+    无 legacy Project 可取），故 project 切片不含 budget 键——诚实，不伪造。
+    cost 能力下解析仍正常返回，不抛错。
+    """
     context = tenant1_resolver.resolve_project_context(project_id=1, capabilities=["cost"])
-    
-    # Budget should be present (allowed for cost capability)
-    assert "budget" in context["project"]
-    
-    # Without cost capability, budget may be hidden or null
+    assert "project" in context
+    assert "budget" not in context["project"]
+
+    # 无 cost 能力同样不含 budget
     context_no_cost = tenant1_resolver.resolve_project_context(project_id=1, capabilities=["analysis"])
-    
-    # Either budget not present or null (depending on implementation)
-    if "budget" in context_no_cost["project"]:
-        assert context_no_cost["project"]["budget"] is None or context_no_cost["project"]["budget"] == 0
+    assert "budget" not in context_no_cost["project"]
 
 
 def test_get_tender(tenant1_resolver):

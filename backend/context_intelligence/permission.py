@@ -152,15 +152,15 @@ class ContextPermissionFilter:
 
         """
 
-        from models import Project
+        from models import BizProject
 
         
 
-        project = self._db.query(Project).filter(
+        project = self._db.query(BizProject).filter(
 
-            Project.id == project_id,
+            BizProject.id == project_id,
 
-            Project.tenant_id == self._tenant_id,
+            BizProject.tenant_id == self._tenant_id,
 
         ).first()
 

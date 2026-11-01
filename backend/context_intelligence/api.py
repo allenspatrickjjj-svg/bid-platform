@@ -27,6 +27,7 @@ Security:
 from __future__ import annotations
 
 from typing import Dict, List, Optional, Any
+import hashlib
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -91,11 +92,18 @@ def get_project_context(
     
     # Filter sensitive fields
     context = permission_filter.filter_sensitive_fields(context, "project")
-    
+
     # Mark as AI_GENERATED (Human Gate)
     context["is_ai_generated"] = True
     context["requires_human_review"] = True
-    
+
+    # D-15 resolver→cache 写穿（write-through）：解析结果（含 AI 标记、已脱敏）
+    # 按 (tenant, project, context_hash) upsert 入 context_cache，使后续
+    # GET /api/context/cache/{project_id} 可命中（诚实空态前先有真实命中路径）。
+    # context_hash 由最终上下文决定——同一解析结果同键刷新，禁重复行。
+    context_hash = hashlib.sha1(str(context).encode("utf-8")).hexdigest()
+    ContextCacheService(db, tenant_id).put(project_id, context_hash, context)
+
     return {
         "project_id": project_id,
         "tenant_id": tenant_id,

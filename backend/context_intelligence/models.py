@@ -41,7 +41,11 @@ class AgentContextSnapshot(Base):
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    # D-15 裁决：project_id FK 靶由 legacy `projects.id` 改指 canonical
+    # `biz_projects.id`——canonical 租户（生产默认 tenant 3）只存在
+    # biz_projects 行，legacy projects 无行，原 FK 在生产写路径不可达。
+    # 与平台 canonical 收敛范式（ProjectMember/ Tender 等已用 biz_projects.id）一致。
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
     
     # Snapshot identification
     snapshot_id = Column(String(100), nullable=False)  # Unique snapshot ID
@@ -70,7 +74,7 @@ class AgentContextSnapshot(Base):
     
     # Relationships
     tenant = relationship("Tenant", backref="context_snapshots")
-    project = relationship("Project", backref="context_snapshots")
+    project = relationship("BizProject", backref="context_snapshots")
 
 
 class ContextCache(Base):
@@ -100,7 +104,9 @@ class ContextCache(Base):
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
+    # D-15 裁决：FK 靶同 AgentContextSnapshot，由 legacy `projects.id` 改指
+    # canonical `biz_projects.id`（见上方同模块注释）。
+    project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
 
     context_hash = Column(String(40), nullable=False)  # SHA-1 hash of resolved context
     cached_data = Column(JSON, nullable=True)  # Resolved context package (safe, filtered)
@@ -110,4 +116,4 @@ class ContextCache(Base):
 
     # Relationships
     tenant = relationship("Tenant", backref="context_cache_entries")
-    project = relationship("Project", backref="context_cache_entries")
+    project = relationship("BizProject", backref="context_cache_entries")
