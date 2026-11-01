@@ -518,7 +518,10 @@ class TestBaselineMigration:
                             inspect(tmp_engine).get_columns("agent_context_snapshots")}
         assert {"version", "previous_hash"} - snap_cols_before == {"version", "previous_hash"}
 
-        # 存量快照行：无版本链语义 → 升级后两列保持 NULL
+        # 存量快照行：无版本链语义 → 升级后两列保持 NULL。
+        # 注：D-15 后两表 project_id FK 指向 canonical biz_projects，故存量行
+        # 必须对应一条 biz_projects 行（否则会被 144005 视作孤儿裁剪）；这里
+        # 同时建 legacy projects 与 biz_projects，模拟已 canonical 收敛的项目。
         with tmp_engine.begin() as conn:
             conn.execute(text(
                 "INSERT INTO tenants (id, code, name) "
@@ -526,6 +529,9 @@ class TestBaselineMigration:
             conn.execute(text(
                 "INSERT INTO projects (id, tenant_id, name) "
                 "VALUES (906, 906, 'C56 P')"))
+            conn.execute(text(
+                "INSERT INTO biz_projects (id, tenant_id, name) "
+                "VALUES (906, 906, 'C56 Canon P')"))
             conn.execute(text(
                 "INSERT INTO agent_context_snapshots (id, tenant_id, project_id, "
                 "snapshot_id, execution_id, source_versions, context_hash, "
@@ -624,6 +630,88 @@ class TestBaselineMigration:
         ver_cols_after = {c["name"] for c in
                           inspect(tmp_engine).get_columns("mcp_tool_versions")}
         assert "permission_required" not in ver_cols_after
+        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+
+
+    def test_d15_context_fk_repoint_handles_populated_orphans(self, tmp_url, tmp_engine):
+        """D-15（真实盲点回归）：144005 在**已存在历史数据的库**上必须成功——
+        而非让应用启动期因 ForeignKeyViolation 失败。
+
+        构造：legacy ``projects`` 有 {1,5}，``biz_projects`` 仅 {1}（canonical
+        收敛后部分 legacy 项目未进入 canonical 域，id 不对齐）；两派生表各塞
+        一行孤儿（project_id=5，不在 biz_projects）与一行合法（project_id=1，
+        新旧交集）。断言：迁移成功、孤儿被裁剪、合法行保留、FK 靶改为
+        biz_projects、且不再残留指向缺失父行的孤儿行。
+        """
+        from sqlalchemy import text
+
+        cfg = _alembic_cfg_for(tmp_url)
+        # 停在 144004：两表 project_id FK 仍指向 legacy projects。
+        command.upgrade(cfg, "144004")
+
+        with tmp_engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO tenants (id, code, name) "
+                "VALUES (1500, 'd15-t', 'D15 T')"))
+            # legacy projects：id 1 与 5 都存在（旧 FK 合法）
+            conn.execute(text(
+                "INSERT INTO projects (id, tenant_id, name) "
+                "VALUES (1, 1500, 'legacy p1'), (5, 1500, 'legacy p5')"))
+            # canonical biz_projects：仅 id 1（id 5 未进入 canonical 域）
+            conn.execute(text(
+                "INSERT INTO biz_projects (id, tenant_id, name) "
+                "VALUES (1, 1500, 'canon p1')"))
+            # agent_context_snapshots：孤儿(id=5) + 合法(id=1)
+            conn.execute(text(
+                "INSERT INTO agent_context_snapshots "
+                "(id, tenant_id, project_id, snapshot_id, execution_id) "
+                "VALUES (1, 1500, 5, 's-orphan', 'e-orphan'), "
+                "(2, 1500, 1, 's-keep', 'e-keep')"))
+            # context_cache：孤儿(id=5) + 合法(id=1)
+            conn.execute(text(
+                "INSERT INTO context_cache "
+                "(id, tenant_id, project_id, context_hash, cached_data) "
+                "VALUES (1, 1500, 5, 'h-orphan', '{}'), "
+                "(2, 1500, 1, 'h-keep', '{}')"))
+
+        # 升级到 head：144005 必须成功（不得 ForeignKeyViolation）。
+        command.upgrade(cfg, "head")
+
+        insp = inspect(tmp_engine)
+        # 1) 版本落地
+        with tmp_engine.connect() as conn:
+            applied = {r[0] for r in conn.execute(
+                text("SELECT version_num FROM alembic_version")).all()}
+        assert "144005" in applied, f"144005 应已应用，实际 {applied}"
+
+        # 2) FK 靶改为 biz_projects，且不再指向 projects
+        for tbl in ("context_cache", "agent_context_snapshots"):
+            fks = insp.get_foreign_keys(tbl)
+            proj_fks = [fk for fk in fks
+                        if fk.get("constrained_columns") == ["project_id"]]
+            assert len(proj_fks) == 1, f"{tbl} project_id FK 应恰 1 条，实际 {proj_fks}"
+            assert proj_fks[0]["referred_table"] == "biz_projects", \
+                f"{tbl} FK 应指向 biz_projects，实际 {proj_fks[0]['referred_table']}"
+
+        # 3) 孤儿被裁剪、合法行保留
+        with tmp_engine.connect() as conn:
+            snap_ids = {r[0] for r in conn.execute(
+                text("SELECT id FROM agent_context_snapshots")).all()}
+            cache_ids = {r[0] for r in conn.execute(
+                text("SELECT id FROM context_cache")).all()}
+            residual = conn.execute(text(
+                "SELECT COUNT(*) FROM agent_context_snapshots "
+                "WHERE project_id NOT IN (SELECT id FROM biz_projects)"
+            )).scalar()
+            residual += conn.execute(text(
+                "SELECT COUNT(*) FROM context_cache "
+                "WHERE project_id NOT IN (SELECT id FROM biz_projects)"
+            )).scalar()
+        assert snap_ids == {2}, f"snapshot 孤儿(1)应被裁剪、合法(2)保留，实际 {snap_ids}"
+        assert cache_ids == {2}, f"cache 孤儿(1)应被裁剪、合法(2)保留，实际 {cache_ids}"
+        assert residual == 0, f"不应残留指向缺失父行的孤儿行，实际 {residual}"
+
+        # 4) 表数仍 133（加列非加表）
         assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
 
 
