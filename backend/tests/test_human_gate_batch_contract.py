@@ -64,8 +64,8 @@ def client(monkeypatch):
     tmp_engine.dispose()
 
 
-def _make_user(db, username: str, tenant_ids: list[int]) -> User:
-    user = User(username=username, name=username, role="member",
+def _make_user(db, username: str, tenant_ids: list[int], role: str = "member") -> User:
+    user = User(username=username, name=username, role=role,
                 title="批处理契约", password_hash=hash_password("123456"))
     db.add(user)
     for tid in tenant_ids:
@@ -311,7 +311,9 @@ class TestBatchHTTPContract:
     def _setup(self, c, db, monkeypatch, code: str):
         tok = bootstrap_platform_admin(c, monkeypatch)
         tid = create_tenant(c, tok, code, f"租户{code.upper()}")
-        _make_user(db, f"batch_{code}", [tid])
+        # C-5.7：审批者须具 legacy admin/manager 回退角色（或绑定 agent.review
+        # 的 TenantUser）才能通过新门禁；member 无审批权。
+        _make_user(db, f"batch_{code}", [tid], role="manager")
         return tid, auth(login(c, f"batch_{code}"))
 
     def test_batch_approve_200_all_items(self, client, monkeypatch):
@@ -435,7 +437,8 @@ class TestBatchNoRelaxationContract:
         c, db = client
         tok = bootstrap_platform_admin(c, monkeypatch)
         tid = create_tenant(c, tok, "nr1", "租户NR1")
-        _make_user(db, "nr1user", [tid])
+        # C-5.7：审批者须具 legacy admin/manager 回退角色。
+        _make_user(db, "nr1user", [tid], role="manager")
         task_id = _make_task(db, tid)
         hdrs = auth(login(c, "nr1user"))
 

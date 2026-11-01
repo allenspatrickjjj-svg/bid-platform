@@ -68,7 +68,42 @@ from agent_runtime.gate import HumanGate as GateStatus
 
 
 
+import rbac
+
+
+
 router = APIRouter(prefix="/api/agent", tags=["agent-execution"])
+
+
+
+# ----------------------------------------------------------------------
+# C-5.7（存量缺口补齐）— Agent 执行 Human Gate：单条 / 批量 approve / reject
+# 独立 RBAC 权限点 `agent.review` 的强制判定（最小授权，与 quote.review /
+# selection.review 范式一致：单点覆盖 approve + reject 两类人工决策）。
+# AI 不得自行通过；复用 external_agent_collaboration._enforce_permission 的
+# 安全范式：优先真实 RBAC 判定（身份桥 TenantUser 主体），未绑定 TenantUser
+# 的纯 legacy 会话回退至 User.role 白名单（["admin","manager"]），绝不放宽到
+# 「无权限也放行」——已绑定 TenantUser 但无权限则 fail closed（403）。
+# ----------------------------------------------------------------------
+
+def _enforce_review_permission(db: Session, tenant_id: int, current_user: User) -> None:
+    """强制 Human Gate 审批权限（agent.review），含 legacy admin/manager 回退。"""
+    from identity_bridge import principal_id
+    tenant_user_id = principal_id(db, current_user.id, tenant_id)
+    if tenant_user_id is not None:
+        if rbac.has_permission(db, tenant_id, tenant_user_id, "agent.review"):
+            return
+        # 已绑定 TenantUser 但无对应权限 → fail closed（不回退 legacy role）
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: requires agent.review",
+        )
+    # 未绑定 TenantUser（纯 legacy 会话）：回退到角色白名单
+    if current_user.role not in ("admin", "manager"):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: requires agent.review",
+        )
 
 
 
@@ -412,6 +447,8 @@ def batch_approve_agent_executions(
     语义与单条端点逐字一致：每条仍要求 WAITING_HUMAN、仍逐条写审计、仍禁止
     自动写业务数据；批量 ≠ 免审。预校验不通过时整批拒绝且零写入。
     """
+    # C-5.7：批量审批同样强制 agent.review 权限点（批量 ≠ 免审）。
+    _enforce_review_permission(db, tenant_id, user)
     return _run_batch_gate(
         db=db,
         tenant_id=tenant_id,
@@ -430,6 +467,8 @@ def batch_reject_agent_executions(
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """批量驳回 Agent 执行结果（Human Gate，D-16）；reason 必填。"""
+    # C-5.7：批量审批同样强制 agent.review 权限点（批量 ≠ 免审）。
+    _enforce_review_permission(db, tenant_id, user)
     return _run_batch_gate(
         db=db,
         tenant_id=tenant_id,
@@ -513,6 +552,9 @@ def approve_agent_execution(
     try:
 
         gate = HumanGate(db)
+
+        # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
+        _enforce_review_permission(db, tenant_id, user)
 
         approved_task = gate.approve(
 
@@ -629,6 +671,9 @@ def reject_agent_execution(
     try:
 
         gate = HumanGate(db)
+
+        # C-5.7：单条审批强制 agent.review 权限点（AI 不得自行通过）。
+        _enforce_review_permission(db, tenant_id, user)
 
         rejected_task = gate.reject(
 

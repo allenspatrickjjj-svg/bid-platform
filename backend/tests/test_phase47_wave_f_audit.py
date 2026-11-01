@@ -94,7 +94,10 @@ class TestAgentDecisionAudit:
         # 守卫）使推导确定；多成员推导歧义属产品侧已知未决项，另行立项。
         # 路由为静态注册，缺路由必须硬失败而非静默跳过，故移除条件性 skip 守卫
         # （审计存在性另有静态守卫 test_phase42_audit_coverage 兜底）。
-        rejecter = User(username="p47rejecter", name="驳回员", role="member",
+        # C-5.7：reject 端点新增强制 agent.review 权限点（legacy admin/manager
+        # 回退）；member 无审批权会 403，故审批者角色改为 manager（保留「驳回
+        # 动作被审计」的测试意图）。
+        rejecter = User(username="p47rejecter", name="驳回员", role="manager",
                         title="测试驳回员", password_hash=hash_password("123456"))
         db.add(rejecter)
         db.add(LegacyUserMembership(user=rejecter, tenant_id=tid, role_code="member"))

@@ -163,6 +163,11 @@ SYSTEM_PERMISSIONS = {
     # 不设权限点（只读 + 诚实空态，零敏感暴露）；失效操作为写治理面，
     # 最小暴露（镜像 ai.budget.manage 范式，platform_admin 不自动获得）。
     "context.cache.manage": "失效 Context Intelligence 项目上下文缓存（缓存写操作，治理面）",
+    # C-5.7 存量缺口补齐 — Agent 执行 Human Gate：单条/批量 approve/reject 的
+    # 独立权限点（最小授权）。AI 不得自行通过；与 quote.review / selection.review
+    # 范式一致（单点覆盖 approve + reject 两类人工决策）。platform_admin 为
+    # 系统级、不自动获得租户 agent.review（同 analysis.confirm）。
+    "agent.review": "人工审核通过/驳回 Agent 执行结果（Human Gate，AI 不得自行通过）",
 }
 
 # 系统级独占权限点：只能由系统级角色（is_system=True）持有，
@@ -440,6 +445,11 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     # （只读诚实空态），invalidate 的 context.cache.manage 与 ai.budget.manage
     # 同为治理写面。
     "context.cache.manage",
+    # Wave2 C-5.7（存量缺口补齐）— Agent 执行 Human Gate：单条/批量 approve/
+    # reject 的独立权限点（最小授权，与 quote.review / selection.review 范式
+    # 一致：单点覆盖 approve + reject 两类人工决策）。AI 不得自行通过；biz_admin
+    # 作为租户业务管理员在启动期 provision 自动获得，确保存量租户审批链路不回归 403。
+    "agent.review",
 })
 
 
