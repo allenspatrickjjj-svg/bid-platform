@@ -178,28 +178,31 @@ class BatchHumanGate:
                 if not self._in_scope(execution_id):
                     raise BatchNotFoundError([execution_id])
 
+                def write_audit() -> None:
+                    self._audit(
+                        execution_id=execution_id,
+                        action=action,
+                        actor=actor,
+                        principal=principal,
+                        note=cleaned_note,
+                        batch_id=batch_id,
+                        batch_size=len(ids),
+                    )
+
                 if action == "approve":
                     task = gate.approve(
                         task_id=execution_id,
                         approved_by=actor,
                         notes=cleaned_note or None,
+                        audit=write_audit,
                     )
                 else:
                     task = gate.reject(
                         task_id=execution_id,
                         rejected_by=actor,
                         reason=cleaned_note,
+                        audit=write_audit,
                     )
-
-                self._audit(
-                    execution_id=execution_id,
-                    action=action,
-                    actor=actor,
-                    principal=principal,
-                    note=cleaned_note,
-                    batch_id=batch_id,
-                    batch_size=len(ids),
-                )
                 items.append(
                     {
                         "execution_id": execution_id,
@@ -209,11 +212,15 @@ class BatchHumanGate:
                     }
                 )
             except Exception as exc:  # noqa: BLE001 — reported, never swallowed
+                self._db.rollback()
+                persisted_status = self._db.query(AgentTask.status).filter(
+                    AgentTask.id == execution_id
+                ).scalar()
                 items.append(
                     {
                         "execution_id": execution_id,
                         "ok": False,
-                        "status": None,
+                        "status": persisted_status,
                         "error": str(exc),
                     }
                 )
@@ -269,6 +276,7 @@ class BatchHumanGate:
             principal=principal,
             entity_id=execution_id,
             detail=detail,
+            commit=False,
         )
 
 

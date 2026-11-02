@@ -557,24 +557,20 @@ def approve_agent_execution(
     try:
 
         gate = HumanGate(db)
+        from audit_ops import audit_write, principal_of
+
+        def write_audit() -> None:
+            audit_write(db, tenant_id, entity_type="agent_task", action="approve",
+                        principal=principal_of(db, tenant_id, user),
+                        entity_id=execution_id, detail=f"by={user.username}",
+                        commit=False)
 
         approved_task = gate.approve(
-
             task_id=execution_id,
-
             approved_by=user.username,
-
             notes=notes,
-
+            audit=write_audit,
         )
-
-        
-
-        # Phase 47：人工批准（Human Gate 决策）→ 审计
-        from audit_ops import audit_write, principal_of
-        audit_write(db, tenant_id, entity_type="agent_task", action="approve",
-                    principal=principal_of(db, tenant_id, user),
-                    entity_id=execution_id, detail=f"by={user.username}")
 
         return {
 
@@ -678,24 +674,20 @@ def reject_agent_execution(
     try:
 
         gate = HumanGate(db)
+        from audit_ops import audit_write, principal_of
+
+        def write_audit() -> None:
+            audit_write(db, tenant_id, entity_type="agent_task", action="reject",
+                        principal=principal_of(db, tenant_id, user),
+                        entity_id=execution_id, detail=f"by={user.username}",
+                        commit=False)
 
         rejected_task = gate.reject(
-
             task_id=execution_id,
-
             rejected_by=user.username,
-
             reason=reason,
-
+            audit=write_audit,
         )
-
-        
-
-        # Phase 47：人工驳回（Human Gate 决策）→ 审计；reason 属主观评语不入审计
-        from audit_ops import audit_write, principal_of
-        audit_write(db, tenant_id, entity_type="agent_task", action="reject",
-                    principal=principal_of(db, tenant_id, user),
-                    entity_id=execution_id, detail=f"by={user.username}")
 
         return {
 

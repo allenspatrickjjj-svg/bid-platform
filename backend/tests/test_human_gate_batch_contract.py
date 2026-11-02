@@ -269,10 +269,11 @@ class TestBatchExecutionContract:
         import agent_runtime.batch_gate as bg
         original = bg.HumanGate.approve
 
-        def flaky(self, task_id, approved_by, notes=None):
+        def flaky(self, task_id, approved_by, notes=None, audit=None):
             if task_id == poison:
                 raise ValueError("concurrent review detected")
-            return original(self, task_id=task_id, approved_by=approved_by, notes=notes)
+            return original(self, task_id=task_id, approved_by=approved_by,
+                            notes=notes, audit=audit)
 
         monkeypatch.setattr(bg.HumanGate, "approve", flaky)
 

@@ -14,7 +14,8 @@ Security Constraints:
 """
 from __future__ import annotations
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Callable, Optional
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .models import AgentTask
@@ -100,6 +101,7 @@ class HumanGate:
         task_id: int,
         approved_by: str,
         notes: Optional[str] = None,
+        audit: Optional[Callable[[], Any]] = None,
     ) -> AgentTask:
         """Approve an Agent task result.
         
@@ -114,26 +116,78 @@ class HumanGate:
         Raises:
             ValueError: If task not found or not in review state
         """
-        task = self._db.query(AgentTask).filter(AgentTask.id == task_id).first()
+        task = self._pending_task(task_id, "approved")
+        task.output_summary = (
+            f"APPROVED: {task.output_summary} (approved by {approved_by})"
+        )
+        return self._decide_atomically(task, self.STATUS_APPROVED, audit)
+
+    def _pending_task(self, task_id: int, verb: str) -> AgentTask:
+        """读取待审行；最终转换另以状态条件防止陈旧读导致双审。"""
+        task = (
+            self._db.query(AgentTask)
+            .filter(AgentTask.id == task_id)
+            .with_for_update()
+            .first()
+        )
         if not task:
             raise ValueError(f"Task not found: {task_id}")
-        
         if task.status != self.STATUS_PENDING:
-            raise ValueError(f"Task cannot be approved: status is {task.status} (must be WAITING_HUMAN)")
-        
-        # Transition to APPROVED
-        task.status = self.STATUS_APPROVED
-        task.output_summary = f"APPROVED: {task.output_summary} (approved by {approved_by})"
-        
-        self._db.commit()
-        self._db.refresh(task)
+            raise ValueError(
+                f"Task cannot be {verb}: status is {task.status} "
+                "(must be WAITING_HUMAN)"
+            )
         return task
+
+    def _decide_atomically(
+        self,
+        task: AgentTask,
+        status: str,
+        audit: Optional[Callable[[], Any]],
+    ) -> AgentTask:
+        """以状态条件原子转换，再在同一事务内写入审计并统一提交。"""
+        verb = "approved" if status == self.STATUS_APPROVED else "rejected"
+        decided_summary = task.output_summary
+        try:
+            # 不能把已读取的 WAITING_HUMAN 当作并发凭据：另一 Session 可能在
+            # 本事务 flush 前已完成审批。WHERE status=WAITING_HUMAN 使竞争写入
+            # 只有一方能影响一行，PostgreSQL 与 SQLite 均遵循该数据库语义。
+            decided = self._db.execute(
+                update(AgentTask)
+                .where(
+                    AgentTask.id == task.id,
+                    AgentTask.tenant_id == task.tenant_id,
+                    AgentTask.status == self.STATUS_PENDING,
+                )
+                .values(status=status, output_summary=decided_summary)
+                .execution_options(synchronize_session=False)
+            ).rowcount
+            if decided != 1:
+                self._db.rollback()
+                persisted_status = self._db.query(AgentTask.status).filter(
+                    AgentTask.id == task.id
+                ).scalar()
+                raise ValueError(
+                    f"Task cannot be {verb}: status is {persisted_status} "
+                    "(must be WAITING_HUMAN)"
+                )
+            task.status = status
+            task.output_summary = decided_summary
+            if audit is not None:
+                audit()
+            self._db.commit()
+            self._db.refresh(task)
+            return task
+        except Exception:
+            self._db.rollback()
+            raise
     
     def reject(
         self,
         task_id: int,
         rejected_by: str,
         reason: str,
+        audit: Optional[Callable[[], Any]] = None,
     ) -> AgentTask:
         """Reject an Agent task result.
         
@@ -148,20 +202,12 @@ class HumanGate:
         Raises:
             ValueError: If task not found or not in review state
         """
-        task = self._db.query(AgentTask).filter(AgentTask.id == task_id).first()
-        if not task:
-            raise ValueError(f"Task not found: {task_id}")
-        
-        if task.status != self.STATUS_PENDING:
-            raise ValueError(f"Task cannot be rejected: status is {task.status} (must be WAITING_HUMAN)")
-        
-        # Transition to REJECTED
-        task.status = self.STATUS_REJECTED
-        task.output_summary = f"REJECTED: {task.output_summary} (rejected by {rejected_by}: {reason})"
-        
-        self._db.commit()
-        self._db.refresh(task)
-        return task
+        task = self._pending_task(task_id, "rejected")
+        task.output_summary = (
+            f"REJECTED: {task.output_summary} "
+            f"(rejected by {rejected_by}: {reason})"
+        )
+        return self._decide_atomically(task, self.STATUS_REJECTED, audit)
     
     def get_status(self, task_id: int) -> Dict[str, Any]:
         """Get current Human Gate status for a task.

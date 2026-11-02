@@ -50,6 +50,27 @@ def install_guards():
         if tenant is None:
             return  # Explicit internal jobs / existing MCP remain on their own boundary.
         if not state.is_select:
+            # Human Gate 的并发状态转换只能使用带租户条件的单表 UPDATE。
+            # 仅限 AgentTask.status / output_summary；其余 Core 写仍 fail closed。
+            from agent_runtime.models import AgentTask
+            statement = state.statement
+            criteria = {
+                getattr(getattr(criterion, "left", None), "name", None):
+                getattr(getattr(criterion, "right", None), "value", None)
+                for criterion in statement._where_criteria
+            }
+            if (
+                state.is_update
+                and state.is_orm_statement
+                and statement.table.name == AgentTask.__tablename__
+                and {
+                    getattr(column, "name", None) for column in statement._values
+                } == {"status", "output_summary"}
+                and set(criteria) == {"id", "tenant_id", "status"}
+                and criteria["tenant_id"] == tenant
+                and criteria["status"] == "WAITING_HUMAN"
+            ):
+                return
             raise LegacyTenantDenied("Scoped writes must use validated ORM objects")
         # Session SQL text/Core bypasses ORM loader criteria; reject at this boundary.
         if not state.is_orm_statement:

@@ -185,15 +185,19 @@ def trace_summary(db: Session, tenant_id: int,
 def record_audit(db: Session, tenant_id: int, *,
                  user_id: int | None = None, project_id: int | None = None,
                  entity_type: str = "", entity_id: int | None = None,
-                 action: str = "", detail: str = "") -> AuditLog:
-    """记录人工操作（谁修改 / 谁最终确认）。"""
+                 action: str = "", detail: str = "",
+                 commit: bool = True) -> AuditLog:
+    """记录人工操作；``commit=False`` 时由调用方统一提交同一事务。"""
     get_tenant(db, tenant_id)
     log = AuditLog(tenant_id=tenant_id, user_id=user_id, project_id=project_id,
                    entity_type=entity_type, entity_id=entity_id,
                    action=action, detail=(detail or "")[:500])
     db.add(log)
-    db.commit()
-    db.refresh(log)
+    if commit:
+        db.commit()
+        db.refresh(log)
+    else:
+        db.flush()
     return log
 
 

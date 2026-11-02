@@ -39,6 +39,7 @@ def audit_write(
     entity_id: Optional[int] = None,
     project_id: Optional[int] = None,
     detail: str = "",
+    commit: bool = True,
 ):
     """记录一次业务写（append-only）。失败不吞：审计缺失即缺陷，应由测试暴露。"""
     from observability import record_audit
@@ -50,4 +51,5 @@ def audit_write(
         entity_id=entity_id,
         action=action,
         detail=detail,
+        commit=commit,
     )
