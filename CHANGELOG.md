@@ -5,6 +5,60 @@ Versioning; release tags use the matching `vMAJOR.MINOR.PATCH` form.
 
 ## [Unreleased]
 
+### Security
+
+- Human Gate 审批权限点补齐（`8fa84e6`）：`routers/agent_execution.py` 的
+  单条/批量 approve/reject **四个端点此前无任何 RBAC 权限判定**——任意已登录用户
+  （含 member）即可 bypass 人工门禁。新增权限点 `agent.review`
+  （`SYSTEM_PERMISSIONS` + `BIZ_ADMIN_PERMISSIONS` 双注册，单点覆盖 approve+reject，
+  AI 不得自行通过），并新增 `_enforce_review_permission`：真实 RBAC 优先、已绑定
+  TenantUser 无权限 **fail closed 403**、未绑定纯 legacy 会话回退 `admin`/`manager`
+  白名单。新增契约测试 13 项（401/403/200 三态）。
+- Human Gate fail-closed 顺序加固（`bc3d81e`）：单条端点原为「先查存在性 404 再查
+  权限 403」，与批处理（权限先行）语义不一致，且未授权用户可用 404/403 之差探测
+  同租户执行 id 的存在性。现权限判定**上移至存在性查询之前**，四端点统一 fail closed；
+  新增 2 项顺序契约（无权限+不存在 → 403 而非 404；有权+不存在 → 仍 404）。
+
+### Added
+
+- 租户级持久补授（`92f8bbe`，2026-11-02 用户裁决）：tenant 3 的 biz_admin 需自助
+  登记 MCP 工具版本（`mcp.manage`），但**不全局放开**——`BIZ_ADMIN_PERMISSIONS`
+  是全局集合，加进去会影响所有租户并推翻 C-5.1「治理写不随业务管理员自动授予」的
+  裁定。新增 `provision_tenant_business_admin(..., extra_permissions=...)` 与
+  环境变量 `BID_LOCAL_PROVISION_BIZ_ADMIN_EXTRA_PERMISSIONS`（逗号分隔），随既有
+  双 env 门控在启动期 provision **重放**，故能扛卷重建（手工授权则不随重建存活）。
+  安全护栏：编码须已存在、`SYSTEM_ONLY_PERMISSIONS` 永不下放、被拒编码回传
+  `rejected`。新增契约测试 7 项。
+- Commander CMD-10 解冻（`4168965`，D-18）：006B-R1C 冻结时 CMD-10
+  （`reminder.create.request.v1`）的理由是「全局检索 `reminder` 零命中」，但 Phase 38
+  后提醒权威已完整存在且受治理（模型/服务/API/权限点齐全），且契约目的句本身即条件式
+  「**若存在**」→ 前提失效，升为 `AVAILABLE`、`required_permissions={reminder.write}`、
+  `side_effect=REQUEST_ONLY`。**守 006B-R 红线**：Commander 侧仍是应用层编排
+  （plan/reference），实际创建走既有 `POST /api/reminders`，不自建基础设施。同步改写了
+  后端与前端的冻结断言；前端新增断言：CMD-10 解冻后仍 display-only
+  （`interactive` 仅授予 advisory+AVAILABLE）。
+
+### Fixed
+
+- 结构化日志可观测性（`558c4c2`）：`biz_admin provisioned` 日志的 `role_id`/
+  `tenant_id`/`granted`/`rejected` 因不在 `structured_logging.SAFE_EXTRA_FIELDS`
+  白名单内被**静默丢弃**（提交信息曾据此误称「rejected 入日志告警」）。现仅增补具名
+  字段 `role_id`/`tenant_id`/`rejected`（**不放宽为序列化任意 extra**，防凭据/PII
+  外泄），`rejected` 传逗号拼接字符串；新增 2 项测试（具名字段必须落盘 + 任意/敏感
+  extra 仍不得外泄）。运行时已验证字段真实落盘。
+- 陈旧记录订正：`PROJECT_STATUS.md` 中「WEAK ROUTER SECURITY DEBT …
+  V1.2.0 RC 前发布阻塞」实为 006B-R 期记录，已由 #299（projects.py 租户授权）与
+  #300（scorestrategy.py 完整授权链）修复；复核证据为 `scorestrategy.py` 23/23 端点
+  均走 `_authorize()`。已加订正说明，**不得再作为发布阻塞引用**。
+
+### Removed
+
+- 孤儿死代码 `frontend/src/components/ProviderStatusBadge.jsx`（112 行，`82a93dc`）：
+  import 未安装的 `@arco-design/web-react`、全仓零代码引用、因无人引用而不进构建
+  （故 build 常年通过）。复核订正：原记「孤儿 7 文件」为陈旧数据，实测残留 `.jsx`
+  16 个中入口与 8 个 pages 及 5 个被引组件均在用，**真孤儿仅此 1 个**。
+  删除后 vitest 35 files / 420 passed 与删除前一致（删除带走 0 个测试）。
+
 ## [1.4.0] - 2026-11-01
 
 > **WAVE2 seal** — `v1.2.1..HEAD` 共 114 提交，覆盖 Phases 38–64 与 Wave2 C-5.1–C-5.8
