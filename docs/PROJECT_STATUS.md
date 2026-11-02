@@ -121,6 +121,7 @@ PostgreSQL does not contain it — environment unification is a separate task.
 - CMD-01..CMD-13 精确冻结；AVAILABLE=YES(9): 01,02,03,04,05,09,11,12,13；PARTIAL(1): 06（Inquiry 权威存在但 candidate-materialize 缺失）；UNAVAILABLE(3): 07,08,10
 - PERMISSION CATALOG VERIFIED=YES / PERMISSION GAPS=NONE（project.read/tender.read/analysis.read/selection.read/quote.read/quote.write/bid_assembly.read/bid_assembly.review 均存在于 backend/rbac.py SYSTEM_PERMISSIONS）
 - WEAK ROUTER SECURITY DEBT = RECORDED（projects.py / scorestrategy.py 弱授权面，PRE-EXISTING，V1.2.0 RC 前发布阻塞；本任务不修复）
+- 【2026-11-02 复核订正：该项已修复，不再是发布阻塞】`projects.py` 与 `routers/scorestrategy.py` 的弱授权面已由后续任务 #299（projects.py 租户授权修复：list 泄漏 + dashboard 误用 resolver）与 #300（scorestrategy.py 补齐 User→Tenant→TenantUser→RBAC→scope 完整链）收敛。复核证据：① `scorestrategy.py` **23/23 端点**均调用 `_authorize()`（租户归属 → 身份桥 principal → `has_permission`）；② `projects.py` 由 main.py 以 `require_legacy_tenant` 路由级挂载（内含 `require_password_current`，认证全覆盖），且资源型端点另有「资源权威 tenant_id + `resolve_principal` + `has_permission`」判定；③ 唯一无 `has_permission` 的 `POST /parse-basic-info` 为**纯文本解析工具**（不读库、不触碰租户资源），无资源可授权，不构成缺口。本行原为 006B-R 期记录，保留以存史，**不得再作为发布阻塞引用**。
 - solution.generate_section 不在注册表（COMMAND COUNT=13）；006C-R = 3 API
 - NEW TABLES=0 / MIGRATIONS=0 / NEW AI AUTHORITY=0 / DEP-001=CANCELLED
 - next = 006B-R2 IMPLEMENTATION（仅 Architecture Controller 接受 006B-R1C 之后）
