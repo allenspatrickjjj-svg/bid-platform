@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from sqlalchemy.orm import Session
 
 from models import (
@@ -453,7 +455,12 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
 })
 
 
-def provision_tenant_business_admin(db: Session, tenant_id: int, role_id: int) -> dict:
+def provision_tenant_business_admin(
+    db: Session,
+    tenant_id: int,
+    role_id: int,
+    extra_permissions: Iterable[str] | None = None,
+) -> dict:
     """幂等、可复现为某租户既有业务管理员角色授予最小 canonical 业务权限。
 
     不创建新角色 / 新权限点 / 新迁移；仅对缺失的权限点调用既有
@@ -461,17 +468,44 @@ def provision_tenant_business_admin(db: Session, tenant_id: int, role_id: int) -
 
     - 角色必须为该租户的自定义角色（is_system=False），否则 fail closed。
     - 已绑定的权限点自动跳过（幂等）。
-    返回 {role_id, tenant_id, granted:[...], already:[...]}。
+
+    ``extra_permissions``（租户级持久补授，2026-11-02 裁决）：
+    为**指定租户**额外补授的权限点编码，用于满足「某租户业务管理员需要某项
+    治理写权限，但不宜全局放开」的诉求——**不修改全局 ``BIZ_ADMIN_PERMISSIONS``**
+    （那会影响所有租户），从而不推翻既有最小授权裁定（如 C-5.1 的
+    「治理写不随业务管理员自动授予」）。补授在启动期随 provision 重放，
+    因此能扛住卷重建（手工授权则不随重建存活）。
+
+    安全约束（配置驱动的补授不得成为提权通道）：
+      - 编码必须已存在于 Permission 表（未知编码拒绝，不中断整体 provision）；
+      - 不得为系统独占权限点（``SYSTEM_ONLY_PERMISSIONS``），杜绝经配置自我提权。
+      - 被拒绝的编码如实回传 ``rejected``，交由调用方记录告警。
+
+    返回 {role_id, tenant_id, granted, already, rejected}。
     """
     role = get_role(db, role_id)
     if role.is_system:
         raise RbacError("biz_admin 不能是系统级角色")
     if role.tenant_id != tenant_id:
         raise RbacError(f"角色 {role_id} 不属于租户 {tenant_id}")
+
+    known = {p.code for p in db.query(Permission).all()}
+    rejected: list[str] = []
+    extras: set[str] = set()
+    for raw in (extra_permissions or []):
+        code = (raw or "").strip()
+        if not code:
+            continue
+        # 系统独占（tenant.manage / rbac.manage）永不通过补授下放 → 防自我提权
+        if code in SYSTEM_ONLY_PERMISSIONS or code not in known:
+            rejected.append(code)
+            continue
+        extras.add(code)
+
     existing = role_permission_codes(db, role.id)
     granted: list[str] = []
     already: list[str] = []
-    for code in sorted(BIZ_ADMIN_PERMISSIONS):
+    for code in sorted(set(BIZ_ADMIN_PERMISSIONS) | extras):
         if code in existing:
             already.append(code)
             continue
@@ -482,4 +516,5 @@ def provision_tenant_business_admin(db: Session, tenant_id: int, role_id: int) -
         "tenant_id": role.tenant_id,
         "granted": granted,
         "already": already,
+        "rejected": rejected,
     }

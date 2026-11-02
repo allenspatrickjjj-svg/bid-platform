@@ -110,18 +110,29 @@ async def lifespan(_app: FastAPI):
     # 仅当显式设置 tenant/role 时执行（双 env 门控，生产默认不启用，零迁移）。
     _ba_tenant = os.environ.get("BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT")
     _ba_role = os.environ.get("BID_LOCAL_PROVISION_BIZ_ADMIN_ROLE")
+    # 租户级持久补授（2026-11-02 裁决）：为【该租户】的 biz_admin 额外补授指定
+    # 权限点（逗号分隔），用于满足个别租户需要某项治理写权限、但不宜全局放开
+    # （进 BIZ_ADMIN_PERMISSIONS 会影响所有租户）的诉求。
+    # 例：BID_LOCAL_PROVISION_BIZ_ADMIN_EXTRA_PERMISSIONS=mcp.manage
+    # 补授在启动期随 provision 重放 → 能扛卷重建（手工授权则不随重建存活）。
+    _ba_extra = [c.strip() for c in os.environ.get(
+        "BID_LOCAL_PROVISION_BIZ_ADMIN_EXTRA_PERMISSIONS", "").split(",") if c.strip()]
     if _ba_tenant and _ba_role:
         try:
             from rbac import provision_tenant_business_admin
             ba_db = SessionLocal()
             try:
                 result = provision_tenant_business_admin(
-                    ba_db, int(_ba_tenant), int(_ba_role))
+                    ba_db, int(_ba_tenant), int(_ba_role),
+                    extra_permissions=_ba_extra)
                 logger.info("biz_admin provisioned", extra={
                     "event": "startup.biz_admin_provisioned",
                     "role_id": result["role_id"],
                     "tenant_id": result["tenant_id"],
                     "granted": result["granted"],
+                    "extra_requested": _ba_extra,
+                    # 被拒编码（未知权限点 / 系统独占）如实告警，不静默吞掉
+                    "rejected": result.get("rejected", []),
                 })
             finally:
                 ba_db.close()

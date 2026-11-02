@@ -36,6 +36,12 @@ services:
       # 最小授权。仅当这两个 env 同时设置时执行（零迁移、fail-closed 容错）。
       BID_LOCAL_PROVISION_BIZ_ADMIN_TENANT: "3"
       BID_LOCAL_PROVISION_BIZ_ADMIN_ROLE: "3"
+      # 租户级持久补授（2026-11-02 裁决）：仅 tenant 3 的 biz_admin（role 3）额外
+      # 获得 mcp.manage，以支持自助登记/弃用 MCP 工具版本。刻意【不】把它写进
+      # BIZ_ADMIN_PERMISSIONS（那是全局集合，会影响所有租户并推翻 C-5.1
+      # 「治理写不随业务管理员自动授予」的裁定）。补授随启动期 provision 重放，
+      # 故能扛卷重建；未知/系统独占编码会被拒并告警，不会成为提权通道。
+      BID_LOCAL_PROVISION_BIZ_ADMIN_EXTRA_PERMISSIONS: "mcp.manage"
       CORS_ORIGINS: ""
       OBSERVABILITY_ENABLED: "1"
       BID_ARTIFACT_ROOT: /data/bid-artifacts
