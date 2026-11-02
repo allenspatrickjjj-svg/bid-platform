@@ -134,14 +134,24 @@ _DEFINITIONS: tuple[CommandDefinition, ...] = (
     CommandDefinition(
         command_id="reminder.create.request.v1",
         command_type=CommandType.ORCHESTRATION,
-        intent="如平台已提供提醒能力，则通过其创建提醒（该能力暂未接入）。",
-        execution_owner="NONE",
-        required_permissions=frozenset(),
-        availability=CommandAvailability.UNAVAILABLE,  # no canonical reminder authority
-        side_effect=SideEffectClass.NONE,
+        # D-18（2026-11-02）：冻结前提失效后解冻。原冻结理由「全局检索 reminder
+        # 零命中」已不成立——Phase 38 起 canonical 提醒权威存在且受治理（模型 /
+        # 服务 / API / 权限点齐全）。契约目的句本身即条件式：「经现有
+        # reminder/notification 权威（**若存在**）请求创建提醒」。
+        intent="通过既有提醒权威（里程碑提醒）请求创建提醒。",
+        execution_owner=(
+            "reminder (models.Reminder + reminder_service.py "
+            "+ routers/milestones.py POST /api/reminders)"
+        ),
+        # 最小授权：创建提醒须 reminder.write（与既有 HTTP 端点同一权限点）。
+        required_permissions=frozenset({"reminder.write"}),
+        availability=CommandAvailability.AVAILABLE,
+        # 经既有权威发起请求，对齐同族 external-execution.prepare.v1 /
+        # advisory.reanalyze.v1 的形态；Commander 侧不自建执行器（守 006B-R 红线）。
+        side_effect=SideEffectClass.REQUEST_ONLY,
         human_gate=None,
-        result_authority=None,
-        fail_closed_reason=FailClosedReason.REMINDER_CAPABILITY_NOT_AVAILABLE,
+        result_authority="Reminder",
+        fail_closed_reason=None,
     ),
     CommandDefinition(
         command_id="external-execution.prepare.v1",

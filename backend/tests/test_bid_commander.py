@@ -157,11 +157,41 @@ def test_H_cmd08_is_unavailable():
     assert d.fail_closed_reason == FailClosedReason.NO_GOVERNED_RETRY_OWNER
 
 
-def test_I_cmd10_is_unavailable():
-    assert "reminder.create.request.v1" in UNAVAILABLE_COMMANDS
+def test_I_cmd10_is_available_after_d18():
+    """D-18 解冻：提醒权威已存在 → CMD-10 可用，且不再属 UNAVAILABLE 集合。"""
+    assert "reminder.create.request.v1" in AVAILABLE_COMMANDS
+    assert "reminder.create.request.v1" not in UNAVAILABLE_COMMANDS
     d = get_command("reminder.create.request.v1")
-    assert d.availability == CommandAvailability.UNAVAILABLE
-    assert d.fail_closed_reason == FailClosedReason.REMINDER_CAPABILITY_NOT_AVAILABLE
+    assert d.availability == CommandAvailability.AVAILABLE
+    # 解冻后不再挂「提醒能力不可用」的失败关闭原因
+    assert d.fail_closed_reason is None
+    # 必须指向真实提醒权威 + 最小授权（守 006B-R：不自建基础设施）
+    assert "reminder_service" in d.execution_owner
+    assert "reminder.write" in d.required_permissions
+
+
+def test_I2_cmd10_permission_gate_fail_closed():
+    """缺 reminder.write → 不可执行 + PERMISSION_GAP（不伪造可执行）。"""
+    o = CommanderOrchestrator()
+    # 仅有 project.read，缺 reminder.write
+    ctx = _ctx(permissions=("project.read",))
+    actions = o.plan_next_actions(ctx, "p1", o.build_situation(ctx, "p1"), [])
+    by_id = {a.command_id: a for a in actions}
+    assert by_id["reminder.create.request.v1"].availability == SourceAvailability.UNAVAILABLE
+    assert by_id["reminder.create.request.v1"].fail_closed_reason == (
+        FailClosedReason.PERMISSION_GAP.value)
+
+
+def test_I3_cmd10_executable_when_authorized():
+    """持 reminder.write → CMD-10 作为可执行计划/引用出现（非执行）。"""
+    o = CommanderOrchestrator()
+    ctx = _ctx(permissions=("project.read", "reminder.write"))
+    actions = o.plan_next_actions(ctx, "p1", o.build_situation(ctx, "p1"), [])
+    by_id = {a.command_id: a for a in actions}
+    action = by_id["reminder.create.request.v1"]
+    assert action.availability == SourceAvailability.AVAILABLE
+    assert action.fail_closed_reason is None
+    assert "reminder_service" in action.execution_owner
 
 
 # ---------------------------------------------------------------------------
@@ -411,12 +441,24 @@ def test_AE_no_fake_automated_bid_behavior():
 
 
 def test_AF_no_fake_reminder_behavior():
+    """D-18 解冻后仍守红线：Commander 绝不伪造提醒行为。
+
+    - 未授权：不可执行 + PERMISSION_GAP（不是伪造成功）。
+    - 已授权：可执行，但仅为指向**真实提醒权威**的计划/引用；Commander 侧
+      不自建提醒基础设施、不直接创建提醒（守 006B-R 契约红线）。
+    """
     o = CommanderOrchestrator()
-    ctx = _ctx()
-    res = o.resolve_command(ctx, "p1", "reminder.create.request.v1")
+    # 默认 ctx 仅 project.read，缺 reminder.write → 权限闸 fail closed
+    res = o.resolve_command(_ctx(), "p1", "reminder.create.request.v1")
     assert res.executable is False
-    assert res.fail_closed_reason == FailClosedReason.REMINDER_CAPABILITY_NOT_AVAILABLE.value
-    assert "reminder.create.request.v1" not in AVAILABLE_COMMANDS
+    assert res.fail_closed_reason == FailClosedReason.PERMISSION_GAP.value
+
+    # 持 reminder.write → 可执行，但执行归属必须是真实提醒权威（非 Commander 自建）
+    ok = o.resolve_command(_ctx(permissions=("project.read", "reminder.write")),
+                           "p1", "reminder.create.request.v1")
+    assert ok.executable is True
+    assert "reminder_service" in (ok.execution_owner or "")
+    assert "reminder.create.request.v1" in AVAILABLE_COMMANDS
 
 
 # ---------------------------------------------------------------------------

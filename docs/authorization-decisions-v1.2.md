@@ -585,3 +585,22 @@
   **门禁证据（本地优先模式，push/远程 CI 暂缓转 #648）**：backend full **3216 passed / 0 failed**（15m57s，exit=0；3196 基线 + 19 版本权限契约 + 1 迁移例精确对账）+ strict（CI 同款 `-W error` + 三忽略，未加 `-p no:warnings`）**3216 passed / 0 failed**（16m54s，exit=0）+ compileall exit 0 + PG16 pg_smoke **ALL PASSED**（**133 表**零漂移——144004 加列非加表；downgrade base/re-upgrade 对称；seed/飞轮 demo 幂等重建）+ 前端 tsc=0 / vitest **419 passed**（35 files）/ vite build exit 0（本片零前端改动）+ 本地全量 Browser E2E **98 passed（4.7m）零失败**（exit 0）。
   **local-prod 真实冒烟（从已提交源码 `c2f881b` 重建，5m32s，api healthy，PG 卷未动）**：启动期自动迁移至 **alembic head = 144004**，`mcp_tool_versions.permission_required` 实测 `is_nullable=YES / character varying`；**Part B（容器内服务层，独立探针工具避免扰动在用版本链）8/8 PASS**——v1 NULL 继承工具级（`mcp.read`）/ v2 版本级覆盖（`mcp.manage`）/ latest 解析生效权限 / 按版本标签解析 v1 / 未知权限码拒绝（`Unknown permission code: 'ghost.permission'`）/ **拒绝后不留版本行**（2→2）/ 空白权限码拒绝 / 重复版本 `ValueError`；**Part A（经 nginx 18080 真实 HTTP，admin@tenant3）8/8 PASS**——`GET versions` 200 且逐版本权限投影 `{1.0.0: null, 2.0.0: mcp.manage}` + `effective_permission=mcp.manage` / marketplace 投影 `permission_required=mcp.read` 而 `effective_permission=mcp.manage`（版本级覆盖可见）/ **登记版本 403 fail closed**（`权限不足: 需要 mcp.manage`——tenant 3 的 biz_admin 实测仅持 `mcp.read`，无 `mcp.manage`）/ 未知权限码请求同样先被 RBAC 拒绝 403 / 跨租户 fail closed / 未登录 401。
   **实现期发现（如实记录）**：① 跨租户读取在「该租户内也无读权限」时返回 **403 而非 404**（权限检查先于存在性检查）——两者同为 fail closed 且不泄露资源存在性，冒烟断言按集合（403/404）而非单值，避免把正确的 fail-closed 语义误判为缺陷；② tenant 3 的 `biz_admin` 当前**不含** `mcp.manage`（59 项权限中 mcp.* 仅 `mcp.read`），故 HTTP 层到不了 400（未知权限码）分支——该分支由服务层 Part B + 契约测试证；如需生产侧自助登记版本，须经 D-12 先例的 RBAC provision 决策另裁（本片未擅自扩权）。
+## D-18 — Commander CMD-10 解冻：`reminder.create.request.v1` 接入既有提醒权威（2026-11-02 用户裁决）
+
+- **背景**：006B-R1C 精确冻结的 13 命令中，CMD-10（`reminder.create.request.v1`）被裁定 `AVAILABLE = FALSE` / `EXECUTION_OWNER = NONE` / `FAIL_CLOSED_REASON = REMINDER_CAPABILITY_NOT_AVAILABLE`。冻结理由原文为「canonical 基线**无** reminder/notification 权威（全局检索 `reminder` **零命中**）」，且契约明示「**不得在 006B-R 中创建 reminder 基础设施**」——即当时是**条件性冻结**：契约目的句本身写着「经现有 reminder/notification 权威（**若存在**）请求创建提醒」。
+- **复核触发（2026-11-02）**：冻结之后 Phase 38 落地了提醒/里程碑域，故对 CMD-06/07/08/10 四项不可用/部分可用命令做只读复核，验证冻结前提是否仍然成立。
+- **复核证据（四项，只读）**：
+  1. **CMD-06** `inquiry.candidate.materialize`：全仓检索 `candidate.materialize` 零命中 → **PARTIAL 仍成立**，不改。
+  2. **CMD-07** `automated-bid.observe`：全仓无 `automated-bid` 概念 → **UNAVAILABLE 仍成立**，不改。
+  3. **CMD-08** `automated-bid.retry`：仅有 dispatch/attempt 重试（`mcp_tools.retry_dispatch`、`external_agent_gateway.retry_task`、`execution_runtime.retry.RetryPolicy`），**不属 automated-bid 域** → **UNAVAILABLE 仍成立**，不改。
+  4. **CMD-10** `reminder.create`：**冻结前提已失效**——提醒权威现已完整存在且受治理：
+     - 模型 `Reminder`（`backend/models.py:2746`）；
+     - 服务 `reminder_service.create_reminder()`（`backend/reminder_service.py:122`，含 `get_milestone` 跨租户守卫 → 404）；
+     - API `POST /api/reminders`（`backend/routers/milestones.py:290`），含 `require_legacy_tenant` 租户守卫 + `reminder.write` RBAC 判定 + 审计留痕；
+     - 权限点 `reminder.read` / `reminder.write` 已在 `SYSTEM_PERMISSIONS`（`rbac.py:117-118`）且在 `BIZ_ADMIN_PERMISSIONS` 内（`rbac.py:427`）。
+- **裁决**（用户 2026-11-02 选「解冻接入」）：
+  1. **CMD-10 升为 `AVAILABLE`**，`execution_owner` 指向 reminder 权威（`models.Reminder + reminder_service.py + routers/milestones.py POST /api/reminders`），`required_permissions = {"reminder.write"}`，`side_effect = REQUEST_ONLY`（对齐同族 `external-execution.prepare.v1` / `advisory.reanalyze.v1` 的「经既有权威发起请求」形态），`fail_closed_reason` 置空，`result_authority = "Reminder"`。
+  2. **不新建提醒基础设施**（守 006B-R 契约红线）：Commander 侧仍是**应用层编排**——产出可执行计划/引用，**实际创建仍走既有 `POST /api/reminders` 权威**。编排器对 AVAILABLE 命令的既有语义即「executable plan/reference (not execution)」，本裁决不越界引入执行器。
+  3. **同步冻结断言**：`test_bid_commander.py` 中 `test_I_cmd10_is_unavailable` 等针对 CMD-10 可用性的冻结断言**显式改写**为可用态断言，并补权限闸契约（缺 `reminder.write` → `PERMISSION_GAP` 且不可执行）。**禁止静默绕过冻结断言**。
+  4. **范围约束（如实记录）**：提醒为**里程碑绑定**——`create_reminder` 强制 `milestone_id` 且做跨租户守卫。故 CMD-10 仅在里程碑上下文中可用，**不是任意提醒**。
+  5. `COMMAND_IDS` 恒为 13、顺序不变、无新增/重命名命令（`test_A` 断言不受影响）；`AVAILABLE_COMMANDS` / `UNAVAILABLE_COMMANDS` 由定义动态推导，CMD-10 自动移出 UNAVAILABLE。

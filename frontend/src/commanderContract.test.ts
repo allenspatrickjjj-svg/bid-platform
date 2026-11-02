@@ -97,7 +97,8 @@ describe('buildNextActionsView（仅 advisory+AVAILABLE 可交互）', () => {
     { command_id: 'inquiry.candidate.materialize.request.v1', reason: 'x', affected_reference: null, evidence: null, execution_owner: null, availability: 'PARTIAL', human_gate: null, result_authority: null, fail_closed_reason: 'source-capability-unavailable' },
     { command_id: 'automated-bid.observe.v1', reason: 'x', affected_reference: null, evidence: null, execution_owner: null, availability: 'UNAVAILABLE', human_gate: null, result_authority: null, fail_closed_reason: 'no_automated_bid_runtime' },
     { command_id: 'automated-bid.retry.request.v1', reason: 'x', affected_reference: null, evidence: null, execution_owner: null, availability: 'UNAVAILABLE', human_gate: null, result_authority: null, fail_closed_reason: 'no_governed_retry_owner' },
-    { command_id: 'reminder.create.request.v1', reason: 'x', affected_reference: null, evidence: null, execution_owner: null, availability: 'UNAVAILABLE', human_gate: null, result_authority: null, fail_closed_reason: 'reminder_capability_not_available' },
+    // D-18（2026-11-02）解冻：CMD-10 提醒权威已接入 → AVAILABLE。
+    { command_id: 'reminder.create.request.v1', reason: 'x', affected_reference: null, evidence: null, execution_owner: 'reminder (reminder_service.py)', availability: 'AVAILABLE', human_gate: null, result_authority: 'Reminder', fail_closed_reason: null },
   ]
   const rows = buildNextActionsView(nextActions)
   it('advisory + AVAILABLE → interactive', () => {
@@ -110,12 +111,21 @@ describe('buildNextActionsView（仅 advisory+AVAILABLE 可交互）', () => {
     expect(cmd06.availability_view.state).toBe('partial')
     expect(cmd06.availability_view.note).toBe('source-capability-unavailable')
   })
-  it('UNAVAILABLE（CMD-07/08/10）不可交互', () => {
-    for (const id of ['automated-bid.observe.v1', 'automated-bid.retry.request.v1', 'reminder.create.request.v1']) {
+  it('UNAVAILABLE（CMD-07/08）不可交互', () => {
+    // D-18：CMD-10 已解冻为 AVAILABLE，移出本组（其 display-only 断言见下一条）。
+    for (const id of ['automated-bid.observe.v1', 'automated-bid.retry.request.v1']) {
       const r = rows.find((x) => x.command_id === id)!
       expect(r.interactive).toBe(false)
       expect(r.availability_view.state).toBe('unavailable')
     }
+  })
+  it('CMD-10 解冻后 AVAILABLE，但非 advisory → 仍 display-only', () => {
+    // 守红线：interactive 仅授予「advisory + AVAILABLE」；ORCHESTRATION 命令
+    // 即使可用也不得经 advisory-runs 提交。
+    const cmd10 = rows.find((r) => r.command_id === 'reminder.create.request.v1')!
+    expect(cmd10.availability_view.state).toBe('available')
+    expect(cmd10.is_advisory).toBe(false)
+    expect(cmd10.interactive).toBe(false)
   })
 })
 
