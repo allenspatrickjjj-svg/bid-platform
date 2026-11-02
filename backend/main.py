@@ -127,12 +127,16 @@ async def lifespan(_app: FastAPI):
                     extra_permissions=_ba_extra)
                 logger.info("biz_admin provisioned", extra={
                     "event": "startup.biz_admin_provisioned",
+                    # 仅白名单字段会落盘（structured_logging.SAFE_EXTRA_FIELDS）：
+                    # role_id / tenant_id / count / outcome / rejected。
+                    # granted 明细不入日志（可被截断且冗长），以 count 表达规模。
                     "role_id": result["role_id"],
                     "tenant_id": result["tenant_id"],
-                    "granted": result["granted"],
-                    "extra_requested": _ba_extra,
-                    # 被拒编码（未知权限点 / 系统独占）如实告警，不静默吞掉
-                    "rejected": result.get("rejected", []),
+                    "count": len(result.get("granted") or []),
+                    "outcome": "provisioned",
+                    # 被拒编码（未知权限点 / 系统独占）如实告警，不静默吞掉。
+                    # 注：非标量会被格式化器字符串化，故这里直接给拼接字符串。
+                    "rejected": ",".join(result.get("rejected") or []) or None,
                 })
             finally:
                 ba_db.close()

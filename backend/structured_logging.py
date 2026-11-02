@@ -18,6 +18,11 @@ ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 SAFE_EXTRA_FIELDS = (
     "event", "method", "path", "status_code", "duration_ms",
     "error_code", "capability", "provider_id", "model_id", "count", "outcome",
+    # 业务管理员启动期补授的可观测字段（2026-11-02 补）：均为固定、非敏感的
+    # 运维值（整型标识 / 被拒的权限点编码）。**仅增补具名字段**，绝不放宽为
+    # 「序列化任意 extra」——那会打开凭据/PII 外泄口子（见 REDACTIONS 的取舍）。
+    # rejected 用于让「配置错权限码被拒」如实告警，避免静默失效。
+    "role_id", "tenant_id", "rejected",
 )
 REDACTIONS = (
     re.compile(r"(?i)Bearer\s+\S+"),

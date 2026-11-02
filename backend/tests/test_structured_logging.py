@@ -42,6 +42,45 @@ def test_json_formatter_emits_safe_structured_fields():
     assert "must-not-appear" not in json.dumps(payload)
 
 
+def test_json_formatter_emits_provisioning_operational_fields():
+    """2026-11-02 补：启动期补授的具名运维字段必须真实落盘。
+
+    此前 main.py 的 biz_admin provisioned 日志带了 role_id/tenant_id/granted/
+    rejected，但因不在 SAFE_EXTRA_FIELDS 白名单内被**静默丢弃**——导致「配置错
+    权限码被拒」无任何告警（静默失效）。本测试锁住该字段现已可观测。
+    """
+    record = logging.LogRecord(
+        "app", logging.INFO, __file__, 1, "biz_admin provisioned", (), None)
+    record.event = "startup.biz_admin_provisioned"
+    record.role_id = 3
+    record.tenant_id = 3
+    record.count = 0
+    record.outcome = "provisioned"
+    # 非标量会被格式化器字符串化，故调用方传拼接字符串（见 main.py）
+    record.rejected = "mcp.typo"
+    payload = json.loads(JSONLogFormatter().format(record))
+    assert payload["role_id"] == 3
+    assert payload["tenant_id"] == 3
+    assert payload["count"] == 0
+    assert payload["outcome"] == "provisioned"
+    assert payload["rejected"] == "mcp.typo"
+
+
+def test_json_formatter_still_drops_arbitrary_extras():
+    """红线守卫：白名单只增补具名字段，绝不能退化为「序列化任意 extra」。"""
+    record = logging.LogRecord(
+        "app", logging.INFO, __file__, 1, "biz_admin provisioned", (), None)
+    record.event = "startup.biz_admin_provisioned"
+    record.granted = ["project.read", "quote.write"]   # 明细仍不得外泄
+    record.extra_requested = ["mcp.manage"]
+    record.password = "hunter2"                        # 敏感键名一律不得外泄
+    payload = json.loads(JSONLogFormatter().format(record))
+    assert payload["event"] == "startup.biz_admin_provisioned"
+    for forbidden in ("granted", "extra_requested", "password"):
+        assert forbidden not in payload
+    assert "hunter2" not in json.dumps(payload)
+
+
 def test_context_filter_injects_request_and_trace_ids():
     tokens = bind_request_context("req-1", "trace-1")
     try:
