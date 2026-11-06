@@ -13,6 +13,9 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from human_principal import make_human_principal, grant_review_permission
 
 from database import Base
 import tenant as tenant_service
@@ -28,7 +31,9 @@ from workbuddy import WorkBuddyAuth, WorkBuddyExecutor, WorkBuddyError
 
 @pytest.fixture()
 def db():
-    tmp_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    tmp_engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False},
+        poolclass=StaticPool)
     Base.metadata.create_all(bind=tmp_engine)
     TmpSession = sessionmaker(bind=tmp_engine)
     s = TmpSession()
@@ -59,6 +64,17 @@ def _make_task(db, t):
     return p, tdr, sol, pkg, job
 
 
+def _executor_auth(db, tenant, task_id):
+    """创建真实 TenantUser、显式身份桥和最小 MCP 工具权限。"""
+    _, principal = make_human_principal(
+        db, tenant, f"workbuddy-{task_id}", grant=False)
+    for permission in ("tender.read", "tender.write", "project.read"):
+        grant_review_permission(db, tenant.id, principal, permission=permission)
+    db.commit()
+    return WorkBuddyAuth(
+        tenant_id=tenant.id, user_id=principal.id, task_id=task_id)
+
+
 def _default_executor(auth=None):
     """绑定真实 MCP dispatch 的 executor（测试完整链路）。"""
     return wb.build_executor()
@@ -79,7 +95,7 @@ class TestExecutorRun:
             dispatch=mcp.dispatch,
             ai_executor=lambda obj: {"execution_mode": "simulated",
                                      "result": {"draft": "AI 建议"}})
-        auth = WorkBuddyAuth(tenant_id=t.id, task_id=pkg.task_id)
+        auth = _executor_auth(db, t, pkg.task_id)
         out = ex.run(db, auth)
         assert out["task_id"] == pkg.task_id
         assert out["execution_mode"] == "simulated"
@@ -95,7 +111,7 @@ class TestExecutorRun:
         ex = wb.WorkBuddyExecutor(
             dispatch=mcp.dispatch,
             ai_executor=lambda obj: {"execution_mode": "simulated", "result": {}})
-        out = ex.run(db, WorkBuddyAuth(tenant_id=t.id, task_id=pkg.task_id))
+        out = ex.run(db, _executor_auth(db, t, pkg.task_id))
         assert out["status"] == "completed"
 
 
@@ -118,9 +134,10 @@ class TestSecurity:
         _, _, _, pkg_a, _ = _make_task(db, ta)
         ex = wb.WorkBuddyExecutor(dispatch=mcp.dispatch,
                                   ai_executor=lambda o: {"execution_mode": "simulated", "result": {}})
-        # B 租户执行 A 的任务 → MCP 层 MCPScopeError → WorkBuddyError
+        # B 的真实身份不能覆盖服务端签发的 A 租户 Task Scope。
+        auth_b = _executor_auth(db, tb, pkg_a.task_id)
         with pytest.raises(WorkBuddyError):
-            ex.run(db, WorkBuddyAuth(tenant_id=tb.id, task_id=pkg_a.task_id))
+            ex.run(db, auth_b)
 
     def test_executor_has_no_direct_db_access(self):
         """WorkBuddy 执行器不持有 Session / 不直接 SQL（只经 dispatch）。"""

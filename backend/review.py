@@ -159,6 +159,7 @@ def analyze_solution(
     content_override: str | None = None,
     source_job_id: int | None = None,
     source_result_digest: str | None = None,
+    *, commit: bool = True,
 ) -> ReviewResult:
     """对方案当前版本做 11 维度审查，生成 ReviewResult + ReviewIssue。
 
@@ -198,7 +199,10 @@ def analyze_solution(
                          strategy_issues=strategy_issues)
     for iss in issues:
         db.add(ReviewIssue(tenant_id=tenant_id, review_id=review.id, **iss))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(review)
     return review
 
