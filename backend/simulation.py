@@ -193,6 +193,7 @@ def simulate_scores(
     solution_id: int,
     review_id: int | None = None,
     execution_mode: str = "simulated",
+    *, commit: bool = True,
 ) -> ScoreSimulation:
     """对方案当前版本执行评分模拟，返回持久化 ScoreSimulation。"""
     sol = get_solution(db, solution_id)
@@ -236,7 +237,10 @@ def simulate_scores(
         execution_mode=execution_mode or "simulated",
     )
     db.add(sim)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(sim)
     return sim
 

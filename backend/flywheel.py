@@ -196,7 +196,7 @@ class TenderFlywheel:
                           project_id: int | None = None,
                           review_id: Optional[int] = None,
                           simulation_id: Optional[int] = None,
-                          confirmed: bool = False) -> list[int]:
+                          confirmed: bool = False, commit: bool = True) -> list[int]:
         """把复盘经验沉淀到企业知识库。
 
         【Knowledge Gate】只有 confirmed=True（表示该结果已通过人工 Accept）
@@ -209,12 +209,14 @@ class TenderFlywheel:
         return self._deposit_knowledge(db, tenant_id, tender_id,
                                        project_id=project_id,
                                        review_id=review_id,
-                                       simulation_id=simulation_id)
+                                       simulation_id=simulation_id,
+                                       commit=commit)
 
     def _deposit_knowledge(self, db, tenant_id, tender_id,
                            project_id: int | None,
                            review_id: Optional[int],
-                           simulation_id: Optional[int]) -> list[int]:
+                           simulation_id: Optional[int],
+                           commit: bool = True) -> list[int]:
         """复盘并把经验沉淀到知识库（RAG KnowledgeBase）。
 
         创建/复用租户"投标经验库"，把本次复盘摘要作为文档写入，
@@ -222,12 +224,14 @@ class TenderFlywheel:
         """
         get_tenant(db, tenant_id)
         # 获取或创建租户投标经验知识库
-        kb = _ensure_knowledge_base(db, tenant_id)
+        kb = _ensure_knowledge_base(db, tenant_id, commit=commit)
         # 组装复盘知识文档内容
         content = self._build_retrospective_content(
             db, tenant_id, tender_id, review_id, simulation_id)
-        doc = rag_service.add_document(db, kb.id, tenant_id, title=content["title"],
-                                       content=content["body"], source="flywheel-retrospective")
+        doc = rag_service.add_document(
+            db, kb.id, tenant_id, title=content["title"],
+            content=content["body"], source="flywheel-retrospective",
+            commit=commit)
         return [doc.id]
 
     def deposit_accepted_final(self, db: Session, tenant_id: int, solution_id: int,
@@ -259,7 +263,7 @@ def build_flywheel() -> TenderFlywheel:
     return TenderFlywheel()
 
 
-def _ensure_knowledge_base(db: Session, tenant_id: int):
+def _ensure_knowledge_base(db: Session, tenant_id: int, *, commit: bool = True):
     """获取租户的投标经验知识库；不存在则创建。"""
     kb = (db.query(KnowledgeBase)
           .filter(KnowledgeBase.tenant_id == tenant_id,
@@ -269,7 +273,7 @@ def _ensure_knowledge_base(db: Session, tenant_id: int):
         return kb
     return rag_service.create_knowledge_base(
         db, tenant_id, ACCEPTED_FINAL_KB_CODE, "投标经验库",
-        "飞轮复盘与已确认终稿沉淀的投标经验知识")
+        "飞轮复盘与已确认终稿沉淀的投标经验知识", commit=commit)
 
 
 # ----------------------------------------------------------------------

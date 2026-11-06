@@ -146,7 +146,7 @@ class HashEmbedding(EmbeddingProvider):
 # ----------------------------------------------------------------------
 
 def create_knowledge_base(db: Session, tenant_id: int, code: str, name: str,
-                          description: str = "") -> KnowledgeBase:
+                          description: str = "", *, commit: bool = True) -> KnowledgeBase:
     code = (code or "").strip()
     name = (name or "").strip()
     if not code or not name:
@@ -157,7 +157,10 @@ def create_knowledge_base(db: Session, tenant_id: int, code: str, name: str,
     kb = KnowledgeBase(tenant_id=tenant_id, code=code, name=name,
                        description=description)
     db.add(kb)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(kb)
     return kb
 
@@ -172,7 +175,8 @@ def get_knowledge_base(db: Session, kb_id: int) -> KnowledgeBase:
 def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
                  content: str, source: str = "",
                  chunk_size: int = 600, overlap: int = 80,
-                 embedding_provider: Optional[EmbeddingProvider] = None) -> KnowledgeDocument:
+                 embedding_provider: Optional[EmbeddingProvider] = None,
+                 commit: bool = True) -> KnowledgeDocument:
     """新增文档并自动分块 + 生成嵌入。"""
     kb = get_knowledge_base(db, kb_id)
     if kb.tenant_id != tenant_id:
@@ -189,7 +193,6 @@ def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
     pieces = chunk_text(content, chunk_size, overlap)
     embeddings = provider.embed(pieces) if pieces else []
     if len(embeddings) != len(pieces):
-        db.rollback()
         raise RagError("EmbeddingProvider 返回向量数量与分块数量不一致")
     for i, (piece, emb) in enumerate(zip(pieces, embeddings)):
         db.add(KnowledgeChunk(
@@ -200,7 +203,10 @@ def add_document(db: Session, kb_id: int, tenant_id: int, title: str,
                 "embedding_version": getattr(provider, "version", None),
             }, ensure_ascii=False),
         ))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(doc)
     return doc
 
