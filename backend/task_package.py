@@ -104,6 +104,7 @@ def build_allowed_context(
 
     if score_card_id is not None:
         items = list_score_items(db, tenant_id, score_card_id)
+        ctx["score_card_id"] = score_card_id
         ctx["score_items"] = [
             {"id": i.id, "name": i.name, "weight": i.weight,
              "max_score": i.max_score, "current_score": i.current_score,

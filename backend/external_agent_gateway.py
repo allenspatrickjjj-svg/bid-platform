@@ -144,12 +144,14 @@ class ExternalAgentGateway:
                 detail=detail,
             ))
             self.db.flush()
-        except Exception as exc:  # 审计失败不阻断业务，但必须留日志
+        except Exception as exc:
+            self.db.rollback()
             logger.error("AUDIT_WRITE_FAILED", extra={
                 "action": action,
                 "tenant_id": self.tenant_id,
-                "error": str(exc),
             })
+            raise HTTPException(
+                status_code=500, detail="AUDIT_WRITE_FAILED") from exc
 
     # --------------------------------------------------------------
     # 任务创建（Gate A 前置）
@@ -262,168 +264,84 @@ class ExternalAgentGateway:
             })
             raise
 
-    def receive_agent_result(self, task_id: int, provider: str, raw_response: Any,
-                            proposed_sections: Dict, citations: List[Dict]) -> Dict[str, Any]:
-        """接收外部 Agent 结果，完整流程：
-        1. 服务层权限检查：bid.agent.review
-        2. 结果验证（ExternalAgentResultValidator）
-        3. 存储结果
-        4. 更新任务状态到 WAITING_RESULT_REVIEW
-        5. 审计日志
-        """
+    def persist_external_callback(self, *, task: ExternalAgentTask,
+                                  raw_response: Any,
+                                  proposed_sections: Dict,
+                                  citations: List[Dict],
+                                  raw_response_ref: str,
+                                  execution_metadata: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist a provenance-checked callback; never auto-approve Gate B."""
         try:
-            # 1. 服务层权限检查（不得只依赖路由层）
-            self._authorize("review")
-
-            # 2. 查找任务
-            task = self.db.query(ExternalAgentTask).filter(
-                ExternalAgentTask.task_id == task_id,
-                ExternalAgentTask.tenant_id == self.tenant_id
-            ).first()
-            if not task:
-                raise ValueError("任务不存在")
-
-            # 3. 结果验证
             validation = self.result_validator.validate_result(
-                task_id=task_id,
-                provider=provider,
-                proposed_sections=proposed_sections,
-                citations=citations
+                task_id=task.task_id, provider=task.provider,
+                proposed_sections=proposed_sections, citations=citations,
             )
             if not validation["passed"]:
-                # 验证失败，进入失败路径
                 task.status = "FAILED"
                 task.failure_code = "RESULT_VALIDATION_FAILED"
                 task.failure_message = validation["message"]
-                self.db.commit()
-                return {"success": False, "validation": validation, "task_id": task_id}
-
-            # 4. 创建 ExternalAgentResult
+                self._write_audit(
+                    action="external_agent.result_validation_failed",
+                    entity_type="external_agent_task", entity_id=task.task_id,
+                    detail=json.dumps({
+                        "task_id": task.task_id, "validation": validation,
+                        "execution": execution_metadata,
+                    }, ensure_ascii=False),
+                )
+                return {
+                    "success": False, "task_id": task.task_id,
+                    "status": task.status, "validation": validation,
+                    "execution": execution_metadata,
+                }
             result = ExternalAgentResult(
-                task_id=task_id,
-                tenant_id=self.tenant_id,
-                provider=provider,
-                raw_response_ref=None,  # 可存储到 MCP 或文件
-                normalized_content=str(raw_response),
-                proposed_sections=proposed_sections,
-                citations=citations,
+                task_id=task.task_id, tenant_id=self.tenant_id,
+                provider=task.provider, raw_response_ref=raw_response_ref,
+                normalized_content=json.dumps(raw_response, ensure_ascii=False),
+                proposed_sections=proposed_sections, citations=citations,
                 validation_status=validation["status"],
-                validation_findings=validation["findings"],
-                reviewed_by=None,  # 等待 Human Gate B
-                accepted=None
+                validation_findings=json.dumps(validation["findings"], ensure_ascii=False),
+                reviewed_by=None, accepted=None,
             )
             self.db.add(result)
-
-            # 5. 更新任务状态
+            self.db.flush()
             task.status = "WAITING_RESULT_REVIEW"
-
-            # 6. 审计日志
-            logger.info("AGENT_RESULT_RECEIVED", extra={
-                "task_id": task_id,
-                "result_id": result.result_id,
-                "tenant_id": self.tenant_id,
-                "user_id": self.auth_context.legacy_user_id,
-                "validation_status": validation["status"]
-            })
+            task.failure_code = None
+            task.failure_message = None
             self._write_audit(
                 action="external_agent.result_received",
-                entity_type="external_agent_result",
-                entity_id=result.result_id,
+                entity_type="external_agent_result", entity_id=result.result_id,
                 detail=json.dumps({
-                    "task_id": task_id,
-                    "result_id": result.result_id,
+                    "task_id": task.task_id, "result_id": result.result_id,
                     "validation_status": validation["status"],
-                    "actor": self.auth_context.actor_username,
-                    "correlation_id": self.auth_context.correlation_id,
+                    "execution": execution_metadata,
+                    "human_gate_b_required": True,
                 }, ensure_ascii=False),
             )
-
-            self.db.commit()
             return {
-                "success": True,
-                "result_id": result.result_id,
-                "task_id": task_id,
-                "status": task.status,
-                "validation": validation
+                "success": True, "result_id": result.result_id,
+                "task_id": task.task_id, "status": task.status,
+                "validation": validation, "execution": execution_metadata,
             }
-
-        except Exception as e:
-            logger.error("AGENT_RESULT_RECEIVE_FAILED", extra={
-                "task_id": task_id,
-                "tenant_id": self.tenant_id,
-                "error": str(e)
-            })
+        except Exception:
+            self.db.rollback()
             raise
+
+    def receive_agent_result(self, task_id: int, provider: str, raw_response: Any,
+                            proposed_sections: Dict, citations: List[Dict]) -> Dict[str, Any]:
+        """旧直收入口没有执行来源证明，永久关闭；只接受认证 callback。"""
+        raise HTTPException(
+            status_code=409,
+            detail="EXECUTION_PROVENANCE_REQUIRED: use authenticated dispatch callback")
 
     def approve_result(self, result_id: int, accept: bool, notes: Optional[str] = None) -> Dict[str, Any]:
-        """Human Gate B 审核结果，仅审核通过结果可导入为 Draft
-        必须单独授权，禁止自动通过
-        """
-        try:
-            # 服务层权限检查：bid.agent.review（Gate B 审核动作）
-            self._authorize("review")
-
-            # 查找结果
-            result = self.db.query(ExternalAgentResult).filter(
-                ExternalAgentResult.result_id == result_id,
-                ExternalAgentResult.tenant_id == self.tenant_id
-            ).first()
-            if not result:
-                raise ValueError("结果不存在")
-
-            # 人工审核更新
-            result.reviewed_by = self.auth_context.legacy_user_id
-            result.reviewed_at = utcnow()
-            result.accepted = accept
-
-            # 更新任务状态
-            task = self.db.get(ExternalAgentTask, result.task_id)
-            if accept:
-                task.status = "ACCEPTED"
-                # 可选择导入为 Draft，或关联到 Bid Draft
-                # 此处仅标记为已接受，实际导入由前端调用 Draft 生成 API
-            else:
-                task.status = "REJECTED"
-
-            # 审计日志
-            logger.info("AGENT_RESULT_REVIEWED", extra={
-                "result_id": result_id,
-                "task_id": task.task_id,
-                "tenant_id": self.tenant_id,
-                "user_id": self.auth_context.legacy_user_id,
-                "accept": accept,
-                "notes": notes
-            })
-            self._write_audit(
-                action="external_agent.result_reviewed",
-                entity_type="external_agent_result",
-                entity_id=result_id,
-                detail=json.dumps({
-                    "result_id": result_id,
-                    "task_id": task.task_id,
-                    "accept": accept,
-                    "notes": notes,
-                    "actor": self.auth_context.actor_username,
-                    "correlation_id": self.auth_context.correlation_id,
-                }, ensure_ascii=False),
-            )
-
-            self.db.commit()
-            return {
-                "success": True,
-                "result_id": result_id,
-                "task_id": task.task_id,
-                "accepted": accept,
-                "status": task.status
-            }
-
-        except Exception as e:
-            logger.error("AGENT_RESULT_REVIEW_FAILED", extra={
-                "result_id": result_id,
-                "tenant_id": self.tenant_id,
-                "error": str(e)
-            })
-            raise
+        """兼容调用统一进入完整 Gate B，禁止独立写审批状态。"""
+        result = self.db.query(ExternalAgentResult).filter(
+            ExternalAgentResult.result_id == result_id,
+            ExternalAgentResult.tenant_id == self.tenant_id,
+        ).first()
+        if result is None:
+            raise HTTPException(status_code=404, detail="Result not found")
+        return self.review_task_result(result.task_id, accept, notes)
 
     # --------------------------------------------------------------
     # 任务查询辅助
@@ -544,19 +462,38 @@ class ExternalAgentGateway:
                     status_code=409,
                     detail="Context package changed after Gate A approval; approval invalidated, re-approval required",
                 )
-        task.status = "QUEUED"
-        task.started_at = utcnow()
-        self._write_audit(
-            action="external_agent.task_dispatched",
-            entity_type="external_agent_task",
-            entity_id=task.task_id,
-            detail=json.dumps({
-                "task_id": task.task_id,
-                "actor": self.auth_context.actor_username,
-                "correlation_id": self.auth_context.correlation_id,
-            }, ensure_ascii=False),
-        )
-        self.db.commit()
+        try:
+            from models import BizProject
+            project = self.db.query(BizProject).filter_by(
+                id=task.bid_id, tenant_id=self.tenant_id).first()
+            if project is None:
+                raise HTTPException(status_code=403, detail="PROJECT_SCOPE_REQUIRED")
+            from external_agent_execution_bridge import dispatch_collaboration_task
+            execution = dispatch_collaboration_task(self.db, task)
+            task.status = "QUEUED"
+            task.started_at = utcnow()
+            self._write_audit(
+                action="external_agent.task_dispatched",
+                entity_type="external_agent_task",
+                entity_id=task.task_id,
+                detail=json.dumps({
+                    "task_id": task.task_id,
+                    "actor": self.auth_context.actor_username,
+                    "correlation_id": self.auth_context.correlation_id,
+                    "execution": execution,
+                }, ensure_ascii=False),
+            )
+            self.db.commit()
+        except HTTPException:
+            self.db.rollback()
+            raise
+        except Exception as exc:
+            self.db.rollback()
+            logger.error("TASK_DISPATCH_FAILED", extra={
+                "task_id": task_id, "tenant_id": self.tenant_id,
+            })
+            raise HTTPException(
+                status_code=502, detail="EXTERNAL_DISPATCH_PREPARATION_FAILED") from exc
         logger.info("TASK_DISPATCHED", extra={
             "task_id": task_id,
             "tenant_id": self.tenant_id,
@@ -566,7 +503,8 @@ class ExternalAgentGateway:
             "success": True,
             "task_id": task.task_id,
             "status": task.status,
-            "message": "Task dispatched to external agent",
+            "execution": execution,
+            "message": "Task dispatch prepared; external execution remains unverified",
         }
 
     def cancel_task(self, task_id: int, reason: str) -> Dict[str, Any]:
@@ -651,6 +589,22 @@ class ExternalAgentGateway:
     def _result_hash(result: ExternalAgentResult) -> str:
         return hashlib.sha256((result.normalized_content or "").encode("utf-8")).hexdigest()
 
+    def _require_result_execution(self, result: ExternalAgentResult) -> None:
+        """评审和导入只接受仍归属于当前 TASK-005 执行链的结果。"""
+        from external_agent_execution_bridge import ATTEMPT_REF_PREFIX
+        reference = result.raw_response_ref or ""
+        if not reference.startswith(ATTEMPT_REF_PREFIX):
+            raise HTTPException(status_code=409, detail="EXECUTION_PROVENANCE_REQUIRED")
+        try:
+            attempt_id = int(reference[len(ATTEMPT_REF_PREFIX):])
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail="EXECUTION_PROVENANCE_REQUIRED") from exc
+        from external_agent_execution_bridge import current_attempt
+        _attempt, _dispatch, _package, task = current_attempt(
+            self.db, self.tenant_id, attempt_id)
+        if task.task_id != result.task_id:
+            raise HTTPException(status_code=409, detail="CALLBACK_RESULT_PROVENANCE_MISMATCH")
+
     def review_task_result(self, task_id: int, approved: bool,
                            notes: Optional[str] = None) -> Dict[str, Any]:
         """Gate B 人工评审：WAITING_RESULT_REVIEW → ACCEPTED / REJECTED。
@@ -673,12 +627,13 @@ class ExternalAgentGateway:
         ).first()
         if not result:
             raise HTTPException(status_code=404, detail="Result not found")
-        # 职责分离（Gate B 红线）
+        # 职责分离（Gate B 红线）先于执行来源读取：创建者自审始终是 403。
         if task.requested_by == self.auth_context.legacy_user_id:
             raise HTTPException(
                 status_code=403,
                 detail="Self-review forbidden: task creator cannot review their own task result (Gate B segregation of duties)",
             )
+        self._require_result_execution(result)
         current_hash = self._result_hash(result)
         reviewed_hash = getattr(result, "reviewed_result_hash", None)
         if reviewed_hash and reviewed_hash != current_hash:
@@ -697,21 +652,29 @@ class ExternalAgentGateway:
             task.status = "REJECTED"
             message = "Result rejected by Gate B"
         task.completed_at = utcnow()
-        self._write_audit(
-            action="external_agent.result_reviewed",
-            entity_type="external_agent_result",
-            entity_id=result.result_id,
-            detail=json.dumps({
-                "task_id": task.task_id,
-                "result_id": result.result_id,
-                "approved": approved,
-                "reviewed_result_hash": current_hash,
-                "actor": self.auth_context.actor_username,
-                "notes": notes,
-                "correlation_id": self.auth_context.correlation_id,
-            }, ensure_ascii=False),
-        )
-        self.db.commit()
+        try:
+            self._write_audit(
+                action="external_agent.result_reviewed",
+                entity_type="external_agent_result",
+                entity_id=result.result_id,
+                detail=json.dumps({
+                    "task_id": task.task_id,
+                    "result_id": result.result_id,
+                    "approved": approved,
+                    "reviewed_result_hash": current_hash,
+                    "actor": self.auth_context.actor_username,
+                    "notes": notes,
+                    "correlation_id": self.auth_context.correlation_id,
+                }, ensure_ascii=False),
+            )
+        except Exception:
+            self.db.rollback()
+            raise
+        try:
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         logger.info("RESULT_REVIEWED", extra={
             "task_id": task_id,
             "result_id": result.result_id,
@@ -758,6 +721,9 @@ class ExternalAgentGateway:
         ).first()
         if not result:
             raise HTTPException(status_code=403, detail="Result not approved by Gate B")
+        self._require_result_execution(result)
+        if not result.reviewed_result_hash:
+            raise HTTPException(status_code=409, detail="GATE_B_REVIEW_HASH_REQUIRED")
         # Gate B 失效检测：评审后结果内容是否发生变化
         if result.reviewed_result_hash:
             current_hash = self._result_hash(result)
@@ -819,23 +785,31 @@ class ExternalAgentGateway:
             imported_by=self.auth_context.legacy_user_id,
         )
         self.db.add(draft)
-        self.db.flush()
-        self._write_audit(
-            action="external_agent.result_imported_as_draft",
-            entity_type="external_agent_draft",
-            entity_id=draft.draft_id,
-            detail=json.dumps({
-                "task_id": task.task_id,
-                "result_id": result.result_id,
-                "draft_id": draft.draft_id,
-                "bid_id": task.bid_id,
-                "chapter_id": chapter_id,
-                "generation_flags": draft.generation_flags,
-                "actor": self.auth_context.actor_username,
-                "correlation_id": self.auth_context.correlation_id,
-            }, ensure_ascii=False),
-        )
-        self.db.commit()
+        try:
+            self.db.flush()
+            self._write_audit(
+                action="external_agent.result_imported_as_draft",
+                entity_type="external_agent_draft",
+                entity_id=draft.draft_id,
+                detail=json.dumps({
+                    "task_id": task.task_id,
+                    "result_id": result.result_id,
+                    "draft_id": draft.draft_id,
+                    "bid_id": task.bid_id,
+                    "chapter_id": chapter_id,
+                    "generation_flags": draft.generation_flags,
+                    "actor": self.auth_context.actor_username,
+                    "correlation_id": self.auth_context.correlation_id,
+                }, ensure_ascii=False),
+            )
+        except Exception:
+            self.db.rollback()
+            raise
+        try:
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         logger.info("RESULT_IMPORTED_AS_DRAFT", extra={
             "task_id": task_id,
             "result_id": result.result_id,

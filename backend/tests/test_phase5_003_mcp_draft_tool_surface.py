@@ -36,6 +36,7 @@ import mcp_transport as mcp_t
 import proposal_generation_orchestrator as orch_mod
 import rbac as rbac_service
 import tenant as tenant_service
+import task_package as tp_service
 from auth import hash_password
 from models import (
     AIJob, AuditLog, ExternalDispatch, ExternalExecutionAttempt,
@@ -80,8 +81,18 @@ def _pg_user(db, username="admin", perms=PG_PERMS):
     return bind_and_grant(db, username, perms)
 
 
-def _mcp_tools(db, tenant_id, user_id):
-    return MCPTools(db, MCPAuthContext(tenant_id=tenant_id, user_id=user_id))
+def _mcp_tools(db, tenant_id, user_id, *, task_id=None, bid_id=None):
+    if task_id is None:
+        if bid_id is None:
+            tender = db.query(Tender).filter_by(tenant_id=tenant_id).first()
+            bid_id = tender.id if tender is not None else _mk_solution(
+                db, tenant_id).tender_id
+        package = tp_service.create_task_package(
+            db, tenant_id, objective="offline proposal draft",
+            allowed_context={"proposal_draft": {"bid_id": bid_id}})
+        task_id = package.task_id
+    return MCPTools(db, MCPAuthContext(
+        tenant_id=tenant_id, user_id=user_id, task_id=task_id))
 
 
 def _mk_solution(db, tenant_id, title="招标-方案"):
@@ -375,11 +386,8 @@ class TestMCP05ForgedIdentity:
         _, tu1, tid1 = _pg_user(db)
         t2 = _new_tenant(db)
         _, tu2, tid2 = _bind_principal(db, t2.id, PG_PERMS)
-        tools = _mcp_tools(db, tid1, tu2.id)  # 服务端 tenant=1，principal 属 2
         with pytest.raises(MCPAuthError):
-            tools.get_proposal_draft_plan(1)
-        denied = _draft_denied_rows(db)
-        assert any("rbac_denied" in (a.detail or "") for a in denied)
+            _mcp_tools(db, tid1, tu2.id)  # 服务端 tenant=1，principal 属 2
         # 他租户 principal 无法以任何形式读取本租户数据
         assert db.query(ProposalGenerationPlan).filter(
             ProposalGenerationPlan.tenant_id == tid2).count() == 0
@@ -390,7 +398,8 @@ class TestMCP05ForgedIdentity:
         _patch_launcher(monkeypatch, _ok_launcher)
         _, tu, tid = _pg_user(db)
         sol = _mk_solution(db, tid)
-        srv = mcp_t.McpServer(db, auth_provider=lambda cred: (tid, tu.id, None))
+        srv = mcp_t.McpServer(db, auth_provider=lambda cred: (
+            tid, tu.id, "server-task-not-authorized"))
         resp = srv.handle_request({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "create_proposal_draft_plan",
@@ -494,9 +503,8 @@ class TestMCP08Unauthenticated:
     def test_missing_principal_rejected(self, client, db):
         """缺失身份主体不退化匿名授权。"""
         _, _, tid = _pg_user(db)
-        tools = MCPTools(db, MCPAuthContext(tenant_id=tid, user_id=None))
         with pytest.raises(MCPAuthError):
-            tools.get_proposal_draft_plan(1)
+            MCPTools(db, MCPAuthContext(tenant_id=tid, user_id=None))
 
     def test_transport_unauthenticated(self, client, db):
         srv = mcp_t.McpServer(db, auth_provider=lambda cred: None)
@@ -514,11 +522,8 @@ class TestMCP08Unauthenticated:
             LegacyUserMembership.tenant_user_id == tu.id).first()
         m.tenant_user_id = None
         db.commit()
-        tools = _mcp_tools(db, tid, tu.id)
         with pytest.raises(MCPAuthError):
-            tools.get_proposal_draft_plan(1)
-        denied = _draft_denied_rows(db)
-        assert any("identity_not_bound" in (a.detail or "") for a in denied)
+            _mcp_tools(db, tid, tu.id)
         # 未静默补建桥绑定
         assert db.query(LegacyUserMembership).filter(
             LegacyUserMembership.tenant_user_id == tu.id).count() == 0
@@ -798,8 +803,11 @@ class TestMCP17Audit:
         tools_np = _mcp_tools(db, tid_np, tu_np.id)
         _capture(lambda: tools_np.get_proposal_draft_plan(plan_id))
         _capture(lambda: tools_np.create_proposal_draft_plan(bid_id=sol.tender_id))
-        # 授权 principal 的 not-found 路径同样留痕
-        _capture(lambda: tools_ok.get_proposal_draft_status(999999))
+        # 已授权 plan 之后的资源不存在，才进入编排器 not-found 路径。
+        from models_proposal_generation import ProposalGenerationPlan
+        db.query(ProposalGenerationPlan).filter_by(plan_id=plan_id).delete()
+        db.commit()
+        _capture(lambda: tools_ok.get_proposal_draft_status(plan_id))
         rows = _draft_denied_rows(db)
         codes = {a.detail for a in rows if a.detail}
         assert any("rbac_denied" in c for c in codes)
@@ -848,7 +856,13 @@ class TestMCP18NoSensitiveInAudit:
     def test_denial_audit_contains_only_stable_codes(self, client, db):
         _, tu, tid = _pg_user(db)
         tools = _mcp_tools(db, tid, tu.id)
-        _capture(lambda: tools.get_proposal_draft_plan(424242))
+        sol = _mk_solution(db, tid)
+        plan = tools.create_proposal_draft_plan(
+            bid_id=sol.tender_id, solution_id=sol.id)
+        plan_id = plan["plan_id"]
+        db.query(ProposalGenerationPlan).filter_by(plan_id=plan_id).delete()
+        db.commit()
+        _capture(lambda: tools.get_proposal_draft_plan(plan_id))
         rows = _draft_denied_rows(db)
         assert rows
         import json as _json
@@ -947,8 +961,9 @@ class TestMCP22ErrorPropagation:
     def test_unknown_tool_rejected(self, client, db):
         _, tu, tid = _pg_user(db)
         with pytest.raises(MCPError):
-            mcp.dispatch(db, MCPAuthContext(tenant_id=tid, user_id=tu.id),
-                         "not_a_tool")
+            mcp.dispatch(db, MCPAuthContext(
+                tenant_id=tid, user_id=tu.id, task_id="unscoped"),
+                "not_a_tool")
 
     def test_internal_error_mapped_and_audited(self, client, db, monkeypatch):
         """非编排器异常 → MCPError（禁把拒绝转成功、禁裸抛）。"""

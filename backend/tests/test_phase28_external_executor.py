@@ -14,7 +14,7 @@
   验证 wire 协议 + 认证/授权/tenant scope 边界。
 """
 from __future__ import annotations
-from human_principal import make_human_principal
+from human_principal import make_human_principal, grant_review_permission
 
 import pytest
 from sqlalchemy import create_engine
@@ -68,11 +68,36 @@ def _make_chain(db, code="wb", with_job=True):
                     "tender_id": bid.id})
     created = api.create_dispatch(
         {"tenant_id": ten.id, "task_id": pkg.task_id, "requested_by": "human"}, db)
+    _, principal = make_human_principal(
+        db, ten, f"executor-{code}", grant=False)
+    for permission in ("tender.read", "tender.write", "project.read"):
+        grant_review_permission(db, ten.id, principal, permission=permission)
+    db.commit()
     return ten, bid, sol, work, pkg, created
 
 
-def _mcp(db, tenant_id, user_id=None):
-    return MCPTools(db, MCPAuthContext(tenant_id=tenant_id, user_id=user_id))
+def _mcp(db, tenant_id, user_id=None, task_id=None):
+    if user_id is None or task_id is None:
+        raise ValueError("测试必须显式提供可信 principal 和服务端 Task Scope")
+    return MCPTools(db, MCPAuthContext(
+        tenant_id=tenant_id, user_id=user_id, task_id=task_id))
+
+
+def _executor_identity(db, tenant, code):
+    principal = db.query(__import__("models").TenantUser).filter_by(
+        tenant_id=tenant.id, username=f"executor-{code}#t{tenant.id}").first()
+    if principal is None:
+        _, principal = make_human_principal(
+            db, tenant, f"executor-{code}", grant=False)
+        for permission in ("tender.read", "tender.write", "project.read"):
+            grant_review_permission(db, tenant.id, principal, permission=permission)
+    task_id = f"task_{code}"
+    try:
+        tp_svc.get_task_package(db, task_id)
+    except tp_svc.TaskPackageNotFoundError:
+        tp_svc.create_task_package(db, tenant.id, task_id=task_id)
+    db.commit()
+    return principal.id, task_id
 
 
 # =====================================================================
@@ -83,7 +108,7 @@ class TestRealLifecycle:
 
     def test_contract_and_lifecycle(self, db):
         ten, bid, sol, work, pkg, created = _make_chain(db)
-        tools = _mcp(db, ten.id)
+        tools = _mcp(db, ten.id, *_executor_identity(db, ten, "wb"))
 
         # 契约
         contract = tools.get_executor_contract()
@@ -149,7 +174,7 @@ class TestRealLifecycle:
 
     def test_status_reflects_lifecycle(self, db):
         ten, _, _, _, pkg, created = _make_chain(db)
-        tools = _mcp(db, ten.id)
+        tools = _mcp(db, ten.id, *_executor_identity(db, ten, "wb"))
         claimed = tools.claim_dispatch(created["dispatch"]["id"])
         st = tools.get_dispatch_status(claimed["id"])
         assert st["status"] == "CLAIMED"
@@ -165,7 +190,7 @@ class TestAnomaly:
     def test_cross_tenant_claim_fail_closed(self, db):
         ta, _, _, _, pkg_a, created_a = _make_chain(db, "ta")
         tb = tenant_svc.create_tenant(db, "tb", "Other")
-        tools_b = _mcp(db, tb.id)
+        tools_b = _mcp(db, tb.id, *_executor_identity(db, tb, "tb"))
         # B 租户尝试领取 A 的 dispatch → 404/fail-closed
         with pytest.raises(Exception):
             tools_b.claim_dispatch(created_a["dispatch"]["id"])
@@ -174,14 +199,14 @@ class TestAnomaly:
         ta, _, _, _, pkg_a, created_a = _make_chain(db, "ta")
         tb = tenant_svc.create_tenant(db, "tb", "Other")
         # A 先领取，得到合法 attempt
-        a_claimed = _mcp(db, ta.id).claim_dispatch(created_a["dispatch"]["id"])
+        a_claimed = _mcp(db, ta.id, *_executor_identity(db, ta, "ta")).claim_dispatch(created_a["dispatch"]["id"])
         # B 尝试读取 A 的 task context → MCPScopeError（fail-closed）
         with pytest.raises(Exception):
-            _mcp(db, tb.id).get_dispatch_context(a_claimed["id"])
+            _mcp(db, tb.id, *_executor_identity(db, tb, "tb")).get_dispatch_context(a_claimed["id"])
 
     def test_lease_expiry_recovery(self, db):
         ten, _, _, _, pkg, created = _make_chain(db, "lex")
-        tools = _mcp(db, ten.id)
+        tools = _mcp(db, ten.id, *_executor_identity(db, ten, "lex"))
         claimed = tools.claim_dispatch(created["dispatch"]["id"])
         assert claimed["executor"] == WORKBUDDY_EXECUTOR
         # 模拟 lease 过期
@@ -197,7 +222,7 @@ class TestAnomaly:
 
     def test_duplicate_submit_idempotent_and_conflict(self, db):
         ten, _, _, _, pkg, created = _make_chain(db, "dup")
-        tools = _mcp(db, ten.id)
+        tools = _mcp(db, ten.id, *_executor_identity(db, ten, "dup"))
         claimed = tools.claim_dispatch(created["dispatch"]["id"])
         tools.heartbeat(claimed["id"])
         payload = {"content": "same"}
@@ -217,8 +242,8 @@ class TestMcpTransport:
 
     def test_wire_protocol_claim_submit(self, db):
         ten, _, _, _, pkg, created = _make_chain(db, "wire")
-        # 注入认证：返回 (tenant_id, None)；launcher 模式不强制 RBAC（由 transport 负责）
-        provider = lambda cred: (ten.id, None)
+        # 认证提供方在服务端返回可信 principal 与 Task Scope。
+        provider = lambda cred: (ten.id, *_executor_identity(db, ten, "wire"))
         server = McpServer(db, auth_provider=provider)
 
         def call(method, params, rid=1):

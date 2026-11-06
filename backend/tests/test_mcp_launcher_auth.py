@@ -26,6 +26,8 @@ import tender as tender_service
 import solution as solution_service
 import task_package as tp_service
 import mcp_transport as mcp_t
+from human_principal import make_human_principal, grant_review_permission
+from models import LegacyUserMembership
 
 
 LAUNCHER_ENV = {
@@ -83,6 +85,15 @@ def _make_task(db, t, task_id="task_launcher"):
     return p, tdr, sol, pkg
 
 
+def _make_principal(db, tenant):
+    _, principal = make_human_principal(
+        db, tenant, f"launcher-{tenant.id}", grant=False)
+    for permission in ("tender.read", "tender.write", "project.read"):
+        grant_review_permission(db, tenant.id, principal, permission=permission)
+    db.commit()
+    return principal
+
+
 def _call(srv, name, arguments=None, meta=None, rid=1):
     params = {"name": name, "arguments": arguments or {}}
     if meta is not None:
@@ -97,9 +108,9 @@ def _call(srv, name, arguments=None, meta=None, rid=1):
 
 class TestLauncherAuthProvider:
 
-    def test_resolves_identity_from_env(self, launcher_env):
+    def test_requires_user_and_task_scope(self, launcher_env):
         launcher_env()
-        assert mcp_t._launcher_auth_provider(None) == (1, None, None)
+        assert mcp_t._launcher_auth_provider(None) is None
 
     def test_resolves_optional_user_and_task(self, launcher_env):
         launcher_env(MCP_LAUNCHER_TENANT_ID="7", MCP_LAUNCHER_USER_ID="3",
@@ -125,9 +136,10 @@ class TestLauncherAuthProvider:
 
     def test_ignores_client_credential(self, launcher_env):
         """launcher 通道不接受客户端自声明身份（防伪造扩权）。"""
-        launcher_env(MCP_LAUNCHER_TENANT_ID="5")
+        launcher_env(MCP_LAUNCHER_TENANT_ID="5", MCP_LAUNCHER_USER_ID="3",
+                     MCP_LAUNCHER_TASK_ID="server-task")
         cred = {"token": "whatever", "tenant_id": "999", "task_id": "other"}
-        assert mcp_t._launcher_auth_provider(cred) == (5, None, None)
+        assert mcp_t._launcher_auth_provider(cred) == (5, 3, "server-task")
 
 
 class TestResolveAuthProvider:
@@ -147,8 +159,8 @@ class TestResolveAuthProvider:
 
 class TestNormalizeIdentity:
 
-    def test_two_tuple_backward_compatible(self):
-        assert mcp_t._normalize_identity((3, 4)) == (3, 4, None)
+    def test_two_tuple_without_task_scope_rejected(self):
+        assert mcp_t._normalize_identity((3, 4)) is None
 
     def test_three_tuple_with_task(self):
         assert mcp_t._normalize_identity((3, 4, "t1")) == (3, 4, "t1")
@@ -169,7 +181,10 @@ class TestLauncherToolsCall:
         """标准客户端（无任何带外凭证）可真实取到授权任务包。"""
         t = _make_tenant(db)
         _, _, _, pkg = _make_task(db, t)
-        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id), MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        principal = _make_principal(db, t)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
         srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
         resp = _call(srv, "get_task_package")
         assert "error" not in resp, resp.get("error")
@@ -179,7 +194,10 @@ class TestLauncherToolsCall:
         """客户端自声明 tenant_id=999 不改变服务端 env 身份。"""
         t = _make_tenant(db)
         _, _, _, pkg = _make_task(db, t)
-        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id), MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        principal = _make_principal(db, t)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
         srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
         resp = _call(srv, "get_task_package",
                      meta={"credential": {"token": "x", "tenant_id": "999"}})
@@ -191,11 +209,14 @@ class TestLauncherToolsCall:
         ta = _make_tenant(db, "ta")
         tb = _make_tenant(db, "tb")
         _, _, _, pkg_a = _make_task(db, ta, task_id="task_a")
-        launcher_env(MCP_LAUNCHER_TENANT_ID=str(tb.id), MCP_LAUNCHER_TASK_ID=pkg_a.task_id)
+        principal = _make_principal(db, tb)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(tb.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg_a.task_id)
         srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
         resp = _call(srv, "get_task_package")
         assert "error" in resp
-        assert resp["error"]["code"] == -32002
+        assert resp["error"]["code"] == -32003
         assert "租户" in resp["error"]["message"]
 
     def test_missing_task_scope_denied(self, db, launcher_env):
@@ -228,3 +249,77 @@ class TestLauncherToolsCall:
         srv = mcp_t.McpServer(db, auth_provider=mcp_t.resolve_auth_provider())
         resp = _call(srv, "get_task_package")
         assert resp["error"]["code"] == -32001
+
+    def test_missing_launcher_user_is_authentication_error(self, db, launcher_env):
+        t = _make_tenant(db)
+        _, _, _, pkg = _make_task(db, t)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        resp = _call(srv, "get_task_package")
+        _assert_auth_protocol_denied(resp)
+
+    def test_forged_launcher_user_is_authentication_error(self, db, launcher_env):
+        t = _make_tenant(db)
+        _, _, _, pkg = _make_task(db, t)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID="999999",
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        resp = _call(srv, "get_task_package",
+                     arguments={"user_id": "1", "tenant_id": str(t.id)})
+        _assert_auth_protocol_denied(resp)
+
+    def test_unbound_tenant_user_is_authentication_error(self, db, launcher_env):
+        t = _make_tenant(db)
+        _, _, _, pkg = _make_task(db, t)
+        _, principal = make_human_principal(db, t, "unbound-launcher", bind=False)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        _assert_auth_protocol_denied(_call(srv, "get_task_package"))
+
+    def test_missing_identity_bridge_timestamp_is_authentication_error(self, db, launcher_env):
+        t = _make_tenant(db)
+        _, _, _, pkg = _make_task(db, t)
+        principal = _make_principal(db, t)
+        binding = db.query(LegacyUserMembership).filter_by(
+            tenant_id=t.id, tenant_user_id=principal.id).one()
+        binding.bridge_bound_at = None
+        db.commit()
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        _assert_auth_protocol_denied(_call(srv, "get_task_package"))
+
+    def test_cross_tenant_principal_is_authentication_error(self, db, launcher_env):
+        ta = _make_tenant(db, "auth-tenant-a")
+        tb = _make_tenant(db, "auth-tenant-b")
+        _, _, _, pkg_a = _make_task(db, ta, task_id="task-auth-a")
+        principal_b = _make_principal(db, tb)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(ta.id),
+                     MCP_LAUNCHER_USER_ID=str(principal_b.id),
+                     MCP_LAUNCHER_TASK_ID=pkg_a.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        _assert_auth_protocol_denied(_call(srv, "get_task_package"))
+
+    def test_missing_permission_is_authentication_error(self, db, launcher_env):
+        t = _make_tenant(db)
+        _, _, _, pkg = _make_task(db, t)
+        _, principal = make_human_principal(db, t, "permissionless-launcher", grant=False)
+        launcher_env(MCP_LAUNCHER_TENANT_ID=str(t.id),
+                     MCP_LAUNCHER_USER_ID=str(principal.id),
+                     MCP_LAUNCHER_TASK_ID=pkg.task_id)
+        srv = mcp_t.McpServer(db, auth_provider=mcp_t._launcher_auth_provider)
+        _assert_auth_protocol_denied(_call(srv, "get_task_package"))
+
+
+def _assert_auth_protocol_denied(resp):
+    assert resp["error"]["code"] == -32001, resp
+    message = resp["error"]["message"]
+    assert "Traceback" not in message
+    assert "sqlite" not in message.lower()
+    assert "SELECT" not in message
+    assert "test-token-value" not in message

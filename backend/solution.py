@@ -204,7 +204,7 @@ def _next_version_no(db: Session, solution_id: int) -> int:
 
 def write_content(db: Session, tenant_id: int, solution_id: int, section_id: int,
                   content: str, content_type: str,
-                  source: str = "ai", note: str = "") -> dict:
+                  source: str = "ai", note: str = "", *, commit: bool = True) -> dict:
     """写入版本化正文，返回 {content, version_no, warning}。
 
     【版本演进】每次写入生成新 SolutionVersion + SolutionContent 快照，
@@ -245,7 +245,10 @@ def write_content(db: Session, tenant_id: int, solution_id: int, section_id: int
                          version_no=vno, content_type=content_type,
                          note=note or f"{content_type} v{vno}")
     db.add(sv)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
     return {"content_id": sc.id, "version_no": vno,
             "content_type": content_type, "warning": warning}

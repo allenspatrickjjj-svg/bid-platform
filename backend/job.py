@@ -147,7 +147,7 @@ def list_jobs(db: Session, tenant_id: int,
 # ----------------------------------------------------------------------
 
 def transition_job(db: Session, job_id: int, next_status: str,
-                   *, error_message: str = "") -> AIJob:
+                   *, error_message: str = "", commit: bool = True) -> AIJob:
     """将 Job 流转到 next_status（校验合法迁移）。"""
     job = get_job(db, job_id)
     validate_status(next_status)
@@ -163,7 +163,10 @@ def transition_job(db: Session, job_id: int, next_status: str,
         job.error_message = "".join(ch for ch in (error_message or "") if ch.isprintable())[:200]
 
     job.status = next_status
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(job)
     return job
 
@@ -172,7 +175,7 @@ def transition_job(db: Session, job_id: int, next_status: str,
 # 结果暂存（AI Recommendation，非最终版本）
 # ----------------------------------------------------------------------
 
-def set_job_result(db: Session, job_id: int, result: dict) -> AIJob:
+def set_job_result(db: Session, job_id: int, result: dict, *, commit: bool = True) -> AIJob:
     """暂存 AI 结果（仅限 completed / awaiting_review 状态）。
 
     【AI 输出安全】result 是 AI Recommendation，须经人工确认（TASK-024）
@@ -188,7 +191,10 @@ def set_job_result(db: Session, job_id: int, result: dict) -> AIJob:
     # \uXXXX 存储（语义不变，json.loads 读取时天然还原），绝不触发编码错误。
     try:
         job.result_json = json.dumps(result, ensure_ascii=True)
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
     except Exception:
         db.rollback()  # flush 失败后回滚会话，避免脏事务连锁（可安全重试）
         raise

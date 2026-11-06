@@ -18,7 +18,10 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from models import KnowledgeDocument, Solution, SolutionContent
+from models import (
+    BizProject, ExternalExecutionAttempt, KnowledgeDocument, Solution,
+    SolutionContent, Tenant,
+)
 from models_agent_collaboration import (
     BidContextPackage,
     ExternalAgentDraft,
@@ -26,6 +29,11 @@ from models_agent_collaboration import (
     ExternalAgentTask,
 )
 from external_agent_gateway import ExternalAgentGateway
+from routers.external_dispatch import claim
+from external_agent_execution_bridge import (
+    dispatch_collaboration_task, stage_callback_result,
+)
+from human_principal import make_human_principal
 
 from tests.test_external_agent_identity_bridge import (
     AGENT_PERMS,
@@ -46,49 +54,66 @@ def _real_hash(content: str) -> str:
     return hashlib.sha256((content or "").encode("utf-8")).hexdigest()
 
 
-def _seed_accepted_task(db, tenant_id, requester_id, bid_id=42,
+def _seed_accepted_task(db, tenant_id, requester_id, bid_id=None,
                         normalized_content="AI 生成的草稿正文",
                         reviewed_result_hash=None,
                         accepted=True, task_status="ACCEPTED",
                         citations=None, proposed_sections=None):
-    """构造一个已 ACCEPTED 的 ExternalAgentTask + 已 Gate B 接受的 Result。
-
-    返回 (cp, task, result)。reviewed_result_hash 缺省时取 normalized_content
-    的真实 sha256（与 Gateway._result_hash 一致），保证 Gate B 失效检测通过；
-    测试失效检测时显式传入与内容不匹配的 hash。
-    """
-    if reviewed_result_hash is None and accepted:
-        reviewed_result_hash = _real_hash(normalized_content)
+    """经真实 dispatch/callback/Gate B 建立可导入的执行来源链。"""
+    project = BizProject(tenant_id=tenant_id, name="Import draft isolation")
+    db.add(project)
+    db.flush()
+    if bid_id is not None:
+        project.id = bid_id
+        db.flush()
     cp = BidContextPackage(
-        tenant_id=tenant_id, bid_id=bid_id, is_external=True,
+        tenant_id=tenant_id, bid_id=project.id, is_external=True,
         sensitive_level="internal", created_by=requester_id,
         content_hash=f"cp-hash-{uuid.uuid4().hex[:8]}",
     )
     db.add(cp)
     db.flush()
     task = ExternalAgentTask(
-        tenant_id=tenant_id, bid_id=bid_id,
+        tenant_id=tenant_id, bid_id=project.id,
         context_package_id=cp.context_package_id,
         provider="workbuddy", capability="bid_strategy",
         task_instruction="生成投标策略", requested_sections=["技术方案"],
-        status=task_status,
+        status="QUEUED", human_gate_a_approved=True,
         correlation_id=f"corr-{uuid.uuid4().hex[:10]}",
         idempotency_key=f"idem-{uuid.uuid4().hex[:10]}",
         requested_by=requester_id,
     )
     db.add(task)
     db.flush()
-    result = ExternalAgentResult(
-        task_id=task.task_id, tenant_id=tenant_id, provider="workbuddy",
-        normalized_content=normalized_content,
-        proposed_sections=proposed_sections if proposed_sections is not None else {"技术方案": "正文A"},
-        citations=citations if citations is not None else [{"source": "kb-1", "quote": "引用片段"}],
-        validation_status="PASSED",
-        reviewed_by=requester_id,
-        accepted=accepted,
-        reviewed_result_hash=reviewed_result_hash,
-    )
-    db.add(result)
+    execution = dispatch_collaboration_task(db, task)
+    _, principal = make_human_principal(
+        db, db.get(Tenant, tenant_id),
+        f"import-executor-{uuid.uuid4().hex[:8]}", grant=False)
+    attempt = db.get(ExternalExecutionAttempt, execution["attempt_id"])
+    claim(execution["dispatch_id"], {
+        "tenant_id": tenant_id, "executor": "WorkBuddy"}, db)
+    payload = {
+        "proposed_sections": proposed_sections or {
+            "技术方案": "离线测试的完整投标技术方案正文"},
+        "citations": citations or [],
+    }
+    staged = stage_callback_result(
+        db, tenant_id, attempt.id, payload, executor="WorkBuddy",
+        principal_id=principal.id)
+    assert staged["success"] is True, staged
+    result = db.query(ExternalAgentResult).filter_by(
+        result_id=staged["result_id"]).one()
+    result.normalized_content = normalized_content
+    if accepted:
+        reviewer, _, _ = bind_and_grant(db, "manager", ["bid.agent.review"])
+        ExternalAgentGateway(db, _ctx(db, reviewer, tenant_id)).review_task_result(
+            task.task_id, approved=True)
+    result.reviewed_by = requester_id if accepted else None
+    result.accepted = accepted
+    result.reviewed_result_hash = reviewed_result_hash
+    if accepted and reviewed_result_hash is None:
+        result.reviewed_result_hash = _real_hash(result.normalized_content)
+    task.status = task_status
     db.commit()
     return cp, task, result
 
@@ -278,14 +303,17 @@ class TestGateBInvalidation:
         assert resp.status_code == 409
 
         # 审核失效：accepted/reviewed_by/reviewed_at/reviewed_result_hash 全部重置
-        db.refresh(result)
-        assert result.accepted is False
-        assert result.reviewed_by is None
-        assert result.reviewed_at is None
-        assert result.reviewed_result_hash is None
+        db.expire_all()
+        persisted_result = db.query(ExternalAgentResult).filter_by(
+            result_id=result.result_id).one()
+        assert persisted_result.accepted is False
+        assert persisted_result.reviewed_by is None
+        assert persisted_result.reviewed_at is None
+        assert persisted_result.reviewed_result_hash is None
         # 任务回退到 WAITING_RESULT_REVIEW，强制重新评审
-        db.refresh(task)
-        assert task.status == "WAITING_RESULT_REVIEW"
+        persisted_task = db.query(ExternalAgentTask).filter_by(
+            task_id=task.task_id).one()
+        assert persisted_task.status == "WAITING_RESULT_REVIEW"
         # 未创建任何 Draft
         assert db.query(ExternalAgentDraft).count() == 0
 

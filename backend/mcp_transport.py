@@ -47,7 +47,9 @@ from typing import Any, Callable, Optional
 from sqlalchemy.orm import Session
 
 from config import get_settings
-from mcp_tools import MCPAuthContext, MCPTools, MCPError
+from mcp_tools import (
+    MCPAuthContext, MCPAuthError, MCPTools, MCPError, MCPScopeError,
+)
 
 # JSON-RPC 2.0 错误码
 PARSE_ERROR = -32700
@@ -72,8 +74,7 @@ class McpError(Exception):
     """MCP 协议/认证错误。"""
 
 
-class McpAuthError(McpError):
-    """MCP 认证失败。"""
+McpAuthError = MCPAuthError
 
 
 # 认证解析器：credential → (tenant_id, user_id)；返回 None 表示未认证
@@ -81,32 +82,15 @@ AuthProvider = Callable[[Optional[dict]], Optional[tuple]]
 
 
 def _default_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
-    """默认认证：要求存在有效的 session/token 凭证。
-
-    不接受客户端自声明 tenant_id/user_id；凭证明文不可信。当前实现要求
-    凭证携带服务端签发的 token（ENV：MCP_AUTH_TOKEN 对照校验）。
-    若未配置，视为认证不可用（拒绝一切受保护工具调用）。
-    """
-    token = (credential or {}).get("token")
-    if not token:
-        return None
-    # V1.0-37 — 集中配置：MCP_AUTH_TOKEN 由 Settings 提供
-    expected = get_settings().mcp_auth_token
-    if not expected.strip() or token != expected:
-        return None
-    # token 有效 → 解析出身份（这里用占位 tenant=1；真实部署应从 token 解码）
-    tenant_id = (credential or {}).get("tenant_id")
-    if not tenant_id:
-        return None
-    return int(tenant_id), (credential or {}).get("user_id")
+    """Token 模式无服务端身份签发器时保持 fail closed。"""
+    return None
 
 
 def _normalize_identity(identity: Any) -> Optional[tuple]:
     """把 auth_provider 的返回值归一化为 (tenant_id, user_id, task_id)。
 
-    兼容 2 元组（既有的 (tenant_id, user_id) 形态）与 3 元组（V1.0-04
-    launcher 通道额外携带服务端声明的 task_id）。tenant_id 缺失/非法 → None
-    （视为未认证）。
+    tenant、user、task 三项均来自服务端认证提供方；任何一项缺失或非法
+    均视为未认证。客户端参数不能补齐缺失身份或 Task Scope。
     """
     if identity is None:
         return None
@@ -126,10 +110,16 @@ def _normalize_identity(identity: Any) -> Optional[tuple]:
         return None
     if not tenant_id:
         return None
+    if user is None or str(user).strip() == "":
+        return None
+    if task is None or str(task).strip() == "":
+        return None
     try:
         user_id = int(user) if (user is not None and str(user).strip() != "") else None
     except (TypeError, ValueError):
         user_id = None
+    if user_id is None:
+        return None
     return (tenant_id, user_id, task)
 
 
@@ -149,9 +139,9 @@ def _launcher_auth_provider(credential: Optional[dict] = None) -> Optional[tuple
       MCP_AUTH_MODE=launcher
       MCP_AUTH_TOKEN 存在（证明进程来自已审批的连接器配置）
       MCP_LAUNCHER_TENANT_ID 为非空整数
-    可选：
-      MCP_LAUNCHER_USER_ID  给出则执行 RBAC 权限校验
-      MCP_LAUNCHER_TASK_ID  给出则作为 Task Scope（授权任务包）
+    必填：
+      MCP_LAUNCHER_USER_ID  可信 TenantUser 主键，执行身份桥与 RBAC 校验
+      MCP_LAUNCHER_TASK_ID  服务端授权的 Task Scope
 
     返回 (tenant_id, user_id, task_id)；未满足条件返回 None。
     """
@@ -174,11 +164,15 @@ def _launcher_auth_provider(credential: Optional[dict] = None) -> Optional[tuple
             user_id = int(str(user).strip())
         except (TypeError, ValueError):
             user_id = None
+    if not task or not str(task).strip():
+        return None
+    if user_id is None:
+        return None
     return (tenant_id, user_id, task)
 
 
 def resolve_auth_provider() -> AuthProvider:
-    """按 MCP_AUTH_MODE 选择认证通道（默认 token，保持既有默认拒绝行为）。"""
+    """按服务端配置选择认证通道；未知配置不放宽身份边界。"""
     mode = get_settings().mcp_auth_mode.strip().lower()
     if mode == "launcher":
         return _launcher_auth_provider
@@ -267,6 +261,12 @@ TOOLS = {
         "description": "查询 attempt 状态与 lease 是否过期（审计视图）",
         "input_schema": {"type": "object", "properties": {
             "attempt_id": {"type": "integer"}}, "required": ["attempt_id"]},
+    },
+    "report_dispatch_failure": {
+        "description": "上报外部执行失败（FAILED 终态，不自动批准或导入）",
+        "input_schema": {"type": "object", "properties": {
+            "attempt_id": {"type": "integer"}, "reason": {"type": "string"}},
+            "required": ["attempt_id"]},
     },
     "process_dispatch_submission": {
         "description": "submit 后触发下游：AI Review + Score Simulation",
@@ -416,13 +416,15 @@ class McpServer:
         # task_id 只来自【服务端】解析结果：
         #   token 通道 → 服务端签发的凭证；launcher 通道 → 服务端 env。
         # 客户端 arguments 中的 task_id 恒不作为身份/scope 依据（防伪造扩权）。
-        task_id = (credential or {}).get("task_id") or declared_task_id
+        task_id = declared_task_id
 
         auth = MCPAuthContext(tenant_id=tenant_id, user_id=user_id,
                               task_id=task_id)
         try:
             result = self._call_tool(name, auth, arguments)
         except McpAuthError as exc:
+            return self._reply(rid, error={"code": -32001, "message": str(exc)})
+        except MCPScopeError as exc:
             return self._reply(rid, error={"code": -32003, "message": str(exc)})
         except McpError as exc:
             return self._reply(rid, error={"code": -32002, "message": str(exc)})
@@ -443,10 +445,7 @@ class McpServer:
         # 提取工具参数（去掉认证元字段）
         args = {k: v for k, v in arguments.items()
                 if k != "_credential" and k != "_meta"}
-        try:
-            return method(**args)
-        except MCPError as exc:
-            raise McpError(str(exc)) from exc
+        return method(**args)
 
     # ------------------------------------------------------------------
     # stdio transport
@@ -493,10 +492,9 @@ def _token_auth_provider(credential: Optional[dict]) -> Optional[tuple]:
     token = (credential or {}).get("token")
     if not token or token != expected:
         return None
-    tenant_id = (credential or {}).get("tenant_id")
-    if not tenant_id:
-        return None
-    return int(tenant_id), (credential or {}).get("user_id")
+    # 共享密钥只能证明通道，不能把客户端自报的 tenant/user/task 提升为可信身份。
+    # 在服务端签发并校验三元组之前，token 模式明确不可用；launcher 是已支持路径。
+    return None
 
 
 if __name__ == "__main__":

@@ -1,16 +1,7 @@
-"""Phase 29 RC — External Dispatch 身份边界（控制面 / 执行器数据面）安全测试。
+"""External Dispatch 控制面 / 执行器数据面身份边界测试。
 
-边界（架构已冻结）：
-- HUMAN CONTROL PLANE：create / list（人类发起派发、查看状态）——需已认证 + 租户成员关系。
-- EXECUTOR DATA PLANE：claim / heartbeat / submit / process / deposit / retry——
-  仅允许经 MCP authenticated executor 以「Python 函数内部复用」调用（user=None）。
-  人类 HTTP 会话对这些操作一律 403（防 bypass / forged executor / 任意 session 驱动）。
-
-执行器身份永不来自：请求字段 executor / 用户自报姓名 / 任意 HTTP session /
-客户端 tenant_id / 未做 scope 校验的 task_id。
-
-本文件用真实 HTTP（TestClient）验证「人类会话 → 执行器操作 = DENY」，
-以及「MCP 内部复用（user=None）→ 执行器操作 = PASS」的契约兼容性。
+执行器操作仅允许经 MCP 内部复用；必须携带真实绑定的 TenantUser 和服务端
+Task Scope。人类 HTTP 会话不能驱动执行器生命周期，客户端字段不能提升身份。
 """
 from __future__ import annotations
 
@@ -28,9 +19,10 @@ import tender as tender_svc
 import solution as solution_svc
 import job as job_svc
 import task_package as tp_svc
+from models import TenantUser
 from database import Base, get_db
 from governance_helpers import auth, login
-from human_principal import make_human_principal
+from human_principal import make_human_principal, grant_review_permission
 from mcp_tools import MCPTools, MCPAuthContext, WORKBUDDY_EXECUTOR
 from routers import external_dispatch as api
 
@@ -191,12 +183,21 @@ class TestHumanControlPlanePass:
 
 
 # =====================================================================
-# D. MCP 内部复用（user=None）→ 执行器数据面 = PASS（Phase 28 契约兼容）
+# D. MCP 内部复用：真实 principal + Task Scope → 执行器数据面 = PASS
 # =====================================================================
 class TestMcpInternalReusePass:
+    def _tools(self, db, tenant, package):
+        _, principal = make_human_principal(
+            db, tenant, f"mcp-executor-{tenant.id}", grant=False)
+        for permission in ("tender.read", "tender.write", "project.read"):
+            grant_review_permission(db, tenant.id, principal, permission=permission)
+        db.commit()
+        return MCPTools(db, MCPAuthContext(
+            tenant_id=tenant.id, user_id=principal.id, task_id=package.task_id))
+
     def test_mcp_executor_full_lifecycle_pass(self, client):
         db = _db(); ten, pkg, dispatch_id, _ = _setup_dispatch(db)
-        tools = MCPTools(db, MCPAuthContext(tenant_id=ten.id))
+        tools = self._tools(db, ten, pkg)
         claimed = tools.claim_dispatch(dispatch_id)
         assert claimed["status"] == "CLAIMED"
         assert claimed["executor"] == WORKBUDDY_EXECUTOR  # 身份由 MCP 固定，非请求字段
@@ -209,7 +210,7 @@ class TestMcpInternalReusePass:
     def test_mcp_executor_identity_is_server_fixed(self, client):
         """执行器身份恒定 = WORKBUDDY_EXECUTOR，与任何请求字段无关。"""
         db = _db(); ten, pkg, dispatch_id, _ = _setup_dispatch(db)
-        tools = MCPTools(db, MCPAuthContext(tenant_id=ten.id))
+        tools = self._tools(db, ten, pkg)
         claimed = tools.claim_dispatch(dispatch_id)
         assert claimed["executor"] == WORKBUDDY_EXECUTOR
 
@@ -217,7 +218,9 @@ class TestMcpInternalReusePass:
         """MCP executor 用错误 tenant scope claim → fail closed。"""
         db = _db(); ten, pkg, dispatch_id, _ = _setup_dispatch(db)
         other = tenant_svc.create_tenant(db, "other", "Other")
-        tools = MCPTools(db, MCPAuthContext(tenant_id=other.id))
+        other_package = tp_svc.create_task_package(
+            db, other.id, task_id="task_other_boundary")
+        tools = self._tools(db, other, other_package)
         from mcp_tools import MCPError
         with pytest.raises(Exception):  # 404/scope 错误（attempt 不属于 other）
             tools.claim_dispatch(dispatch_id)
@@ -225,7 +228,7 @@ class TestMcpInternalReusePass:
     def test_duplicate_submit_contract(self, client):
         """重复 submit 幂等（同 digest）；冲突内容 409 —— 契约保持。"""
         db = _db(); ten, pkg, dispatch_id, _ = _setup_dispatch(db)
-        tools = MCPTools(db, MCPAuthContext(tenant_id=ten.id))
+        tools = self._tools(db, ten, pkg)
         claimed = tools.claim_dispatch(dispatch_id)
         tools.heartbeat(claimed["id"])
         first = tools.submit_dispatch_result(claimed["id"], {"content": "same"})

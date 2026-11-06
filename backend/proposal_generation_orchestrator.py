@@ -197,6 +197,8 @@ class ProposalGenerationOrchestrator:
         except Exception as exc:  # noqa: BLE001
             logger.error("AUDIT_WRITE_FAILED", extra={
                 "action": action, "tenant_id": self.tenant_id, "error": str(exc)})
+            raise OrchestratorError(
+                "AUDIT_WRITE_FAILED：审计写入失败，业务变更已回滚") from exc
 
     # --------------------------------------------------------------
     # 租户隔离读取（fail closed，跨租户 404 语义 → 抛 NotFound）
@@ -251,7 +253,8 @@ class ProposalGenerationOrchestrator:
                     solution_id: Optional[int] = None,
                     context_package_id: Optional[int] = None,
                     section_plan: Optional[List[Dict[str, Any]]] = None,
-                    knowledge_asset_refs=None, source_document_refs=None) -> Dict[str, Any]:
+                    knowledge_asset_refs=None, source_document_refs=None,
+                    *, commit: bool = True) -> Dict[str, Any]:
         """创建方案生成计划。
 
         幂等：同 (tenant_id, bid_id, content_hash) 已存在则复用（返回 idempotent）。
@@ -302,7 +305,10 @@ class ProposalGenerationOrchestrator:
                 "actor": self.auth.actor_username,
                 "correlation_id": self.auth.correlation_id,
             }, ensure_ascii=False))
-        self.db.commit()
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()
         logger.info("PROPOSAL_PLAN_CREATED", extra={
             "plan_id": plan.plan_id, "bid_id": bid_id, "tenant_id": self.tenant_id})
         return {"success": True, "plan_id": plan.plan_id, "status": plan.status,

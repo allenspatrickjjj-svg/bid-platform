@@ -18,6 +18,7 @@ import json
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from database import Base
 import tenant as tenant_service
@@ -28,11 +29,14 @@ import task_package as tp_service
 import job as job_service
 import mcp_transport as mcp_t
 from mcp_tools import MCPError
+from human_principal import make_human_principal, grant_review_permission
 
 
 @pytest.fixture()
 def db():
-    tmp_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    tmp_engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False},
+        poolclass=StaticPool)
     Base.metadata.create_all(bind=tmp_engine)
     TmpSession = sessionmaker(bind=tmp_engine)
     s = TmpSession()
@@ -45,7 +49,7 @@ def _make_tenant(db, code="t1"):
     return tenant_service.create_tenant(db, code, f"租户{code}")
 
 
-def _make_task(db, t):
+def _make_task(db, t, task_id="task_valid"):
     p = ent_service.create_biz_project(db, t.id, "项目A")
     tdr = tender_service.create_tender(db, t.id, "招标A")
     sol = solution_service.create_solution(db, t.id, tdr.id, "方案A")
@@ -54,22 +58,31 @@ def _make_task(db, t):
                                            allowed_document_ids=[1, 2])
     pkg = tp_service.create_task_package(db, t.id, project_id=p.id,
                                          objective="分析", allowed_context=ctx,
-                                         task_id="task_valid")
+                                         task_id=task_id)
     return p, tdr, sol, pkg
 
 
+def _principal(db, tenant, code="transport-executor"):
+    _, principal = make_human_principal(db, tenant, code, grant=False)
+    for permission in ("tender.read", "tender.write", "project.read"):
+        grant_review_permission(db, tenant.id, principal, permission=permission)
+    db.commit()
+    return principal
+
+
 def _auth_provider(cred):
-    """测试认证：credential 里带有效 token 且 service 校验通过。"""
+    """模拟服务端认证提供方：返回可信 TenantUser 与签发的 Task Scope。"""
     if not cred or cred.get("token") != "valid-token":
         return None
-    return int(cred.get("tenant_id", 0)), cred.get("user_id")
+    return (int(cred.get("tenant_id", 0)), cred.get("user_id"),
+            cred.get("task_id"))
 
 
-def _cred(t, user=None, task_id=None):
-    c = {"token": "valid-token", "tenant_id": str(t.id), "user_id": user}
-    if task_id is not None:
-        c["task_id"] = task_id
-    return c
+def _cred(db, tenant, user=None, task_id="task_valid"):
+    if user is None:
+        user = _principal(db, tenant).id
+    return {"token": "valid-token", "tenant_id": str(tenant.id),
+            "user_id": user, "task_id": task_id}
 
 
 # =====================================================================
@@ -92,30 +105,26 @@ class TestProtocol:
         assert "protocolVersion" in resp["result"]
         assert resp["result"]["capabilities"]["tools"] is not None
 
-    def test_tools_list_has_twentyfive(self, db):
+    def test_tools_list_has_twenty_six_explicit_tools(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
         resp = srv.handle_request({"jsonrpc": "2.0", "id": 2,
                                    "method": "tools/list", "params": {}})
         names = [t["name"] for t in resp["result"]["tools"]]
-        # 9 个既有业务边界工具 + 10 个 Phase 28 WorkBuddy 外部执行器生命周期工具
-        # + 6 个 Phase5-003 投标方案编制工作流工具入口（受治理，零新增业务权威）
-        assert len(names) == 25
-        assert "get_task_package" in names
-        assert "submit_result" in names
-        assert "update_job_status" in names
-        # Phase 28 新增工具齐备
-        for t in ("get_executor_contract", "list_claimable_dispatches",
-                  "claim_dispatch", "heartbeat", "get_dispatch_context",
-                  "submit_dispatch_result", "get_dispatch_status",
-                  "process_dispatch_submission", "deposit_dispatch_knowledge",
-                  "retry_dispatch"):
-            assert t in names
-        # Phase5-003 方案编制工具入口齐备
-        for t in ("create_proposal_draft_plan",
-                  "generate_proposal_draft_sections",
-                  "execute_proposal_draft_section", "get_proposal_draft_plan",
-                  "get_proposal_draft_section", "get_proposal_draft_status"):
-            assert t in names
+        expected = {
+            "get_task_package", "get_project_context", "get_score_items",
+            "get_strategy", "get_products", "get_indicators",
+            "get_knowledge_context", "submit_result", "update_job_status",
+            "get_executor_contract", "list_claimable_dispatches",
+            "claim_dispatch", "heartbeat", "get_dispatch_context",
+            "submit_dispatch_result", "get_dispatch_status",
+            "report_dispatch_failure", "process_dispatch_submission",
+            "deposit_dispatch_knowledge", "retry_dispatch",
+            "create_proposal_draft_plan", "generate_proposal_draft_sections",
+            "execute_proposal_draft_section", "get_proposal_draft_plan",
+            "get_proposal_draft_section", "get_proposal_draft_status",
+        }
+        assert len(names) == 26
+        assert set(names) == expected
 
     def test_ping(self, db):
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
@@ -171,7 +180,7 @@ class TestToolsCall:
             "jsonrpc": "2.0", "id": 10, "method": "tools/call",
             "params": {"name": "get_task_package",
                        "arguments": {},
-                       "_meta": {"credential": _cred(t, task_id=pkg.task_id)}}})
+                       "_meta": {"credential": _cred(db, t, task_id=pkg.task_id)}}})
         assert resp["id"] == 10
         assert "error" not in resp, resp.get("error")
         text = resp["result"]["content"][0]["text"]
@@ -204,21 +213,24 @@ class TestToolsCall:
         ta = _make_tenant(db, "ta")
         tb = _make_tenant(db, "tb")
         _, _, _, pkg_a = _make_task(db, ta)
+        _, _, _, pkg_b = _make_task(db, tb, task_id="task_tenant_b")
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
-        # B 租户凭证请求 A 的任务包
+        # B 的服务端 scope 不能读取 A 的任务包，即使参数伪报 task_id。
         resp = srv.handle_request({
             "jsonrpc": "2.0", "id": 13, "method": "tools/call",
             "params": {"name": "get_task_package",
                        "arguments": {"task_id": pkg_a.task_id},
-                       "_meta": {"credential": _cred(tb)}}})
+                       "_meta": {"credential": _cred(
+                           db, tb, task_id=pkg_b.task_id)}}})
         assert "error" in resp  # 跨租户被拒（MCPTools 层 MCPScopeError）
 
     def test_unknown_tool_rejected(self, db):
         t = _make_tenant(db)
+        _make_task(db, t)
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
         resp = srv.handle_request({
             "jsonrpc": "2.0", "id": 14, "method": "tools/call",
-            "params": {"name": "execute_sql", "arguments": {}, "_meta": {"credential": _cred(t)}}})
+            "params": {"name": "execute_sql", "arguments": {}, "_meta": {"credential": _cred(db, t)}}})
         assert "error" in resp
         assert "unknown tool" in resp["error"]["message"]
 
@@ -231,12 +243,16 @@ class TestToolsCall:
                                      input_data={"solution_id": sol.id})
         job_service.transition_job(db, job.id, "running")
         job_service.transition_job(db, job.id, "awaiting_review")
+        pkg = tp_service.create_task_package(
+            db, t.id, task_id="task_valid", project_id=None,
+            objective="提交建议", input_data={"job_id": job.id})
         srv = mcp_t.McpServer(db, auth_provider=_auth_provider)
         resp = srv.handle_request({
             "jsonrpc": "2.0", "id": 15, "method": "tools/call",
             "params": {"name": "submit_result",
                        "arguments": {"job_id": job.id, "result": {"content": "AI 建议"}},
-                       "_meta": {"credential": _cred(t)}}})
+                       "_meta": {"credential": _cred(
+                           db, t, task_id=pkg.task_id)}}})
         assert "error" not in resp
         # 结果写入 AIJob（Recommendation），非 Final Solution
         from job import get_job_result

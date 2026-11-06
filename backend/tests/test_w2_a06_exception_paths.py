@@ -34,15 +34,20 @@ import solution as solution_svc
 import job as job_svc
 import task_package as tp_svc
 import result_pipeline
-from human_principal import make_human_principal
+from human_principal import make_human_principal, grant_review_permission
 from routers import external_dispatch as api
-from mcp_tools import MCPTools, MCPAuthContext, WORKBUDDY_EXECUTOR
+from mcp_tools import (
+    MCPTools, MCPAuthContext, MCPScopeError, WORKBUDDY_EXECUTOR,
+)
 from models import (
     ExternalDispatch,
     ExternalExecutionAttempt,
     AuditLog,
     ResultReview,
     KnowledgeDocument,
+    Tenant,
+    TenantUser,
+    AITaskPackage,
 )
 
 
@@ -71,11 +76,46 @@ def _make_chain(db, code="a06", with_job=True):
         input_data={"job_id": work.id, "solution_id": sol.id, "tender_id": bid.id})
     created = api.create_dispatch(
         {"tenant_id": ten.id, "task_id": pkg.task_id, "requested_by": "human"}, db)
+    _executor_identity(db, ten, f"task_{code}")
     return ten, bid, sol, work, pkg, created
 
 
-def _mcp(db, tenant_id, user_id=None):
-    return MCPTools(db, MCPAuthContext(tenant_id=tenant_id, user_id=user_id))
+def _executor_identity(db, ten, task_id):
+    tenant = db.query(Tenant).filter_by(id=ten.id).one()
+    username = f"executor-{tenant.code}#t{tenant.id}"
+    principal = db.query(TenantUser).filter_by(
+        tenant_id=tenant.id, username=username).first()
+    if principal is None:
+        _, principal = make_human_principal(
+            db, tenant, f"executor-{tenant.code}", grant=False)
+    for permission in ("tender.read", "tender.write", "project.read"):
+        grant_review_permission(db, tenant.id, principal, permission=permission)
+    db.commit()
+    return principal.id, task_id
+
+
+def _mcp(db, tenant_id, user_id=None, task_id=None):
+    ten = db.query(Tenant).filter_by(id=tenant_id).one()
+    if task_id is None:
+        dispatch = db.query(ExternalDispatch).filter_by(
+            tenant_id=tenant_id).order_by(ExternalDispatch.id).first()
+        if dispatch is not None:
+            task_id = dispatch.task_id
+        else:
+            task_id = f"task_{ten.code}"
+            if not db.query(AITaskPackage).filter_by(
+                    task_id=task_id, tenant_id=tenant_id).first():
+                tp_svc.create_task_package(
+                    db, tenant_id, task_id=task_id, project_id=None)
+                db.commit()
+    if task_id is not None:
+        scoped_identity = _executor_identity(db, ten, task_id)
+        if user_id is None:
+            user_id = scoped_identity[0]
+    if user_id is None or task_id is None:
+        raise ValueError("测试必须显式提供可信 principal 和服务端 Task Scope")
+    return MCPTools(db, MCPAuthContext(
+        tenant_id=tenant_id, user_id=user_id, task_id=task_id))
 
 
 def _att(db, aid):
@@ -471,30 +511,27 @@ class TestTenantIsolation:
         ta, *_ , created_a = _make_chain(db, "tia")
         tb = tenant_svc.create_tenant(db, "tib", "Other")
         a_claimed = _mcp(db, ta.id).claim_dispatch(created_a["dispatch"]["id"])
-        with pytest.raises(HTTPException) as ei:
+        with pytest.raises(MCPScopeError):
             _mcp(db, tb.id).submit_dispatch_result(a_claimed["id"], {"x": 1})
-        assert ei.value.status_code == 404  # 不泄露存在性
 
     def test_cross_tenant_deposit_denied(self, db):
         ta, *_ , created_a = _make_chain(db, "tic")
         tb = tenant_svc.create_tenant(db, "tid", "Other")
         submitted = _claim_and_run(db, _mcp(db, ta.id), created_a["dispatch"]["id"])
-        with pytest.raises(HTTPException) as ei:
+        with pytest.raises(MCPScopeError):
             _mcp(db, tb.id).deposit_dispatch_knowledge(submitted["id"])
-        assert ei.value.status_code == 404
 
     def test_cross_tenant_retry_denied(self, db):
         ta, *_ , created_a = _make_chain(db, "tie")
         tb = tenant_svc.create_tenant(db, "tif", "Other")
-        with pytest.raises(HTTPException) as ei:
+        with pytest.raises(MCPScopeError):
             _mcp(db, tb.id).retry_dispatch(created_a["attempt"]["id"])
-        assert ei.value.status_code == 404
 
     def test_cross_tenant_claim_does_not_mutate_owner_attempt(self, db):
         ta, *_ , created_a = _make_chain(db, "tig")
         tb = tenant_svc.create_tenant(db, "tih", "Other")
         before = _att(db, created_a["attempt"]["id"]).status
-        with pytest.raises(HTTPException):
+        with pytest.raises(MCPScopeError):
             _mcp(db, tb.id).claim_dispatch(created_a["dispatch"]["id"])
         assert _att(db, created_a["attempt"]["id"]).status == before
 

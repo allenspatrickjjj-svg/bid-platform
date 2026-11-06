@@ -155,7 +155,8 @@ def _submitted_external_attempt(db: Session, tenant_id: int, job_id: int):
     return matches[0] if matches else None
 
 
-def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
+def process_result(db: Session, tenant_id: int, job_id: int,
+                   *, commit: bool = True) -> dict:
     """处理 AI 外部执行结果（WorkBuddy submit 后）：
     AI Job → Result → AI Review → Score Simulation 的编排入口。
 
@@ -196,7 +197,8 @@ def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
                 db, tenant_id, sol_id, content_override=content,
                 source_job_id=job_id, source_result_digest=digest,
                 execution_mode="simulated",
-                summary="外部提交结果规则评审（非 AI 模型评审）")
+                summary="外部提交结果规则评审（非 AI 模型评审）",
+                commit=commit)
         out["review_id"] = rv.id
         # Score Simulation（TASK-020）
         import simulation as sim_service
@@ -204,9 +206,12 @@ def process_result(db: Session, tenant_id: int, job_id: int) -> dict:
             tenant_id=tenant_id, review_id=rv.id).order_by(
             ScoreSimulation.id.desc()).first()
         if sim is None:
-            sim = sim_service.simulate_scores(db, tenant_id, sol_id, review_id=rv.id)
+            sim = sim_service.simulate_scores(
+                db, tenant_id, sol_id, review_id=rv.id, commit=commit)
         out["simulation_id"] = sim.id
         out["source_result_digest"] = digest
+    if commit:
+        db.commit()
     return out
 
 
@@ -272,38 +277,48 @@ def human_review(db: Session, tenant_id: int, job_id: int, decision: str,
     sol_id = _job_solution_id(db, job)
     final_version = None
 
-    if decision == "accept":
-        # 只有人工 accept 才生成 Final（TASK-017 write_content final 强制 human）
-        if sol_id is not None:
-            result = get_job_result(db, job_id) or {}
-            text = result.get("content") or result.get("final") or ""
-            if text:
-                import solution as sol_service
-                # 找到方案第一个小节写入 final
-                sol = get_solution(db, sol_id)
-                chapter = sol.chapters[0] if sol.chapters else None
-                if chapter and chapter.sections:
-                    sec = chapter.sections[0]
-                    wr = sol_service.write_content(
-                        db, tenant_id, sol_id, sec.id, text,
-                        "final", source="human",
-                        note=f"人工确认 final from job {job_id}")
-                    final_version = wr["version_no"]
-        transition_job(db, job_id, COMPLETED)
+    def apply_human_decision():
+        nonlocal final_version
+        if decision == "accept":
+            # 只有人工 accept 才生成 Final（TASK-017 write_content final 强制 human）
+            if sol_id is not None:
+                result = get_job_result(db, job_id) or {}
+                text = result.get("content") or result.get("final") or ""
+                if text:
+                    import solution as sol_service
+                    # 找到方案第一个小节写入 final
+                    sol = get_solution(db, sol_id)
+                    chapter = sol.chapters[0] if sol.chapters else None
+                    if chapter and chapter.sections:
+                        sec = chapter.sections[0]
+                        wr = sol_service.write_content(
+                            db, tenant_id, sol_id, sec.id, text,
+                            "final", source="human", commit=False,
+                            note=f"人工确认 final from job {job_id}")
+                        final_version = wr["version_no"]
+            transition_job(db, job_id, COMPLETED, commit=False)
 
-    elif decision == "reject":
-        transition_job(db, job_id, FAILED, error_message="人工拒绝 AI 结果")
+        elif decision == "reject":
+            transition_job(db, job_id, FAILED, error_message="人工拒绝 AI 结果", commit=False)
 
-    elif decision == "revise":
-        # 标记需修订：仅记录 ResultReview，不改 Job 状态（保持 awaiting_review，
-        # 不生成 Final；由后续重新提交结果处理）。
-        pass
+        elif decision == "revise":
+            # 标记需修订：仅记录 ResultReview，不改 Job 状态（保持 awaiting_review，
+            # 不生成 Final；由后续重新提交结果处理）。
+            pass
 
-    rr = ResultReview(tenant_id=tenant_id, job_id=job_id, solution_id=sol_id,
-                      decision=decision, note=note, final_version=final_version,
-                      reviewed_by=_reviewer_identity(principal))
-    db.add(rr)
-    db.commit()
+        rr = ResultReview(tenant_id=tenant_id, job_id=job_id, solution_id=sol_id,
+                          decision=decision, note=note, final_version=final_version,
+                          reviewed_by=_reviewer_identity(principal))
+        db.add(rr)
+        return rr
+
+    try:
+        rr = apply_human_decision()
+        db.commit()
+    except Exception:
+        # 包括下游显式 flush 与最外层 commit 自动 flush 失败：由服务自身恢复。
+        db.rollback()
+        raise
     db.refresh(rr)
     return rr
 

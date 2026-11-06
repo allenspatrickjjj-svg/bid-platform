@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Optional
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from database import serialize
@@ -138,22 +139,66 @@ class MCPTools:
         self._db = db
         self._auth = auth
         self._authorize()
+        self._require_task_scope()
 
     # ---------- 认证 / 授权 ----------
 
     def _authorize(self) -> None:
         if not self._auth or not self._auth.tenant_id:
             raise MCPAuthError("缺少认证上下文")
+        self._resolve_bound_principal()
+
+    def _resolve_bound_principal(self) -> TenantUser:
+        """Resolve the authenticated TenantUser and its explicit legacy bridge."""
+        if self._auth.user_id is None:
+            raise MCPAuthError("缺少可信 Launcher 用户身份")
+        principal = self._db.query(TenantUser).filter_by(
+            id=self._auth.user_id, tenant_id=self._auth.tenant_id,
+            status="active").first()
+        if principal is None:
+            raise MCPAuthError("Launcher 身份未绑定或不属于该租户")
+        binding = self._db.query(LegacyUserMembership).filter_by(
+            tenant_id=self._auth.tenant_id,
+            tenant_user_id=principal.id).first()
+        legacy_user = None if binding is None else self._db.query(User).filter_by(
+            id=binding.user_id).first()
+        if binding is None or not binding.bridge_bound_at or legacy_user is None:
+            raise MCPAuthError("Launcher 身份缺少显式身份桥绑定")
+        return principal
 
     def _require_permission(self, tool_name: str) -> None:
         perm = TOOL_PERMISSIONS.get(tool_name)
         if perm is None:
             raise MCPError(f"未知工具: {tool_name}")
-        # 未提供 user_id 时，视为通过授权（transport 层负责填充真实身份）
-        if self._auth.user_id is not None:
-            if not has_permission(self._db, self._auth.tenant_id,
-                                  self._auth.user_id, perm):
-                raise MCPAuthError(f"用户无权限 {perm} 调用 {tool_name}")
+        if not has_permission(self._db, self._auth.tenant_id,
+                              self._auth.user_id, perm):
+            raise MCPAuthError(f"用户无权限 {perm} 调用 {tool_name}")
+
+    def _require_task_scope(self, task_id: Optional[str] = None) -> AITaskPackage:
+        """Bind execution to the server-issued task, not client credentials."""
+        if not self._auth.task_id:
+            raise MCPScopeError("缺少服务端 Task Scope")
+        if task_id is not None and str(task_id) != str(self._auth.task_id):
+            raise MCPScopeError("请求任务不属于服务端 Task Scope")
+        try:
+            package = tp.get_task_package(self._db, self._auth.task_id)
+        except tp.TaskPackageNotFoundError as exc:
+            raise MCPScopeError("Task Scope 不存在或未授权") from exc
+        if package.tenant_id != self._auth.tenant_id:
+            raise MCPScopeError("任务包不属于该租户")
+        return package
+
+    def _require_attempt_scope(self, attempt_id: int) -> ExternalExecutionAttempt:
+        attempt = self._db.query(ExternalExecutionAttempt).filter_by(
+            id=attempt_id, tenant_id=self._auth.tenant_id).first()
+        if attempt is None:
+            raise MCPScopeError("attempt 不存在或无权访问")
+        dispatch = self._db.query(ExternalDispatch).filter_by(
+            id=attempt.dispatch_id, tenant_id=self._auth.tenant_id).first()
+        if dispatch is None:
+            raise MCPScopeError("dispatch 不存在或无权访问")
+        self._require_task_scope(dispatch.task_id)
+        return attempt
 
     def _load_task_package(self) -> Optional[dict]:
         """按 auth.task_id 加载授权任务包；无则返回 None。"""
@@ -182,6 +227,9 @@ class MCPTools:
     def get_project_context(self, project_id: int) -> dict:
         """获取授权项目上下文（只含该租户项目）。"""
         self._require_permission("get_project_context")
+        package = self._require_task_scope()
+        if package.project_id != project_id:
+            raise MCPScopeError("项目不属于服务端 Task Scope")
         p = ent.get_biz_project(self._db, project_id)
         if p.tenant_id != self._auth.tenant_id:
             raise MCPScopeError("项目不属于该租户")
@@ -189,15 +237,36 @@ class MCPTools:
 
     # ---------- 工具：评分项 / 策略 ----------
 
+    def _task_json(self, field: str) -> dict:
+        package = self._require_task_scope()
+        try:
+            value = json.loads(getattr(package, field) or "{}")
+        except json.JSONDecodeError as exc:
+            raise MCPScopeError("服务端 Task Scope 内容无效") from exc
+        if not isinstance(value, dict):
+            raise MCPScopeError("服务端 Task Scope 内容无效")
+        return value
+
+    def _require_job_scope(self, job_id: int) -> None:
+        task_input = self._task_json("input_json")
+        if task_input.get("job_id") != job_id:
+            raise MCPScopeError("Job 不属于服务端 Task Scope")
+
     def get_score_items(self, score_card_id: int) -> list[dict]:
-        """获取授权评分项（走业务服务层，无 SQL）。"""
+        """获取 Task Package 显式授权的评分项。"""
         self._require_permission("get_score_items")
+        context = self._task_json("allowed_context")
+        if context.get("score_card_id") != score_card_id:
+            raise MCPScopeError("评分卡不属于服务端 Task Scope")
         items = sc.list_score_items(self._db, self._auth.tenant_id, score_card_id)
         return [sc._item_dict(i) for i in items]
 
     def get_strategy(self, strategy_id: int) -> dict:
-        """获取授权策略。"""
+        """获取 Task Package 显式授权的策略。"""
         self._require_permission("get_strategy")
+        context = self._task_json("allowed_context")
+        if (context.get("strategy") or {}).get("id") != strategy_id:
+            raise MCPScopeError("策略不属于服务端 Task Scope")
         s = st.get_strategy(self._db, strategy_id)
         if s.tenant_id != self._auth.tenant_id:
             raise MCPScopeError("策略不属于该租户")
@@ -208,7 +277,7 @@ class MCPTools:
     def get_products(self, task_id: str) -> list[dict]:
         """获取授权产品引用（来自任务包 allowed_context，不查 legacy 单租户表）。"""
         self._require_permission("get_products")
-        pkg = tp.get_task_package(self._db, task_id)
+        pkg = self._require_task_scope(task_id)
         if pkg.tenant_id != self._auth.tenant_id:
             raise MCPScopeError("任务包不属于该租户")
         ctx = json.loads(pkg.allowed_context or "{}")
@@ -218,7 +287,7 @@ class MCPTools:
     def get_indicators(self, task_id: str) -> list[dict]:
         """获取授权指标引用（来自任务包 allowed_context）。"""
         self._require_permission("get_indicators")
-        pkg = tp.get_task_package(self._db, task_id)
+        pkg = self._require_task_scope(task_id)
         if pkg.tenant_id != self._auth.tenant_id:
             raise MCPScopeError("任务包不属于该租户")
         ctx = json.loads(pkg.allowed_context or "{}")
@@ -229,7 +298,7 @@ class MCPTools:
     def get_knowledge_context(self, task_id: str) -> dict:
         """获取授权知识上下文（最小权限：只含 allowed_document_ids）。"""
         self._require_permission("get_knowledge_context")
-        pkg = tp.get_task_package(self._db, task_id)
+        pkg = self._require_task_scope(task_id)
         if pkg.tenant_id != self._auth.tenant_id:
             raise MCPScopeError("任务包不属于该租户")
         ctx = json.loads(pkg.allowed_context or "{}")
@@ -244,6 +313,7 @@ class MCPTools:
     def submit_result(self, job_id: int, result: dict) -> dict:
         """提交 AI 执行结果（Recommendation，写 AIJob；不写 Final Solution）。"""
         self._require_permission("submit_result")
+        self._require_job_scope(job_id)
         from job import get_job, set_job_result
         job = get_job(self._db, job_id)
         if job.tenant_id != self._auth.tenant_id:
@@ -254,6 +324,7 @@ class MCPTools:
     def update_job_status(self, job_id: int, status: str) -> dict:
         """更新 AI Job 状态（走 job.py 状态机）。"""
         self._require_permission("update_job_status")
+        self._require_job_scope(job_id)
         from job import get_job, transition_job, AWAITING_REVIEW, COMPLETED, FAILED
         job = get_job(self._db, job_id)
         if job.tenant_id != self._auth.tenant_id:
@@ -272,8 +343,9 @@ class MCPTools:
     # - 只经 routers.external_dispatch 既有契约（不重设计域模型）。
     # ======================================================================
 
-    def _audit(self, action: str, entity_id: Any, detail: dict) -> None:
-        """落地外部执行审计（executor=WorkBuddy, simulated=false）。"""
+    def _audit(self, action: str, entity_id: Any, detail: dict,
+               *, commit: bool = True) -> None:
+        """落地外部执行审计；业务提交可显式共享同一事务。"""
         try:
             a = self._db.query(ExternalExecutionAttempt).filter_by(
                 id=entity_id, tenant_id=self._auth.tenant_id).first()
@@ -294,12 +366,15 @@ class MCPTools:
                 action=action,
                 detail=json.dumps(detail, ensure_ascii=False),
             ))
-            self._db.commit()
+            self._db.flush()
+            if commit:
+                self._db.commit()
         except Exception:
-            try:
-                self._db.rollback()
-            except Exception:
-                pass
+            self._db.rollback()
+            original_error = self._db.info.get("mcp_original_business_error")
+            raise MCPError("执行审计写入失败，业务变更已回滚") from original_error
+        else:
+            self._db.info.pop("mcp_original_business_error", None)
 
     # ---------- F-4：拒绝路径安全审计 ----------
 
@@ -313,16 +388,45 @@ class MCPTools:
 
     def _audit_denied(self, action: str, entity_id: Any, reason: Any,
                       extra: Optional[dict] = None) -> None:
-        """F-4：所有拒绝路径必须产生安全审计事件。
+        self._db.info["mcp_original_business_error"] = reason
+        """Record a rejection without committing a failed business transaction.
 
-        修复前 MCP 层仅在 API 调用成功后写审计，异常路径（lease 过期、
-        retry 耗尽、权限/租户拒绝、Human Gate 拒绝）全部无留痕，
-        导致 RG-03 事后追溯缺少「失败尝试」证据。
+        Only the two explicit domain transitions below may survive the rejection.
+        All other pending changes belong to the failed operation and must be rolled
+        back before the independent denial audit is written.
         """
+        reason_code = (extra or {}).get("reason_code")
+        expired_callback = self._db.info.pop("callback_expired_attempt_id", None)
+        if reason_code == "lease_expired" and expired_callback == entity_id:
+            self._audit(f"{action}.denied", entity_id, {
+                "executor": WORKBUDDY_EXECUTOR, "simulated": False,
+                "denied": True, "reason": str(reason)[:300], **(extra or {})})
+            return
         detail = {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
                   "denied": True, "reason": str(reason)[:300]}
         if extra:
             detail.update(extra)
+        preserve_domain_transition = (
+            isinstance(reason, HTTPException)
+            and reason_code in {"lease_expired", "retry_exhausted"})
+        persisted_transition = None
+        if preserve_domain_transition:
+            attempt = self._db.query(ExternalExecutionAttempt).filter_by(
+                id=entity_id, tenant_id=self._auth.tenant_id).first()
+            if attempt is not None and self._db.info.get(
+                    "callback_expired_attempt_id") != entity_id:
+                persisted_transition = {
+                    "status": attempt.status,
+                    "failure": attempt.failure,
+                    "updated_at": attempt.updated_at,
+                }
+        self._db.rollback()
+        if persisted_transition is not None:
+            attempt = self._db.query(ExternalExecutionAttempt).filter_by(
+                id=entity_id, tenant_id=self._auth.tenant_id).first()
+            if attempt is not None:
+                for attribute, value in persisted_transition.items():
+                    setattr(attempt, attribute, value)
         self._audit(f"{action}.denied", entity_id, detail)
 
     def _human_gate_reason(self, attempt_id: Any) -> str:
@@ -362,6 +466,7 @@ class MCPTools:
     def get_executor_contract(self) -> dict:
         """返回 External Executor 注册/配置契约（身份、lease、工具、生命周期）。"""
         self._require_permission("get_executor_contract")
+        self._require_task_scope()
         from routers.external_dispatch import LEASE_TTL_MINUTES
         return {
             "executor": WORKBUDDY_EXECUTOR,
@@ -393,9 +498,10 @@ class MCPTools:
     def list_claimable_dispatches(self) -> list:
         """列出本租户可领取/可恢复的 attempt（最小必要信息）。"""
         self._require_permission("list_claimable_dispatches")
+        self._require_task_scope()
         now = datetime.now().isoformat()
         rows = self._db.query(ExternalDispatch).filter_by(
-            tenant_id=self._auth.tenant_id).all()
+            tenant_id=self._auth.tenant_id, task_id=self._auth.task_id).all()
         out: list = []
         for d in rows:
             attempts = (self._db.query(ExternalExecutionAttempt)
@@ -422,11 +528,17 @@ class MCPTools:
     def claim_dispatch(self, dispatch_id: int) -> dict:
         """认领一个 dispatch attempt（executor=WorkBuddy），进入 CLAIMED。"""
         self._require_permission("claim_dispatch")
+        dispatch = self._db.query(ExternalDispatch).filter_by(
+            id=dispatch_id, tenant_id=self._auth.tenant_id).first()
+        if dispatch is None:
+            raise MCPScopeError("dispatch 不存在或无权访问")
+        self._require_task_scope(dispatch.task_id)
         from routers import external_dispatch as _api
         try:
             out = _api.claim(dispatch_id,
                              {"tenant_id": self._auth.tenant_id,
-                              "executor": WORKBUDDY_EXECUTOR}, self._db)
+                              "executor": WORKBUDDY_EXECUTOR}, self._db,
+                             defer_commit=True)
         except Exception as exc:
             self._audit_denied("claim", dispatch_id, exc,
                                {"reason_code": self._deny_reason(
@@ -440,11 +552,13 @@ class MCPTools:
     def heartbeat(self, attempt_id: int) -> dict:
         """lease 续约（首次心跳 CLAIMED→RUNNING）。"""
         self._require_permission("heartbeat")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         try:
             out = _api.heartbeat(attempt_id,
                                  {"tenant_id": self._auth.tenant_id,
-                                  "executor": WORKBUDDY_EXECUTOR}, self._db)
+                                  "executor": WORKBUDDY_EXECUTOR}, self._db,
+                                 defer_commit=True)
         except Exception as exc:
             self._audit_denied("heartbeat", attempt_id, exc, {
                 "reason_code": self._deny_reason(
@@ -458,6 +572,7 @@ class MCPTools:
     def get_dispatch_context(self, attempt_id: int) -> dict:
         """获取 task-scoped / 最小必要上下文（禁止 dump 全库）。"""
         self._require_permission("get_dispatch_context")
+        self._require_attempt_scope(attempt_id)
         try:
             return self._dispatch_context_inner(attempt_id)
         except Exception as exc:
@@ -495,17 +610,36 @@ class MCPTools:
     def submit_dispatch_result(self, attempt_id: int, result: dict) -> dict:
         """提交执行结果（Recommendation，非 Final）；进入 SUBMITTED。"""
         self._require_permission("submit_dispatch_result")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         try:
             out = _api.submit(attempt_id,
                               {"tenant_id": self._auth.tenant_id,
                                "executor": WORKBUDDY_EXECUTOR, "result": result},
-                              self._db)
+                              self._db,
+                              authenticated_principal=self._resolve_bound_principal(),
+                              defer_commit=True)
         except Exception as exc:
+            expiring_callback = self._db.info.pop("callback_expiring_attempt_id", None)
+            if expiring_callback == attempt_id:
+                # 过期沉降 SQL 失败没有可独立留痕的业务结果，回滚并传播原异常。
+                self._db.rollback()
+                raise
+            expired_callback = self._db.info.get("callback_expired_attempt_id")
+            if (isinstance(exc, HTTPException)
+                    and exc.detail == "CALLBACK_LEASE_EXPIRED"):
+                if expired_callback == attempt_id:
+                    self._audit_denied("submit", attempt_id, exc, {
+                        "reason_code": "lease_expired"})
+                else:
+                    self._db.rollback()
+                raise
             self._audit_denied("submit", attempt_id, exc, {
-                # F-1：过期租约提交被拒 → lease_expired 审计
+                # F-1：普通提交与 Collaboration Callback 共用稳定过期审计码
                 "reason_code": self._deny_reason(
-                    exc, "lease 已过期", "lease_expired", "submit_denied")})
+                    exc, "CALLBACK_LEASE_EXPIRED", "lease_expired",
+                    self._deny_reason(
+                        exc, "lease 已过期", "lease_expired", "submit_denied"))})
             raise
         self._audit("submit", attempt_id,
                     {"executor": WORKBUDDY_EXECUTOR, "simulated": False,
@@ -515,6 +649,7 @@ class MCPTools:
     def get_dispatch_status(self, attempt_id: int) -> dict:
         """查询 attempt 状态与 lease 是否过期（审计视图）。"""
         self._require_permission("get_dispatch_status")
+        self._require_attempt_scope(attempt_id)
         try:
             return self._dispatch_status_inner(attempt_id)
         except Exception as exc:
@@ -538,10 +673,12 @@ class MCPTools:
     def process_dispatch_submission(self, attempt_id: int) -> dict:
         """submit 后触发下游：AI Review + Score Simulation（不替代 Human Accept）。"""
         self._require_permission("process_dispatch_submission")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         try:
             out = _api.process_submitted(attempt_id,
-                                         {"tenant_id": self._auth.tenant_id}, self._db)
+                                         {"tenant_id": self._auth.tenant_id}, self._db,
+                                         defer_commit=True)
         except Exception as exc:
             self._audit_denied("process", attempt_id, exc, {"reason_code": "process_denied"})
             raise
@@ -556,6 +693,7 @@ class MCPTools:
                                   simulation_id: Optional[int] = None) -> dict:
         """沉淀知识（要求已 Human Accept 并产生 Final；WorkBuddy 不自行产生）。"""
         self._require_permission("deposit_dispatch_knowledge")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         payload: dict = {"tenant_id": self._auth.tenant_id}
         if review_id is not None:
@@ -563,7 +701,8 @@ class MCPTools:
         if simulation_id is not None:
             payload["simulation_id"] = simulation_id
         try:
-            out = _api.deposit_accepted(attempt_id, payload, self._db)
+            out = _api.deposit_accepted(attempt_id, payload, self._db,
+                                        defer_commit=True)
         except Exception as exc:
             # F-4：Human Gate 拒绝留痕（区分人工 reject / 从未 accept）
             self._audit_denied("deposit", attempt_id, exc,
@@ -575,10 +714,12 @@ class MCPTools:
     def retry_dispatch(self, attempt_id: int) -> dict:
         """失败/过期 attempt 重试（新建 READY attempt；受 RetryPolicy 约束）。"""
         self._require_permission("retry_dispatch")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         try:
             out = _api.retry(attempt_id,
-                             {"tenant_id": self._auth.tenant_id}, self._db)
+                             {"tenant_id": self._auth.tenant_id}, self._db,
+                             defer_commit=True)
         except Exception as exc:
             self._audit_denied("retry", attempt_id, exc, {
                 # F-2：重试耗尽 / backoff 未满足 / 非终态 → 均留痕
@@ -592,13 +733,14 @@ class MCPTools:
                                 reason: Optional[str] = None) -> dict:
         """F-3：执行器上报失败 → attempt 进入 FAILED 终态（此前无落库通道）。"""
         self._require_permission("report_dispatch_failure")
+        self._require_attempt_scope(attempt_id)
         from routers import external_dispatch as _api
         try:
             out = _api.fail_attempt(attempt_id,
                                     {"tenant_id": self._auth.tenant_id,
                                      "executor": WORKBUDDY_EXECUTOR,
                                      "reason": reason or "executor_reported_failure"},
-                                    self._db)
+                                    self._db, defer_commit=True)
         except Exception as exc:
             self._audit_denied("fail", attempt_id, exc, {"reason_code": "fail_denied"})
             raise
@@ -735,11 +877,10 @@ class MCPTools:
                 }, ensure_ascii=False),
             ))
             self._db.commit()
-        except Exception:
-            try:
-                self._db.rollback()
-            except Exception:
-                pass
+        except Exception as exc:
+            self._db.rollback()
+            raise MCPError(
+                "AUDIT_WRITE_FAILED：拒绝审计写入失败，操作已回滚") from exc
 
     def _require_draft_permission(self, tool_name: str) -> None:
         """RBAC 校验 + 拒绝留痕（TOOL_PERMISSIONS → has_permission）。"""
@@ -786,6 +927,37 @@ class MCPTools:
 
     # ---------- 六、工具面（Phase5-003，6 个） ----------
 
+    def _require_draft_plan_scope(self, tool_name: str, plan_id: int) -> None:
+        context = self._task_json("allowed_context")
+        scope = context.get("proposal_draft") or {}
+        if scope.get("plan_id") != plan_id:
+            self._audit_draft_denied(tool_name, plan_id, "task_scope_denied")
+            raise MCPScopeError("编制计划不属于服务端 Task Scope")
+
+    def _require_draft_section_scope(self, tool_name: str,
+                                     section_task_id: int) -> None:
+        from models_proposal_generation import ProposalSectionTask
+        section = self._db.query(ProposalSectionTask).filter_by(
+            section_task_id=section_task_id,
+            tenant_id=self._auth.tenant_id).first()
+        if section is None:
+            self._audit_draft_denied(tool_name, section_task_id, "not_found")
+            raise MCPScopeError("章节不属于服务端 Task Scope")
+        self._require_draft_plan_scope(tool_name, section.plan_id)
+
+    def _require_draft_create_scope(self, bid_id: int,
+                                    solution_id: Optional[int]) -> None:
+        from models import Solution
+        context = self._task_json("allowed_context")
+        scope = context.get("proposal_draft") or {}
+        if scope.get("bid_id") != bid_id:
+            raise MCPScopeError("招标不属于服务端 Task Scope")
+        if solution_id is not None:
+            solution = self._db.query(Solution).filter_by(
+                id=solution_id, tenant_id=self._auth.tenant_id).first()
+            if solution is None or solution.tender_id != bid_id:
+                raise MCPScopeError("方案不属于服务端 Task Scope")
+
     def create_proposal_draft_plan(
         self, bid_id: Optional[int] = None,
         generation_strategy: Optional[str] = None,
@@ -816,18 +988,31 @@ class MCPTools:
         source_document_refs = self._draft_require_list(
             "create_proposal_draft_plan", "source_document_refs",
             source_document_refs)
+        self._require_draft_create_scope(bid_id, solution_id)
         orch = self._draft_orchestrator("create_proposal_draft_plan")
         from proposal_generation_orchestrator import MODE_MIXED
         try:
-            return orch.create_plan(
+            result = orch.create_plan(
                 bid_id=bid_id,
                 generation_strategy=generation_strategy or MODE_MIXED,
                 solution_id=solution_id,
                 context_package_id=context_package_id,
                 section_plan=section_plan,
                 knowledge_asset_refs=knowledge_asset_refs,
-                source_document_refs=source_document_refs)
+                source_document_refs=source_document_refs, commit=False)
+            package = self._require_task_scope()
+            context = self._task_json("allowed_context")
+            scope = dict(context.get("proposal_draft") or {})
+            scope.update({"bid_id": bid_id, "solution_id": solution_id,
+                          "plan_id": result["plan_id"]})
+            context["proposal_draft"] = scope
+            package.allowed_context = json.dumps(context, ensure_ascii=False)
+            self._db.commit()
+            return result
         except Exception as exc:  # noqa: BLE001  统一映射，禁把拒绝转成功
+            self._db.rollback()
+            if "AUDIT_WRITE_FAILED" in str(exc):
+                raise MCPError(str(exc)) from exc
             raise self._draft_error("create_proposal_draft_plan", exc)
 
     def generate_proposal_draft_sections(self,
@@ -836,6 +1021,7 @@ class MCPTools:
         self._require_draft_permission("generate_proposal_draft_sections")
         plan_id = self._draft_require_id(
             "generate_proposal_draft_sections", "plan_id", plan_id)
+        self._require_draft_plan_scope("generate_proposal_draft_sections", plan_id)
         orch = self._draft_orchestrator("generate_proposal_draft_sections")
         try:
             return orch.generate_section_tasks(plan_id=plan_id)
@@ -855,6 +1041,8 @@ class MCPTools:
         self._require_draft_permission("execute_proposal_draft_section")
         section_task_id = self._draft_require_id(
             "execute_proposal_draft_section", "section_task_id", section_task_id)
+        self._require_draft_section_scope(
+            "execute_proposal_draft_section", section_task_id)
         instruction = self._draft_require_text(
             "execute_proposal_draft_section", "instruction", instruction)
         orch = self._draft_orchestrator("execute_proposal_draft_section")
@@ -871,6 +1059,7 @@ class MCPTools:
         self._require_draft_permission("get_proposal_draft_plan")
         plan_id = self._draft_require_id(
             "get_proposal_draft_plan", "plan_id", plan_id)
+        self._require_draft_plan_scope("get_proposal_draft_plan", plan_id)
         orch = self._draft_orchestrator("get_proposal_draft_plan")
         try:
             return orch.get_plan(plan_id=plan_id)
@@ -883,6 +1072,8 @@ class MCPTools:
         self._require_draft_permission("get_proposal_draft_section")
         section_task_id = self._draft_require_id(
             "get_proposal_draft_section", "section_task_id", section_task_id)
+        self._require_draft_section_scope(
+            "get_proposal_draft_section", section_task_id)
         orch = self._draft_orchestrator("get_proposal_draft_section")
         try:
             return orch.get_section_task(section_task_id=section_task_id)
@@ -896,6 +1087,7 @@ class MCPTools:
         self._require_draft_permission("get_proposal_draft_status")
         plan_id = self._draft_require_id(
             "get_proposal_draft_status", "plan_id", plan_id)
+        self._require_draft_plan_scope("get_proposal_draft_status", plan_id)
         orch = self._draft_orchestrator("get_proposal_draft_status")
         try:
             return orch.aggregate_plan_status(plan_id=plan_id)
