@@ -9,12 +9,8 @@
       "description": "招标文件结构化解析（现 biddoc.py:248 legacy 调用点）",
       "strategy": "quality_first",
       "execution_mode": "external_ai",
-      "primary": "starsea/deepseek-v4.1-flash",
-      "fallback": [
-        "volcark/deepseek-v4-flash-volcark",
-        "qwen/qwen-max",
-        "kimi/moonshot-v1"
-      ],
+      "primary": "local_openai_compat/local-deepseek-v4.1-flash",
+      "fallback": [],
       "degraded": "simulated",
       "required_capabilities": [
         "json_mode",
@@ -57,10 +53,8 @@
       "description": "产品选型匹配（规划中）",
       "strategy": "cost_aware",
       "execution_mode": "internal_model",
-      "primary": "zhipu/glm-4",
-      "fallback": [
-        "doubao/doubao-pro"
-      ],
+      "primary": "local_openai_compat/local-deepseek-v4.1-flash",
+      "fallback": [],
       "degraded": "simulated",
       "required_capabilities": [
         "json_mode"
@@ -87,10 +81,8 @@
       "description": "投标风险审查（规划中）",
       "strategy": "quality_first",
       "execution_mode": "external_ai",
-      "primary": "anthropic/claude-sonnet",
-      "fallback": [
-        "deepseek/deepseek-reasoner"
-      ],
+      "primary": "local_openai_compat/local-deepseek-v4.1-flash",
+      "fallback": [],
       "degraded": "simulated",
       "required_capabilities": [
         "long_context"
@@ -100,10 +92,8 @@
       "description": "投标作战 Agent 编排任务（规划中，走 External AI Execution）",
       "strategy": "quality_first",
       "execution_mode": "external_ai",
-      "primary": "anthropic/claude-sonnet",
-      "fallback": [
-        "deepseek/deepseek-reasoner"
-      ],
+      "primary": "local_openai_compat/local-deepseek-v4.1-flash",
+      "fallback": [],
       "degraded": "simulated",
       "required_capabilities": [
         "function_call",
@@ -113,9 +103,7 @@
     }
   },
   "fallback_chain": [
-    "starsea/deepseek-v4-flash",
-    "qwen/qwen-max",
-    "zhipu/glm-4"
+    "local_openai_compat/local-deepseek-v4.1-flash"
   ],
   "degraded_mode": {
     "strategy": "simulated",
@@ -127,27 +115,8 @@
       "max_retries": 1
     },
     "external_ai": {
-      "enabled": true,
-      "mcp_server_ref": "workbuddy-mcp",
-      "executor": "auto",
-      "task_package_format": "aitaskpackage/v1",
-      "task_scope": {
-        "allowed_capabilities": [
-          "strategy_suggest",
-          "module_rewrite",
-          "bid_doc_parse",
-          "risk_review",
-          "agent_bid_plan"
-        ],
-        "allow_database_access": false,
-        "allow_sql": false,
-        "max_payload_bytes": 1048576
-      },
-      "timeout_seconds": 300,
-      "result_validation": {
-        "require_schema": true,
-        "max_result_bytes": 2097152
-      }
+      "enabled": false,
+      "note": "FAIL_CLOSED_NOT_RUNTIME_READY; no external_ai capability promoted by local provider verification."
     }
   },
   "policies": {

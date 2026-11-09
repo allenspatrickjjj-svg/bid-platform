@@ -247,6 +247,7 @@ class DefaultAIGateway:
             currency=response.currency,
             trace_id=response.trace_id or context.trace_id,
             metadata=response.metadata,
+            tool_calls=response.tool_calls,
         )
 
     # ---------- 日志（仅元信息） ----------

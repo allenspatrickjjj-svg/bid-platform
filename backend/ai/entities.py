@@ -12,13 +12,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional, Tuple
+from typing import Any, Optional, Tuple, Union
 
 from .errors import (
     InvalidAIRequestError,
     InvalidConfigurationError,
     InvalidRoutingRequestError,
     InvalidSecretReferenceError,
+    ProviderResponseError,
     RoutingConfigurationError,
 )
 
@@ -32,6 +33,12 @@ MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 #: Secret Reference：env:<VAR> / vault:<path> / file:<path>
 SECRET_REF_PATTERN = re.compile(r"^(env|vault|file):.+$")
+
+#: Tool name contract for explicit OpenAI-compatible function tools.
+TOOL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+#: Valid string tool_choice values; forced function uses ToolChoiceFunction.
+TOOL_CHOICE_STRINGS = ("auto", "none", "required")
 
 
 class AdapterType(str, Enum):
@@ -210,6 +217,83 @@ class RequestContext:
 
 
 @dataclass(frozen=True)
+class ToolFunction:
+    """Typed OpenAI-compatible function tool definition (outbound request only)."""
+
+    name: str
+    description: str
+    parameters: dict
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not TOOL_NAME_PATTERN.match(self.name):
+            raise InvalidAIRequestError(
+                f"invalid tool name {self.name!r}; expected "
+                "^[A-Za-z0-9_-]{1,64}$"
+            )
+        if not isinstance(self.description, str) or not self.description.strip():
+            raise InvalidAIRequestError(
+                f"tool {self.name!r}: description must be a non-empty string"
+            )
+        if not isinstance(self.parameters, dict):
+            raise InvalidAIRequestError(
+                f"tool {self.name!r}: parameters must be a JSON schema object"
+            )
+
+    def to_payload(self) -> dict:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+
+@dataclass(frozen=True)
+class ToolChoiceFunction:
+    """Typed forced tool choice for OpenAI-compatible requests."""
+
+    function_name: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.function_name, str) or not TOOL_NAME_PATTERN.match(
+                self.function_name):
+            raise InvalidAIRequestError(
+                f"invalid tool_choice function name {self.function_name!r}"
+            )
+
+    def to_payload(self) -> dict:
+        return {
+            "type": "function",
+            "function": {"name": self.function_name},
+        }
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """Structured, validated tool call returned by a Provider."""
+
+    id: str
+    name: str
+    arguments: dict
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.id, str) or not self.id.strip():
+            raise ProviderResponseError(
+                "provider returned a tool call without a valid id"
+            )
+        if not isinstance(self.name, str) or not TOOL_NAME_PATTERN.match(self.name):
+            raise ProviderResponseError(
+                "provider returned an invalid tool call name"
+            )
+        if not isinstance(self.arguments, dict):
+            raise ProviderResponseError(
+                "provider returned malformed tool call arguments"
+            )
+
+
+@dataclass(frozen=True)
 class AIRequest:
     """统一 AI 请求。
 
@@ -225,6 +309,8 @@ class AIRequest:
     temperature: Optional[float] = None
     max_tokens: Optional[int] = None
     response_format: Optional[str] = None
+    tools: Tuple[ToolFunction, ...] = ()
+    tool_choice: Optional[Union[str, ToolChoiceFunction]] = None
     timeout_seconds: Optional[int] = None
     request_id: Optional[str] = None
     trace_id: Optional[str] = None
@@ -261,6 +347,21 @@ class AIRequest:
                 f"AIRequest.response_format must be one of {RESPONSE_FORMATS} "
                 f"(got {self.response_format!r})"
             )
+        if self.tools and not all(isinstance(t, ToolFunction) for t in self.tools):
+            raise InvalidAIRequestError(
+                "AIRequest.tools must all be ToolFunction instances"
+            )
+        if self.tool_choice is not None:
+            if isinstance(self.tool_choice, str) and self.tool_choice not in TOOL_CHOICE_STRINGS:
+                raise InvalidAIRequestError(
+                    f"invalid tool_choice {self.tool_choice!r}; valid strings: "
+                    f"{', '.join(TOOL_CHOICE_STRINGS)}"
+                )
+            if not isinstance(self.tool_choice, (str, ToolChoiceFunction)):
+                raise InvalidAIRequestError(
+                    "AIRequest.tool_choice must be a valid string or "
+                    "ToolChoiceFunction"
+                )
 
 
 @dataclass(frozen=True)
@@ -282,6 +383,7 @@ class AIResponse:
     currency: Optional[str] = None
     trace_id: Optional[str] = None
     metadata: dict = field(default_factory=dict)
+    tool_calls: Tuple[ToolCall, ...] = ()
 
 
 # =====================================================================

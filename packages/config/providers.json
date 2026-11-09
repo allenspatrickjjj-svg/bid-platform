@@ -330,6 +330,27 @@
         "output_per_1k": 0.0,
         "currency": "CNY"
       }
+    },
+    {
+      "id": "local_openai_compat",
+      "display_name": "Local OpenAI-compatible Provider",
+      "adapter": "openai_compat",
+      "enabled": true,
+      "base_url": "http://192.168.50.59:7865/v1",
+      "api_key_ref": "env:LOCAL_OPENAI_API_KEY",
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "metadata": {
+        "environment_scope": "development_acceptance",
+        "production_suitable": false,
+        "provenance": "C556/C557 approved formal reconciliation candidate",
+        "single_point_of_failure": true
+      }
     }
   ]
 }

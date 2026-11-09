@@ -123,6 +123,45 @@ def test_duplicate_model_id_rejected(tmp_path):
         load_models(path)
 
 
+# ---------- 7a. Model metadata / overrides 合并 ----------
+
+def test_model_metadata_loaded_and_overrides_have_priority(tmp_path):
+    def mutate(d):
+        model = d["models"][0]
+        model["metadata"] = {
+            "upstream_model_id": "metadata-upstream",
+            "source": "metadata",
+            "shared": "metadata-value",
+        }
+        model["overrides"] = {
+            "upstream_model_id": "override-upstream",
+            "shared": "override-value",
+        }
+    path = write_config(
+        tmp_path, "models.json",
+        _mutated_example(MODELS_EXAMPLE, mutate),
+    )
+    models = load_models(path)
+    model = models[0]
+    assert model.metadata["upstream_model_id"] == "override-upstream"
+    assert model.metadata["source"] == "metadata"
+    assert model.metadata["shared"] == "override-value"
+
+
+def test_model_metadata_without_overrides_is_loaded(tmp_path):
+    def mutate(d):
+        d["models"][0]["metadata"] = {
+            "upstream_model_id": "provider:upstream-model",
+        }
+        d["models"][0].pop("overrides", None)
+    path = write_config(
+        tmp_path, "models.json",
+        _mutated_example(MODELS_EXAMPLE, mutate),
+    )
+    models = load_models(path)
+    assert models[0].metadata["upstream_model_id"] == "provider:upstream-model"
+
+
 # ---------- 8. Routing example 加载 + 基础校验 ----------
 
 def test_routing_example_loads_and_validates():

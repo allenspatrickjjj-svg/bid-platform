@@ -15,6 +15,8 @@
 """
 from __future__ import annotations
 
+import json
+import re
 from typing import Dict, List, Optional
 
 from ..entities import (
@@ -24,6 +26,9 @@ from ..entities import (
     Model,
     Provider,
     RequestContext,
+    ToolCall,
+    ToolChoiceFunction,
+    ToolFunction,
     Usage,
 )
 from ..errors import (
@@ -49,6 +54,10 @@ _FINISH_REASON_MAP = {
 
 #: Adapter 默认超时（秒）——仅当 RequestContext 未携带生效 timeout 时兜底
 ADAPTER_DEFAULT_TIMEOUT_SECONDS = 30.0
+
+#: Provider-specific upstream model ID mapping; stricter than the global
+#: internal MODEL_ID_PATTERN and intentionally allows a colon separator.
+_UPSTREAM_MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
 
 class OpenAICompatibleAdapter:
@@ -131,10 +140,31 @@ class OpenAICompatibleAdapter:
     def _build_payload(self, request: AIRequest, model: Model) -> Dict:
         """AIRequest → OpenAI-compatible payload；只发送实际存在的可选字段。"""
         messages = self._merge_system_prompt(request)
+        # Upstream model ID mapping is provider-transport-only. Registry, Router,
+        # Gateway, logs and AIResponse continue to use the schema-safe internal ID.
+        upstream_model_id = model.metadata.get("upstream_model_id")
+        if upstream_model_id is not None and (
+                not isinstance(upstream_model_id, str)
+                or not _UPSTREAM_MODEL_ID_PATTERN.match(upstream_model_id)):
+            raise AdapterConfigurationError(
+                "invalid upstream_model_id mapping",
+                request_id=getattr(request.context, "request_id", None),
+                metadata={"provider_id": request.provider_id,
+                          "model_id": model.model_id,
+                          "adapter_type": self.adapter_type.value},
+            )
         payload: Dict = {
-            "model": model.model_id,
+            "model": upstream_model_id or model.model_id,
             "messages": messages,
         }
+        if request.tools:
+            payload["tools"] = [tool.to_payload() for tool in request.tools]
+        if request.tool_choice is not None:
+            payload["tool_choice"] = (
+                request.tool_choice.to_payload()
+                if isinstance(request.tool_choice, ToolChoiceFunction)
+                else request.tool_choice
+            )
         if request.temperature is not None:
             payload["temperature"] = request.temperature
         if request.max_tokens is not None:
@@ -252,11 +282,73 @@ class OpenAICompatibleAdapter:
                 request_id=context.request_id,
                 metadata=self._safe_meta(provider, model),
             )
-        choice = choices[0] if isinstance(choices[0], dict) else {}
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise ProviderResponseError(
+                "provider response has an invalid choice",
+                request_id=context.request_id,
+                metadata=self._safe_meta(provider, model),
+            )
         message = choice.get("message")
-        content = ""
-        if isinstance(message, dict) and isinstance(message.get("content"), str):
-            content = message["content"]
+        if not isinstance(message, dict):
+            raise ProviderResponseError(
+                "provider response has no valid message",
+                request_id=context.request_id,
+                metadata=self._safe_meta(provider, model),
+            )
+        content = message.get("content")
+        raw_tool_calls = message.get("tool_calls")
+        if content is None and raw_tool_calls:
+            content = ""
+        if not isinstance(content, str):
+            raise ProviderResponseError(
+                "provider response has no text content",
+                request_id=context.request_id,
+                metadata=self._safe_meta(provider, model),
+            )
+
+        tool_calls: List[ToolCall] = []
+        if raw_tool_calls:
+            if not isinstance(raw_tool_calls, list):
+                raise ProviderResponseError(
+                    "provider returned malformed tool_calls",
+                    request_id=context.request_id,
+                    metadata=self._safe_meta(provider, model),
+                )
+            for raw_call in raw_tool_calls:
+                if not isinstance(raw_call, dict):
+                    raise ProviderResponseError(
+                        "provider returned malformed tool_calls",
+                        request_id=context.request_id,
+                        metadata=self._safe_meta(provider, model),
+                    )
+                function = raw_call.get("function")
+                if not isinstance(function, dict):
+                    raise ProviderResponseError(
+                        "provider returned malformed tool call function",
+                        request_id=context.request_id,
+                        metadata=self._safe_meta(provider, model),
+                    )
+                arguments = function.get("arguments")
+                if not isinstance(arguments, str):
+                    raise ProviderResponseError(
+                        "provider returned malformed tool call arguments",
+                        request_id=context.request_id,
+                        metadata=self._safe_meta(provider, model),
+                    )
+                try:
+                    parsed_arguments = json.loads(arguments)
+                except json.JSONDecodeError as exc:
+                    raise ProviderResponseError(
+                        "provider returned malformed tool call arguments",
+                        request_id=context.request_id,
+                        metadata=self._safe_meta(provider, model),
+                    ) from exc
+                tool_calls.append(ToolCall(
+                    id=raw_call.get("id"),
+                    name=function.get("name"),
+                    arguments=parsed_arguments,
+                ))
 
         raw_finish = choice.get("finish_reason")
         raw_finish_str = raw_finish if isinstance(raw_finish, str) else "unknown"
@@ -294,6 +386,7 @@ class OpenAICompatibleAdapter:
             estimated_cost=None,  # 成本系统属后续 TASK，不自动计算
             trace_id=context.trace_id,
             metadata=metadata,
+            tool_calls=tuple(tool_calls),
         )
 
     @staticmethod

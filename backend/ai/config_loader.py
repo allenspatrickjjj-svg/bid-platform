@@ -140,7 +140,10 @@ def load_models(path: Union[str, Path]) -> List[Model]:
             quality_tier=entry.get("quality_tier"),
             latency_tier=entry.get("latency_tier"),
             tags=tuple(entry.get("tags", [])),
-            metadata=entry.get("overrides", {}) or {},
+            metadata={
+                **(entry.get("metadata", {}) or {}),
+                **(entry.get("overrides", {}) or {}),
+            },
         )
         if model.model_id in seen:
             raise InvalidConfigurationError(

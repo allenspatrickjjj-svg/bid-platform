@@ -5,12 +5,13 @@ import pytest
 
 from helpers import AdapterFixture, FakeHttpTransport, openai_body
 from ai.adapters.transport import TransportResponse
-from ai.entities import AIMessage, Usage
+from ai.entities import AIMessage, ToolChoiceFunction, ToolFunction, Usage
 from ai.errors import (
     AdapterAuthenticationError,
     AdapterConfigurationError,
     AdapterRequestError,
     CapabilityNotSupportedError,
+    InvalidAIRequestError,
     ProviderResponseError,
     ProviderUnavailableError,
     RateLimitError,
@@ -125,8 +126,179 @@ class TestRequestMapping:
         # 拒绝发生在发送之前
         assert fx.transport.calls == []
 
+    def test_upstream_model_id_mapping_uses_provider_id_only_in_payload(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        fx = AdapterFixture(model_overrides=dict(
+            metadata={"upstream_model_id": "provider:model-id"}
+        ))
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model,
+        )
+        payload = fx.transport.calls[0]["json_payload"]
+        assert payload["model"] == "provider:model-id"
+        # Registry / Router / Gateway / AIResponse 仍使用 schema-safe internal ID。
+        assert response.model_id == "test-model"
+        assert response.metadata["model_id"] == "test-model"
+
+    def test_missing_upstream_model_id_keeps_internal_id(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        fx = AdapterFixture()
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model,
+        )
+        payload = fx.transport.calls[0]["json_payload"]
+        assert payload["model"] == "test-model"
+        assert response.model_id == "test-model"
+
+    def test_invalid_upstream_model_id_mapping_fails_closed(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        fx = AdapterFixture(model_overrides=dict(
+            metadata={"upstream_model_id": "provider model id"}
+        ))
+        with pytest.raises(AdapterConfigurationError):
+            fx.adapter.generate(
+                fx.request(), fx.context(), fx.provider, fx.model,
+            )
+        assert fx.transport.calls == []
+
+    def test_tools_omitted_keeps_original_payload(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        fx = AdapterFixture()
+        fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model,
+        )
+        payload = fx.transport.calls[0]["json_payload"]
+        assert "tools" not in payload
+        assert "tool_choice" not in payload
+
+    def test_valid_tools_and_forced_choice_are_emitted(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        tool = ToolFunction(
+            name="report_bid_plan_readiness",
+            description="Return a non-executing bid plan readiness probe",
+            parameters={
+                "type": "object",
+                "properties": {"status": {"type": "string"}},
+                "required": ["status"],
+                "additionalProperties": False,
+            },
+        )
+        fx = AdapterFixture()
+        fx.adapter.generate(
+            fx.request(
+                tools=(tool,),
+                tool_choice=ToolChoiceFunction(
+                    function_name="report_bid_plan_readiness"
+                ),
+            ),
+            fx.context(), fx.provider, fx.model,
+        )
+        payload = fx.transport.calls[0]["json_payload"]
+        assert payload["tools"] == [tool.to_payload()]
+        assert payload["tool_choice"] == {
+            "type": "function",
+            "function": {"name": "report_bid_plan_readiness"},
+        }
+
+    def test_invalid_tools_rejected_before_transport(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        fx = AdapterFixture()
+        with pytest.raises(InvalidAIRequestError):
+            fx.adapter.generate(
+                fx.request(tools=("not-a-tool",)),
+                fx.context(), fx.provider, fx.model,
+            )
+        assert fx.transport.calls == []
+
 
 class TestResponseNormalization:
+
+    def test_tool_calls_response_structured(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = {
+            "choices": [{
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "report_bid_plan_readiness",
+                            "arguments": "{\"status\":\"READY\"}",
+                        },
+                    }],
+                },
+                "finish_reason": "tool_calls",
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2,
+                      "total_tokens": 3},
+        }
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model,
+        )
+        assert response.content == ""
+        assert response.finish_reason == "tool_call"
+        assert len(response.tool_calls) == 1
+        call = response.tool_calls[0]
+        assert call.id == "call_1"
+        assert call.name == "report_bid_plan_readiness"
+        assert call.arguments == {"status": "READY"}
+        assert response.usage == Usage(input_tokens=1, output_tokens=2,
+                                       total_tokens=3)
+        # 不执行工具；仍只有一次 transport 调用。
+        assert len(fx.transport.calls) == 1
+
+    def test_malformed_tool_call_arguments_rejected(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = {
+            "choices": [{
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_bad",
+                        "type": "function",
+                        "function": {
+                            "name": "report_bid_plan_readiness",
+                            "arguments": "{not-json",
+                        },
+                    }],
+                },
+                "finish_reason": "tool_calls",
+            }],
+        }
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        with pytest.raises(ProviderResponseError):
+            fx.adapter.generate(
+                fx.request(), fx.context(), fx.provider, fx.model,
+            )
+        assert len(fx.transport.calls) == 1
+
+    def test_empty_content_with_tool_calls_allowed(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = {
+            "choices": [{
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_empty",
+                        "type": "function",
+                        "function": {
+                            "name": "noop",
+                            "arguments": "{}",
+                        },
+                    }],
+                },
+                "finish_reason": "tool_calls",
+            }],
+        }
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model,
+        )
+        assert response.content == ""
+        assert response.tool_calls[0].name == "noop"
+        assert response.tool_calls[0].arguments == {}
 
     def test_usage_normalized(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
@@ -173,6 +345,41 @@ class TestResponseNormalization:
             assert response.finish_reason == expected
             # 原始值始终保留在 metadata
             assert response.metadata["provider_finish_reason"] == raw
+
+    def test_missing_usage_is_not_fabricated(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = openai_body()
+        body.pop("usage")
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model
+        )
+        assert response.usage is None
+
+    @pytest.mark.parametrize("choice", [
+        "invalid", {}, {"message": None}, {"message": {}},
+        {"message": {"content": None}},
+        {"message": {"content": ["not", "text"]}},
+    ])
+    def test_invalid_message_structure_fails_closed(self, monkeypatch, choice):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = openai_body()
+        body["choices"] = [choice]
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        with pytest.raises(ProviderResponseError) as excinfo:
+            fx.adapter.generate(fx.request(), fx.context(), fx.provider, fx.model)
+        assert excinfo.value.metadata["provider_id"] == "testprov"
+        assert "content" not in excinfo.value.metadata
+
+    def test_refusal_is_normalized_without_synthesizing_content(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")
+        body = openai_body(content="", finish_reason="content_filter")
+        fx = AdapterFixture(transport=FakeHttpTransport(response=_resp(body)))
+        response = fx.adapter.generate(
+            fx.request(), fx.context(), fx.provider, fx.model
+        )
+        assert response.content == ""
+        assert response.finish_reason == "content_filter"
 
     def test_response_identity_fields(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-fake-key")

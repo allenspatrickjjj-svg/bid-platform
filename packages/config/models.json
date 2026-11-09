@@ -346,6 +346,25 @@
         "upstream_model_id": "deepseek-v4.1-flash",
         "evidence_status": "single-generation-probe HTTP 200 (PROBE-001); capabilities/context_window/cost/quality tiers NOT confirmed"
       }
+    },
+    {
+      "id": "local-deepseek-v4.1-flash",
+      "provider_id": "local_openai_compat",
+      "display_name": "Local DeepSeek V4.1 Flash",
+      "enabled": true,
+      "capabilities": [
+        "chat",
+        "json_mode",
+        "function_call",
+        "long_context",
+        "streaming"
+      ],
+      "metadata": {
+        "upstream_model_id": "cn:deepseek-v4.1-flash",
+        "environment_scope": "development_acceptance",
+        "production_suitable": false,
+        "provenance": "C556/C557 approved formal reconciliation candidate"
+      }
     }
   ]
 }
