@@ -1,0 +1,149 @@
+name: rc-verification
+
+on:
+  push:
+    tags:
+      - "v*-rc.*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Existing RC tag to verify (for example v1.4.0-rc.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rc-verification-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rc-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag_name) || github.ref }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+
+      - name: Validate RC tag format and base version
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          tag = os.environ["TAG_NAME"]
+          pattern = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)$")
+          if not pattern.fullmatch(tag):
+              raise SystemExit(f"tag is not an allowed RC tag: {tag!r}")
+          base = pattern.fullmatch(tag).group(0).split("-rc.", 1)[0]
+          version = Path("VERSION").read_text(encoding="utf-8").strip()
+          if f"v{version}" != base:
+              raise SystemExit(f"RC tag base {base!r} does not match VERSION v{version}")
+          print(f"RC tag contract valid: {tag}")
+          PY
+
+      - name: Verify exact SHA and master ancestry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag_commit=$(git rev-parse HEAD^{commit})
+          repo="${GITHUB_REPOSITORY}"
+          master_commit=$(gh api "repos/${repo}/branches/master" --jq .commit.sha)
+          if [ "${tag_commit}" != "${master_commit}" ]; then
+              echo "RC tag target ${tag_commit} is not current master ${master_commit}" >&2
+              exit 1
+          fi
+          printf 'EXACT_RC_TAG_TARGET=%s\n' "${tag_commit}"
+
+      - name: Verify release contract
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_release.py --repo-root .
+
+      - name: Verify exact-SHA remote CI and docker gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          sha = subprocess.check_output(["git", "rev-parse", "HEAD^{commit}"], text=True).strip()
+          repo = os.environ["GITHUB_REPOSITORY"]
+          raw = subprocess.check_output([
+              "gh", "api",
+              f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"
+          ], text=True)
+          runs = json.loads(raw)["workflow_runs"]
+          def qualifying(name):
+              matches = [r for r in runs if r["name"] == name
+                         and r["event"] == "push"
+                         and r["head_sha"] == sha
+                         and r["status"] == "completed"
+                         and r["conclusion"] == "success"]
+              return bool(matches)
+          required = ("CI", "docker-build")
+          missing = [name for name in required if not qualifying(name)]
+          if missing:
+              print(f"missing successful exact-SHA remote gates: {missing}", file=sys.stderr)
+              sys.exit(1)
+          print("RC remote gate proof OK: " + ", ".join(required))
+          PY
+
+      - name: Verify no GitHub Release exists for RC tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          code=$(gh api -i "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" | head -n1 | awk '{print $2}')
+          if [ "$code" != "404" ]; then
+              echo "A GitHub Release already exists for RC tag; refusing to continue" >&2
+              exit 1
+          fi
+          echo "NO_RC_GITHUB_RELEASE=1"
+
+      - name: Generate RC verification evidence
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag_commit=$(git rev-parse HEAD^{commit})
+          repo="${GITHUB_REPOSITORY}"
+          master_commit=$(gh api "repos/${repo}/branches/master" --jq .commit.sha)
+          python3 - "$TAG_NAME" "$tag_commit" "$master_commit" <<'PY'
+          import json, os, sys
+          artifact = {
+              "schema_version": "1.0",
+              "task": "V1.4.0_RC_VERIFICATION",
+              "rc_tag": sys.argv[1],
+              "peeled_commit": sys.argv[2],
+              "remote_master": sys.argv[3],
+              "formal_release_authorized": False,
+              "production_deploy_authorized": False,
+              "external_ai_enabled": False,
+              "rc_scope": "DEVELOPMENT_ACCEPTANCE_ONLY"
+          }
+          with open("rc-verification-evidence.json", "w", encoding="utf-8") as f:
+              json.dump(artifact, f, ensure_ascii=False, indent=2)
+          PY
+
+      - name: Upload RC verification evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rc-verification-evidence-${{ github.run_id }}
+          path: rc-verification-evidence.json
+          if-no-files-found: error
+          retention-days: 30
