@@ -10,6 +10,10 @@ on:
         description: "Existing RC tag to verify (for example v1.4.0-rc.1)"
         required: true
         type: string
+      expected_sha:
+        description: "Expected peeled commit SHA for the RC tag"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,6 +25,7 @@ concurrency:
 
 jobs:
   rc-verification:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,6 +35,27 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag_name) || github.ref }}
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Validate controlled dispatch inputs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG_NAME: ${{ inputs.tag_name }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/master" ]; then
+              echo "workflow_dispatch must run from master; got ${GITHUB_REF}" >&2
+              exit 1
+          fi
+          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+              echo "dispatch tag_name is not an allowed RC tag: ${TAG_NAME}" >&2
+              exit 1
+          fi
+          if [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "dispatch expected_sha is not a full commit SHA" >&2
+              exit 1
+          fi
+          echo "CONTROLLED_DISPATCH_INPUTS_VALID=1"
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
@@ -55,19 +81,45 @@ jobs:
           print(f"RC tag contract valid: {tag}")
           PY
 
-      - name: Verify exact SHA and master ancestry
+      - name: Verify exact SHA, remote annotated tag and master ancestry
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           set -euo pipefail
-          tag_commit=$(git rev-parse HEAD^{commit})
           repo="${GITHUB_REPOSITORY}"
-          master_commit=$(gh api "repos/${repo}/branches/master" --jq .commit.sha)
-          if [ "${tag_commit}" != "${master_commit}" ]; then
-              echo "RC tag target ${tag_commit} is not current master ${master_commit}" >&2
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              expected_commit="${EXPECTED_SHA}"
+          else
+              expected_commit="$(git rev-parse HEAD^{commit})"
+          fi
+          if [[ ! "${expected_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "expected RC commit is not a full SHA" >&2
               exit 1
           fi
-          printf 'EXACT_RC_TAG_TARGET=%s\n' "${tag_commit}"
+          tag_ref="$(gh api "repos/${repo}/git/ref/tags/${TAG_NAME}" --jq '.object.type + " " + .object.sha')"
+          read -r tag_object_type tag_object_sha <<<"${tag_ref}"
+          if [ "${tag_object_type}" != "tag" ]; then
+              echo "remote ${TAG_NAME} is not an annotated tag" >&2
+              exit 1
+          fi
+          tag_object="$(gh api "repos/${repo}/git/tags/${tag_object_sha}" --jq '.object.type + " " + .object.sha')"
+          read -r peeled_type peeled_commit <<<"${tag_object}"
+          if [ "${peeled_type}" != "commit" ] || [ "${peeled_commit}" != "${expected_commit}" ]; then
+              echo "remote RC tag does not peel to expected commit ${expected_commit}" >&2
+              exit 1
+          fi
+          master_commit="$(gh api "repos/${repo}/branches/master" --jq .commit.sha)"
+          if [ "${peeled_commit}" != "${master_commit}" ]; then
+              compare="$(gh api "repos/${repo}/compare/${peeled_commit}...${master_commit}" --jq .status)"
+              case "${compare}" in
+                  identical|ahead) ;;
+                  *) echo "RC tag ${peeled_commit} is not an ancestor of current master ${master_commit}" >&2; exit 1 ;;
+              esac
+          fi
+          printf 'EXACT_RC_TAG_TARGET=%s\n' "${peeled_commit}"
+          printf 'REMOTE_ANNOTATED_TAG_OBJECT=%s\n' "${tag_object_sha}"
 
       - name: Verify release contract
         run: |
@@ -109,12 +161,30 @@ jobs:
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
-          code=$(gh api -i "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" | head -n1 | awk '{print $2}')
-          if [ "$code" != "404" ]; then
-              echo "A GitHub Release already exists for RC tag; refusing to continue" >&2
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          set +e
+          gh api -i "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG_NAME}" >"${response_file}" 2>/dev/null
+          gh_exit=$?
+          set -e
+          http_status="$(awk 'tolower($0) ~ /^http\// {split($0,a," "); status=a[2]} END{print status}' "$response_file")"
+          if [ -z "${http_status}" ]; then
+              echo "RC no-release check failed closed: missing HTTP status (gh_exit=${gh_exit})" >&2
               exit 1
           fi
-          echo "NO_RC_GITHUB_RELEASE=1"
+          case "${http_status}" in
+              404)
+                  echo "NO_RC_GITHUB_RELEASE=1 (HTTP 404)"
+                  ;;
+              200)
+                  echo "RC no-release check failed: GitHub Release exists (HTTP 200)" >&2
+                  exit 1
+                  ;;
+              *)
+                  echo "RC no-release check failed closed: HTTP ${http_status} (gh_exit=${gh_exit})" >&2
+                  exit 1
+                  ;;
+          esac
 
       - name: Generate RC verification evidence
         env:
