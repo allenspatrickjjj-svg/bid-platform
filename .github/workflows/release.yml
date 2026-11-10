@@ -65,12 +65,17 @@ jobs:
           set -euo pipefail
           SHA="${GITHUB_SHA}"
 
+          # RELEASE_EXACT_SHA_FULL_GATE=1
+          # RELEASE_SKIPPED_AS_FULL_PROOF=0
+          # RELEASE_NEUTRAL_AS_FULL_PROOF=0
+          # FULL_GATE_SHA_MISMATCH=0
+
           collect_runs () {
             local workflow_file="$1" out_key="$2"
             local ids
             if ! ids=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?event=workflow_dispatch&per_page=50" \
               --jq "[.workflow_runs[] | select(.head_sha == \"${SHA}\") | .id] | .[]"); then
-              echo "::error::failed to list ${workflow_file} workflow_dispatch runs for ${SHA}" >&2
+              echo "collect_runs: failed to list ${workflow_file} workflow_dispatch runs for ${SHA}" >&2
               return 1
             fi
             local runs_json="[]"
@@ -79,18 +84,18 @@ jobs:
               [[ "${run_id}" =~ ^[0-9]+$ ]] || continue
               if ! run_meta=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" \
                 --jq "{id: .id, head_sha: .head_sha, event: .event, conclusion: .conclusion}"); then
-                echo "::error::failed to fetch run ${run_id} metadata" >&2
+                echo "collect_runs: failed to fetch run ${run_id} metadata" >&2
                 return 1
               fi
               if ! jobs_json=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" \
                 --jq "[.jobs[] | {name: .name, conclusion: .conclusion}]"); then
-                echo "::error::failed to fetch run ${run_id} jobs" >&2
+                echo "collect_runs: failed to fetch run ${run_id} jobs" >&2
                 return 1
               fi
               if ! runs_json=$(python3 -c \
                 "import json,sys; runs=json.loads(sys.argv[1]); m=json.loads(sys.argv[2]); m['jobs']=json.loads(sys.argv[3]); runs.append(m); print(json.dumps(runs))" \
                 "${runs_json}" "${run_meta}" "${jobs_json}"); then
-                echo "::error::failed to merge run ${run_id} evidence" >&2
+                echo "collect_runs: failed to merge run ${run_id} evidence" >&2
                 return 1
               fi
             done

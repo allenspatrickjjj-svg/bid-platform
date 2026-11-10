@@ -43,6 +43,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import os, re
+          from pathlib import Path
           tag = os.environ["TAG_NAME"]
           pattern = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-rc\.(0|[1-9]\d*)$")
           if not pattern.fullmatch(tag):
