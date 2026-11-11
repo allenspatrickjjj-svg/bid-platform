@@ -188,6 +188,7 @@ jobs:
 
       - name: Generate RC verification evidence
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
