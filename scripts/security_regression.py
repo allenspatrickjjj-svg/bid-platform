@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""BP-SEC-POLICY-18 — 统一安全回归入口（租户隔离 + 历史修复）。
+
+按套件分组运行 pytest，输出机器可读 JSON；任一失败 → exit 1。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend"
+
+SUITES = {
+    "tenant_isolation": [
+        "tests/test_policy_12_read_idor.py",
+        "tests/test_f2_11_workspace_authorization.py",
+        "tests/test_f2_12_workspace_result_authorization.py",
+        "tests/test_f2_05_cross_tenant_write_authorization.py",
+        "tests/test_f2_06_tender_section_authorization.py",
+        "tests/test_f2_07_tender_document_authorization.py",
+        "tests/test_f2_08_opening_record_delete_authorization.py",
+        "tests/test_security_tenant_isolation_regression.py",
+        "tests/test_security_tenant_write_regression.py",
+    ],
+    "rbac_authorization": [
+        "tests/test_policy_02_write_authorization.py",
+        "tests/test_policy_08_ai_generation_authorization.py",
+        "tests/test_policy_09_capability_strategy_authorization.py",
+        "tests/test_security_authorize_regression.py",
+        "tests/test_security_review_permission_regression.py",
+        "tests/test_security_batch_authorization_regression.py",
+    ],
+    "mcp_executor": [
+        "tests/test_external_dispatch_identity_boundary.py",
+        "tests/test_policy_08_ai_generation_authorization.py",
+    ],
+    "scanner_rules": [
+        "tests/test_security_scan_rules.py",
+    ],
+}
+
+
+def run(groups: list[str], basetemp: str, junit_dir: Path) -> dict:
+    out = {}
+    for g in groups:
+        files = [str(BACKEND / f) for f in SUITES[g]]
+        junit = junit_dir / f"junit-{g}.xml"
+        cmd = [sys.executable, "-m", "pytest", *files, "-p", "no:cacheprovider",
+               f"--basetemp={Path(basetemp) / g}", f"--junitxml={junit}", "-q"]
+        proc = subprocess.run(cmd, cwd=str(BACKEND), capture_output=True, text=True)
+        stats = {"tests": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0,
+                 "exit_code": proc.returncode}
+        if junit.exists():
+            a = ET.parse(junit).getroot().find("testsuite").attrib
+            t = int(a["tests"]); f_ = int(a["failures"]); e = int(a["errors"])
+            stats.update({"tests": t, "passed": t - f_ - e, "failed": f_, "errors": e,
+                          "skipped": int(a["skipped"])})
+        stats["junit"] = str(junit)
+        out[g] = stats
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--groups", default=",".join(SUITES))
+    ap.add_argument("--basetemp", default=".tmp/security-regression")
+    ap.add_argument("--json", default="")
+    args = ap.parse_args(argv)
+    groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+    junit_dir = Path(args.basetemp) / "junit"
+    junit_dir.mkdir(parents=True, exist_ok=True)
+    res = run(groups, args.basetemp, junit_dir)
+    total_failed = sum(v["failed"] + v["errors"] for v in res.values())
+    payload = {"suites": res, "total_tests": sum(v["tests"] for v in res.values()),
+               "total_failed": total_failed,
+               "verdict": "PASS" if total_failed == 0 else "FAIL"}
+    if args.json:
+        Path(args.json).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    for g, v in res.items():
+        print(f"[{g}] tests={v['tests']} passed={v['passed']} failed={v['failed']} errors={v['errors']}")
+    print(f"[security-regression] {payload['verdict']} total={payload['total_tests']} failed={total_failed}")
+    return 0 if total_failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
