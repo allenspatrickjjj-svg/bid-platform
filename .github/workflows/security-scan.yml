@@ -1,0 +1,86 @@
+name: security-scan
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  tenant-authorization-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: BLOCKING — AST scan (SEC-CI-001/002/003)
+        run: |
+          python scripts/security_scan.py --root backend/routers \
+            --json security-scan.json --fail-on SEC-CI-001,SEC-CI-002,SEC-CI-003
+      - name: ADVISORY — SEC-CI-004/005
+        if: always()
+        run: |
+          python scripts/security_scan.py --root backend/routers \
+            --json security-scan-advisory.json --fail-on "" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-scan
+          path: |
+            security-scan.json
+            security-scan-advisory.json
+
+  rbac-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend deps
+        run: pip install -r backend/requirements.txt
+      - name: BLOCKING — RBAC drift vs security/rbac-baseline.json
+        run: |
+          cd backend && PYTHONPATH=. python ../scripts/rbac_drift_check.py \
+            --baseline ../security/rbac-baseline.json --json ../rbac-drift.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rbac-drift
+          path: rbac-drift.json
+
+  tenant-isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend deps
+        run: pip install -r backend/requirements.txt
+      - name: BLOCKING — tenant isolation + RBAC regression
+        run: |
+          python scripts/security_regression.py \
+            --basetemp /tmp/sec-reg --json /tmp/tenant-regression.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tenant-regression
+          path: /tmp/tenant-regression.json
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: ADVISORY — OSV dependency scan
+        run: |
+          python scripts/dependency_scan.py --requirements backend/requirements.txt \
+            --json dependency-scan.json || echo "advisory only"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-scan
+          path: dependency-scan.json

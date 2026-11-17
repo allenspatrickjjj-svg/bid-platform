@@ -1,0 +1,542 @@
+{
+  "permissions": {
+    "agent.review": "人工审核通过/驳回 Agent 执行结果（Human Gate，AI 不得自行通过）",
+    "ai.budget.manage": "管理租户月度 Token 预算（查看用量/配置限额，治理面）",
+    "ai.generate": "调用 AI 生成（有成本，独立于只读权限）",
+    "analysis.confirm": "人工确认分析版本（服务端身份，AI 不得直接确认）",
+    "analysis.edit": "编辑草稿/待评审分析条目与证据",
+    "analysis.link_score": "链接分析条目到 canonical 评分项",
+    "analysis.link_strategy": "链接分析条目到 canonical 投标策略",
+    "analysis.read": "查看结构化招标分析（版本/条目/证据/链接）",
+    "bid.agent.approve": "Human Gate A：批准外部 Agent 任务外发（职责分离）",
+    "bid.agent.create": "创建外部 Agent 协同任务与上下文包",
+    "bid.agent.dispatch": "派发/取消/重试外部 Agent 任务",
+    "bid.agent.import_draft": "把 Gate B 已接受结果导入为持久化 Draft",
+    "bid.agent.read": "读取外部 Agent 任务/结果/上下文包/Provider",
+    "bid.agent.review": "Human Gate B：评审外部 Agent 返回结果（职责分离）",
+    "bid.decision": "做出投标/不投标决策（decided_by 服务端身份）",
+    "bid.proposal_generation.admin": "方案生成编排域管理（治理配置）",
+    "bid.proposal_generation.assemble": "组装已人工接受的章节为草稿方案",
+    "bid.proposal_generation.create": "创建方案生成计划与章节任务",
+    "bid.proposal_generation.execute": "执行/调度/重试/取消章节生成任务",
+    "bid.proposal_generation.quality": "运行方案质量门禁检查",
+    "bid.proposal_generation.read": "查看方案生成计划/章节任务/质量结果",
+    "bid.proposal_generation.review": "章节生成结果人工审核（接受/拒绝，职责分离）",
+    "bid.result": "登记开标/中标结果（recorded_by 服务端身份）",
+    "bid.submit": "正式提交投标快照（submitted_by 服务端身份）",
+    "bid_assembly.freeze": "人工冻结投标文件包并生成正式制品",
+    "bid_assembly.read": "查看投标文件组装工作区与制品",
+    "bid_assembly.review": "复核投标文件包与确认警告",
+    "bid_assembly.write": "编辑投标文件清单与权威来源绑定",
+    "bridge.manage": "建立/撤销 legacy↔canonical 显式映射桥（敏感写，须已绑定身份主体）",
+    "commercial.read": "查看投标商务条款（付款/交付/质保/风险/说明）",
+    "commercial.write": "保存/提交/批准投标商务条款（批准服务端身份派生，AI 不得直接批准）",
+    "context.cache.manage": "失效 Context Intelligence 项目上下文缓存（缓存写操作，治理面）",
+    "inquiry.read": "查看问询函（起草/发函/回函记录）",
+    "inquiry.write": "起草/编辑/发函/登记回函并关闭问询函",
+    "knowledge.approve": "人工审核通过知识资产（Human Accept，AI 不得自行通过）",
+    "knowledge.deposit": "沉淀已确认终稿到企业知识库（Knowledge Deposit，须经人工 Accept）",
+    "knowledge.read": "查看投标知识资产（案例/模板/失败案例/产品质量）",
+    "knowledge.write": "创建/编辑投标知识资产",
+    "logistics.read": "查看递交/封装/开标物流留痕",
+    "logistics.write": "登记物流记录、确认上传回执与最终递交（服务端身份留痕）",
+    "mcp.manage": "登记/弃用 MCP 工具版本（工具定义写，治理面）",
+    "mcp.read": "查看 MCP 工具目录/市场/版本历史与执行审计，并调用 MCP 工具",
+    "milestone.read": "查看项目里程碑与倒排计划（计划 vs 实际）",
+    "milestone.write": "创建/编辑项目里程碑、回填实际完成时间、重算倒排计划",
+    "product.read": "查看 canonical 产品主数据（列表/规格）",
+    "product.write": "canonical 产品主数据写",
+    "project.delete": "删除项目",
+    "project.read": "查看项目",
+    "project.write": "创建/编辑项目",
+    "quote.lock": "锁定报价版本（服务端身份，AI 不得直接锁定）",
+    "quote.read": "查看报价版本/分项/计算结果/快照",
+    "quote.review": "报价评审通过 / 驳回",
+    "quote.snapshot": "生成提交价格快照",
+    "quote.write": "建版本、增删改分项、绑定 PRICE 分析、算价、提交评审、生成新版本",
+    "rbac.manage": "管理角色与权限",
+    "reminder.read": "查看提醒与站内通知",
+    "reminder.write": "创建/取消提醒、触发到期提醒扫描",
+    "review.accept": "人工确认/接受 AI 结果（Human Accept）",
+    "selection.confirm": "确认选型版本为正式选用（LEVEL2，服务端身份）",
+    "selection.read": "查看选型工作区/版本/需求/候选/匹配/快照",
+    "selection.review": "选型单条匹配人工复核（LEVEL1）",
+    "selection.write": "建选型工作区/版本、加候选、建/更新匹配、提交评审",
+    "solution.write": "编辑技术方案",
+    "sourcing.write": "维护寻源产品与指标规格（legacy 寻源域写）",
+    "strategy.write": "编辑投标策略",
+    "task.write": "canonical 投标任务写",
+    "tenant.manage": "管理租户",
+    "tender.read": "查看招标文件",
+    "tender.write": "编辑招标文件"
+  },
+  "system_only": [
+    "rbac.manage",
+    "tenant.manage"
+  ],
+  "biz_admin": [
+    "agent.review",
+    "ai.budget.manage",
+    "ai.generate",
+    "analysis.read",
+    "bid.decision",
+    "bid.result",
+    "bid.submit",
+    "bid_assembly.freeze",
+    "bid_assembly.read",
+    "bid_assembly.review",
+    "bid_assembly.write",
+    "commercial.read",
+    "commercial.write",
+    "context.cache.manage",
+    "inquiry.read",
+    "inquiry.write",
+    "knowledge.approve",
+    "knowledge.read",
+    "knowledge.write",
+    "logistics.read",
+    "logistics.write",
+    "mcp.read",
+    "milestone.read",
+    "milestone.write",
+    "project.read",
+    "quote.lock",
+    "quote.read",
+    "quote.review",
+    "quote.snapshot",
+    "quote.write",
+    "reminder.read",
+    "reminder.write",
+    "selection.confirm",
+    "selection.read",
+    "selection.review",
+    "selection.write",
+    "sourcing.write"
+  ],
+  "permission_count": 69,
+  "idempotency": {
+    "after_first": 69,
+    "after_second": 69,
+    "stable": true
+  },
+  "endpoint_usage": {
+    "ai.config_updated": [
+      "ai.py::update_config"
+    ],
+    "analysis.edit": [
+      "analysis.py::create_version",
+      "analysis.py::create_version",
+      "analysis.py::edit_item",
+      "analysis.py::edit_item",
+      "analysis.py::submit_version",
+      "analysis.py::submit_version",
+      "analysis.py::reject_version",
+      "analysis.py::reject_version",
+      "analysis.py::supersede_version",
+      "analysis.py::supersede_version"
+    ],
+    "analysis.read": [
+      "analysis.py::get_analysis_summary",
+      "analysis.py::get_analysis_summary",
+      "analysis.py::list_versions",
+      "analysis.py::list_versions",
+      "analysis.py::get_version_detail",
+      "analysis.py::get_version_detail",
+      "bid_commander.py::create_advisory_run"
+    ],
+    "analysis.confirm": [
+      "analysis.py::confirm_version"
+    ],
+    "analysis.link_score": [
+      "analysis.py::add_score_link",
+      "analysis.py::add_score_link",
+      "analysis.py::del_score_link",
+      "analysis.py::del_score_link"
+    ],
+    "analysis.link_strategy": [
+      "analysis.py::add_strategy_link",
+      "analysis.py::add_strategy_link",
+      "analysis.py::del_strategy_link",
+      "analysis.py::del_strategy_link"
+    ],
+    "knowledge.read": [
+      "api_bid_knowledge.py::search_knowledge_assets",
+      "api_bid_knowledge.py::rank_bid_cases",
+      "api_bid_knowledge.py::discover_reusable_solutions",
+      "api_bid_knowledge.py::generate_solution_draft",
+      "api_bid_knowledge.py::recommend_solution_templates",
+      "api_bid_knowledge.py::get_bid_knowledge_metrics",
+      "bid_knowledge_center.py::get_all_assets",
+      "bid_knowledge_center.py::get_bid_cases",
+      "bid_knowledge_center.py::get_solution_templates",
+      "bid_knowledge_center.py::get_failure_cases",
+      "bid_knowledge_center.py::get_product_knowledge",
+      "bid_knowledge_center.py::get_knowledge_quality_dashboard",
+      "knowledge_flywheel.py::rank_knowledge_sources",
+      "knowledge_flywheel.py::get_flywheel_metrics",
+      "knowledge_quality.py::get_citation_trace"
+    ],
+    "auth.login": [
+      "auth.py::login"
+    ],
+    "auth.refresh": [
+      "auth.py::refresh"
+    ],
+    "auth.logout": [
+      "auth.py::logout"
+    ],
+    "auth.password_changed": [
+      "auth.py::change_password"
+    ],
+    "auth.user_created": [
+      "auth.py::create_user"
+    ],
+    "auth.user_updated": [
+      "auth.py::update_user"
+    ],
+    "auth.user_deleted": [
+      "auth.py::delete_user"
+    ],
+    "bid_assembly.write": [
+      "bid_assembly.py::ensure",
+      "bid_assembly.py::create_version",
+      "bid_assembly.py::revision",
+      "bid_assembly.py::add_item",
+      "bid_assembly.py::bind"
+    ],
+    "bid_assembly.read": [
+      "bid_assembly.py::get",
+      "bid_assembly.py::download"
+    ],
+    "bid_assembly.review": [
+      "bid_assembly.py::validate",
+      "bid_assembly.py::acknowledge",
+      "bid_assembly.py::submit_review"
+    ],
+    "bid_assembly.freeze": [
+      "bid_assembly.py::freeze"
+    ],
+    "project.read": [
+      "bid_commander.py::create_advisory_run",
+      "bidops.py::list_project_members_api",
+      "projects.py::project_dashboard"
+    ],
+    "bid.workflow": [
+      "bid_knowledge_center.py::get_all_assets",
+      "bid_knowledge_center.py::get_bid_cases",
+      "bid_knowledge_center.py::get_solution_templates",
+      "bid_knowledge_center.py::get_failure_cases",
+      "bid_knowledge_center.py::get_product_knowledge"
+    ],
+    "knowledge.approve": [
+      "bid_knowledge_center.py::review_knowledge_asset"
+    ],
+    "project.write": [
+      "bidops.py::update_biz_project_api",
+      "bidops.py::add_project_member_api"
+    ],
+    "project.delete": [
+      "bidops.py::delete_biz_project_api"
+    ],
+    "tender.write": [
+      "bidops.py::create_tender_api",
+      "bidops.py::add_tender_section_api",
+      "bidops.py::add_tender_requirement_api",
+      "bidops.py::set_tender_requirement_check_api",
+      "bidops.py::add_tender_document_api",
+      "scorestrategy.py::create_score_card_api",
+      "scorestrategy.py::add_score_item_api",
+      "scorestrategy.py::update_score_item_api",
+      "scorestrategy.py::add_evidence_api"
+    ],
+    "tender.read": [
+      "bidops.py::abolition_check_overview_api",
+      "business_ai.py::list_task_types",
+      "business_ai.py::get_task_type",
+      "business_ai.py::list_executions",
+      "business_ai.py::get_execution",
+      "business_ai.py::context_preview",
+      "business_ai.py::execute",
+      "scorestrategy.py::list_score_card_api",
+      "scorestrategy.py::get_score_card_api",
+      "scorestrategy.py::list_score_items_api",
+      "scorestrategy.py::weighted_total_api",
+      "scorestrategy.py::list_evidences_api",
+      "scorestrategy.py::list_strategy_api",
+      "scorestrategy.py::get_strategy_api",
+      "scorestrategy.py::list_strategy_versions_api",
+      "scorestrategy.py::approved_version_api",
+      "scorestrategy.py::swot_api"
+    ],
+    "bridge.manage": [
+      "canonical.py::create_link",
+      "canonical.py::void_link",
+      "canonical.py::set_cutover"
+    ],
+    "product.write": [
+      "canonical.py::create_product",
+      "canonical.py::create_product_spec"
+    ],
+    "task.write": [
+      "canonical.py::create_task"
+    ],
+    "inquiry.write": [
+      "canonical.py::create_inquiry",
+      "inquiries.py::create_letter",
+      "inquiries.py::create_letter",
+      "inquiries.py::update_letter",
+      "inquiries.py::update_letter",
+      "inquiries.py::generate_draft",
+      "inquiries.py::generate_draft",
+      "inquiries.py::send_letter",
+      "inquiries.py::send_letter",
+      "inquiries.py::record_reply",
+      "inquiries.py::record_reply",
+      "inquiries.py::close_letter",
+      "inquiries.py::close_letter",
+      "inquiries.py::cancel_letter",
+      "inquiries.py::cancel_letter"
+    ],
+    "strategy.write": [
+      "capability.py::generate_from_capabilities_api",
+      "scorestrategy.py::create_strategy_api",
+      "scorestrategy.py::submit_strategy_api",
+      "scorestrategy.py::approve_strategy_api",
+      "scorestrategy.py::reject_strategy_api",
+      "scorestrategy.py::generate_swot_api",
+      "scorestrategy.py::add_opportunity_api",
+      "scorestrategy.py::add_risk_api",
+      "scorestrategy.py::add_strength_api",
+      "scorestrategy.py::add_weakness_api"
+    ],
+    "commercial.write": [
+      "commercial.py::upsert_term",
+      "commercial.py::upsert_term",
+      "commercial.py::submit_term",
+      "commercial.py::submit_term",
+      "commercial.py::approve_term",
+      "commercial.py::approve_term"
+    ],
+    "commercial.read": [
+      "commercial.py::get_term_for_tender",
+      "commercial.py::get_term_for_tender"
+    ],
+    "_产品清单.csv": [
+      "crud.py::export_products"
+    ],
+    "bid.agent.dispatch": [
+      "external_dispatch.py::create_dispatch"
+    ],
+    "knowledge.deposit": [
+      "flywheel.py::deposit_accepted_final_api"
+    ],
+    "identity.bound": [
+      "identity_binding.py::bind_identity_api"
+    ],
+    "identity.revoked": [
+      "identity_binding.py::revoke_identity_api"
+    ],
+    "inquiry.read": [
+      "inquiries.py::list_letters",
+      "inquiries.py::list_letters",
+      "inquiries.py::summary",
+      "inquiries.py::summary"
+    ],
+    "knowledge.write": [
+      "knowledge_flywheel.py::submit_knowledge_feedback",
+      "knowledge_flywheel.py::extract_bid_experience"
+    ],
+    "knowledge.evaluate": [
+      "knowledge_quality.py::evaluate_retrieval_quality"
+    ],
+    "logistics.write": [
+      "logistics.py::create_record",
+      "logistics.py::create_record",
+      "logistics.py::confirm_record",
+      "logistics.py::confirm_record",
+      "logistics.py::cancel_record",
+      "logistics.py::cancel_record"
+    ],
+    "logistics.read": [
+      "logistics.py::list_records",
+      "logistics.py::list_records",
+      "logistics.py::progress",
+      "logistics.py::progress"
+    ],
+    "selection.read": [
+      "matches.py::evaluate",
+      "matches.py::evaluate",
+      "matches.py::ai_assist",
+      "matches.py::ai_assist",
+      "selection.py::get_selection",
+      "selection.py::get_selection",
+      "selection.py::list_versions",
+      "selection.py::list_versions",
+      "selection.py::authoritative_version",
+      "selection.py::authoritative_version",
+      "selection.py::get_version",
+      "selection.py::get_version",
+      "selection.py::get_snapshot",
+      "selection.py::get_snapshot",
+      "selection.py::verify_snapshot",
+      "selection.py::verify_snapshot"
+    ],
+    "mcp.read": [
+      "mcp.py::list_mcp_tools",
+      "mcp.py::execute_mcp_tool",
+      "mcp.py::list_marketplace",
+      "mcp.py::list_tool_versions",
+      "mcp.py::list_tool_audit",
+      "mcp.py::list_tool_dependencies",
+      "mcp.py::get_tool_dependency_closure",
+      "mcp.py::get_tool_graph_topological",
+      "mcp.py::execute_mcp_composition",
+      "mcp.py::get_mcp_composition"
+    ],
+    "mcp.manage": [
+      "mcp.py::register_tool_version",
+      "mcp.py::deprecate_tool_version",
+      "mcp.py::declare_tool_dependency",
+      "mcp.py::remove_tool_dependency"
+    ],
+    "milestone.write": [
+      "milestones.py::create_milestone",
+      "milestones.py::create_milestone",
+      "milestones.py::update_milestone",
+      "milestones.py::update_milestone",
+      "milestones.py::complete_milestone",
+      "milestones.py::complete_milestone",
+      "milestones.py::cancel_milestone",
+      "milestones.py::cancel_milestone",
+      "milestones.py::backplan",
+      "milestones.py::backplan"
+    ],
+    "milestone.read": [
+      "milestones.py::list_milestones",
+      "milestones.py::list_milestones"
+    ],
+    "reminder.write": [
+      "milestones.py::create_reminder",
+      "milestones.py::create_reminder",
+      "milestones.py::scan_reminders",
+      "milestones.py::scan_reminders",
+      "milestones.py::cancel_reminder",
+      "milestones.py::cancel_reminder",
+      "milestones.py::dismiss_reminder",
+      "milestones.py::dismiss_reminder"
+    ],
+    "reminder.read": [
+      "milestones.py::list_reminders",
+      "milestones.py::list_reminders"
+    ],
+    "ops.backup": [
+      "ops.py::ops_backup"
+    ],
+    "platform.ai_config_updated": [
+      "platform.py::update_ai_platform_config"
+    ],
+    "quote.write": [
+      "pricing.py::ensure_quote",
+      "pricing.py::ensure_quote",
+      "pricing.py::create_version",
+      "pricing.py::create_version",
+      "pricing.py::add_item",
+      "pricing.py::add_item",
+      "pricing.py::edit_item",
+      "pricing.py::edit_item",
+      "pricing.py::delete_item",
+      "pricing.py::delete_item",
+      "pricing.py::bind_analysis",
+      "pricing.py::bind_analysis",
+      "pricing.py::calculate",
+      "pricing.py::calculate",
+      "pricing.py::submit",
+      "pricing.py::submit",
+      "pricing.py::create_revision",
+      "pricing.py::create_revision"
+    ],
+    "quote.read": [
+      "pricing.py::get_quote",
+      "pricing.py::get_quote",
+      "pricing.py::list_versions",
+      "pricing.py::list_versions",
+      "pricing.py::get_version",
+      "pricing.py::get_version",
+      "pricing.py::preview",
+      "pricing.py::preview",
+      "pricing.py::verify_snapshot",
+      "pricing.py::verify_snapshot"
+    ],
+    "quote.review": [
+      "pricing.py::review",
+      "pricing.py::review"
+    ],
+    "quote.lock": [
+      "pricing.py::lock"
+    ],
+    "quote.snapshot": [
+      "pricing.py::create_snapshot",
+      "pricing.py::create_snapshot"
+    ],
+    "bid.result": [
+      "projects.py::delete_opening_record",
+      "v11.py::result"
+    ],
+    "selection.write": [
+      "selection.py::ensure_selection",
+      "selection.py::ensure_selection",
+      "selection.py::create_version",
+      "selection.py::create_version",
+      "selection.py::add_requirement",
+      "selection.py::add_requirement",
+      "selection.py::build_requirements",
+      "selection.py::build_requirements",
+      "selection.py::add_candidate",
+      "selection.py::add_candidate",
+      "selection.py::upsert_match",
+      "selection.py::upsert_match",
+      "selection.py::submit",
+      "selection.py::submit",
+      "selection.py::create_revision",
+      "selection.py::create_revision",
+      "selection.py::link_quote_snapshot",
+      "selection.py::link_quote_snapshot"
+    ],
+    "selection.review": [
+      "selection.py::review_match",
+      "selection.py::review_match"
+    ],
+    "selection.confirm": [
+      "selection.py::confirm",
+      "selection.py::confirm"
+    ],
+    "solution.write": [
+      "solution_templates.py::adopt_builtin",
+      "workspace.py::create_solution_api",
+      "workspace.py::add_chapter_api",
+      "workspace.py::add_section_api",
+      "workspace.py::map_requirement_api",
+      "workspace.py::write_content_api",
+      "workspace.py::review_api",
+      "workspace.py::simulate_api",
+      "workspace.py::rescore_api",
+      "workspace.py::process_result_api"
+    ],
+    "tenant.deleted": [
+      "tenant.py::delete_tenant_api"
+    ],
+    "bid.submit": [
+      "v11.py::create_artifact",
+      "v11.py::submit",
+      "v11.py::create_quote_snapshot"
+    ],
+    "bid.decision": [
+      "v11.py::decision_suggestion",
+      "v11.py::decide",
+      "v11.py::decision_veto_report"
+    ],
+    "review.accept": [
+      "workspace.py::job_assessment_api"
+    ]
+  }
+}
