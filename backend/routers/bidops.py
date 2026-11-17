@@ -172,6 +172,57 @@ def get_enterprise_api(enterprise_id: int, db: Session = Depends(get_db),
 
 # ---------------------------------------------------------------- BizProject
 
+def _require_project_permission(db: Session, user, tenant_id: int,
+                                permission_code: str) -> None:
+    """F2 授权闸（create / update / delete 共用）：成员校验 + 业务权限（fail closed）。
+
+    为什么需要这道闸：``resolve_tenant_for_user`` 只证明「调用方是该租户成员」，
+    不证明「有权做这件事」。BP-SEC-F2-01 在 NAS 上实证：member 属于租户、
+    权限集为空、无 ``project.write``，仍可建项目并落库；BP-SEC-F2-02 复核
+    update / delete 为同型缺陷。
+
+    判定顺序与语义：
+      1) 成员关系：非成员 → 404（沿用既有契约，不泄露租户存在性）；
+      2) 已绑定身份主体（``LegacyUserMembership.tenant_user_id`` 指向有效
+         ``TenantUser``）→ **只**看真实 RBAC，权限集为空/缺失一律 403；
+      3) 纯 legacy 会话（未绑定主体）→ 沿用项目既有正式回退语义
+         （``admin`` / ``manager``），与 ``rbac.has_review_permission`` 同源。
+         这不是新增的绕过规则：seed 只建 legacy 账号、不建身份绑定，
+         若此处强制 RBAC，则默认部署里连 admin 都无法操作。
+
+    不依赖客户端传入的任何授权信息；权限数据解析不出来即视为无权限。
+    """
+    from identity_bridge import principal_id
+    from rbac import has_permission
+
+    # 1) 成员关系（非成员 404，与同模块其他端点一致）
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+
+    user_id = getattr(user, "id", None)
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise HTTPException(status_code=403, detail=f"缺少 {permission_code} 权限")
+
+    # 2) 已绑定主体 → 真实 RBAC（默认拒绝）
+    tenant_user_id = principal_id(db, user_id, tenant_id)
+    if tenant_user_id is not None:
+        if not has_permission(db, tenant_id, tenant_user_id, permission_code):
+            raise HTTPException(status_code=403, detail=f"缺少 {permission_code} 权限")
+        return
+
+    # 3) 纯 legacy 会话 → 既有回退语义
+    if getattr(user, "role", None) not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail=f"缺少 {permission_code} 权限")
+
+
+def _require_project_write(db: Session, user, tenant_id: int) -> None:
+    """F2 创建授权闸：``project.write``。
+
+    实现委托给 ``_require_project_permission``，判定链与 BP-SEC-F2-01
+    完全一致（本轮未改变 create 的对外行为，专项测试 10 例回归验证）。
+    """
+    _require_project_permission(db, user, tenant_id, "project.write")
+
+
 @router.get("/tenants/{tenant_id}/projects")
 def list_biz_project_api(tenant_id: int,
                          enterprise_id: int | None = Query(None),
@@ -189,7 +240,9 @@ def list_biz_project_api(tenant_id: int,
 def create_biz_project_api(tenant_id: int, payload: dict = Body(...),
                            db: Session = Depends(get_db),
                            user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, tenant_id)
+    # F2（BP-SEC-F2-01）：成员身份不等于项目创建权限。
+    # 必须先证明调用方在该租户下具备 project.write，再落库。
+    _require_project_write(db, user, tenant_id)
     try:
         p = create_biz_project(
             db, tenant_id,
@@ -227,8 +280,12 @@ def update_biz_project_api(tenant_id: int, project_id: int, payload: dict = Body
     调用方必须是该租户成员（``resolve_tenant_for_user`` fail closed：非成员
     404 不泄露存在性）——bidops 既有端点缺此校验（见交付安全项），本端点
     及同批 delete 按 canonical 授权链补齐。
+
+    BP-SEC-F2-02：成员身份之外，更新必须持有 ``project.write``（与创建同域），
+    否则 403 且不产生任何写入；资源实际租户仍由服务层 ``_assert_project_tenant``
+    校验（跨租户 404）。
     """
-    resolve_tenant_for_user(db, user.id, tenant_id)
+    _require_project_permission(db, user, tenant_id, "project.write")
     try:
         p = update_biz_project(
             db, tenant_id, project_id,
@@ -249,8 +306,13 @@ def update_biz_project_api(tenant_id: int, project_id: int, payload: dict = Body
 def delete_biz_project_api(tenant_id: int, project_id: int,
                            db: Session = Depends(get_db),
                            user=Depends(require_password_current)):
-    """删除 canonical BizProject（调用方租户成员校验，同 update）。"""
-    resolve_tenant_for_user(db, user.id, tenant_id)
+    """删除 canonical BizProject（调用方租户成员校验，同 update）。
+
+    BP-SEC-F2-02：删除必须持有 ``project.delete``（注册表既有权限点，
+    独立于 ``project.write``）。无权限 403 且数据保留；资源实际租户由
+    服务层 ``_assert_project_tenant`` 校验（跨租户 404）。
+    """
+    _require_project_permission(db, user, tenant_id, "project.delete")
     try:
         delete_biz_project(db, tenant_id, project_id)
         _audit(db, tenant_id, user, entity_type="biz_project", action="delete",
@@ -264,7 +326,11 @@ def delete_biz_project_api(tenant_id: int, project_id: int,
 def list_project_members_api(project_id: int, tenant_id: int = Query(...),
                              db: Session = Depends(get_db),
                              user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, tenant_id)
+    # BP-SEC-F2-04（E2）：读取项目成员必须持有 project.read。
+    # 此前只做租户成员校验，任何成员（含权限集为空）都能枚举项目成员。
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+    _require_project_permission(db, user, tenant_id, "project.read")
     try:
         return [serialize(m) for m in list_project_members(db, tenant_id, project_id)]
     except Exception as e:
@@ -275,15 +341,19 @@ def list_project_members_api(project_id: int, tenant_id: int = Query(...),
 def add_project_member_api(project_id: int, payload: dict = Body(...),
                            db: Session = Depends(get_db),
                            user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    # BP-SEC-F2-03（E1）：成员身份不等于成员管理权限。
+    # 先把请求里的 tenant_id 收敛为「服务端推导的已授权租户」，再判 project.write；
+    # 后续落库/审计一律使用解析后的 tenant_id，不使用客户端原值。
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "project.write")
     try:
         m = add_project_member(
-            db, payload.get("tenant_id"),
+            db, tenant_id,
             project_id,
             payload.get("user_id"),
             role_code=payload.get("role_code", "member"),
         )
-        _audit(db, payload.get("tenant_id"), user, entity_type="project_member",
+        _audit(db, tenant_id, user, entity_type="project_member",
                action="create", entity_id=getattr(m, "id", None),
                detail=f"project={project_id} user={payload.get('user_id')} "
                       f"role={payload.get('role_code', 'member')}")
@@ -308,7 +378,9 @@ def list_tender_api(tenant_id: int, db: Session = Depends(get_db),
 def create_tender_api(tenant_id: int, payload: dict = Body(...),
                       db: Session = Depends(get_db),
                       user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, tenant_id)
+    # BP-SEC-POLICY-02（A1）：创建招标属招标域写操作，需 tender.write。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+    _require_project_permission(db, user, tenant_id, "tender.write")
     try:
         t = create_tender(
             db, tenant_id,
@@ -364,16 +436,19 @@ def list_tender_sections_api(tender_id: int, tenant_id: int = Query(...),
 def add_tender_section_api(tender_id: int, payload: dict = Body(...),
                            db: Session = Depends(get_db),
                            user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    # BP-SEC-F2-06（F-06-03）：章节创建属招标文件写操作，必须持有 tender.write。
+    # 租户以服务端解析结果为准；已绑定主体只看真实 RBAC，纯 legacy 沿用既有回退语义。
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "tender.write")
     try:
         sec = add_tender_section(
-            db, payload.get("tenant_id"), tender_id,
+            db, tenant_id, tender_id,
             title=payload.get("title", ""),
             order_index=payload.get("order_index", 0),
             document_id=payload.get("document_id"),
             content=payload.get("content", ""),
         )
-        _audit(db, payload.get("tenant_id"), user, entity_type="tender_section",
+        _audit(db, tenant_id, user, entity_type="tender_section",
                action="create", entity_id=sec.id, detail=f"tender={tender_id}")
         return serialize(sec)
     except Exception as e:
@@ -395,10 +470,12 @@ def list_tender_requirements_api(tender_id: int, tenant_id: int = Query(...),
 def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
                                db: Session = Depends(get_db),
                                user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    # BP-SEC-POLICY-02（A2）：新增招标要求属招标域写操作，需 tender.write。
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "tender.write")
     try:
         r = add_requirement(
-            db, payload.get("tenant_id"), tender_id,
+            db, tenant_id, tender_id,
             name=payload.get("name", ""),
             category=payload.get("category", "technical"),
             section_id=payload.get("section_id"),
@@ -406,7 +483,7 @@ def add_tender_requirement_api(tender_id: int, payload: dict = Body(...),
             content=payload.get("content", ""),
             source_ref=payload.get("source_ref", ""),
         )
-        _audit(db, payload.get("tenant_id"), user, entity_type="tender_requirement",
+        _audit(db, tenant_id, user, entity_type="tender_requirement",
                action="create", entity_id=r.id, detail=f"tender={tender_id}")
         return serialize(r)
     except Exception as e:
@@ -470,15 +547,18 @@ def list_tender_documents_api(tender_id: int, tenant_id: int = Query(...),
 def add_tender_document_api(tender_id: int, payload: dict = Body(...),
                             db: Session = Depends(get_db),
                             user=Depends(require_password_current)):
-    resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    # BP-SEC-F2-07（与 F-06-03 同型）：文档创建属招标文件写操作，必须持有 tender.write。
+    # 租户以服务端解析结果为准；已绑定主体只看真实 RBAC，纯 legacy 沿用既有回退语义。
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "tender.write")
     try:
         d = add_tender_document(
-            db, payload.get("tenant_id"), tender_id,
+            db, tenant_id, tender_id,
             title=payload.get("title", ""),
             file_type=payload.get("file_type", "pdf"),
             content=payload.get("content", ""),
         )
-        _audit(db, payload.get("tenant_id"), user, entity_type="tender_document",
+        _audit(db, tenant_id, user, entity_type="tender_document",
                action="create", entity_id=d.id, detail=f"tender={tender_id}")
         return serialize(d)
     except Exception as e:

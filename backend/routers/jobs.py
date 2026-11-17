@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from database import get_db, serialize
+from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 from enterprise import CrossTenantError
 from job import (
     JobError,
@@ -55,7 +57,10 @@ def list_jobs_api(tenant_id: int,
 
 @router.get("/jobs/{job_id}")
 def get_job_api(job_id: int, tenant_id: int = Query(...),
+                    user=Depends(require_password_current),
                 db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         j = get_job(db, job_id)
         if j.tenant_id != tenant_id:
@@ -69,7 +74,10 @@ def get_job_api(job_id: int, tenant_id: int = Query(...),
 
 @router.get("/jobs/{job_id}/result")
 def get_job_result_api(job_id: int, tenant_id: int = Query(...),
+                           user=Depends(require_password_current),
                        db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         j = get_job(db, job_id)
         if j.tenant_id != tenant_id:

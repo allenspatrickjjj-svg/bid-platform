@@ -1,16 +1,21 @@
 """AI 能力路由：引擎配置 / 连通性测试 / 方案模块重写 / 评分点响应策略。
 
 所有能力均遵循同一约定：
-- 已配置大模型 → 真实调用，engine = "llm"
-- 未配置或失败   → 返回规则化示例内容，engine = "simulated"，并在 note 中说明原因
+- 已配置大模型 → 真实调用，engine = "llm"，生成结果进入持久化人工审批。
+- 未配置、失败或响应非法 → fail closed，不返回模拟生产内容。
 """
 from datetime import datetime
+import hashlib
+import json
+import logging
 from typing import Optional, List
+import uuid
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from auth import require_admin
+from auth import require_admin, require_password_current
+import rbac as rbac_service
 # W2-B03 P0 修复：require_tenant_access 由 legacy_tenant_http 提供
 # （= require_legacy_tenant 别名，服务端会话推导租户，fail closed）。
 # 不能经 auth 转出：auth → legacy_tenant_http 会形成循环导入。
@@ -19,7 +24,8 @@ from database import get_db, serialize
 from llm import LLMError, chat_json, load_config, public_config, save_config, test_connection
 from ai.service import AIServiceError, get_service
 from ai.human_gate import HumanGateService, AIOutputState, ReviewAction
-from ai.execution_persistence import ExecutionPersistenceService
+from ai.execution_persistence import ExecutionPersistenceService, ExecutionStatus
+from ai.errors import ExecutionPersistenceError, HumanGateError
 # W2-B03 P0 修复：ExecutionAuditService 定义在 ai.audit_service
 # （execution_persistence 只有 ExecutionPersistenceService），原导入
 # 路径错误导致 routers.ai 整模块 ImportError。
@@ -29,6 +35,40 @@ from rag import RagError
 from rag_augmentation import retrieve_authorized_context, validate_generated_citations
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
+logger = logging.getLogger("routers.ai")
+
+def _bound_tenant(db) -> int:
+    """路由级 require_legacy_tenant 已绑定租户；缺失即 fail closed。"""
+    tid = db.info.get("legacy_tenant_id")
+    if not isinstance(tid, int) or tid <= 0:
+        raise HTTPException(status_code=403, detail="缺少租户上下文")
+    return tid
+
+
+def _guarded_generation(fn):
+    """BP-SEC-POLICY-08：AI 生成统一门禁（权限 → 频次/配额/并发 → 业务体）。
+
+    执行顺序保证：所有拒绝发生在 LLM 调用之前，不产生任何模型费用。
+    """
+    import functools
+    from ai import generation_guard
+    from routers.bidops import _require_project_permission
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        # 仅在 HTTP 请求上下文强制门禁；进程内直接调用（内部服务/契约测试）不受此限。
+        # 攻击面在 HTTP，远端无法发起 Python 直接调用。
+        if kwargs.get("request") is None:
+            return fn(*args, **kwargs)
+        db = kwargs.get("db")
+        user = kwargs.get("user")
+        if db is None or user is None:
+            raise HTTPException(status_code=403, detail="缺少身份上下文")
+        tenant_id = _bound_tenant(db)
+        _require_project_permission(db, user, tenant_id, "ai.generate")
+        with generation_guard.reservation(tenant_id, user.id):
+            return fn(*args, **kwargs)
+    return wrapper
 
 
 @router.get("/knowledge-sources")
@@ -137,34 +177,84 @@ REWRITE_TEMPLATE = """项目信息：
 """
 
 
-def _fake_rewrite(module, category, p):
-    return {
-        "title": f"{module}（{category}）",
-        "outline": [
-            "一、编制依据与总体思路",
-            "二、现状分析与需求理解",
-            "三、方案设计与实现路径",
-            "四、保障措施与量化承诺",
-        ],
-        "content": (
-            f"本{module}严格响应招标文件要求，结合「{p.name}」的建设目标"
-            f"（{p.description or '—'}）编制。\n\n"
-            "1. 总体思路：以招标文件技术需求为基准，采用成熟稳定的技术架构，"
-            "确保方案在完整性、先进性与可实施性上满足评审要求。\n\n"
-            "2. 需求理解：充分理解招标单位在性能、可靠性、可扩展性方面的核心诉求，"
-            "并在方案中逐项给出可验证的响应措施。\n\n"
-            "3. 实现路径：明确里程碑节点、责任分工与交付物清单，"
-            "确保项目按期高质量交付。\n\n"
-            "4. 保障承诺：提供 7×24 小时响应、故障 2 小时到场的本地化服务承诺，"
-            "并配置备件库与专职服务团队。"
-        ),
-        "key_points": ["7×24 响应、故障 2 小时到场", "关键设备国产化率 ≥ 60%", "整体交付周期 ≤ 90 个日历日"],
-        "materials_needed": ["产品检测报告", "原厂授权函", "同类项目业绩证明"],
-    }
+def _production_execution(db: Session, output_type: str, cfg: dict):
+    """Start a short execution transaction before any external Provider call."""
+    from structured_logging import current_request_id
+
+    request_id = current_request_id() or str(uuid.uuid4())
+    db.info["request_id"] = request_id
+    persistence = ExecutionPersistenceService(db)
+    provider_id = str(cfg.get("provider") or "configured")
+    model = str(cfg.get("model") or "configured")
+    try:
+        persistence.ensure_execution(
+            tenant_id=db.info["legacy_tenant_id"], request_id=request_id,
+            provider_id=provider_id, model=model, task_type=output_type,
+        )
+        db.commit()
+    except ExecutionPersistenceError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="AI_EXECUTION_CONFLICT") from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="AI_EXECUTION_PERSISTENCE_FAILED") from exc
+    return persistence, get_human_gate_service(db)
+
+
+def _fail_production_execution(
+    persistence, execution_id: str,
+    error_code: str = "AI_EXECUTION_FAILED",
+    execution_metadata: Optional[dict] = None,
+    failure_stage: Optional[str] = None,
+) -> None:
+    db = persistence._session
+    try:
+        persistence.complete_execution(
+            execution_id, ExecutionStatus.FAILED,
+            error_code=error_code, error="AI generation did not complete",
+            execution_metadata=execution_metadata, failure_stage=failure_stage,
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "AI_EXECUTION_COMPENSATION_FAILED execution_id=%s error_code=%s "
+            "error_type=%s", execution_id, error_code, type(exc).__name__,
+        )
+
+
+def _persist_generated_review(
+    persistence, gate, execution_id: str, output_type: str, data: dict,
+    execution_metadata: dict,
+):
+    """Atomically persist the completed execution, pending review and event."""
+    content_hash = hashlib.sha256(
+        json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    try:
+        review = gate.mark_for_review(
+            execution_id=execution_id, request_id=execution_id,
+            tenant_id=persistence._model(execution_id).tenant_id,
+            output_type=output_type, content_hash=content_hash,
+            output_digest=content_hash, execution_metadata=execution_metadata,
+        )
+    except (ExecutionPersistenceError, HumanGateError) as exc:
+        persistence._session.rollback()
+        raise HTTPException(status_code=409, detail="AI_EXECUTION_CONFLICT") from exc
+    except Exception as exc:
+        persistence._session.rollback()
+        _fail_production_execution(
+            persistence, execution_id, "AI_REVIEW_PERSISTENCE_FAILED",
+            execution_metadata=execution_metadata,
+        )
+        raise HTTPException(status_code=500, detail="AI_REVIEW_PERSISTENCE_FAILED") from exc
+    return review
 
 
 @router.post("/rewrite")
-def rewrite(payload: dict = Body(...), db: Session = Depends(get_db)):
+@_guarded_generation
+def rewrite(payload: dict = Body(...), db: Session = Depends(get_db),
+            user=Depends(require_password_current), request: Request = None):
     pid = payload.get("project_id")
     module = (payload.get("module") or "").strip()
     category = payload.get("category") or "技术"
@@ -194,42 +284,63 @@ def rewrite(payload: dict = Body(...), db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     prompt += rag_context.text
 
-    engine = "simulated"
-    note = "未配置大模型，返回规则化示例内容。配置 API Key 后将调用真实模型生成。"
-    data = None
-
+    # C-5.8: production generation fails closed. Examples/simulated output
+    # must never become a persistent reviewable production result.
+    cfg = load_config()
+    service = get_service()
+    if not service.is_available("module_rewrite") and not (
+        cfg.get("enabled") and (cfg.get("api_key") or "").strip()
+        and (cfg.get("base_url") or "").strip()
+    ):
+        raise HTTPException(status_code=503, detail="AI_PROVIDER_UNAVAILABLE")
+    persistence, gate = _production_execution(db, "module_rewrite", cfg)
+    execution_id = persistence._session.info["request_id"]
+    execution_metadata = {}
     try:
-        # 平台优先 → legacy 其次（AI 引擎设置仍生效）→ 均不可用时回退 simulated
-        raw = get_service().generate_with_fallback(
+        raw = service.generate_with_fallback(
             "module_rewrite",
             system_prompt=REWRITE_SYSTEM,
             user_prompt=prompt,
             max_tokens=3000,
             legacy_chat_json=chat_json,
+            request_id=execution_id, execution_metadata=execution_metadata,
         )
-        if isinstance(raw, dict) and raw.get("content"):
-            data = {
-                "title": str(raw.get("title") or module),
-                "outline": [str(x) for x in (raw.get("outline") or [])],
-                "content": str(raw.get("content") or ""),
-                "key_points": [str(x) for x in (raw.get("key_points") or [])],
-                "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
-            }
-            engine = "llm"
-            note = "由真实大模型生成。"
-    except (LLMError, AIServiceError, Exception) as e:
-        note = f"大模型调用失败，已回退示例内容：{e}"
-
-    if data is None:
-        data = _fake_rewrite(module, category, p)
-        if rag_context.chunk_ids:
-            data["content"] += f"\n\n授权知识参考：[cite:{rag_context.chunk_ids[0]}]"
+        if not isinstance(raw, dict) or not raw.get("content"):
+            raise AIServiceError(
+                "model response is missing required content",
+                metadata={"failure_stage": "RESPONSE_SCHEMA_VALIDATION"},
+            )
+        data = {
+            "title": str(raw.get("title") or module),
+            "outline": [str(x) for x in (raw.get("outline") or [])],
+            "content": str(raw.get("content") or ""),
+            "key_points": [str(x) for x in (raw.get("key_points") or [])],
+            "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
+        }
+    except (LLMError, AIServiceError) as exc:
+        _fail_production_execution(
+            persistence, execution_id, execution_metadata=execution_metadata,
+            failure_stage=exc.metadata.get("failure_stage")
+            if isinstance(exc, (AIServiceError, LLMError)) else None,
+        )
+        raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc
+    except Exception as exc:
+        _fail_production_execution(
+            persistence, execution_id, execution_metadata=execution_metadata,
+        )
+        raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc
+    data["engine"] = "llm"
+    data["note"] = "由真实大模型生成，等待人工审批。"
 
     validated = validate_generated_citations(data, rag_context)
     data = validated.content
-
-    data["engine"] = engine
-    data["note"] = note
+    review = _persist_generated_review(
+        persistence, gate, execution_id, "module_rewrite", data,
+        execution_metadata,
+    )
+    data["execution_id"] = execution_id
+    data["request_id"] = execution_id
+    data["review_state"] = review.state.value
     data["module"] = module
     data["generated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
     data["rag"] = rag_context.audit_dict()
@@ -258,7 +369,9 @@ STRATEGY_TEMPLATE = """项目：{name}（招标单位：{tenderer}）
 
 
 @router.post("/strategy")
-def strategy(payload: dict = Body(...), db: Session = Depends(get_db)):
+@_guarded_generation
+def strategy(payload: dict = Body(...), db: Session = Depends(get_db),
+             user=Depends(require_password_current), request: Request = None):
     pid = payload.get("project_id")
     p = db.query(Project).filter(Project.id == pid).first()
     if not p:
@@ -273,46 +386,54 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db)):
         description=p.description or "—",
     )
 
-    engine = "simulated"
-    note = "未配置大模型，返回规则化示例策略。"
-    data = None
-
+    cfg = load_config()
+    service = get_service()
+    if not service.is_available("strategy_suggest") and not (
+        cfg.get("enabled") and (cfg.get("api_key") or "").strip()
+        and (cfg.get("base_url") or "").strip()
+    ):
+        raise HTTPException(status_code=503, detail="AI_PROVIDER_UNAVAILABLE")
+    persistence, gate = _production_execution(db, "strategy_suggest", cfg)
+    execution_id = persistence._session.info["request_id"]
+    execution_metadata = {}
     try:
-        # 平台优先 → legacy 其次 → 均不可用时回退 simulated
-        raw = get_service().generate_with_fallback(
-            "strategy_suggest",
-            system_prompt=STRATEGY_SYSTEM,
-            user_prompt=prompt,
-            max_tokens=1200,
-            legacy_chat_json=chat_json,
+        raw = service.generate_with_fallback(
+            "strategy_suggest", system_prompt=STRATEGY_SYSTEM,
+            user_prompt=prompt, max_tokens=1200, legacy_chat_json=chat_json,
+            request_id=execution_id, execution_metadata=execution_metadata,
         )
-        if isinstance(raw, dict) and raw.get("strategy"):
-            data = {
-                "strategy": str(raw.get("strategy") or ""),
-                "actions": [str(x) for x in (raw.get("actions") or [])],
-                "evidence": [str(x) for x in (raw.get("evidence") or [])],
-                "risk": str(raw.get("risk") or ""),
-            }
-            engine = "llm"
-            note = "由真实大模型生成。"
-    except (LLMError, AIServiceError, Exception) as e:
-        note = f"大模型调用失败，已回退示例策略：{e}"
-
-    if data is None:
-        gap = (payload.get("target_score") or 0) - (payload.get("current_score") or 0)
+        if not isinstance(raw, dict) or not raw.get("strategy"):
+            raise AIServiceError(
+                "model response is missing required strategy",
+                metadata={"failure_stage": "RESPONSE_SCHEMA_VALIDATION"},
+            )
         data = {
-            "strategy": f"针对「{payload.get('name') or '该评分点'}」，建议逐条对照评审要求编制响应材料，优先补齐可量化的证明项，确保达到目标分。",
-            "actions": [
-                "拆解评审要求为逐条响应表，明确每条的响应方式",
-                "补充第三方检测报告 / 原厂授权函等硬性证明",
-                "引用同类项目案例强化说服力",
-            ],
-            "evidence": ["产品检测报告", "原厂授权函", "同类项目合同关键页"],
-            "risk": f"当前距目标分尚有 {gap} 分差距，若不补充材料预计失分。",
+            "strategy": str(raw.get("strategy") or ""),
+            "actions": [str(x) for x in (raw.get("actions") or [])],
+            "evidence": [str(x) for x in (raw.get("evidence") or [])],
+            "risk": str(raw.get("risk") or ""),
         }
-
-    data["engine"] = engine
-    data["note"] = note
+    except (LLMError, AIServiceError) as exc:
+        _fail_production_execution(
+            persistence, execution_id, execution_metadata=execution_metadata,
+            failure_stage=exc.metadata.get("failure_stage")
+            if isinstance(exc, (AIServiceError, LLMError)) else None,
+        )
+        raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc
+    except Exception as exc:
+        _fail_production_execution(
+            persistence, execution_id, execution_metadata=execution_metadata,
+        )
+        raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc
+    data["engine"] = "llm"
+    data["note"] = "由真实大模型生成，等待人工审批。"
+    review = _persist_generated_review(
+        persistence, gate, execution_id, "strategy_suggest", data,
+        execution_metadata,
+    )
+    data["execution_id"] = execution_id
+    data["request_id"] = execution_id
+    data["review_state"] = review.state.value
     return data
 
 
@@ -322,6 +443,11 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db)):
 
 def get_human_gate_service(db: Session) -> HumanGateService:
     """Get Human Gate service instance with persistence integration."""
+    from structured_logging import current_request_id
+
+    db.info["request_id"] = (
+        current_request_id() or db.info.get("request_id") or None
+    )
     persistence = ExecutionPersistenceService(db)
     return HumanGateService(persistence)
 
@@ -347,36 +473,54 @@ def list_reviews(
     """
     service = get_human_gate_service(db)
     
-    # Note: In production, this would query database, currently in-memory only
-    # For phase W2-A05, this is implemented as foundation
-    reviews = []
-    # Filter by tenant and state if provided
-    for exec_id, review in service._reviews.items():
-        if review.tenant_id != tenant_id:
-            continue
-        if state and review.state != state:
-            continue
-        reviews.append({
+    total, reviews = service.list_reviews(
+        tenant_id=tenant_id, state=state, skip=skip, limit=limit,
+    )
+    return {
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+        "reviews": [{
             "execution_id": review.execution_id,
             "request_id": review.request_id,
             "tenant_id": review.tenant_id,
             "output_type": review.output_type,
             "state": review.state,
             "action": review.action,
-            "ai_generated_at": review.ai_generated_at.isoformat() if review.ai_generated_at else None,
+            "ai_generated_at": review.ai_generated_at.isoformat(),
             "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
             "reviewer": review.reviewer,
             "applied": review.applied,
-        })
-    
-    # Pagination (simple for in-memory)
-    paginated = reviews[skip:skip + limit]
-    return {
-        "total": len(reviews),
-        "skip": skip,
-        "limit": limit,
-        "reviews": paginated,
+        } for review in reviews],
     }
+
+
+@router.post("/reviews/batch/decide")
+def decide_reviews_batch(
+    payload: dict = Body(...),
+    tenant_id: int = Depends(require_tenant_access),
+    current_user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """Apply authenticated decisions independently to persisted AI Reviews."""
+    if not rbac_service.has_review_permission(db, tenant_id, current_user):
+        raise HTTPException(
+            status_code=403, detail="Permission denied: requires agent.review",
+        )
+    execution_ids = payload.get("execution_ids")
+    if not isinstance(execution_ids, list) or not all(
+        isinstance(item, str) and item.strip() for item in execution_ids
+    ):
+        raise HTTPException(status_code=422, detail="execution_ids must be strings")
+    try:
+        action = ReviewAction(str(payload.get("action") or "").lower())
+        result = get_human_gate_service(db).decide_batch(
+            execution_ids=execution_ids, tenant_id=tenant_id,
+            user=current_user, action=action, comments=payload.get("comments"),
+        )
+    except (ValueError, HumanGateError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
 
 
 @router.get("/reviews/{execution_id}")
@@ -426,13 +570,19 @@ def get_review(
 @router.post("/reviews/{execution_id}/approve")
 def approve_review(
     execution_id: str,
-    reviewer: str = Body(..., embed=True),
+    reviewer: Optional[str] = Body(None, embed=True),
     comments: Optional[str] = Body(None, embed=True),
     tenant_id: int = Depends(require_tenant_access),
+    current_user=Depends(require_password_current),
     db: Session = Depends(get_db),
 ):
     """Approve AI output for business application.
-    
+
+    C-5.7 补齐：本端点是前端实际调用的人工审批入口，此前**无任何 RBAC 权限判定**
+    （仅有租户归属），任意已登录租户成员即可通过 AI 输出审批。现与
+    ``agent_execution`` 的审批端点复用同一策略 ``rbac.has_review_permission``
+    （真实 RBAC 优先 + legacy admin/manager 回退），无 ``agent.review`` → 403。
+
     Args:
         execution_id: Execution identifier
         reviewer: Reviewer user identifier
@@ -445,19 +595,26 @@ def approve_review(
     Raises:
         HTTPException: If review not found, tenant mismatch, or invalid state
     """
+    # C-5.7：人工审批强制 agent.review（权限判定先于任何状态变更）
+    if not rbac_service.has_review_permission(db, tenant_id, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: requires agent.review",
+        )
+    # C-5.7 Reviewer Identity：审批人**只能**由服务端认证身份派生。
+    # 请求体 ``reviewer`` 仅为向后兼容占位（可缺省/为空），其值**一律被覆盖**，
+    # 客户端无法冒充他人。真实身份同时落审批记录（review.reviewer）与审计
+    # （principal → AuditLog.user_id，detail.actor 便于人工追溯）。
     service = get_human_gate_service(db)
     
     try:
         review = service.approve(
             execution_id=execution_id,
             tenant_id=tenant_id,
-            reviewer=reviewer,
+            user=current_user,
             comments=comments,
         )
         
-        from audit_ops import audit_write
-        audit_write(db, tenant_id, entity_type="ai_review", action="approve",
-                    entity_id=None, detail=f"execution={execution_id}")
         return {
             "execution_id": review.execution_id,
             "state": review.state,
@@ -473,38 +630,33 @@ def approve_review(
 @router.post("/reviews/{execution_id}/reject")
 def reject_review(
     execution_id: str,
-    reviewer: str = Body(..., embed=True),
+    reviewer: Optional[str] = Body(None, embed=True),
     comments: Optional[str] = Body(None, embed=True),
     tenant_id: int = Depends(require_tenant_access),
+    current_user=Depends(require_password_current),
     db: Session = Depends(get_db),
 ):
     """Reject AI output.
-    
-    Args:
-        execution_id: Execution identifier
-        reviewer: Reviewer user identifier
-        comments: Optional rejection comments
-        tenant_id: Tenant from session
-        
-    Returns:
-        Updated review record
-        
-    Raises:
-        HTTPException: If review not found, tenant mismatch, or invalid state
+
+    C-5.7 补齐：同 approve_review，强制 ``agent.review`` 权限点。
+    C-5.7 Reviewer Identity：审批人同样**只能**由服务端认证身份派生，
+    请求体 ``reviewer`` 一律被覆盖（见 approve_review 说明）。
     """
+    if not rbac_service.has_review_permission(db, tenant_id, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: requires agent.review",
+        )
+    # 与 approve 使用**同一**身份派生策略（单一来源：服务端认证用户）
     service = get_human_gate_service(db)
     
     try:
         review = service.reject(
             execution_id=execution_id,
             tenant_id=tenant_id,
-            reviewer=reviewer,
+            user=current_user,
             comments=comments,
         )
-        from audit_ops import audit_write
-        audit_write(db, tenant_id, entity_type="ai_review", action="reject",
-                    entity_id=None, detail=f"execution={execution_id}")
-        
         return {
             "execution_id": review.execution_id,
             "state": review.state,
@@ -538,7 +690,7 @@ def get_execution_audit(
     Raises:
         HTTPException: If access denied
     """
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     # Get audit events for execution
     events = audit_service.get_execution_events(execution_id)
@@ -583,7 +735,7 @@ def list_audit_events(
         Paginated audit events
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     # Get events for tenant
     events = audit_service.get_tenant_events(tenant_id)
@@ -637,7 +789,7 @@ def get_execution_timeline(
         Timeline events ordered chronologically
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     # Verify execution access by checking events
     events = audit_service.get_execution_events(execution_id)
@@ -675,7 +827,7 @@ def get_provider_history(
         Provider selection and usage events
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     provider_history = audit_service.get_provider_history(tenant_id, limit=limit)
     
@@ -703,7 +855,7 @@ def get_fallback_history(
         Fallback usage events
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     fallback_history = audit_service.get_fallback_history(tenant_id, limit=limit)
     
@@ -731,7 +883,7 @@ def get_human_approval_history(
         Human review events (approve/reject)
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     approval_history = audit_service.get_human_approval_history(tenant_id, limit=limit)
     
@@ -759,7 +911,7 @@ def get_security_events(
         Security audit events
     """
     from ai.audit_service import ExecutionAuditService
-    audit_service = ExecutionAuditService(db)
+    audit_service = ExecutionAuditService(ExecutionPersistenceService(db))
     
     security_events = audit_service.get_security_events(tenant_id, limit=limit)
     

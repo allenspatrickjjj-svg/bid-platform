@@ -145,6 +145,12 @@ def list_solution_api(tenant_id: int, db: Session = Depends(get_db)):
 def create_solution_api(tenant_id: int, payload: dict = Body(...),
                         user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
+    # BP-SEC-F2-09：方案创建属业务写操作，必须先证明成员身份 + solution.write。
+    from legacy_tenant_http import resolve_tenant_for_user
+    from routers.bidops import _require_project_permission
+
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         s = create_solution(
             db, tenant_id,
@@ -162,7 +168,10 @@ def create_solution_api(tenant_id: int, payload: dict = Body(...),
 
 @router.get("/solutions/{solution_id}")
 def get_solution_api(solution_id: int, tenant_id: int = Query(...),
+                         user=Depends(require_password_current),
                      db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         s = get_solution(db, solution_id)
         if s.tenant_id != tenant_id:
@@ -174,7 +183,10 @@ def get_solution_api(solution_id: int, tenant_id: int = Query(...),
 
 @router.get("/solutions/{solution_id}/chapters")
 def list_chapters_api(solution_id: int, tenant_id: int = Query(...),
+                          user=Depends(require_password_current),
                       db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         s = get_solution(db, solution_id)
         if s.tenant_id != tenant_id:
@@ -200,9 +212,14 @@ def list_chapters_api(solution_id: int, tenant_id: int = Query(...),
 def add_chapter_api(solution_id: int, payload: dict = Body(...),
                     user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         ch = add_chapter(
-            db, payload.get("tenant_id"), solution_id,
+            db, tenant_id, solution_id,
             title=payload.get("title", ""),
             order_index=payload.get("order_index", 0),
         )
@@ -217,9 +234,14 @@ def add_chapter_api(solution_id: int, payload: dict = Body(...),
 def add_section_api(chapter_id: int, payload: dict = Body(...),
                     user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         sec = add_section(
-            db, payload.get("tenant_id"), chapter_id,
+            db, tenant_id, chapter_id,
             title=payload.get("title", ""),
             order_index=payload.get("order_index", 0),
         )
@@ -232,7 +254,10 @@ def add_section_api(chapter_id: int, payload: dict = Body(...),
 
 @router.get("/solutions/{solution_id}/mappings")
 def list_mappings_api(solution_id: int, tenant_id: int = Query(...),
+                          user=Depends(require_password_current),
                       db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(m) for m in list_mappings(db, tenant_id, solution_id)]
     except Exception as e:
@@ -243,15 +268,20 @@ def list_mappings_api(solution_id: int, tenant_id: int = Query(...),
 def map_requirement_api(solution_id: int, payload: dict = Body(...),
                         user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         m = map_requirement(
-            db, payload.get("tenant_id"), solution_id,
+            db, tenant_id, solution_id,
             section_id=payload.get("section_id"),
             requirement_id=payload.get("requirement_id"),
             score_item_id=payload.get("score_item_id"),
         )
         # RequirementMapping 无 tenant_id 列：租户取请求上下文（已由服务层校验）
-        _audit(db, payload.get("tenant_id"), user, entity_type="requirement_mapping",
+        _audit(db, tenant_id, user, entity_type="requirement_mapping",
                action="create", entity_id=m.id, detail=f"solution={solution_id}")
         return serialize(m)
     except Exception as e:
@@ -263,19 +293,24 @@ def write_content_api(solution_id: int, section_id: int,
                       payload: dict = Body(...),
                       user=Depends(require_password_current),
                       db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         content_type = payload.get("content_type", "ai_draft")
         if content_type not in WRITABLE_CONTENT_TYPES:
             raise VersionError(
                 "content_type 仅支持 ai_draft / human_edit；final 只能由人工确认产生")
         out = write_content(
-            db, payload.get("tenant_id"), solution_id, section_id,
+            db, tenant_id, solution_id, section_id,
             content=payload.get("content", ""),
             content_type=content_type,
             source=payload.get("source", "human" if content_type == "human_edit" else "ai"),
             note=payload.get("note", ""),
         )
-        _audit(db, payload.get("tenant_id"), user,
+        _audit(db, tenant_id, user,
                entity_type="solution_section_content", action="write",
                detail=f"solution={solution_id} section={section_id} type={content_type}")
         return out
@@ -285,7 +320,10 @@ def write_content_api(solution_id: int, section_id: int,
 
 @router.get("/solutions/{solution_id}/versions")
 def list_solution_versions_api(solution_id: int, tenant_id: int = Query(...),
+                                   user=Depends(require_password_current),
                                db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(v) for v in list_solution_versions(db, tenant_id, solution_id)]
     except Exception as e:
@@ -295,7 +333,10 @@ def list_solution_versions_api(solution_id: int, tenant_id: int = Query(...),
 @router.get("/solutions/{solution_id}/sections/{section_id}/versions")
 def list_section_versions_api(solution_id: int, section_id: int,
                               tenant_id: int = Query(...),
+                                  user=Depends(require_password_current),
                               db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(v) for v in list_section_versions(db, tenant_id, solution_id, section_id)]
     except Exception as e:
@@ -308,8 +349,12 @@ def list_section_versions_api(solution_id: int, section_id: int,
 def review_api(solution_id: int, payload: dict = Body(...),
                user=Depends(require_password_current),
                db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
-        tenant_id = payload.get("tenant_id")
         if payload.get("ai", False):
             rv = ai_review(db, tenant_id, solution_id,
                            user_prompt=payload.get("user_prompt", ""))
@@ -327,7 +372,10 @@ def review_api(solution_id: int, payload: dict = Body(...),
 
 @router.get("/solutions/{solution_id}/reviews")
 def list_reviews_api(solution_id: int, tenant_id: int = Query(...),
+                         user=Depends(require_password_current),
                      db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(r) for r in list_reviews(db, tenant_id, solution_id)]
     except Exception as e:
@@ -336,7 +384,10 @@ def list_reviews_api(solution_id: int, tenant_id: int = Query(...),
 
 @router.get("/reviews/{review_id}")
 def review_detail_api(review_id: int, tenant_id: int = Query(...),
+                          user=Depends(require_password_current),
                       db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         r = get_review_result(db, review_id)
         if r.tenant_id != tenant_id:
@@ -352,9 +403,14 @@ def review_detail_api(review_id: int, tenant_id: int = Query(...),
 def simulate_api(solution_id: int, payload: dict = Body(...),
                  user=Depends(require_password_current),
                  db: Session = Depends(get_db)):
+    # BP-SEC-F2-11：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；后续服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         sim = simulate_scores(
-            db, payload.get("tenant_id"), solution_id,
+            db, tenant_id, solution_id,
             review_id=payload.get("review_id"),
             execution_mode=payload.get("execution_mode", "simulated"),
         )
@@ -370,8 +426,13 @@ def simulate_api(solution_id: int, payload: dict = Body(...),
 def rescore_api(solution_id: int, payload: dict = Body(...),
                 user=Depends(require_password_current),
                 db: Session = Depends(get_db)):
+    # BP-SEC-F2-12：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
-        sim = re_score(db, payload.get("tenant_id"), solution_id,
+        sim = re_score(db, tenant_id, solution_id,
                        review_id=payload.get("review_id"))
         _audit(db, sim.tenant_id, user, entity_type="score_simulation",
                action="rescore", entity_id=sim.id,
@@ -383,7 +444,10 @@ def rescore_api(solution_id: int, payload: dict = Body(...),
 
 @router.get("/solutions/{solution_id}/simulations")
 def list_simulations_api(solution_id: int, tenant_id: int = Query(...),
+                             user=Depends(require_password_current),
                          db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(s) for s in list_simulations(db, tenant_id, solution_id)]
     except Exception as e:
@@ -392,7 +456,10 @@ def list_simulations_api(solution_id: int, tenant_id: int = Query(...),
 
 @router.get("/simulations/{sim_id}")
 def simulation_detail_api(sim_id: int, tenant_id: int = Query(...),
+                              user=Depends(require_password_current),
                           db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         s = get_simulation(db, sim_id)
         if s.tenant_id != tenant_id:
@@ -408,9 +475,14 @@ def simulation_detail_api(sim_id: int, tenant_id: int = Query(...),
 def process_result_api(job_id: int, payload: dict = Body(...),
                        user=Depends(require_password_current),
                        db: Session = Depends(get_db)):
+    # BP-SEC-F2-12：租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；
+    # 写前必须持有 solution.write；服务调用与审计统一使用解析后的 tenant_id。
+    from routers.bidops import _require_project_permission
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
-        out = process_result(db, payload.get("tenant_id"), job_id)
-        _audit(db, payload.get("tenant_id"), user, entity_type="ai_job",
+        out = process_result(db, tenant_id, job_id)
+        _audit(db, tenant_id, user, entity_type="ai_job",
                action="process_result", entity_id=job_id)
         return out
     except Exception as e:
@@ -492,7 +564,10 @@ def job_assessment_api(job_id: int, tenant_id: int = Query(...),
 
 @router.get("/jobs/{job_id}/reviews")
 def list_result_reviews_api(job_id: int, tenant_id: int = Query(...),
+                                user=Depends(require_password_current),
                             db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(r) for r in list_result_reviews(db, tenant_id, job_id)]
     except Exception as e:

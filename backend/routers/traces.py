@@ -32,6 +32,8 @@ from ai_metrics import (
 )
 from alerting import AlertingValidationError, evaluate_alerts
 from database import get_db, serialize
+from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 from observability import (
     ObservabilityError,
     get_trace,
@@ -135,7 +137,10 @@ def ai_alerts_api(tenant_id: int,
 
 @router.get("/traces/{trace_id}")
 def get_trace_api(trace_id: str, tenant_id: int = Query(...),
+                      user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return serialize(get_trace(db, tenant_id, trace_id))
     except Exception as e:

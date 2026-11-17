@@ -134,6 +134,32 @@ def _commit_operation(db: Session, *, deferred: bool) -> None:
     commit_or_flush(db, commit=operation_commit(deferred))
 
 
+def _executor_tenant(authenticated_principal, requested) -> int:
+    """BP-SEC-POLICY-14（R-13-01）：执行器数据面的租户必须来自认证主体。
+
+    - 认证主体存在：以其 tenant_id 为准；客户端值仅作一致性校验（不符 → 404，不泄露存在性）。
+    - 无认证主体：拒绝默认租户，客户端必须显式给出 tenant_id（缺失 → 403 fail-closed）。
+    """
+    if isinstance(authenticated_principal, TenantUser):
+        tid = authenticated_principal.tenant_id
+        if requested is not None:
+            try:
+                if int(requested) != tid:
+                    raise HTTPException(404, "attempt 不存在或无权访问")
+            except (TypeError, ValueError):
+                raise HTTPException(404, "attempt 不存在或无权访问")
+        return tid
+    if requested is None:
+        raise HTTPException(403, "缺少租户上下文，执行器必须声明 tenant_id")
+    try:
+        tid = int(requested)
+    except (TypeError, ValueError):
+        raise HTTPException(403, "缺少租户上下文，执行器必须声明 tenant_id")
+    if tid <= 0:
+        raise HTTPException(403, "缺少租户上下文，执行器必须声明 tenant_id")
+    return tid
+
+
 def _attempt(db, tenant_id, attempt_id):
     x = db.query(ExternalExecutionAttempt).filter_by(id=attempt_id, tenant_id=tenant_id).first()
     if not x: raise HTTPException(404, "attempt 不存在或无权访问")
@@ -151,7 +177,13 @@ def _attempt_context(db, attempt):
 @router.post("")
 def create_dispatch(payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
     # CONTROL PLANE：人类发起派发。tenant 由会话+成员关系推导（客户端 tenant_id 仅为选择项）。
-    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id")) if _is_http_human(user) else payload.get("tenant_id", 1)
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id")) if _is_http_human(user) else _executor_tenant(None, payload.get("tenant_id"))
+    # BP-SEC-POLICY-02（C2）：派发属竞标代理域写操作，沿用 gateway 既有权约
+    # ``bid.agent.dispatch``（external_agent_gateway.py:78）。仅对 HTTP 人类路径生效，
+    # 内部/执行器调用（defer_commit 等）保持原有语义不变。
+    if _is_http_human(user):
+        from routers.bidops import _require_project_permission
+        _require_project_permission(db, user, tenant_id, "bid.agent.dispatch")
     task_id = payload.get("task_id"); requested_by = payload.get("requested_by")
     pkg = db.query(AITaskPackage).filter_by(task_id=task_id, tenant_id=tenant_id).first()
     if not pkg or not requested_by: raise HTTPException(400, "有效 task_id 和 requested_by 必填")
@@ -185,9 +217,9 @@ def list_dispatches(tenant_id: int = None, db: Session = Depends(get_db), user: 
     return out
 
 @router.post("/{dispatch_id}/claim")
-def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def claim(dispatch_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     _deny_human_executor(user, "claim")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); executor = payload.get("executor")
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); executor = payload.get("executor")
     a = db.query(ExternalExecutionAttempt).filter_by(dispatch_id=dispatch_id, tenant_id=tenant_id).order_by(ExternalExecutionAttempt.attempt_no.desc()).with_for_update().first()
     if not a or not executor: raise HTTPException(400, "可领取 attempt 或 executor 不存在")
     now = datetime.now()
@@ -277,10 +309,10 @@ def execute_platform(
 
 
 @router.post("/attempts/{attempt_id}/heartbeat")
-def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     """lease 续约 + 首次心跳将 CLAIMED 推进到 RUNNING（生命周期 RUNNING 态）。"""
     _deny_human_executor(user, "heartbeat")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); a = _attempt(db, tenant_id, attempt_id)
     if not payload.get("executor") or payload.get("executor") != a.executor: raise HTTPException(403, "executor 与 lease 不匹配")
     # F-3：lease 过期先沉降为 EXPIRED（真实落库）
     _settle_expired_lease(db, a, commit=False)
@@ -304,7 +336,7 @@ def heartbeat(attempt_id: int, payload: dict = Body(...), db: Session = Depends(
 @router.post("/attempts/{attempt_id}/submit")
 def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     _deny_human_executor(user, "submit")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); a = _attempt(db, tenant_id, attempt_id)
     collaboration_result = None
     if not payload.get("executor") or payload.get("executor") != a.executor:
         raise HTTPException(403, "executor 与 lease 不匹配")
@@ -355,9 +387,9 @@ def submit(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get
     return out
 
 @router.post("/attempts/{attempt_id}/process")
-def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     _deny_human_executor(user, "process")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); a = _attempt(db, tenant_id, attempt_id)
     if a.status != "SUBMITTED": raise HTTPException(409, "仅 SUBMITTED attempt 可进入评审")
     _, _, task_input = _attempt_context(db, a); job_id = task_input.get("job_id")
     if not job_id: raise HTTPException(400, "Task Package 未绑定 AIJob")
@@ -373,9 +405,9 @@ def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = 
     return result
 
 @router.post("/attempts/{attempt_id}/deposit-knowledge")
-def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     _deny_human_executor(user, "deposit-knowledge")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); a = _attempt(db, tenant_id, attempt_id)
     if a.status != "SUBMITTED": raise HTTPException(409, "仅已提交结果可沉淀")
     _, _, task_input = _attempt_context(db, a); job_id = task_input.get("job_id")
     from models import ResultReview, Solution, KnowledgeDocument
@@ -396,7 +428,7 @@ def deposit_accepted(attempt_id: int, payload: dict = Body(...), db: Session = D
     return {"deposited": bool(ids), "knowledge_document_ids": ids, "source_attempt_id": a.id, "final_version": accepted.final_version}
 
 @router.post("/attempts/{attempt_id}/retry")
-def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     # EXECUTOR DATA PLANE；唯一例外：**平台内置执行器**（D-01）由人工/控制面触发，
     # 其失败重试同样允许人工发起（否则平台执行一旦失败就无人可救）。
     # 外部执行器的 attempt 仍严格禁止人类会话调用 retry。
@@ -409,7 +441,7 @@ def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_
             _deny_human_executor(user, "retry")
     else:
         _deny_human_executor(user, "retry")
-    tenant_id = payload.get("tenant_id", 1); old = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); old = _attempt(db, tenant_id, attempt_id)
     if old.status not in ("FAILED", "EXPIRED"): raise HTTPException(409, "仅失败或过期 attempt 可重试")
 
     # F-2：RetryPolicy 接入真实 retry lifecycle（修复前无任何上限，attempt_no 可无限增长）
@@ -448,7 +480,7 @@ def retry(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_
 
 
 @router.post("/attempts/{attempt_id}/fail")
-def fail_attempt(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), *, defer_commit: bool = False):
+def fail_attempt(attempt_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user: Optional[User] = Depends(get_optional_current_user), authenticated_principal=None, *, defer_commit: bool = False):
     """F-3：执行器上报失败 → FAILED 真实落库。
 
     修复前全仓无任何通道把 ExternalExecutionAttempt.status 写为 FAILED
@@ -456,7 +488,7 @@ def fail_attempt(attempt_id: int, payload: dict = Body(...), db: Session = Depen
     导致 retry 的入口条件 FAILED 永不成立 → retry 通道不可达的死状态。
     """
     _deny_human_executor(user, "fail")  # EXECUTOR DATA PLANE
-    tenant_id = payload.get("tenant_id", 1); a = _attempt(db, tenant_id, attempt_id)
+    tenant_id = _executor_tenant(authenticated_principal, payload.get("tenant_id")); a = _attempt(db, tenant_id, attempt_id)
     if not payload.get("executor") or payload.get("executor") != a.executor:
         raise HTTPException(403, "executor 与 lease 不匹配")
     if a.status == "SUBMITTED":

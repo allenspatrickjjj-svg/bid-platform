@@ -15,7 +15,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from auth import get_optional_current_user
+from auth import get_optional_current_user, require_password_current
 from database import get_db, serialize
 from enterprise import CrossTenantError, EnterpriseNotFoundError
 from strategy import StrategyError, StrategyNotFoundError
@@ -66,12 +66,28 @@ def list_capability_api(tenant_id: int,
 
 @router.post("/tenants/{tenant_id}/capabilities")
 def create_capability_api(tenant_id: int, payload: dict = Body(...),
-                          user=Depends(get_optional_current_user),
+                          user=Depends(require_password_current),
                           db: Session = Depends(get_db)):
+    # BP-SEC-F2-05（F-06-02）：能力记录属租户域写操作。
+    # 1) 必须有已认证身份；2) 必须属于路径指定租户（非成员 404）；
+    # 3) enterprise_id 必须属于同一租户，禁止跨租户企业ID替换。
+    from legacy_tenant_http import resolve_tenant_for_user
+    from models import Enterprise
+
+    if user is None:
+        raise HTTPException(status_code=401, detail="需要登录后再登记企业能力")
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+
+    enterprise_id = payload.get("enterprise_id")
+    if enterprise_id is None:
+        raise HTTPException(status_code=400, detail="enterprise_id 必填")
+    ent = db.query(Enterprise).filter(Enterprise.id == enterprise_id).first()
+    if ent is None or ent.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="企业不存在或不属于该租户")
     try:
         c = create_capability(
             db, tenant_id,
-            enterprise_id=payload.get("enterprise_id"),
+            enterprise_id=enterprise_id,
             name=payload.get("name", ""),
             category=payload.get("category", "qualification"),
             level=payload.get("level", ""),
@@ -90,16 +106,23 @@ def create_capability_api(tenant_id: int, payload: dict = Body(...),
 
 @router.post("/strategies/{strategy_id}/swot/from-capabilities")
 def generate_from_capabilities_api(strategy_id: int, payload: dict = Body(...),
-                                   user=Depends(get_optional_current_user),
+                                   user=Depends(require_password_current),
                                    db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-09（D4）：SWOT 生成属策略域写操作。
+    # 租户由会话推导（客户端 tenant_id 仅作选择项，非成员 404）；需 strategy.write。
+    from routers.bidops import _require_project_permission
+    from legacy_tenant_http import resolve_tenant_for_user
+
+    tenant_id = resolve_tenant_for_user(db, user.id, payload.get("tenant_id"))
+    _require_project_permission(db, user, tenant_id, "strategy.write")
     try:
         out = generate_strengths_from_capabilities(
-            db, payload.get("tenant_id"), strategy_id,
+            db, tenant_id, strategy_id,
             enterprise_id=payload.get("enterprise_id"),
             created_by=payload.get("created_by", ""),
         )
         # 由能力库生成 SWOT 会写入策略优势条目 → 审计
-        _audit(db, payload.get("tenant_id"), user, entity_type="strategy_swot",
+        _audit(db, tenant_id, user, entity_type="strategy_swot",
                action="generate_from_capabilities",
                detail=f"strategy={strategy_id} enterprise={payload.get('enterprise_id')}")
         return out
