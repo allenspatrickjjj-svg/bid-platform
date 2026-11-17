@@ -15,15 +15,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
 from models import (
+    LegacyUserMembership,
     Membership,
     Permission,
     Role,
     RolePermission,
     TenantUser,
+    User,
 )
 from tenant import get_tenant
 
@@ -61,6 +65,7 @@ PLATFORM_ADMIN = "platform_admin"
 # 预置权限点（可按业务域扩展）
 SYSTEM_PERMISSIONS = {
     "tenant.manage": "管理租户",
+    "ai.generate": "调用 AI 生成（有成本，独立于只读权限）",
     "rbac.manage": "管理角色与权限",
     "project.read": "查看项目",
     "project.write": "创建/编辑项目",
@@ -387,6 +392,60 @@ def has_permission(db: Session, tenant_id: int, user_id: int,
     return permission_code in permissions_of_user(db, tenant_id, user_id)
 
 
+def has_review_permission(db: Session, tenant_id: int, user) -> bool:
+    """Human Gate 审批权限（``agent.review``）统一判定策略。
+
+    已绑定 TenantUser 时只看真实 RBAC；纯 legacy 会话仅回退 admin/manager。
+    成员关系由调用方预先验证，不能把一个伪造 User 对象当作已认证身份。
+    """
+    from identity_bridge import principal_id
+
+    user_id = getattr(user, "id", None)
+    if isinstance(user_id, bool) or not isinstance(user_id, int):
+        return False
+    tenant_user_id = principal_id(db, user_id, tenant_id)
+    if tenant_user_id is not None:
+        return has_permission(db, tenant_id, tenant_user_id, "agent.review")
+    return getattr(user, "role", None) in ("admin", "manager")
+
+
+@dataclass(frozen=True)
+class ReviewContext:
+    """审批操作的服务端授权结果，不接受客户端 actor/principal。"""
+
+    tenant_id: int
+    user: User
+    principal: Optional[TenantUser]
+
+    @property
+    def actor(self) -> str:
+        return self.user.username
+
+
+def require_review_context(db: Session, tenant_id: Any, user: Any) -> ReviewContext:
+    """验证真实用户、租户成员关系和审批权限，返回可信审批上下文。
+
+    直接服务调用与 HTTP 入口使用同一条链路，没有自动/批量/管理员豁免。
+    """
+    if isinstance(tenant_id, bool) or not isinstance(tenant_id, int) or tenant_id <= 0:
+        raise PermissionDeniedError("权限不足: 无效的审批租户")
+    user_id = getattr(user, "id", None)
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise PermissionDeniedError("权限不足: 审批人不是已认证用户")
+    persisted = db.get(User, user_id)
+    membership = db.query(LegacyUserMembership).filter_by(
+        user_id=user_id, tenant_id=tenant_id
+    ).first()
+    if persisted is None or membership is None:
+        raise PermissionDeniedError("权限不足: 审批人不属于目标租户")
+    from identity_bridge import resolve_principal
+
+    principal = resolve_principal(db, persisted.id, tenant_id)
+    if not has_review_permission(db, tenant_id, persisted):
+        raise PermissionDeniedError("权限不足: 缺少 agent.review")
+    return ReviewContext(tenant_id=tenant_id, user=persisted, principal=principal)
+
+
 def assert_permission(db: Session, tenant_id: int, user_id: int,
                       permission_code: str) -> None:
     """授权判定：无权限则抛 PermissionDeniedError（Tenant Isolation 红线下默认拒绝）。"""
@@ -452,6 +511,8 @@ BIZ_ADMIN_PERMISSIONS = frozenset({
     # 一致：单点覆盖 approve + reject 两类人工决策）。AI 不得自行通过；biz_admin
     # 作为租户业务管理员在启动期 provision 自动获得，确保存量租户审批链路不回归 403。
     "agent.review",
+    # BP-SEC-POLICY-08（D1）：AI 生成是**有成本**的写动作，独立授权点；
+    "ai.generate",
 })
 
 
