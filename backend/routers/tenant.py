@@ -24,6 +24,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from auth import require_password_current
+from legacy_tenant_http import resolve_tenant_for_user
 from governance import GovernanceDenied, provision_tenant_user, grant_tenant_role, require_governor
 from rbac import is_platform_admin
 
@@ -245,7 +246,11 @@ def add_membership_api(tenant_id: int, payload: dict = Body(...), db: Session = 
 
 @router.get("/tenants/{tenant_id}/memberships")
 def list_membership_api(tenant_id: int, org_id: int | None = Query(default=None),
-                        db: Session = Depends(get_db)):
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
+    # BP-SEC-F2-03（E8）：成员关系列表按租户隔离，调用方必须是该租户成员。
+    # 此前仅依赖路由级登录认证，任意已登录用户可枚举任意 tenant_id 的成员与角色映射。
+    resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         rows = list_memberships(db, tenant_id, org_id)
     except TenantError as e:
@@ -264,6 +269,9 @@ def remove_membership_api(membership_id: int, db: Session = Depends(get_db)):
 def attach_resource_api(tenant_id: int, payload: dict = Body(...),
                         db: Session = Depends(get_db),
                         actor=Depends(require_password_current)):
+    # BP-SEC-F2-05（F-06-01）：资源归属是租户域写操作，必须先证明调用方属于目标租户。
+    # 请求路径中的 tenant_id 只是「选择项」，成员关系只信服务端会话推导（非成员 404）。
+    tenant_id = resolve_tenant_for_user(db, actor.id, tenant_id)
     try:
         ro = attach_resource(
             db,

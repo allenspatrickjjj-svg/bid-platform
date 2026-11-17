@@ -169,7 +169,8 @@ def public_config():
     """返回可安全下发给前端的配置（API Key 掩码）。"""
     cfg = load_config()
     key = cfg.get("api_key") or ""
-    masked = (key[:6] + "••••••" + key[-4:]) if len(key) > 12 else ("••••••" if key else "")
+    # BP-SEC-POLICY-08（D3）：禁止外泄任何密钥片段（含前后缀），只表达"是否已配置"。
+    masked = "••••••" if key.strip() else ""
     return {
         "provider": cfg.get("provider", "custom"),
         "base_url": cfg.get("base_url", ""),

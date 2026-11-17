@@ -346,8 +346,15 @@ def delete_opening_record(
     tenant_id: int = Depends(require_legacy_tenant),
     user=Depends(require_password_current),
 ) -> dict:
-    """删除一条开标结果（租户隔离强制）。"""
+    """删除一条开标结果（租户隔离强制）。
+
+    BP-SEC-F2-08：删除开标结果属业务写操作，成员身份不足以删除，
+    必须持有正式权限点 ``bid.result``（复用 ``_require_project_permission`` 三档语义）。
+    """
     from models import BidOpeningRecord
+    from routers.bidops import _require_project_permission
+
+    _require_project_permission(db, user, tenant_id, "bid.result")
 
     row = db.query(BidOpeningRecord).filter(
         BidOpeningRecord.id == record_id,
