@@ -47,6 +47,13 @@ def _login(client):
 def _make_tenant(db, code="t1"):
     t = tenant_service.create_tenant(db, code, f"租户{code}")
     db.commit()
+    # BP-SEC-POLICY-12：读端点现要求调用方是目标租户成员（未绑定主体走既有回退）。
+    from models import LegacyUserMembership, User
+    _admin = db.query(User).filter_by(username="admin").first()
+    if _admin is not None and not db.query(LegacyUserMembership).filter_by(
+            user_id=_admin.id, tenant_id=t.id).first():
+        db.add(LegacyUserMembership(user_id=_admin.id, tenant_id=t.id, role_code="member"))
+        db.commit()
     return t
 
 

@@ -27,15 +27,26 @@ import job as job_service
 import main as app_main
 
 
-def _bind_human(db, t):
+def _bind_human(db, t, extra_perms=()):
     """把已登录 admin 绑定为租户 t 下【已绑定 + 已授权】的人工主体。
 
     Human Gate 前置：API 层租户与身份均来自服务端会话，
     因此登录用户必须是该租户成员且 Identity Bridge 已绑定并具备 review.accept。
+
+    BP-SEC-F2-12：`process_result` 端点现要求 solution.write，
+    需要时通过 extra_perms 追加（不改变本用例任何业务断言）。
     """
     from human_principal import make_human_principal
-    make_human_principal(db, t, username="admin")
+    _, tu = make_human_principal(db, t, username="admin")
+    if extra_perms:
+        import rbac as _rbac
+        from models import Membership, Role
+        m = db.query(Membership).filter_by(tenant_id=t.id, user_id=tu.id).first()
+        role = db.query(Role).filter_by(tenant_id=t.id, code=m.role_code).first()
+        for code in extra_perms:
+            _rbac.assign_permission_to_role(db, role.id, code)
     db.commit()
+    return tu
 
 
 @pytest.fixture()
@@ -68,6 +79,14 @@ def _login(client):
 def _make_tenant(db, code="t1"):
     t = tenant_service.create_tenant(db, code, f"租户{code}")
     db.commit()
+    # BP-SEC-F2-09：方案创建端点现要求调用方是租户成员；演示 admin 按「未绑定主体」
+    # 绑定成员关系，从而走既有 admin 回退语义（不改变测试断言）。
+    from models import LegacyUserMembership, User
+    admin = db.query(User).filter_by(username="admin").first()
+    if admin is not None and not db.query(LegacyUserMembership).filter_by(
+            user_id=admin.id, tenant_id=t.id).first():
+        db.add(LegacyUserMembership(user_id=admin.id, tenant_id=t.id, role_code="member"))
+        db.commit()
     return t
 
 
@@ -271,7 +290,7 @@ class TestResultPipelineApi:
         c, db = client
         auth = _login(c)
         t = _make_tenant(db)
-        _bind_human(db, t)
+        _bind_human(db, t, extra_perms=("solution.write",))
         tdr = _make_tender(db, t.id)
         sol, ch, sec = _make_solution_tree(db, t.id, tdr.id)
         job = self._make_job_awaiting(db, t.id, sol.id)

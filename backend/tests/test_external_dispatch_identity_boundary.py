@@ -23,6 +23,24 @@ from models import TenantUser
 from database import Base, get_db
 from governance_helpers import auth, login
 from human_principal import make_human_principal, grant_review_permission
+
+
+def _grant_dispatch_permission(db, tenant_id, tenant_user):
+    """BP-SEC-POLICY-03：为人类发起者授予 bid.agent.dispatch。
+
+    复用既有 RBAC 关系（role → permission），不直接改表、不改注册表：
+    先确保 harness 建好 Role/Membership，再把该权限点挂到同一角色上。
+    """
+    import rbac as _rbac
+    from models import Membership, Role
+
+    grant_review_permission(db, tenant_id, tenant_user)   # 确保 Role/Membership 存在
+    m = db.query(Membership).filter_by(tenant_id=tenant_id, user_id=tenant_user.id).first()
+    assert m is not None, "principal 缺少 Membership"
+    role = db.query(Role).filter_by(tenant_id=tenant_id, code=m.role_code).first()
+    assert role is not None, "principal 缺少 Role"
+    _rbac.assign_permission_to_role(db, role.id, "bid.agent.dispatch")
+    db.commit()
 from mcp_tools import MCPTools, MCPAuthContext, WORKBUDDY_EXECUTOR
 from routers import external_dispatch as api
 
@@ -173,7 +191,11 @@ class TestHumanControlPlanePass:
         work = job_svc.create_job(db, ten.id, "external_task", input_data={"solution_id": sol.id})
         pkg = tp_svc.create_task_package(db, ten.id, task_id="task_ctrl",
                                          input_data={"job_id": work.id})
-        tok = _human_token(client, db, ten, "creator")
+        # BP-SEC-POLICY-03：派发端点按 gateway 既有约定要求 bid.agent.dispatch，
+        # 为人类发起者补该权限；本用例的业务断言（200 + DISPATCHED）保持不变。
+        _, _creator = make_human_principal(db, ten, "creator")
+        _grant_dispatch_permission(db, ten.id, _creator)
+        tok = login(client, "creator")
         r = client.post("/api/external-dispatch",
                         json={"tenant_id": ten.id, "task_id": pkg.task_id,
                               "requested_by": "creator"},
