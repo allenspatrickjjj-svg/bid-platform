@@ -24,6 +24,9 @@ jobs:
             --json security-scan-advisory.json --fail-on "" || true
       - uses: actions/upload-artifact@v4
         if: always()
+        # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
+        # 判定结果已由前序 step 的退出码确定，此处仅留证据。
+        continue-on-error: true
         with:
           name: security-scan
           path: |
@@ -45,6 +48,9 @@ jobs:
             --baseline ../security/rbac-baseline.json --json ../rbac-drift.json
       - uses: actions/upload-artifact@v4
         if: always()
+        # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
+        # 判定结果已由前序 step 的退出码确定，此处仅留证据。
+        continue-on-error: true
         with:
           name: rbac-drift
           path: rbac-drift.json
@@ -64,6 +70,9 @@ jobs:
             --basetemp /tmp/sec-reg --json /tmp/tenant-regression.json
       - uses: actions/upload-artifact@v4
         if: always()
+        # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
+        # 判定结果已由前序 step 的退出码确定，此处仅留证据。
+        continue-on-error: true
         with:
           name: tenant-regression
           path: /tmp/tenant-regression.json
@@ -81,6 +90,9 @@ jobs:
             --json dependency-scan.json || echo "advisory only"
       - uses: actions/upload-artifact@v4
         if: always()
+        # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
+        # 判定结果已由前序 step 的退出码确定，此处仅留证据。
+        continue-on-error: true
         with:
           name: dependency-scan
           path: dependency-scan.json
