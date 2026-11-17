@@ -31,9 +31,27 @@ BACKEND = ROOT / "backend"
 PY = sys.executable
 
 
-def run(cmd: list[str], cwd: Path) -> tuple[int, str]:
-    p = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
-    return p.returncode, (p.stdout or "") + (p.stderr or "")
+def run(cmd: list[str], cwd: Path, *, isolate: bool = False,
+        timeout: int = 240) -> tuple[int, str]:
+    """执行子检查。isolate=True 时给子进程独立会话，避免其被外部信号连带终止。
+
+    返回真实退出码；被信号终止时 returncode 为负数（POSIX 与 Windows 一致），
+    调用方据此 fail-closed，绝不当作 PASS。
+    """
+    kwargs: dict = {"cwd": str(cwd), "capture_output": True, "text": True,
+                    "timeout": timeout}
+    if isolate:
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        else:
+            kwargs["start_new_session"] = True
+    try:
+        p = subprocess.run(cmd, **kwargs)
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired:
+        return -9, f"TIMEOUT after {timeout}s: {' '.join(cmd)}"
+    except OSError as exc:
+        return -1, f"OSError: {exc}"
 
 
 def check_scan() -> dict:
@@ -59,8 +77,11 @@ def check_isolation() -> dict:
 
 
 def check_deps() -> dict:
+    # BP-SEC-POLICY-34：依赖扫描单独进程 + 独立会话 + 超时；
+    # 被信号终止（rc<0）或超时（-9）一律 fail-closed，不降级为 advisory。
     rc, out = run([PY, "scripts/dependency_scan.py", "--requirements",
-                   "backend/requirements.txt", "--json", str(TMP / "release-deps.json")], ROOT)
+                   "backend/requirements.txt", "--json", str(TMP / "release-deps.json")],
+                  ROOT, isolate=True, timeout=300)
     # 3 = 数据不可用 → 不阻断发布，但必须可见
     return {"ok": rc in (0, 3), "exit": rc,
             "data_unavailable": rc == 3,
@@ -90,9 +111,15 @@ def check_config() -> dict:
 
 
 def check_worktree() -> dict:
+    """工作树清洁度。候选快照（非 Git 仓库）→ 明确 N/A，不伪装 PASS。"""
+    rc_probe, _ = run(["git", "rev-parse", "--is-inside-work-tree"], ROOT)
+    if rc_probe != 0:
+        return {"ok": True, "applicable": False, "exit": 0,
+                "detail": "N/A: 目标目录不是 Git 仓库（候选快照不适用）"}
     rc, out = run(["git", "status", "--porcelain=v1"], ROOT)
     lines = [l for l in out.splitlines() if l.strip()]
-    return {"ok": rc == 0 and not lines, "exit": rc, "dirty": len(lines),
+    return {"ok": rc == 0 and not lines, "applicable": True, "exit": rc,
+            "dirty": len(lines),
             "detail": f"未提交变更 {len(lines)} 项" if lines else "clean"}
 
 
