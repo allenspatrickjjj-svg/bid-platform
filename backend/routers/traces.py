@@ -60,7 +60,10 @@ def list_traces_api(tenant_id: int,
                     execution_mode: str | None = Query(None),
                     success: bool | None = Query(None),
                     limit: int = Query(100),
+                    user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
+    # BP-SEC-FIX-07：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(t) for t in list_traces(
             db, tenant_id, project_id=project_id, agent=agent,
@@ -77,7 +80,10 @@ def trace_summary_api(tenant_id: int,
                       provider: str | None = Query(None),
                       model: str | None = Query(None),
                       execution_mode: str | None = Query(None),
+                      user=Depends(require_password_current),
                       db: Session = Depends(get_db)):
+    # BP-SEC-FIX-07：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return trace_summary(db, tenant_id, project_id=project_id, agent=agent,
                              provider=provider, model=model,
@@ -95,8 +101,11 @@ def ai_metrics_api(tenant_id: int,
                    provider: str | None = Query(None),
                    model: str | None = Query(None),
                    execution_mode: str | None = Query(None),
+                   user=Depends(require_password_current),
                    db: Session = Depends(get_db)):
     """Phase 11.2 指标采集：窗口内调用量 / 延迟分位 / 成本 / 错误率 + 时间序列。"""
+    # BP-SEC-FIX-07：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return ai_metrics(
             db, tenant_id, window_minutes=window_minutes,
@@ -120,8 +129,11 @@ def ai_alerts_api(tenant_id: int,
                   provider: str | None = Query(None),
                   model: str | None = Query(None),
                   execution_mode: str | None = Query(None),
+                  user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
     """Phase 11.3 告警：按窗口指标做阈值判定（阈值可用查询参数覆盖内置默认值）。"""
+    # BP-SEC-FIX-07：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return evaluate_alerts(
             db, tenant_id, window_minutes=window_minutes,
@@ -151,7 +163,10 @@ def get_trace_api(trace_id: str, tenant_id: int = Query(...),
 def list_audits_api(tenant_id: int,
                     entity_type: str | None = Query(None),
                     entity_id: int | None = Query(None),
+                    user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
+    # BP-SEC-FIX-07：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(a) for a in list_audits(db, tenant_id,
                                                   entity_type=entity_type,

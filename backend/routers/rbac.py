@@ -19,6 +19,7 @@
 """
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from legacy_tenant_http import resolve_tenant_for_user
 from auth import require_password_current
 from governance import (GovernanceDenied, create_tenant_role,
                         grant_role_permission, require_governor)
@@ -70,7 +71,11 @@ def create_role_api(tenant_id: int, payload: dict = Body(...),
 
 
 @router.get("/tenants/{tenant_id}/roles")
-def list_role_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_role_api(tenant_id: int, db: Session = Depends(get_db),
+                  user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：非平台管理员必须是自己所属租户；平台管理员保持跨租户可见。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     return [_role_pub(r) for r in list_tenant_roles(db, tenant_id)]
 
 
@@ -103,7 +108,13 @@ def revoke_perm_api(role_id: int, permission_code: str, db: Session = Depends(ge
 # ---------------------------------------------------------------- 授权查询
 
 @router.get("/tenants/{tenant_id}/users/{user_id}/permissions")
-def user_permissions_api(tenant_id: int, user_id: int, db: Session = Depends(get_db)):
+def user_permissions_api(tenant_id: int, user_id: int, db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：只能查自己，或平台管理员；且目标租户须为本租户（fail closed）。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+        if user.id != user_id:
+            raise HTTPException(403, "只能查询自己的权限")
     perms = permissions_of_user(db, tenant_id, user_id)
     return {
         "tenant_id": tenant_id,
@@ -115,7 +126,13 @@ def user_permissions_api(tenant_id: int, user_id: int, db: Session = Depends(get
 
 @router.get("/tenants/{tenant_id}/users/{user_id}/authorized")
 def authorized_api(tenant_id: int, user_id: int,
-                   perm: str = Query(...), db: Session = Depends(get_db)):
+                   perm: str = Query(...), db: Session = Depends(get_db),
+                   user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：只能校验自己，或平台管理员。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
+        if user.id != user_id:
+            raise HTTPException(403, "只能校验自己的权限")
     ok = has_permission(db, tenant_id, user_id, perm)
     return {"tenant_id": tenant_id, "user_id": user_id,
             "permission": perm, "allowed": ok}

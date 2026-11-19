@@ -15,6 +15,7 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from legacy_tenant_http import resolve_tenant_for_user
 from auth import get_optional_current_user, require_password_current
 from database import get_db, serialize
 from enterprise import CrossTenantError, EnterpriseNotFoundError
@@ -55,7 +56,10 @@ def _err(e: Exception) -> HTTPException:
 def list_capability_api(tenant_id: int,
                         enterprise_id: int | None = Query(None),
                         evidence_type: str | None = Query(None),
+                        user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
+    # BP-SEC-FIX-09：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(c) for c in
                 list_capabilities(db, tenant_id, enterprise_id=enterprise_id,

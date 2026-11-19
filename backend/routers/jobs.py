@@ -41,7 +41,10 @@ def _err(e: Exception) -> HTTPException:
 def list_jobs_api(tenant_id: int,
                   status: str | None = Query(None),
                   job_type: str | None = Query(None),
+                  user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
+    # BP-SEC-FIX-07：路径 tenant_id 仅是目标选择，必须经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         jobs = list_jobs(db, tenant_id, status=status, job_type=job_type)
         out = []

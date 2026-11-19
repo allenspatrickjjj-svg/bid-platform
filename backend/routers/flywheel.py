@@ -205,8 +205,11 @@ def deposit_accepted_final_api(
 # 知识库 / 复盘文档读取
 # ----------------------------------------------------------------------
 @router.get("/api/tenants/{tenant_id}/knowledge/bases")
-def list_knowledge_bases(tenant_id: int, db: Session = Depends(get_db)):
+def list_knowledge_bases(tenant_id: int, db: Session = Depends(get_db),
+                         user=Depends(require_password_current)):
     """列出租户知识库（含文档数与来源分布）。"""
+    # BP-SEC-FIX-09：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         get_tenant(db, tenant_id)
     except Exception as e:  # noqa: BLE001
@@ -227,8 +230,11 @@ def list_knowledge_bases(tenant_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/api/tenants/{tenant_id}/knowledge/bases/{kb_id}/documents")
-def list_kb_documents(tenant_id: int, kb_id: int, db: Session = Depends(get_db)):
+def list_kb_documents(tenant_id: int, kb_id: int, db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
     """列出知识库内文档（跨租户 / 非本租户库 → 404）。"""
+    # BP-SEC-FIX-09：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     kb = (db.query(KnowledgeBase)
           .filter(KnowledgeBase.id == kb_id,
                   KnowledgeBase.tenant_id == tenant_id).first())

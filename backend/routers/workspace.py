@@ -134,7 +134,10 @@ def _err(e: Exception) -> HTTPException:
 # ---------------------------------------------------------------- Solution
 
 @router.get("/tenants/{tenant_id}/solutions")
-def list_solution_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_solution_api(tenant_id: int, db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：路径 tenant_id 需经会话成员校验（fail closed）。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return [serialize(s) for s in list_solutions(db, tenant_id)]
     except Exception as e:

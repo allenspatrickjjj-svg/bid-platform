@@ -119,7 +119,11 @@ def create_tenant_api(payload: dict = Body(...), db: Session = Depends(get_db),
 
 
 @router.get("/tenants/{tenant_id}")
-def get_tenant_api(tenant_id: int, db: Session = Depends(get_db)):
+def get_tenant_api(tenant_id: int, db: Session = Depends(get_db),
+                   user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：非平台管理员必须是本租户成员；平台管理员保持跨租户可见。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         return _tenant_public(get_tenant(db, tenant_id))
     except TenantError as e:
@@ -167,7 +171,11 @@ def delete_tenant_api(tenant_id: int, db: Session = Depends(get_db),
 # ---------------------------------------------------------------- 组织
 
 @router.get("/tenants/{tenant_id}/organizations")
-def list_org_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_org_api(tenant_id: int, db: Session = Depends(get_db),
+                 user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：非平台管理员必须是本租户成员。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         get_tenant(db, tenant_id)
     except TenantError as e:
@@ -221,7 +229,11 @@ def create_tu_api(tenant_id: int, payload: dict = Body(...), db: Session = Depen
 
 
 @router.get("/tenants/{tenant_id}/users")
-def list_tu_api(tenant_id: int, db: Session = Depends(get_db)):
+def list_tu_api(tenant_id: int, db: Session = Depends(get_db),
+                user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：非平台管理员必须是本租户成员。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         users = list_tenant_users(db, tenant_id)
     except TenantError as e:
@@ -290,7 +302,11 @@ def attach_resource_api(tenant_id: int, payload: dict = Body(...),
 
 @router.get("/tenants/{tenant_id}/resources")
 def list_resource_api(tenant_id: int, resource_type: str | None = Query(default=None),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
+    # BP-SEC-FIX-09：非平台管理员必须是本租户成员。
+    if not is_platform_admin(db, user.id):
+        tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         get_tenant(db, tenant_id)
     except TenantError as e:
