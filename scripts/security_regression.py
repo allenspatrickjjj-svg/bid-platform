@@ -42,6 +42,11 @@ SUITES = {
     "scanner_rules": [
         "tests/test_security_scan_rules.py",
     ],
+    # BP-SEC-CI-06：AI Review 列表接口回归（FIX-11）。
+    # 独立成组，不改动既有分组，不引入 continue-on-error。
+    "ai_review_persistence": [
+        "tests/test_fix11_ai_reviews_endpoint.py",
+    ],
 }
 
 
