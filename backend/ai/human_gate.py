@@ -15,6 +15,8 @@ Security:
 
 from __future__ import annotations
 
+from typing import Any
+
 from typing import Dict, Optional, Any, Union
 from enum import Enum
 import time
@@ -177,6 +179,63 @@ class HumanGateService:
 
         logger.info(f"Marked execution {execution_id} for human review (output: {output_type})")
         return review
+
+    # ---- BP-SEC-FIX-11：Review 列表查询（ORM，遵守租户会话 loader criteria）----
+    _STATE_TO_ACTION = {
+        "WAITING_HUMAN": ReviewAction.PENDING,
+        "APPROVED": ReviewAction.APPROVE,
+        "REJECTED": ReviewAction.REJECT,
+        "APPLIED": ReviewAction.APPROVE,
+    }
+
+    def _row_to_review(self, row: Any) -> AIExecutionReview:
+        review = AIExecutionReview(
+            execution_id=row.request_id,
+            request_id=row.request_id,
+            tenant_id=row.tenant_id,
+            output_type=row.output_type,
+            content_hash=row.content_hash,
+        )
+        try:
+            review.state = AIOutputState(row.state)
+        except ValueError:
+            review.state = AIOutputState.AI_GENERATED
+        review.ai_generated_at = (
+            datetime.fromisoformat(row.created_at) if row.created_at else datetime.now()
+        )
+        review.reviewed_at = (
+            datetime.fromisoformat(row.reviewed_at) if row.reviewed_at else None
+        )
+        review.reviewer = row.reviewer
+        review.comments = row.comments
+        review.action = self._STATE_TO_ACTION.get(row.state, ReviewAction.PENDING)
+        review.applied = row.state == AIOutputState.APPLIED.value
+        review.applied_at = (
+            datetime.fromisoformat(row.applied_at) if row.applied_at else None
+        )
+        return review
+
+    def list_reviews(
+        self, tenant_id: int, state: Optional[str] = None,
+        skip: int = 0, limit: int = 20,
+    ) -> tuple[int, list[AIExecutionReview]]:
+        """按租户分页列出审核记录（ORM 查询，租户作用域由会话 loader criteria 强制）。"""
+        from models import AIExecutionReviewRecord
+
+        session = getattr(self._persistence, "_session", None)
+        if session is None:
+            raise RuntimeError("HumanGateService.list_reviews 需要可用的数据库会话")
+
+        query = session.query(AIExecutionReviewRecord).filter(
+            AIExecutionReviewRecord.tenant_id == tenant_id,
+        )
+        if state:
+            query = query.filter(AIExecutionReviewRecord.state == state)
+
+        total = query.count()
+        rows = (query.order_by(AIExecutionReviewRecord.id)
+                .offset(max(0, skip)).limit(max(1, min(limit, 100))).all())
+        return int(total), [self._row_to_review(r) for r in rows]
 
     def get_review(self, execution_id: str) -> Optional[AIExecutionReview]:
         """Get review record for execution.

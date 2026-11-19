@@ -2911,3 +2911,32 @@ class InquiryLetter(Base):
     created_at = Column(String, nullable=False,
                         default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     updated_at = Column(String)
+
+
+class AIExecutionReviewRecord(Base):
+    """AI 人工审批状态。执行元数据仍以 ``AIExecution`` 为唯一权威。"""
+
+    __tablename__ = "ai_execution_reviews"
+    __table_args__ = (
+        UniqueConstraint("execution_id", name="uq_ai_execution_review_execution"),
+        CheckConstraint(
+            "state IN ('WAITING_HUMAN', 'APPROVED', 'REJECTED', 'APPLIED')",
+            name="ck_ai_execution_review_state",
+        ),
+        Index("ix_ai_execution_review_tenant_state", "tenant_id", "state"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    execution_id = Column(Integer, ForeignKey("ai_executions.id"), nullable=False)
+    request_id = Column(String, nullable=False)
+    output_type = Column(String, nullable=False)
+    content_hash = Column(String, nullable=False)
+    state = Column(String, nullable=False, default="WAITING_HUMAN")
+    version = Column(Integer, nullable=False, default=1)
+    reviewer = Column(String)
+    reviewed_at = Column(String)
+    comments = Column(Text)
+    applied_at = Column(String)
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
