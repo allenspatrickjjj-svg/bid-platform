@@ -14,7 +14,7 @@ Security Constraints:
 """
 from __future__ import annotations
 
-from typing import Dict, Any, Callable, Optional
+from typing import Dict, Any, Optional
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -99,34 +99,28 @@ class HumanGate:
     def approve(
         self,
         task_id: int,
-        approved_by: str,
+        tenant_id: int,
+        user: Any,
         notes: Optional[str] = None,
-        audit: Optional[Callable[[], Any]] = None,
+        _audit_detail: Optional[str] = None,
     ) -> AgentTask:
-        """Approve an Agent task result.
-        
-        Args:
-            task_id: Agent task ID
-            approved_by: User who approved the result
-            notes: Optional review notes
-        
-        Returns:
-            Updated AgentTask record
-        
-        Raises:
-            ValueError: If task not found or not in review state
-        """
-        task = self._pending_task(task_id, "approved")
-        task.output_summary = (
-            f"APPROVED: {task.output_summary} (approved by {approved_by})"
-        )
-        return self._decide_atomically(task, self.STATUS_APPROVED, audit)
+        """由经授权的用户批准本租户内待审任务，状态与审计原子提交。"""
+        from rbac import require_review_context
 
-    def _pending_task(self, task_id: int, verb: str) -> AgentTask:
-        """读取待审行；最终转换另以状态条件防止陈旧读导致双审。"""
+        context = require_review_context(self._db, tenant_id, user)
+        task = self._pending_task(task_id, context.tenant_id, "approved")
+        task.output_summary = (
+            f"APPROVED: {task.output_summary} (approved by {context.actor})"
+        )
+        return self._decide_atomically(
+            task, context, self.STATUS_APPROVED, "approve", _audit_detail
+        )
+
+    def _pending_task(self, task_id: int, tenant_id: int, verb: str) -> AgentTask:
+        """在授权租户内锁定待审行，跨租户资源与不存在同样不可见。"""
         task = (
             self._db.query(AgentTask)
-            .filter(AgentTask.id == task_id)
+            .filter(AgentTask.id == task_id, AgentTask.tenant_id == tenant_id)
             .with_for_update()
             .first()
         )
@@ -142,10 +136,12 @@ class HumanGate:
     def _decide_atomically(
         self,
         task: AgentTask,
+        context: Any,
         status: str,
-        audit: Optional[Callable[[], Any]],
+        action: str,
+        audit_detail: Optional[str] = None,
     ) -> AgentTask:
-        """以状态条件原子转换，再在同一事务内写入审计并统一提交。"""
+        """以授权上下文写审计，再与状态转换统一提交或回滚。"""
         verb = "approved" if status == self.STATUS_APPROVED else "rejected"
         decided_summary = task.output_summary
         try:
@@ -173,8 +169,20 @@ class HumanGate:
                 )
             task.status = status
             task.output_summary = decided_summary
-            if audit is not None:
-                audit()
+            from audit_ops import audit_write
+            detail = f"by={context.actor}"
+            if audit_detail:
+                detail = f"{detail} {audit_detail}"
+            audit_write(
+                self._db,
+                context.tenant_id,
+                entity_type="agent_task",
+                action=action,
+                principal=context.principal,
+                entity_id=task.id,
+                detail=detail,
+                commit=False,
+            )
             self._db.commit()
             self._db.refresh(task)
             return task
@@ -185,29 +193,23 @@ class HumanGate:
     def reject(
         self,
         task_id: int,
-        rejected_by: str,
+        tenant_id: int,
+        user: Any,
         reason: str,
-        audit: Optional[Callable[[], Any]] = None,
+        _audit_detail: Optional[str] = None,
     ) -> AgentTask:
-        """Reject an Agent task result.
-        
-        Args:
-            task_id: Agent task ID
-            rejected_by: User who rejected the result
-            reason: Rejection reason
-        
-        Returns:
-            Updated AgentTask record
-        
-        Raises:
-            ValueError: If task not found or not in review state
-        """
-        task = self._pending_task(task_id, "rejected")
+        """由经授权的用户驳回本租户内待审任务，状态与审计原子提交。"""
+        from rbac import require_review_context
+
+        context = require_review_context(self._db, tenant_id, user)
+        task = self._pending_task(task_id, context.tenant_id, "rejected")
         task.output_summary = (
             f"REJECTED: {task.output_summary} "
-            f"(rejected by {rejected_by}: {reason})"
+            f"(rejected by {context.actor}: {reason})"
         )
-        return self._decide_atomically(task, self.STATUS_REJECTED, audit)
+        return self._decide_atomically(
+            task, context, self.STATUS_REJECTED, "reject", _audit_detail
+        )
     
     def get_status(self, task_id: int) -> Dict[str, Any]:
         """Get current Human Gate status for a task.

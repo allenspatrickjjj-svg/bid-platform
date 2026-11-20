@@ -2577,6 +2577,55 @@ class AIExecution(Base):
     created_at = Column(String, nullable=False)
 
 
+class AIExecutionReviewRecord(Base):
+    """AI 人工审批状态。执行元数据仍以 ``AIExecution`` 为唯一权威。"""
+
+    __tablename__ = "ai_execution_reviews"
+    __table_args__ = (
+        UniqueConstraint("execution_id", name="uq_ai_execution_review_execution"),
+        CheckConstraint(
+            "state IN ('WAITING_HUMAN', 'APPROVED', 'REJECTED', 'APPLIED')",
+            name="ck_ai_execution_review_state",
+        ),
+        Index("ix_ai_execution_review_tenant_state", "tenant_id", "state"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    execution_id = Column(Integer, ForeignKey("ai_executions.id"), nullable=False)
+    request_id = Column(String, nullable=False)
+    output_type = Column(String, nullable=False)
+    content_hash = Column(String, nullable=False)
+    state = Column(String, nullable=False, default="WAITING_HUMAN")
+    version = Column(Integer, nullable=False, default=1)
+    reviewer = Column(String)
+    reviewed_at = Column(String)
+    comments = Column(Text)
+    applied_at = Column(String)
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=False)
+
+
+class AIExecutionEvent(Base):
+    """执行链 append-only 事件；仅保存经过白名单处理的元数据。"""
+
+    __tablename__ = "ai_execution_events"
+    __table_args__ = (
+        Index("ix_ai_execution_event_execution", "execution_id", "id"),
+        Index("ix_ai_execution_event_tenant", "tenant_id", "id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String, nullable=False, unique=True)
+    execution_id = Column(String, nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    event_type = Column(String, nullable=False)
+    timestamp = Column(String, nullable=False)
+    actor = Column(String, nullable=False, default="system")
+    details_json = Column(Text, nullable=False, default="{}")
+    integrity_hash = Column(String, nullable=False)
+
+
 class AIExecutionTokenUsage(Base):
     """AI 执行 Token 使用记录——精确的 Token 记账与成本计算。
 
@@ -2911,32 +2960,3 @@ class InquiryLetter(Base):
     created_at = Column(String, nullable=False,
                         default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     updated_at = Column(String)
-
-
-class AIExecutionReviewRecord(Base):
-    """AI 人工审批状态。执行元数据仍以 ``AIExecution`` 为唯一权威。"""
-
-    __tablename__ = "ai_execution_reviews"
-    __table_args__ = (
-        UniqueConstraint("execution_id", name="uq_ai_execution_review_execution"),
-        CheckConstraint(
-            "state IN ('WAITING_HUMAN', 'APPROVED', 'REJECTED', 'APPLIED')",
-            name="ck_ai_execution_review_state",
-        ),
-        Index("ix_ai_execution_review_tenant_state", "tenant_id", "state"),
-    )
-
-    id = Column(Integer, primary_key=True)
-    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    execution_id = Column(Integer, ForeignKey("ai_executions.id"), nullable=False)
-    request_id = Column(String, nullable=False)
-    output_type = Column(String, nullable=False)
-    content_hash = Column(String, nullable=False)
-    state = Column(String, nullable=False, default="WAITING_HUMAN")
-    version = Column(Integer, nullable=False, default=1)
-    reviewer = Column(String)
-    reviewed_at = Column(String)
-    comments = Column(Text)
-    applied_at = Column(String)
-    created_at = Column(String, nullable=False)
-    updated_at = Column(String, nullable=False)

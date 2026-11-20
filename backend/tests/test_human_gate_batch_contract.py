@@ -74,6 +74,22 @@ def _make_user(db, username: str, tenant_ids: list[int], role: str = "member") -
     return user
 
 
+_ACTOR_CACHE: dict = {}
+
+
+def _actor_user(db, tenant_id: int, name: str):
+    """真实 DB 用户（manager：legacy 回退可过 agent.review），替代旧 actor 字符串。"""
+    key = (tenant_id, name)
+    if key not in _ACTOR_CACHE:
+        u = User(username=f"{name}_{tenant_id}", name=name, role="manager",
+                 title="批处理契约", password_hash=hash_password("123456"))
+        db.add(u); db.flush()
+        db.add(LegacyUserMembership(user=u, tenant_id=tenant_id, role_code="member"))
+        db.commit()
+        _ACTOR_CACHE[key] = u
+    return _ACTOR_CACHE[key]
+
+
 def _make_task(db, tenant_id: int, status: str = "WAITING_HUMAN") -> int:
     # agent_definitions 有 UNIQUE(tenant_id, name)：每个任务用独立定义名，
     # 否则同租户第二条任务会撞约束（非产品缺陷，测试夹具问题）。
@@ -186,7 +202,7 @@ class TestBatchPrevalidationContract:
         bad_id = _make_task(db, tid, status="REJECTED")
 
         with pytest.raises(BatchStateError):
-            BatchHumanGate(db, tid).decide([ok_id, bad_id], action="approve", actor="u")
+            BatchHumanGate(db, tid).decide([ok_id, bad_id], action="approve", user=_actor_user(db, tid, "u"))
 
         assert _status_of(db, ok_id) == "WAITING_HUMAN"
         assert _status_of(db, bad_id) == "REJECTED"
@@ -202,7 +218,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be1", "租户BE1")
         ids = [_make_task(db, tid) for _ in range(3)]
 
-        result = BatchHumanGate(db, tid).decide(ids, action="approve", actor="alice", note="批量通过")
+        result = BatchHumanGate(db, tid).decide(ids, action="approve", user=_actor_user(db, tid, "alice"), note="批量通过")
 
         assert result["success"] is True
         assert result["requested"] == 3
@@ -218,7 +234,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be2", "租户BE2")
         ids = [_make_task(db, tid) for _ in range(2)]
 
-        result = BatchHumanGate(db, tid).decide(ids, action="reject", actor="bob", note="数据不实")
+        result = BatchHumanGate(db, tid).decide(ids, action="reject", user=_actor_user(db, tid, "bob"), note="数据不实")
 
         assert result["success"] is True
         assert result["rejected"] == 2
@@ -230,7 +246,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be3", "租户BE3")
         task_id = _make_task(db, tid)
         with pytest.raises(BatchRequestError):
-            BatchHumanGate(db, tid).decide([task_id], action="reject", actor="bob", note="   ")
+            BatchHumanGate(db, tid).decide([task_id], action="reject", user=_actor_user(db, tid, "bob"), note="   ")
         assert _status_of(db, task_id) == "WAITING_HUMAN"
 
     def test_unsupported_action_rejected(self, client, monkeypatch):
@@ -239,7 +255,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be4", "租户BE4")
         task_id = _make_task(db, tid)
         with pytest.raises(BatchRequestError):
-            BatchHumanGate(db, tid).decide([task_id], action="apply", actor="bob")
+            BatchHumanGate(db, tid).decide([task_id], action="apply", user=_actor_user(db, tid, "bob"))
 
     def test_one_audit_row_per_item(self, client, monkeypatch):
         """禁批量汇总审计：N 条目必须产生 N 条决策留痕（同批次标注可关联）。"""
@@ -248,7 +264,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be5", "租户BE5")
         ids = [_make_task(db, tid) for _ in range(3)]
 
-        result = BatchHumanGate(db, tid).decide(ids, action="approve", actor="carol", note="季度复核")
+        result = BatchHumanGate(db, tid).decide(ids, action="approve", user=_actor_user(db, tid, "carol"), note="季度复核")
 
         audits = _audits(db)
         assert len(audits) == 3
@@ -269,15 +285,15 @@ class TestBatchExecutionContract:
         import agent_runtime.batch_gate as bg
         original = bg.HumanGate.approve
 
-        def flaky(self, task_id, approved_by, notes=None, audit=None):
+        def flaky(self, task_id, tenant_id, user, notes=None, _audit_detail=None):
             if task_id == poison:
                 raise ValueError("concurrent review detected")
-            return original(self, task_id=task_id, approved_by=approved_by,
-                            notes=notes, audit=audit)
+            return original(self, task_id=task_id, tenant_id=tenant_id, user=user,
+                            notes=notes, _audit_detail=_audit_detail)
 
         monkeypatch.setattr(bg.HumanGate, "approve", flaky)
 
-        result = BatchHumanGate(db, tid).decide(ids, action="approve", actor="dave")
+        result = BatchHumanGate(db, tid).decide(ids, action="approve", user=_actor_user(db, tid, "dave"))
 
         assert result["success"] is False
         assert result["partial"] is True
@@ -296,7 +312,7 @@ class TestBatchExecutionContract:
         tid = create_tenant(c, tok, "be7", "租户BE7")
         task_id = _make_task(db, tid)
 
-        BatchHumanGate(db, tid).decide([task_id], action="approve", actor="erin")
+        BatchHumanGate(db, tid).decide([task_id], action="approve", user=_actor_user(db, tid, "erin"))
 
         db.expire_all()
         task = db.query(AgentTask).filter(AgentTask.id == task_id).first()
@@ -458,7 +474,7 @@ class TestBatchNoRelaxationContract:
         ids = [_make_task(db, tid) for _ in range(2)]
 
         before = db.query(AuditLog).count()
-        BatchHumanGate(db, tid).decide(ids, action="approve", actor="frank")
+        BatchHumanGate(db, tid).decide(ids, action="approve", user=_actor_user(db, tid, "frank"))
         after = db.query(AuditLog).count()
 
         assert after - before == 2  # 仅两条人工决策审计

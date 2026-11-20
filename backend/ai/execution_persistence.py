@@ -15,14 +15,16 @@ Security:
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Any, Union
-from datetime import datetime
+from typing import Dict, List, Optional, Any
+from datetime import datetime, timezone
 from enum import Enum
+import hashlib
+import json
 import logging
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 
 from .errors import (
     ExecutionPersistenceError,
@@ -31,6 +33,29 @@ from .errors import (
 )
 
 logger = logging.getLogger("ai.execution.persistence")
+
+# Diagnostic stages are a closed vocabulary; raw upstream text is never an audit field.
+_FAILURE_STAGES = frozenset({
+    "PROVIDER_EXECUTION", "PROVIDER_REFUSAL", "RESPONSE_JSON_PARSE",
+    "RESPONSE_TRUNCATED", "RESPONSE_SCHEMA_VALIDATION",
+    "INPUT_BUDGET_EXCEEDED", "OUTPUT_BUDGET_EXCEEDED", "CONTEXT_BUDGET_EXCEEDED",
+})
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _event_hash(event: Dict[str, Any]) -> str:
+    payload = {
+        key: event[key] for key in (
+            "event_id", "execution_id", "event_type", "tenant_id",
+            "timestamp", "actor", "details",
+        )
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 class ExecutionStatus(str, Enum):
@@ -54,6 +79,7 @@ class ExecutionAuditEvent(str, Enum):
     HUMAN_REVIEW_REQUIRED = "HUMAN_REVIEW_REQUIRED"
     HUMAN_APPROVED = "HUMAN_APPROVED"
     HUMAN_REJECTED = "HUMAN_REJECTED"
+    EXECUTION_UPDATED = "EXECUTION_UPDATED"
 
 
 class ExecutionRecord:
@@ -183,11 +209,32 @@ class ExecutionPersistenceService:
         Returns:
             Event ID
         """
-        # Implementation for phase W2-A05 - persists audit events to database
-        # In production, this would insert to audit_events table
-        event_id = event_data.get("event_id", f"audit-{uuid.uuid4().hex[:16]}")
-        logger.debug(f"Persisting audit event: {event_data.get('event_type')} (event_id: {event_id})")
-        return event_id
+        from models import AIExecutionEvent
+
+        details = event_data.get("details", event_data.get("metadata", {}))
+        event = {
+            "event_id": event_data.get("event_id", f"audit-{uuid.uuid4().hex[:16]}"),
+            "execution_id": str(event_data["execution_id"]),
+            "event_type": str(event_data["event_type"]),
+            "tenant_id": int(event_data["tenant_id"]),
+            "timestamp": event_data.get("timestamp") or _now(),
+            "actor": event_data.get("actor") or "system",
+            "details": self._sanitize_metadata(details),
+        }
+        self._session.add(AIExecutionEvent(
+            event_id=event["event_id"],
+            execution_id=event["execution_id"],
+            event_type=event["event_type"],
+            tenant_id=event["tenant_id"],
+            timestamp=event["timestamp"],
+            actor=event["actor"],
+            details_json=json.dumps(
+                event["details"], ensure_ascii=False, sort_keys=True,
+            ),
+            integrity_hash=_event_hash(event),
+        ))
+        self._session.flush()
+        return event["event_id"]
     
     def get_execution_audit(self, execution_id: str) -> List[Dict[str, Any]]:
         """Get all audit events for an execution.
@@ -198,12 +245,12 @@ class ExecutionPersistenceService:
         Returns:
             List of audit events as dictionaries
         """
-        # Implementation for phase W2-A05 - query audit events by execution_id
-        # In production, would query database audit_events table
-        logger.debug(f"Getting audit events for execution: {execution_id}")
-        
-        # Placeholder - returns empty list for now
-        return []
+        from models import AIExecutionEvent
+
+        rows = self._session.query(AIExecutionEvent).filter(
+            AIExecutionEvent.execution_id == execution_id,
+        ).order_by(AIExecutionEvent.id).all()
+        return [self._event_dict(row) for row in rows]
     
     def get_tenant_audit_events(self, tenant_id: int) -> List[Dict[str, Any]]:
         """Get all audit events for a tenant.
@@ -214,12 +261,12 @@ class ExecutionPersistenceService:
         Returns:
             List of audit events as dictionaries
         """
-        # Implementation for phase W2-A05 - query audit events by tenant_id
-        # In production, would query database audit_events table
-        logger.debug(f"Getting audit events for tenant: {tenant_id}")
-        
-        # Placeholder - returns empty list for now
-        return []
+        from models import AIExecutionEvent
+
+        rows = self._session.query(AIExecutionEvent).filter(
+            AIExecutionEvent.tenant_id == tenant_id,
+        ).order_by(AIExecutionEvent.id).all()
+        return [self._event_dict(row) for row in rows]
     
     def create_execution(
         self,
@@ -474,28 +521,204 @@ class ExecutionPersistenceService:
         
         logger.info(f"Human review {action} for execution {execution_id} by {reviewer}")
     
-    # Internal helper methods
+    # Internal helpers. All writes flush into the caller's Session; transaction
+    # ownership is explicit at the public service boundary.
+    def _model(self, execution_id: str):
+        from models import AIExecution
+
+        return self._session.query(AIExecution).filter(
+            AIExecution.request_id == execution_id,
+        ).first()
+
+    def ensure_execution(
+        self,
+        tenant_id: int,
+        request_id: str,
+        provider_id: str,
+        model: str,
+        task_type: str,
+    ) -> ExecutionRecord:
+        """Create the caller-owned execution id, or verify an unfinished retry."""
+        from models import AIExecution
+
+        row = self._model(request_id)
+        if row is not None:
+            self._session.expire(row)
+            if row.tenant_id != tenant_id:
+                raise TenantIsolationError("Execution tenant mismatch")
+            if row.status != ExecutionStatus.FAILED.value:
+                raise ExecutionPersistenceError(
+                    f"Execution already active or complete: {request_id}"
+                )
+            row.status = ExecutionStatus.CREATED.value
+            row.provider_id = provider_id
+            row.model_id = model
+            row.task_type = task_type
+            row.error_code = None
+            row.error_message = None
+            row.completed_at = None
+            row.output_digest = None
+            row.finish_reason = None
+            row.total_input_tokens = None
+            row.total_output_tokens = None
+            row.total_tokens = None
+            self._session.flush()
+        else:
+            now = _now()
+            self._session.add(AIExecution(
+                tenant_id=tenant_id, request_id=request_id, trace_id=request_id,
+                provider_id=provider_id, model_id=model, task_type=task_type,
+                status=ExecutionStatus.CREATED.value, started_at=now, created_at=now,
+            ))
+        try:
+            self._session.flush()
+            self._log_audit_event(
+                request_id, ExecutionAuditEvent.EXECUTION_CREATED, tenant_id,
+                {"provider_id": provider_id, "model": model, "request_id": request_id},
+            )
+        except IntegrityError as exc:
+            # A concurrent request can win the caller-owned request_id between
+            # the existence check and INSERT. Preserve its committed execution.
+            self._session.rollback()
+            raise ExecutionPersistenceError(
+                f"Execution already exists: {request_id}"
+            ) from exc
+        return self._get_record(request_id)
+
+    def complete_execution(
+        self,
+        execution_id: str,
+        status: ExecutionStatus,
+        *,
+        output_digest: Optional[str] = None,
+        error_code: Optional[str] = None,
+        error: Optional[str] = None,
+        execution_metadata: Optional[Dict[str, Any]] = None,
+        failure_stage: Optional[str] = None,
+    ) -> ExecutionRecord:
+        """Finish an execution without storing prompt or response content."""
+        row = self._model(execution_id)
+        if row is None:
+            raise ExecutionNotFoundError(f"Execution not found: {execution_id}")
+        row.status = status.value
+        row.output_digest = output_digest
+        row.error_code = error_code
+        row.error_message = error
+        row.completed_at = _now() if status == ExecutionStatus.FAILED else None
+        if execution_metadata is not None:
+            provider_id = execution_metadata.get("provider_id")
+            model = execution_metadata.get("model")
+            if provider_id:
+                row.provider_id = str(provider_id)
+            if model:
+                row.model_id = str(model)
+            row.finish_reason = execution_metadata.get("finish_reason")
+            row.total_input_tokens = execution_metadata.get("input_tokens")
+            row.total_output_tokens = execution_metadata.get("output_tokens")
+            row.total_tokens = execution_metadata.get("total_tokens")
+        if status == ExecutionStatus.FAILED:
+            self._log_audit_event(
+                execution_id, ExecutionAuditEvent.EXECUTION_FAILED, row.tenant_id,
+                {"error_code": error_code or "AI_EXECUTION_FAILED",
+                 "failure_stage": failure_stage
+                 if failure_stage in _FAILURE_STAGES else "UNKNOWN"},
+            )
+        self._session.flush()
+        return self._record(row)
+
+    def _record(self, row: Any) -> ExecutionRecord:
+        record = ExecutionRecord(
+            execution_id=row.request_id, tenant_id=row.tenant_id,
+            request_id=row.request_id, provider_id=row.provider_id,
+            model=row.model_id, status=row.status,
+            latency_ms=row.duration_ms or 0,
+            prompt_tokens=row.total_input_tokens or 0,
+            completion_tokens=row.total_output_tokens or 0,
+            total_tokens=row.total_tokens or 0,
+            estimated_cost=row.estimated_cost or 0.0,
+            error=row.error_message,
+        )
+        return record
+
     def _persist_record(self, record: ExecutionRecord) -> None:
-        """Persist execution record to database."""
-        # Actual implementation would use SQLAlchemy ORM
-        # Placeholder for Phase W2-A04
-        pass
-    
+        from models import AIExecution
+
+        self._session.add(AIExecution(
+            tenant_id=record.tenant_id, request_id=record.request_id,
+            trace_id=record.request_id, provider_id=record.provider_id,
+            model_id=record.model, task_type="human_review",
+            status=record.status, started_at=_now(), created_at=_now(),
+        ))
+        self._session.flush()
+
     def _update_record(self, record: ExecutionRecord) -> None:
-        """Update existing execution record."""
-        # Actual implementation would update in database
-        pass
-    
+        row = self._model(record.execution_id)
+        if row is None:
+            raise ExecutionNotFoundError(f"Execution not found: {record.execution_id}")
+        row.status = (
+            record.status.value
+            if isinstance(record.status, ExecutionStatus)
+            else str(record.status)
+        )
+        row.duration_ms = record.latency_ms
+        row.total_input_tokens = record.prompt_tokens
+        row.total_output_tokens = record.completion_tokens
+        row.total_tokens = record.total_tokens
+        row.estimated_cost = record.estimated_cost
+        row.error_message = record.error
+        if record.status in (ExecutionStatus.COMPLETED, ExecutionStatus.FAILED,
+                             "COMPLETED", "FAILED"):
+            row.completed_at = _now()
+        self._session.flush()
+
     def _get_record(self, execution_id: str) -> Optional[ExecutionRecord]:
-        """Get execution record by ID."""
-        # Actual implementation would query database
-        return None
-    
+        row = self._model(execution_id)
+        return self._record(row) if row is not None else None
+
     def _persist_usage(self, record: TokenUsageRecord) -> None:
-        """Persist token usage record."""
-        # Actual implementation would insert to database
-        pass
-    
+        from models import AIExecutionTokenUsage
+
+        execution = self._model(record.execution_id)
+        if execution is None:
+            raise ExecutionNotFoundError(f"Execution not found: {record.execution_id}")
+        if execution.tenant_id != record.tenant_id:
+            raise TenantIsolationError("Execution tenant mismatch")
+        self._session.add(AIExecutionTokenUsage(
+            tenant_id=record.tenant_id, execution_id=execution.id,
+            request_id=execution.request_id, provider_id=execution.provider_id,
+            model_id=execution.model_id, input_tokens=record.prompt_tokens,
+            output_tokens=record.completion_tokens, total_tokens=record.total_tokens,
+            total_cost=record.estimated_cost, input_cost_per_1k=0.0,
+            output_cost_per_1k=0.0, created_at=_now(),
+        ))
+        self._session.flush()
+
+    def _sanitize_metadata(self, value: Any) -> Any:
+        if isinstance(value, Enum):
+            return value.value
+        if isinstance(value, dict):
+            return {
+                str(key): self._sanitize_metadata(item)
+                for key, item in value.items()
+                if not any(secret in str(key).lower()
+                           for secret in ("api_key", "secret", "password", "credential"))
+            }
+        if isinstance(value, (list, tuple)):
+            return [self._sanitize_metadata(item) for item in value]
+        if isinstance(value, (str, int, float, bool)) or value is None:
+            return value
+        return str(value)
+
+    def _event_dict(self, row: Any) -> Dict[str, Any]:
+        event = {
+            "event_id": row.event_id, "execution_id": row.execution_id,
+            "event_type": row.event_type, "tenant_id": row.tenant_id,
+            "timestamp": row.timestamp, "actor": row.actor,
+            "details": json.loads(row.details_json),
+            "integrity_hash": row.integrity_hash,
+        }
+        return event
+
     def _log_audit_event(
         self,
         execution_id: str,
@@ -503,9 +726,11 @@ class ExecutionPersistenceService:
         tenant_id: int,
         metadata: Dict[str, Any],
     ) -> None:
-        """Log audit event (append-only)."""
-        # Actual implementation would insert audit event
-        pass
+        event_type_value = event_type.value if isinstance(event_type, Enum) else str(event_type)
+        self.persist_audit_event({
+            "execution_id": execution_id, "event_type": event_type_value,
+            "tenant_id": tenant_id, "metadata": metadata,
+        })
     
     def _mask_error(self, error: str) -> str:
         """Mask sensitive information in error messages.

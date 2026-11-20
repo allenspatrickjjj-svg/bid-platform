@@ -87,23 +87,17 @@ router = APIRouter(prefix="/api/agent", tags=["agent-execution"])
 # ----------------------------------------------------------------------
 
 def _enforce_review_permission(db: Session, tenant_id: int, current_user: User) -> None:
-    """强制 Human Gate 审批权限（agent.review），含 legacy admin/manager 回退。"""
-    from identity_bridge import principal_id
-    tenant_user_id = principal_id(db, current_user.id, tenant_id)
-    if tenant_user_id is not None:
-        if rbac.has_permission(db, tenant_id, tenant_user_id, "agent.review"):
-            return
-        # 已绑定 TenantUser 但无对应权限 → fail closed（不回退 legacy role）
-        raise HTTPException(
-            status_code=403,
-            detail="Permission denied: requires agent.review",
-        )
-    # 未绑定 TenantUser（纯 legacy 会话）：回退到角色白名单
-    if current_user.role not in ("admin", "manager"):
-        raise HTTPException(
-            status_code=403,
-            detail="Permission denied: requires agent.review",
-        )
+    """强制 Human Gate 审批权限（agent.review），含 legacy admin/manager 回退。
+
+    判定策略统一在 ``rbac.has_review_permission``（供所有审批入口复用），
+    本函数只负责把它映射为 HTTP 403。
+    """
+    if rbac.has_review_permission(db, tenant_id, current_user):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Permission denied: requires agent.review",
+    )
 
 
 
@@ -409,16 +403,13 @@ def _run_batch_gate(
     note: Optional[str],
 ) -> Dict[str, Any]:
     """执行一批人工决策，并把服务层异常映射为 400/404/409（D-16 §1）。"""
-    from audit_ops import principal_of
-
     gate = BatchHumanGate(db, tenant_id)
     try:
         return gate.decide(
             execution_ids,
             action=action,
-            actor=getattr(user, "username", None) or "unknown",
+            user=user,
             note=note,
-            principal=principal_of(db, tenant_id, user),
         )
     except BatchRequestError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -557,19 +548,11 @@ def approve_agent_execution(
     try:
 
         gate = HumanGate(db)
-        from audit_ops import audit_write, principal_of
-
-        def write_audit() -> None:
-            audit_write(db, tenant_id, entity_type="agent_task", action="approve",
-                        principal=principal_of(db, tenant_id, user),
-                        entity_id=execution_id, detail=f"by={user.username}",
-                        commit=False)
-
         approved_task = gate.approve(
             task_id=execution_id,
-            approved_by=user.username,
+            tenant_id=tenant_id,
+            user=user,
             notes=notes,
-            audit=write_audit,
         )
 
         return {
@@ -674,19 +657,11 @@ def reject_agent_execution(
     try:
 
         gate = HumanGate(db)
-        from audit_ops import audit_write, principal_of
-
-        def write_audit() -> None:
-            audit_write(db, tenant_id, entity_type="agent_task", action="reject",
-                        principal=principal_of(db, tenant_id, user),
-                        entity_id=execution_id, detail=f"by={user.username}",
-                        commit=False)
-
         rejected_task = gate.reject(
             task_id=execution_id,
-            rejected_by=user.username,
+            tenant_id=tenant_id,
+            user=user,
             reason=reason,
-            audit=write_audit,
         )
 
         return {

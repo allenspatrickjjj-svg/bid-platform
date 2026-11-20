@@ -135,18 +135,17 @@ class BatchHumanGate:
         execution_ids: Iterable[Any],
         *,
         action: str,
-        actor: str,
+        user: Any,
         note: Optional[str] = None,
-        principal: Any = None,
     ) -> Dict[str, Any]:
         """Apply one human decision to every id in the batch.
 
         Args:
             execution_ids: Batch ids (validated in request order).
             action: ``"approve"`` or ``"reject"``.
-            actor: Reviewer name recorded on the task summary and audit detail.
+            user: Authenticated legacy user; identity and principal are derived
+                by the service, never accepted from caller-supplied strings.
             note: Review notes (approve) / rejection reason (reject, required).
-            principal: Audit principal resolved by the caller (identity bridge).
 
         Returns:
             Dict with ``success`` / ``batch_id`` / ``requested`` / per-action
@@ -164,6 +163,9 @@ class BatchHumanGate:
         if action == "reject" and not cleaned_note:
             raise BatchRequestError("reason is required for batch reject")
 
+        from rbac import require_review_context
+
+        context = require_review_context(self._db, self._tenant_id, user)
         self.prevalidate(ids)
 
         batch_id = f"batch-{uuid.uuid4().hex[:12]}"
@@ -174,34 +176,29 @@ class BatchHumanGate:
             try:
                 # Defence in depth: the tenant guard is re-asserted per item so a
                 # scope change between validation and execution cannot slip
-                # through (the single-item gate filters by id only).
+                # through; the single-item gate enforces the same tenant scope.
                 if not self._in_scope(execution_id):
                     raise BatchNotFoundError([execution_id])
 
-                def write_audit() -> None:
-                    self._audit(
-                        execution_id=execution_id,
-                        action=action,
-                        actor=actor,
-                        principal=principal,
-                        note=cleaned_note,
-                        batch_id=batch_id,
-                        batch_size=len(ids),
-                    )
+                audit_detail = f"batch={batch_id} size={len(ids)}"
+                if cleaned_note:
+                    audit_detail = f"{audit_detail} note={cleaned_note}"
 
                 if action == "approve":
                     task = gate.approve(
                         task_id=execution_id,
-                        approved_by=actor,
+                        tenant_id=self._tenant_id,
+                        user=user,
                         notes=cleaned_note or None,
-                        audit=write_audit,
+                        _audit_detail=audit_detail,
                     )
                 else:
                     task = gate.reject(
                         task_id=execution_id,
-                        rejected_by=actor,
+                        tenant_id=self._tenant_id,
+                        user=user,
                         reason=cleaned_note,
-                        audit=write_audit,
+                        _audit_detail=audit_detail,
                     )
                 items.append(
                     {
@@ -250,35 +247,6 @@ class BatchHumanGate:
             .first()
         )
         return row is not None
-
-    def _audit(
-        self,
-        *,
-        execution_id: int,
-        action: str,
-        actor: str,
-        principal: Any,
-        note: str,
-        batch_id: str,
-        batch_size: int,
-    ) -> None:
-        """Write one audit row per decided execution (D-16 §1: no batch roll-up)."""
-        from audit_ops import audit_write
-
-        detail = f"by={actor} batch={batch_id} size={batch_size}"
-        if note:
-            detail = f"{detail} note={note}"
-        audit_write(
-            self._db,
-            self._tenant_id,
-            entity_type="agent_task",
-            action=action,
-            principal=principal,
-            entity_id=execution_id,
-            detail=detail,
-            commit=False,
-        )
-
 
 __all__ = [
     "MAX_BATCH",

@@ -1,76 +1,43 @@
-"""Human Gate Runtime — AI output review and human approval workflow.
+"""Persistent AI output review with authenticated, atomic human decisions.
 
-Responsible for:
-1. Marking AI outputs for human review
-2. Managing approval/rejection workflow
-3. Preventing automatic business data application
-4. Audit logging of all review actions
-
-Security:
-- No automatic business data application
-- All AI outputs require explicit human review
-- Review state tracked for audit
-- No Agent modification of business data
+The service is request-scoped and stateless. ``AIExecution`` owns execution
+metadata; ``AIExecutionReviewRecord`` owns the human review lifecycle.
+No external AI request is performed while a review row is locked.
 """
-
 from __future__ import annotations
 
-from typing import Any
-
-from typing import Dict, Optional, Any, Union
+from typing import Optional, Any
 from enum import Enum
-import time
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
-from .errors import (
-    HumanGateError,
-    ApprovalRequiredError,
-    RejectedError,
-)
+from .errors import HumanGateError, ApprovalRequiredError
 from .execution_persistence import (
     ExecutionAuditEvent,
     ExecutionPersistenceService,
+    ExecutionStatus,
 )
 
 logger = logging.getLogger("ai.human_gate")
 
 
 class ReviewAction(str, Enum):
-    """Human review action types."""
     APPROVE = "approve"
     REJECT = "reject"
     PENDING = "pending"
 
 
 class AIOutputState(str, Enum):
-    """AI output state classification."""
     AI_GENERATED = "AI_GENERATED"
-    WAITING_HUMAN = "WAITING_HUMAN"  # Pending human gate review (W2-B03: aligns with codebase-wide human-gate vocabulary)
+    WAITING_HUMAN = "WAITING_HUMAN"
     HUMAN_REVIEW = "HUMAN_REVIEW"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
-    APPLIED = "APPLIED"  # Only after human approval and application
+    APPLIED = "APPLIED"
 
 
 class AIExecutionReview:
-    """Execution review record for human gate.
-
-    Attributes:
-        execution_id: Related execution
-        request_id: Request identifier
-        tenant_id: Tenant identifier
-        output_type: Type of AI output (e.g., solution, decision)
-        state: Current review state
-        content_hash: Hash of content (for integrity)
-        ai_generated_at: When AI output was generated
-        reviewed_at: When review was completed
-        reviewer: Reviewer identifier
-        action: Review action
-        comments: Review comments
-        applied: Whether applied to business data
-        applied_at: When applied
-    """
+    """Detached API projection of the persisted review row."""
 
     def __init__(
         self,
@@ -84,44 +51,76 @@ class AIExecutionReview:
         self.request_id = request_id
         self.tenant_id = tenant_id
         self.output_type = output_type
-        self.state = AIOutputState.AI_GENERATED
+        self.state = AIOutputState.WAITING_HUMAN
         self.content_hash = content_hash
-        self.ai_generated_at = datetime.now()
+        self.ai_generated_at = datetime.now(timezone.utc)
         self.reviewed_at: Optional[datetime] = None
         self.reviewer: Optional[str] = None
-        self.action: ReviewAction = ReviewAction.PENDING
+        self.action = ReviewAction.PENDING
         self.comments: Optional[str] = None
         self.applied = False
         self.applied_at: Optional[datetime] = None
+        self.version = 1
+        self.correlation_id: Optional[str] = None
 
 
 class HumanGateService:
-    """Human Gate Service — manages AI output review workflow.
+    """Request-scoped service; all mutable review state is database-owned."""
 
-    Features:
-    - Auto-marking of AI outputs for review
-    - Approval/rejection tracking
-    - Prevention of automatic business data application
-    - Audit logging of all review actions
-
-    Security:
-    - ❌ No automatic business data application - all require review
-    - ❌ No Agent modification of business data - only human action
-    - ✅ All review actions logged and auditable
-    - ✅ Review state enforced at all stages
-    """
-
-    def __init__(
-        self,
-        persistence: ExecutionPersistenceService,
-    ):
-        """Initialize Human Gate Service.
-
-        Args:
-            persistence: Execution persistence service for audit
-        """
+    def __init__(self, persistence: ExecutionPersistenceService):
         self._persistence = persistence
-        self._reviews: Dict[str, AIExecutionReview] = {}  # execution_id -> review
+
+    def _projection(self, row: Any) -> AIExecutionReview:
+        review = AIExecutionReview(
+            execution_id=row.request_id, request_id=row.request_id,
+            tenant_id=row.tenant_id, output_type=row.output_type,
+            content_hash=row.content_hash,
+        )
+        review.state = AIOutputState(row.state)
+        review.ai_generated_at = datetime.fromisoformat(row.created_at)
+        review.reviewed_at = (
+            datetime.fromisoformat(row.reviewed_at) if row.reviewed_at else None
+        )
+        review.reviewer = row.reviewer
+        review.action = {
+            AIOutputState.WAITING_HUMAN: ReviewAction.PENDING,
+            AIOutputState.APPROVED: ReviewAction.APPROVE,
+            AIOutputState.REJECTED: ReviewAction.REJECT,
+            AIOutputState.APPLIED: ReviewAction.APPROVE,
+        }[review.state]
+        review.comments = row.comments
+        review.applied = review.state == AIOutputState.APPLIED
+        review.applied_at = (
+            datetime.fromisoformat(row.applied_at) if row.applied_at else None
+        )
+        review.version = row.version
+        review.correlation_id = (
+            self._persistence._session.info.get("request_id") or None
+        )
+        return review
+
+    def get_review(self, execution_id: str) -> Optional[AIExecutionReview]:
+        from models import AIExecutionReviewRecord
+
+        row = self._persistence._session.query(AIExecutionReviewRecord).filter(
+            AIExecutionReviewRecord.request_id == execution_id,
+        ).first()
+        return self._projection(row) if row is not None else None
+
+    def list_reviews(
+        self, tenant_id: int, state: Optional[str] = None,
+        skip: int = 0, limit: int = 20,
+    ) -> tuple[int, list[AIExecutionReview]]:
+        from models import AIExecutionReviewRecord
+
+        query = self._persistence._session.query(AIExecutionReviewRecord).filter(
+            AIExecutionReviewRecord.tenant_id == tenant_id,
+        )
+        if state:
+            query = query.filter(AIExecutionReviewRecord.state == state)
+        total = query.count()
+        rows = query.order_by(AIExecutionReviewRecord.id).offset(skip).limit(limit).all()
+        return total, [self._projection(row) for row in rows]
 
     def mark_for_review(
         self,
@@ -130,295 +129,228 @@ class HumanGateService:
         tenant_id: int,
         output_type: str,
         content_hash: str,
+        output_digest: Optional[str] = None,
+        execution_metadata: Optional[dict] = None,
+        provider_id: str = "legacy",
+        model: str = "legacy",
     ) -> AIExecutionReview:
-        """Mark AI execution output for human review.
-
-        Called automatically after AI execution completes.
-
-        Args:
-            execution_id: Execution identifier
-            request_id: Request identifier
-            tenant_id: Tenant identifier
-            output_type: Type of AI output
-            content_hash: Content integrity hash
-
-        Returns:
-            Created review record
-
-        Security:
-        - Enforces that all AI outputs require human review
-        - Never allows automatic application
-        """
-        review = AIExecutionReview(
-            execution_id=execution_id,
-            request_id=request_id,
-            tenant_id=tenant_id,
-            output_type=output_type,
-            content_hash=content_hash,
-        )
-
-        self._reviews[execution_id] = review
-
-        # Update execution status to WAITING_HUMAN
-        self._persistence.update_execution_status(
-            execution_id=execution_id,
-            status="WAITING_HUMAN",
-        )
-
-        # Log audit event
-        self._persistence._log_audit_event(
-            execution_id=execution_id,
-            event_type=ExecutionAuditEvent.HUMAN_REVIEW_REQUIRED,
-            tenant_id=tenant_id,
-            metadata={
-                "output_type": output_type,
-                "content_hash": content_hash[:16],  # Only hash prefix in audit
-                "state": AIOutputState.HUMAN_REVIEW,
-            }
-        )
-
-        logger.info(f"Marked execution {execution_id} for human review (output: {output_type})")
-        return review
-
-    # ---- BP-SEC-FIX-11：Review 列表查询（ORM，遵守租户会话 loader criteria）----
-    _STATE_TO_ACTION = {
-        "WAITING_HUMAN": ReviewAction.PENDING,
-        "APPROVED": ReviewAction.APPROVE,
-        "REJECTED": ReviewAction.REJECT,
-        "APPLIED": ReviewAction.APPROVE,
-    }
-
-    def _row_to_review(self, row: Any) -> AIExecutionReview:
-        review = AIExecutionReview(
-            execution_id=row.request_id,
-            request_id=row.request_id,
-            tenant_id=row.tenant_id,
-            output_type=row.output_type,
-            content_hash=row.content_hash,
-        )
-        try:
-            review.state = AIOutputState(row.state)
-        except ValueError:
-            review.state = AIOutputState.AI_GENERATED
-        review.ai_generated_at = (
-            datetime.fromisoformat(row.created_at) if row.created_at else datetime.now()
-        )
-        review.reviewed_at = (
-            datetime.fromisoformat(row.reviewed_at) if row.reviewed_at else None
-        )
-        review.reviewer = row.reviewer
-        review.comments = row.comments
-        review.action = self._STATE_TO_ACTION.get(row.state, ReviewAction.PENDING)
-        review.applied = row.state == AIOutputState.APPLIED.value
-        review.applied_at = (
-            datetime.fromisoformat(row.applied_at) if row.applied_at else None
-        )
-        return review
-
-    def list_reviews(
-        self, tenant_id: int, state: Optional[str] = None,
-        skip: int = 0, limit: int = 20,
-    ) -> tuple[int, list[AIExecutionReview]]:
-        """按租户分页列出审核记录（ORM 查询，租户作用域由会话 loader criteria 强制）。"""
+        """Persist a pending review after the external AI call has completed."""
         from models import AIExecutionReviewRecord
 
-        session = getattr(self._persistence, "_session", None)
-        if session is None:
-            raise RuntimeError("HumanGateService.list_reviews 需要可用的数据库会话")
+        if request_id != execution_id:
+            raise HumanGateError("Execution and request identifiers must match")
+        db = self._persistence._session
+        try:
+            from models import AIExecution
 
-        query = session.query(AIExecutionReviewRecord).filter(
-            AIExecutionReviewRecord.tenant_id == tenant_id,
+            execution = (
+                db.query(AIExecution)
+                .filter(AIExecution.request_id == execution_id)
+                .populate_existing()
+                .with_for_update()
+                .first()
+            )
+            if self.get_review(execution_id) is not None:
+                raise HumanGateError(f"Review already exists: {execution_id}")
+            if execution is None:
+                # Compatibility for existing service callers. Production HTTP
+                # generation creates the execution before the external AI call.
+                self._persistence.create_execution(
+                    tenant_id=tenant_id, request_id=execution_id,
+                    provider_id=provider_id, model=model,
+                )
+                execution = self._persistence._model(execution_id)
+            elif execution.tenant_id != tenant_id:
+                raise HumanGateError("Access denied - tenant mismatch")
+            elif execution.status != ExecutionStatus.CREATED.value:
+                raise HumanGateError(
+                    f"Execution cannot enter review from state: {execution.status}"
+                )
+            self._persistence.update_execution_status(
+                execution_id, ExecutionStatus.WAITING_HUMAN,
+            )
+            execution.output_digest = output_digest or content_hash
+            if execution_metadata:
+                provider_id = str(execution_metadata.get("provider_id") or "").strip()
+                model = str(execution_metadata.get("model") or "").strip()
+                if not provider_id or not model:
+                    raise HumanGateError("Provider execution metadata is incomplete")
+                execution.provider_id = provider_id
+                execution.model_id = model
+                execution.finish_reason = execution_metadata.get("finish_reason")
+                execution.total_input_tokens = execution_metadata.get("input_tokens")
+                execution.total_output_tokens = execution_metadata.get("output_tokens")
+                execution.total_tokens = execution_metadata.get("total_tokens")
+            now = datetime.now(timezone.utc).isoformat()
+            db.add(AIExecutionReviewRecord(
+                tenant_id=tenant_id, execution_id=execution.id,
+                request_id=execution_id, output_type=output_type,
+                content_hash=content_hash, state=AIOutputState.WAITING_HUMAN.value,
+                version=1, created_at=now, updated_at=now,
+            ))
+            db.commit()
+            review = self.get_review(execution_id)
+            if review is None:
+                raise HumanGateError("Persisted review could not be reloaded")
+            return review
+        except Exception:
+            db.rollback()
+            raise
+
+    def _pending_review(self, execution_id: str, tenant_id: int, user: Any):
+        from models import AIExecutionReviewRecord
+        from rbac import require_review_context
+
+        db = self._persistence._session
+        context = require_review_context(db, tenant_id, user)
+        row = db.query(AIExecutionReviewRecord).filter(
+            AIExecutionReviewRecord.request_id == execution_id,
+        ).with_for_update().first()
+        if row is None:
+            raise ApprovalRequiredError(f"No review found for execution: {execution_id}")
+        if row.tenant_id != context.tenant_id:
+            raise HumanGateError("Access denied - tenant mismatch")
+        if row.state != AIOutputState.WAITING_HUMAN.value:
+            raise HumanGateError(f"Review already {row.state} for execution: {execution_id}")
+        return row, context
+
+    def _write_decision_audit(self, execution_id: str, action: str, context: Any) -> None:
+        from audit_ops import audit_write
+
+        detail = f"execution={execution_id} actor={context.actor}"
+        request_id = self._persistence._session.info.get("request_id")
+        if request_id:
+            detail += f" request_id={request_id}"
+        audit_write(
+            self._persistence._session, context.tenant_id,
+            entity_type="ai_review", action=action, principal=context.principal,
+            detail=detail, commit=False,
         )
-        if state:
-            query = query.filter(AIExecutionReviewRecord.state == state)
 
-        total = query.count()
-        rows = (query.order_by(AIExecutionReviewRecord.id)
-                .offset(max(0, skip)).limit(max(1, min(limit, 100))).all())
-        return int(total), [self._row_to_review(r) for r in rows]
+    def _decide(
+        self, execution_id: str, tenant_id: int, user: Any,
+        comments: Optional[str], action: ReviewAction,
+    ) -> AIExecutionReview:
+        from models import AIExecutionReviewRecord
 
-    def get_review(self, execution_id: str) -> Optional[AIExecutionReview]:
-        """Get review record for execution.
-
-        Args:
-            execution_id: Execution identifier
-
-        Returns:
-            Review record if exists
-        """
-        return self._reviews.get(execution_id)
+        db = self._persistence._session
+        try:
+            row, context = self._pending_review(execution_id, tenant_id, user)
+            # Enforce the row lock before the first flushed ORM write, including
+            # databases where SELECT FOR UPDATE is otherwise deferred.
+            db.connection()
+            state = (AIOutputState.APPROVED if action == ReviewAction.APPROVE
+                     else AIOutputState.REJECTED)
+            now = datetime.now(timezone.utc).isoformat()
+            # The pending row is locked above and its state was checked after
+            # lock acquisition. ORM mutation is required by the
+            # repository's tenant-scoped Session guard (Core bulk writes are denied).
+            row.state = state.value
+            row.version += 1
+            row.reviewer = context.actor
+            row.reviewed_at = now
+            row.comments = comments
+            row.updated_at = now
+            db.flush()
+            status = (ExecutionStatus.WAITING_HUMAN if action == ReviewAction.APPROVE
+                      else ExecutionStatus.FAILED)
+            self._persistence.update_execution_status(
+                execution_id, status,
+                error="AI output rejected by human review"
+                if action == ReviewAction.REJECT else None,
+            )
+            self._persistence.log_human_review(
+                execution_id=execution_id, tenant_id=context.tenant_id,
+                action=action.value, reviewer=context.actor, comments=comments,
+            )
+            self._write_decision_audit(execution_id, action.value, context)
+            db.commit()
+            return self.get_review(execution_id)
+        except Exception:
+            db.rollback()
+            raise
 
     def approve(
-        self,
-        execution_id: str,
-        tenant_id: int,
-        reviewer: str,
+        self, execution_id: str, tenant_id: int, user: Any,
         comments: Optional[str] = None,
     ) -> AIExecutionReview:
-        """Approve AI output for application.
-
-        Args:
-            execution_id: Execution identifier
-            tenant_id: Tenant identifier
-            reviewer: Reviewer user identifier
-            comments: Optional review comments
-
-        Returns:
-            Updated review record
-
-        Raises:
-            ApprovalRequiredError: If no review exists
-            HumanGateError: If review already completed
-        """
-        review = self.get_review(execution_id)
-        if not review:
-            raise ApprovalRequiredError(f"No review found for execution: {execution_id}")
-
-        if review.action != ReviewAction.PENDING:
-            raise HumanGateError(f"Review already {review.action} for execution: {execution_id}")
-
-        # Update review
-        review.action = ReviewAction.APPROVE
-        review.state = AIOutputState.APPROVED
-        review.reviewer = reviewer
-        review.reviewed_at = datetime.now()
-        review.comments = comments
-
-        # Update execution status
-        self._persistence.update_execution_status(
-            execution_id=execution_id,
-            status="WAITING_HUMAN",  # Still waiting for application
-        )
-
-        # Log audit event
-        self._persistence.log_human_review(
-            execution_id=execution_id,
-            tenant_id=tenant_id,
-            action="approve",
-            reviewer=reviewer,
-            comments=comments,
-        )
-
-        logger.info(f"Execution {execution_id} approved by {reviewer}")
-        return review
+        return self._decide(execution_id, tenant_id, user, comments, ReviewAction.APPROVE)
 
     def reject(
-        self,
-        execution_id: str,
-        tenant_id: int,
-        reviewer: str,
+        self, execution_id: str, tenant_id: int, user: Any,
         comments: Optional[str] = None,
     ) -> AIExecutionReview:
-        """Reject AI output.
+        return self._decide(execution_id, tenant_id, user, comments, ReviewAction.REJECT)
 
-        Args:
-            execution_id: Execution identifier
-            tenant_id: Tenant identifier
-            reviewer: Reviewer user identifier
-            comments: Optional rejection comments
-
-        Returns:
-            Updated review record
-
-        Raises:
-            ApprovalRequiredError: If no review exists
-            HumanGateError: If review already completed
-        """
-        review = self.get_review(execution_id)
-        if not review:
-            raise ApprovalRequiredError(f"No review found for execution: {execution_id}")
-
-        if review.action != ReviewAction.PENDING:
-            raise HumanGateError(f"Review already {review.action} for execution: {execution_id}")
-
-        # Update review
-        review.action = ReviewAction.REJECT
-        review.state = AIOutputState.REJECTED
-        review.reviewer = reviewer
-        review.reviewed_at = datetime.now()
-        review.comments = comments
-
-        # Update execution status
-        self._persistence.update_execution_status(
-            execution_id=execution_id,
-            status="FAILED",
-            error="AI output rejected by human review",
-        )
-
-        # Log audit event
-        self._persistence.log_human_review(
-            execution_id=execution_id,
-            tenant_id=tenant_id,
-            action="reject",
-            reviewer=reviewer,
-            comments=comments,
-        )
-
-        logger.info(f"Execution {execution_id} rejected by {reviewer}")
-        return review
+    def decide_batch(
+        self, execution_ids: list[str], tenant_id: int, user: Any,
+        action: ReviewAction, comments: Optional[str] = None,
+    ) -> dict:
+        """Decide each review in its own transaction, preserving partial success."""
+        if action not in (ReviewAction.APPROVE, ReviewAction.REJECT):
+            raise HumanGateError("Batch action must be approve or reject")
+        if not execution_ids or len(execution_ids) > 100:
+            raise HumanGateError("Batch must contain between 1 and 100 executions")
+        if len(set(execution_ids)) != len(execution_ids):
+            raise HumanGateError("Batch execution identifiers must be unique")
+        items = []
+        for execution_id in execution_ids:
+            try:
+                review = self._decide(
+                    execution_id, tenant_id, user, comments, action,
+                )
+                items.append({
+                    "execution_id": execution_id, "success": True,
+                    "state": review.state.value, "version": review.version,
+                    "reviewer": review.reviewer,
+                })
+            except Exception as exc:
+                items.append({
+                    "execution_id": execution_id, "success": False,
+                    "error": str(exc)[:300],
+                })
+        succeeded = sum(item["success"] for item in items)
+        return {
+            "success": succeeded == len(items), "total": len(items),
+            "succeeded": succeeded, "failed": len(items) - succeeded,
+            "items": items,
+        }
 
     def mark_applied(
-        self,
-        execution_id: str,
-        tenant_id: int,
-        applied_by: str,
+        self, execution_id: str, tenant_id: int, user: Any,
     ) -> AIExecutionReview:
-        """Mark approved output as applied to business data.
+        from models import AIExecutionReviewRecord
+        from rbac import require_review_context
 
-        Args:
-            execution_id: Execution identifier
-            tenant_id: Tenant identifier
-            applied_by: User applying the output
+        db = self._persistence._session
+        try:
+            context = require_review_context(db, tenant_id, user)
+            row = db.query(AIExecutionReviewRecord).filter(
+                AIExecutionReviewRecord.request_id == execution_id,
+            ).with_for_update().first()
+            if row is None:
+                raise HumanGateError(f"No review found for execution: {execution_id}")
+            if row.tenant_id != context.tenant_id:
+                raise HumanGateError("Access denied - tenant mismatch")
+            if row.state != AIOutputState.APPROVED.value:
+                raise HumanGateError(f"Cannot apply: review not approved (state: {row.state})")
+            db.connection()
+            now = datetime.now(timezone.utc).isoformat()
+            row.state = AIOutputState.APPLIED.value
+            row.version += 1
+            row.applied_at = now
+            row.updated_at = now
+            db.flush()
+            self._persistence.update_execution_status(
+                execution_id, ExecutionStatus.COMPLETED,
+            )
+            self._write_decision_audit(execution_id, "apply", context)
+            db.commit()
+            return self.get_review(execution_id)
+        except Exception:
+            db.rollback()
+            raise
 
-        Returns:
-            Updated review record
-
-        Raises:
-            HumanGateError: If review not approved
-        """
+    def is_ready_for_application(self, execution_id: str) -> bool:
         review = self.get_review(execution_id)
-        if not review:
-            raise HumanGateError(f"No review found for execution: {execution_id}")
-
-        if review.action != ReviewAction.APPROVE:
-            raise HumanGateError(f"Cannot apply: review not approved (action: {review.action})")
-
-        # Update review
-        review.applied = True
-        review.applied_at = datetime.now()
-        review.state = AIOutputState.APPLIED
-
-        # Update execution status
-        self._persistence.update_execution_status(
-            execution_id=execution_id,
-            status="COMPLETED",
-        )
-
-        logger.info(f"Execution {execution_id} marked as applied by {applied_by}")
-        return review
-
-    def is_ready_for_application(
-        self,
-        execution_id: str,
-    ) -> bool:
-        """Check if execution is ready for business data application.
-
-        Args:
-            execution_id: Execution identifier
-
-        Returns:
-            True if approved and not yet applied
-
-        Security:
-        - Only returns True for approved, unapplied outputs
-        - Never allows auto-application
-        """
-        review = self.get_review(execution_id)
-        if not review:
-            return False
-
-        return (
-            review.action == ReviewAction.APPROVE and
-            not review.applied and
-            review.state == AIOutputState.APPROVED
-        )
+        return review is not None and review.state == AIOutputState.APPROVED
