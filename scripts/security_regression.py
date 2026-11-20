@@ -47,6 +47,19 @@ SUITES = {
     "ai_review_persistence": [
         "tests/test_fix11_ai_reviews_endpoint.py",
     ],
+    # BP-PRODUCT-RECOVERY-CI-07：C-5.8 三条核心性质进 CI。
+    # 身份不可伪造 / 审批与事件持久化（含跨租户零副作用）
+    "c58_identity_persistence": [
+        "tests/test_c58b_identity_persistence.py",
+    ],
+    # 事务原子性：审计/flush/commit 失败必须整体回滚
+    "c58_atomicity": [
+        "tests/test_approval_audit_atomicity_contract.py",
+    ],
+    # 批量审批：user= 契约、partial 语义、RBAC/租户边界
+    "c58_batch_review": [
+        "tests/test_human_gate_batch_contract.py",
+    ],
 }
 
 
