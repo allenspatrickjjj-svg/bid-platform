@@ -50,7 +50,7 @@ import main  # noqa: E402,F401
 # Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131；
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
 # Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
-EXPECTED_HEAD_TABLES = 133
+EXPECTED_HEAD_TABLES = 135
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -62,6 +62,15 @@ def _alembic_cfg_for(url: str) -> Config:
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     cfg.set_main_option("sqlalchemy.url", url)
     return cfg
+
+
+def _script_heads(cfg):
+    """返回 (当前 head, head 的完整下行谱系)。避免把具体版本号写死在断言里。"""
+    from alembic.script import ScriptDirectory
+    script = ScriptDirectory.from_config(cfg)
+    head = script.get_current_head()
+    rev = script.get_revision(head)
+    return head, set(rev._all_down_revisions) | {head}
 
 
 def _biz_table_names(eng) -> set[str]:
@@ -589,6 +598,7 @@ class TestBaselineMigration:
 
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "144003")
+        _tables_at_144003 = len(_biz_table_names(tmp_engine))
         ver_cols_before = {c["name"] for c in
                            inspect(tmp_engine).get_columns("mcp_tool_versions")}
         assert "permission_required" not in ver_cols_before
@@ -630,7 +640,8 @@ class TestBaselineMigration:
         ver_cols_after = {c["name"] for c in
                           inspect(tmp_engine).get_columns("mcp_tool_versions")}
         assert "permission_required" not in ver_cols_after
-        assert len(_biz_table_names(tmp_engine)) == EXPECTED_HEAD_TABLES
+        # 对称降级：表数必须回到 144003 时的数量（不绑定具体数字）
+        assert len(_biz_table_names(tmp_engine)) == _tables_at_144003
 
 
     def test_d15_context_fk_repoint_handles_populated_orphans(self, tmp_url, tmp_engine):
@@ -682,7 +693,9 @@ class TestBaselineMigration:
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        assert applied == {"144006"}, f"head 应为 144006，实际 {applied}"
+        _head, _anc = _script_heads(cfg)
+        assert "144006" in _anc, f"144006 应已应用于当前 head {_head}"
+        assert applied == {_head}, f"应停在单一 head {_head}，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         for tbl in ("context_cache", "agent_context_snapshots"):
@@ -762,7 +775,9 @@ class TestBaselineMigration:
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        assert "144006" in applied, f"144006 应已应用，实际 {applied}"
+        _head2, _anc2 = _script_heads(cfg)
+        assert "144006" in _anc2, f"144006 应已应用于当前 head {_head2}"
+        assert applied == {_head2}, f"应停在单一 head {_head2}，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         proj_fks = [fk for fk in insp.get_foreign_keys("agent_tasks")
