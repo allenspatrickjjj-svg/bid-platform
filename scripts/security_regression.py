@@ -69,6 +69,11 @@ SUITES = {
     "alembic_migrations": [
         "tests/test_alembic_migration.py",
     ],
+    # HISTORICAL-07：审批身份与 service 层信任边界（原未跟踪历史测试）
+    "c58_service_identity": [
+        "tests/test_ai_reviewer_identity_contract.py",
+        "tests/test_review_service_security_contract.py",
+    ],
 }
 
 
