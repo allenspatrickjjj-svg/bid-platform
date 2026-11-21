@@ -60,6 +60,11 @@ SUITES = {
     "c58_batch_review": [
         "tests/test_human_gate_batch_contract.py",
     ],
+    # COMMIT-04C：Token 元数据持久化 + Service 执行元数据契约
+    "c58_ai_metadata": [
+        "tests/test_04c_token_metadata_persistence.py",
+        "tests/test_04c_service_execution_metadata.py",
+    ],
 }
 
 
