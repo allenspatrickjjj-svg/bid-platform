@@ -178,9 +178,15 @@ class HumanGateService:
                 execution.provider_id = provider_id
                 execution.model_id = model
                 execution.finish_reason = execution_metadata.get("finish_reason")
-                execution.total_input_tokens = execution_metadata.get("input_tokens")
-                execution.total_output_tokens = execution_metadata.get("output_tokens")
-                execution.total_tokens = execution_metadata.get("total_tokens")
+                # 04C：缺失 token 键时不得写 None（列 NOT NULL）；0 是合法值，必须保留。
+                for _field, _col in (
+                    ("input_tokens", "total_input_tokens"),
+                    ("output_tokens", "total_output_tokens"),
+                    ("total_tokens", "total_tokens"),
+                ):
+                    _value = execution_metadata.get(_field)
+                    if _value is not None:
+                        setattr(execution, _col, _value)
             now = datetime.now(timezone.utc).isoformat()
             db.add(AIExecutionReviewRecord(
                 tenant_id=tenant_id, execution_id=execution.id,

@@ -559,9 +559,10 @@ class ExecutionPersistenceService:
             row.completed_at = None
             row.output_digest = None
             row.finish_reason = None
-            row.total_input_tokens = None
-            row.total_output_tokens = None
-            row.total_tokens = None
+            # 04C：重试重置不得写 None（三列为 NOT NULL）；归零与 server_default 一致。
+            row.total_input_tokens = 0
+            row.total_output_tokens = 0
+            row.total_tokens = 0
             self._session.flush()
         else:
             now = _now()
@@ -613,9 +614,14 @@ class ExecutionPersistenceService:
             if model:
                 row.model_id = str(model)
             row.finish_reason = execution_metadata.get("finish_reason")
-            row.total_input_tokens = execution_metadata.get("input_tokens")
-            row.total_output_tokens = execution_metadata.get("output_tokens")
-            row.total_tokens = execution_metadata.get("total_tokens")
+            for _field, _col in (
+                ("input_tokens", "total_input_tokens"),
+                ("output_tokens", "total_output_tokens"),
+                ("total_tokens", "total_tokens"),
+            ):
+                _value = execution_metadata.get(_field)
+                if _value is not None:
+                    setattr(row, _col, _value)
         if status == ExecutionStatus.FAILED:
             self._log_audit_event(
                 execution_id, ExecutionAuditEvent.EXECUTION_FAILED, row.tenant_id,

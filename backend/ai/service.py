@@ -276,6 +276,7 @@ class AIService:
         legacy_chat_json: Optional[object] = None,
         request_id: Optional[str] = None,
         trace_id: Optional[str] = None,
+        execution_metadata: Optional[dict] = None,
     ) -> dict:
         """业务统一 AI 入口：平台优先、legacy 其次、不可用则抛错。
 
@@ -293,7 +294,7 @@ class AIService:
         # 1) 平台优先
         if self.is_available(capability):
             try:
-                return self.generate(
+                result = self.generate(
                     capability,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
@@ -302,6 +303,9 @@ class AIService:
                     request_id=ctx_request_id,
                     trace_id=ctx_trace_id,
                 )
+                if execution_metadata is not None:
+                    self._fill_execution_metadata(execution_metadata, result)
+                return result
             except AIServiceError:
                 # 平台执行失败 → 落入 legacy 通道（若提供）
                 pass
@@ -309,7 +313,12 @@ class AIService:
         # 2) legacy 其次（由调用方注入，通常是 llm.chat_json）
         if legacy_chat_json is not None:
             try:
-                return legacy_chat_json(system_prompt, user_prompt, max_tokens, temperature)
+                result = legacy_chat_json(
+                    system_prompt, user_prompt, max_tokens, temperature
+                )
+                if execution_metadata is not None:
+                    self._fill_execution_metadata(execution_metadata, None)
+                return result
             except Exception:
                 # legacy 失败不暴露原文（可能含敏感内容）→ 视为不可用
                 pass
@@ -323,6 +332,24 @@ class AIService:
         )
 
     # ---------- 工具 ----------
+
+    @staticmethod
+    def _fill_execution_metadata(metadata: dict, result) -> None:
+        """把已知的执行元数据写回调用方 dict。只写非 None 值，不猜测 token。"""
+        if isinstance(result, dict):
+            for key in ("provider_id", "model", "finish_reason"):
+                if result.get(key) is not None:
+                    metadata[key] = result[key]
+        if metadata.get("provider_id") is None or metadata.get("model") is None:
+            try:
+                from llm import load_config
+
+                cfg = load_config()
+                metadata.setdefault("provider_id", str(cfg.get("provider") or "legacy"))
+                metadata.setdefault("model", str(cfg.get("model") or "legacy"))
+            except Exception:
+                metadata.setdefault("provider_id", "legacy")
+                metadata.setdefault("model", "legacy")
 
     @staticmethod
     def _strip_fences(text: str) -> str:
