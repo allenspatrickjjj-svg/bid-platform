@@ -65,6 +65,10 @@ SUITES = {
         "tests/test_04c_token_metadata_persistence.py",
         "tests/test_04c_service_execution_metadata.py",
     ],
+    # ALEMBIC-04：迁移链与升级/降级对称性（此前从未进入 CI）
+    "alembic_migrations": [
+        "tests/test_alembic_migration.py",
+    ],
 }
 
 
