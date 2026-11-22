@@ -233,6 +233,8 @@ class ScoreItem(LegacyTenantOwned, Base):
     current_score = Column(Float)
     strategy = Column(Text)            # 响应策略
     status = Column(String)            # 完成度状态
+    # APPLY-01C：业务记录版本，用于 apply 乐观锁（与 review.version 无关）
+    version = Column(Integer, nullable=False, default=0, server_default="0")
 
     project = relationship("Project", back_populates="scores")
 

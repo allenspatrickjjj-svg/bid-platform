@@ -78,6 +78,10 @@ SUITES = {
     "apply_01a_content_persistence": [
         "tests/test_apply_01a_content_persistence.py",
     ],
+    # APPLY-01C：strategy_suggest 业务 Handler（目标绑定 / 版本 / 事务）
+    "apply_01c_strategy_handler": [
+        "tests/test_apply_01c_strategy_handler.py",
+    ],
 }
 
 

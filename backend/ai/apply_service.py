@@ -38,6 +38,16 @@ def register_handler(output_type: str):
     return _wrap
 
 
+def _ensure_builtin_handlers() -> None:
+    """注册内置 Handler（懒加载，避免与 handlers 模块的循环导入）。"""
+    if "strategy_suggest" in APPLY_HANDLERS:
+        return
+    try:
+        from ai.handlers import strategy_handler  # noqa: F401
+    except Exception:  # 注册失败不应让 apply 崩溃成 500，交由 NOT_SUPPORTED 处理
+        pass
+
+
 def registered_types() -> list[str]:
     return sorted(APPLY_HANDLERS)
 
@@ -86,6 +96,7 @@ def apply_review(
                 409,
             )
 
+        _ensure_builtin_handlers()
         handler = APPLY_HANDLERS.get(str(review.output_type))
         if handler is None:
             # 明确拒绝：不能因为没有业务实现就报告成功

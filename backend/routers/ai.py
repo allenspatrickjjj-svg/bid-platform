@@ -225,11 +225,15 @@ def _fail_production_execution(
 
 def _persist_generated_review(
     persistence, gate, execution_id: str, output_type: str, data: dict,
-    execution_metadata: dict,
+    execution_metadata: dict, target: Optional[dict] = None,
 ):
-    """Atomically persist the completed execution, pending review and event."""
-    # APPLY-01A：正文与 hash 必须来自同一份规范化字符串
-    canonical = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    """Atomically persist the completed execution, pending review and event.
+
+    APPLY-01C：``target`` 由服务端在生成时盖章（模型无法覆盖），
+    与 AI 产出一起构成 content_json；hash 覆盖整个信封。
+    """
+    persistable = {"_target": target, "result": data} if target else data
+    canonical = json.dumps(persistable, ensure_ascii=False, sort_keys=True)
     content_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     try:
         review = gate.mark_for_review(
@@ -378,6 +382,33 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db),
     if not p:
         raise HTTPException(status_code=404, detail="项目不存在")
 
+    # APPLY-01C：目标 ScoreItem 必须由服务端校验并盖章，绝不按名称猜。
+    score_item_id = payload.get("score_item_id")
+    target_ref = None
+    if score_item_id is not None:
+        try:
+            score_item_id = int(score_item_id)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="score_item_id 非法")
+
+        from models import ScoreItem
+
+        target_item = db.query(ScoreItem).filter(ScoreItem.id == score_item_id).first()
+        if target_item is None:
+            raise HTTPException(status_code=404, detail="评分点不存在")
+        if int(target_item.project_id or 0) != int(p.id):
+            raise HTTPException(status_code=409, detail="评分点不属于该项目")
+        if int(target_item.tenant_id) != int(getattr(p, "tenant_id", -1)):
+            raise HTTPException(status_code=403, detail="评分点与项目租户不一致")
+        target_ref = {
+            "type": "score_item",
+            "id": int(target_item.id),
+            "project_id": int(target_item.project_id),
+            "version": int(target_item.version or 0),
+        }
+    # 未提供 score_item_id：保持旧行为（可生成、可审批），
+    # 但因缺少服务端盖章目标，apply 会返回 APPLY_NOT_SUPPORTED。
+
     prompt = STRATEGY_TEMPLATE.format(
         name=p.name, tenderer=p.tenderer or "—",
         sname=payload.get("name") or "", category=payload.get("category") or "",
@@ -430,7 +461,7 @@ def strategy(payload: dict = Body(...), db: Session = Depends(get_db),
     data["note"] = "由真实大模型生成，等待人工审批。"
     review = _persist_generated_review(
         persistence, gate, execution_id, "strategy_suggest", data,
-        execution_metadata,
+        execution_metadata, target=target_ref,
     )
     data["execution_id"] = execution_id
     data["request_id"] = execution_id
