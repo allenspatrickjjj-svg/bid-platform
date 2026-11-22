@@ -628,6 +628,32 @@ def approve_review(
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.post("/reviews/{execution_id}/apply")
+def apply_review(
+    execution_id: str,
+    expected_version: Optional[int] = Body(None, embed=True),
+    tenant_id: int = Depends(require_tenant_access),
+    current_user=Depends(require_password_current),
+    db: Session = Depends(get_db),
+):
+    """APPLY-01B：把已审批的 AI 产出应用到业务对象。
+
+    身份只由服务端认证上下文派生（请求体不接受 reviewer/actor/tenant）。
+    仅 APPROVED 可 apply；重复 apply / 无 handler / handler 失败均返回 409。
+    """
+    from ai.apply_service import ApplyError, apply_review as _apply
+
+    service = get_human_gate_service(db)
+    try:
+        return _apply(
+            service._persistence, tenant_id, current_user, execution_id,
+            expected_version=expected_version,
+        )
+    except ApplyError as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail={"code": exc.code, "message": exc.message}) from exc
+
+
 @router.post("/reviews/{execution_id}/reject")
 def reject_review(
     execution_id: str,
