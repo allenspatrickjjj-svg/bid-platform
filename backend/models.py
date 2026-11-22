@@ -2596,6 +2596,8 @@ class AIExecutionReviewRecord(Base):
     request_id = Column(String, nullable=False)
     output_type = Column(String, nullable=False)
     content_hash = Column(String, nullable=False)
+    # APPLY-01A：AI 最终产出的规范化 JSON（历史行可为 NULL）
+    content_json = Column(Text)
     state = Column(String, nullable=False, default="WAITING_HUMAN")
     version = Column(Integer, nullable=False, default=1)
     reviewer = Column(String)

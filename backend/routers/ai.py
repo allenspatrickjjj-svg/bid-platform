@@ -228,15 +228,16 @@ def _persist_generated_review(
     execution_metadata: dict,
 ):
     """Atomically persist the completed execution, pending review and event."""
-    content_hash = hashlib.sha256(
-        json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    # APPLY-01A：正文与 hash 必须来自同一份规范化字符串
+    canonical = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    content_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     try:
         review = gate.mark_for_review(
             execution_id=execution_id, request_id=execution_id,
             tenant_id=persistence._model(execution_id).tenant_id,
             output_type=output_type, content_hash=content_hash,
             output_digest=content_hash, execution_metadata=execution_metadata,
+            content_json=canonical,
         )
     except (ExecutionPersistenceError, HumanGateError) as exc:
         persistence._session.rollback()

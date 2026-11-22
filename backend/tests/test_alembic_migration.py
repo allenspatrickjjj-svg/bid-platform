@@ -65,12 +65,19 @@ def _alembic_cfg_for(url: str) -> Config:
 
 
 def _script_heads(cfg):
-    """返回 (当前 head, head 的完整下行谱系)。避免把具体版本号写死在断言里。"""
+    """返回 (当前 head 全集, 所有 head 的完整祖先谱系)。
+
+    用 get_heads() 而非 get_current_head()：本仓库的历史 fixture 中存在
+    多分支场景，get_current_head() 会抛 MultipleHeads。
+    """
     from alembic.script import ScriptDirectory
     script = ScriptDirectory.from_config(cfg)
-    head = script.get_current_head()
-    rev = script.get_revision(head)
-    return head, set(rev._all_down_revisions) | {head}
+    heads = set(script.get_heads())
+    ancestry = set(heads)
+    for head in heads:
+        for rev in script.iterate_revisions(head, "base"):
+            ancestry.add(rev.revision)
+    return heads, ancestry
 
 
 def _biz_table_names(eng) -> set[str]:
@@ -693,9 +700,9 @@ class TestBaselineMigration:
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        _head, _anc = _script_heads(cfg)
-        assert "144006" in _anc, f"144006 应已应用于当前 head {_head}"
-        assert applied == {_head}, f"应停在单一 head {_head}，实际 {applied}"
+        _heads, _anc = _script_heads(cfg)
+        assert "144006" in _anc, f"144006 应已应用于当前 head {sorted(_heads)}"
+        assert applied == _heads, f"应停在与脚本一致的 head 集，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         for tbl in ("context_cache", "agent_context_snapshots"):
@@ -775,9 +782,9 @@ class TestBaselineMigration:
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        _head2, _anc2 = _script_heads(cfg)
-        assert "144006" in _anc2, f"144006 应已应用于当前 head {_head2}"
-        assert applied == {_head2}, f"应停在单一 head {_head2}，实际 {applied}"
+        _heads2, _anc2 = _script_heads(cfg)
+        assert "144006" in _anc2, f"144006 应已应用于当前 head {sorted(_heads2)}"
+        assert applied == _heads2, f"应停在与脚本一致的 head 集，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         proj_fks = [fk for fk in insp.get_foreign_keys("agent_tasks")

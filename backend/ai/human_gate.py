@@ -130,6 +130,7 @@ class HumanGateService:
         output_type: str,
         content_hash: str,
         output_digest: Optional[str] = None,
+        content_json: Optional[str] = None,
         execution_metadata: Optional[dict] = None,
         provider_id: str = "legacy",
         model: str = "legacy",
@@ -191,7 +192,8 @@ class HumanGateService:
             db.add(AIExecutionReviewRecord(
                 tenant_id=tenant_id, execution_id=execution.id,
                 request_id=execution_id, output_type=output_type,
-                content_hash=content_hash, state=AIOutputState.WAITING_HUMAN.value,
+                content_hash=content_hash, content_json=content_json,
+                state=AIOutputState.WAITING_HUMAN.value,
                 version=1, created_at=now, updated_at=now,
             ))
             db.commit()
