@@ -74,6 +74,10 @@ SUITES = {
         "tests/test_ai_reviewer_identity_contract.py",
         "tests/test_review_service_security_contract.py",
     ],
+    # APPLY-01A：AI 最终产出的服务端持久化（content_json 与 hash 同源）
+    "apply_01a_content_persistence": [
+        "tests/test_apply_01a_content_persistence.py",
+    ],
 }
 
 
