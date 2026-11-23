@@ -90,6 +90,10 @@ SUITES = {
     "dashboard_mapping": [
         "tests/test_dashboard_mapping_02.py",
     ],
+    # MAPPING-03：项目映射管理 API（候选/建链/冲突/软失效）
+    "project_mapping_api": [
+        "tests/test_project_mapping_03.py",
+    ],
 }
 
 
