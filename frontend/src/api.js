@@ -50,8 +50,14 @@ async function request(path, options = {}) {
     let errorCode = ''
     try {
       const j = await res.json()
-      detail = j.detail ? ` — ${j.detail}` : ''
       errorCode = j.error_code || ''
+      if (j.detail && typeof j.detail === 'object') {
+        // APPLY 系列返回 {code, message}，需要保留 code 供页面区分 409 语义
+        errorCode = j.detail.code || errorCode
+        detail = j.detail.message ? ` — ${j.detail.message}` : ''
+      } else {
+        detail = j.detail ? ` — ${j.detail}` : ''
+      }
     } catch { /* 忽略解析失败 */ }
     // V1.0-42：错误对象携带 status/errorCode，前端写路径据此识别 409 语义
     // （如 LEGACY_PROJECT_CANONICAL）并给出页面级指引，而非裸的「请求失败: 409」。
@@ -231,8 +237,16 @@ export const api = {
   testAI: () => request('/api/ai/test', body({})),
   rewriteModule: (projectId, module, category, allowedDocumentIds = []) =>
     request('/api/ai/rewrite', body({ project_id: projectId, module, category, allowed_document_ids: allowedDocumentIds })),
+  // APPLY-01C：score_item_id 必须是用户明确选择的评分点（服务端据此盖章 _target）
   suggestStrategy: (projectId, item) =>
-    request('/api/ai/strategy', body({ project_id: projectId, ...item })),
+    request('/api/ai/strategy', body({ project_id: projectId, ...item, score_item_id: item?.id })),
+  // APPLY-01B：把已审批的 AI 产出应用到业务对象
+  applyReview: (reviewId, expectedVersion = undefined, tenantId = defaultTenant()) =>
+    request(`/api/ai/reviews/${reviewId}/apply`, {
+      method: 'POST',
+      headers: { 'X-Tenant-ID': String(tenantId) },
+      body: JSON.stringify(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+    }),
   getDocHistory: () => request('/api/ai/documents'),
 
   // ---- Phase 9.3 对话式投标助手（服务端身份 / Task Scope 权威）----

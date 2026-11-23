@@ -370,6 +370,9 @@ export interface ApiClient {
   testAI(): Promise<UnknownRecord>
   rewriteModule(projectId: Id, module: unknown, category: string, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
   suggestStrategy(projectId: Id, item: UnknownRecord): Promise<UnknownRecord>
+  // APPLY-01B/C：审批与业务应用
+  approveReview(reviewId: string, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  applyReview(reviewId: string, expectedVersion?: number, tenantId?: Id): Promise<UnknownRecord>
   getDocHistory(): Promise<UnknownRecord[]>
   getAgentTools(agentId?: string): Promise<{ tools: AgentTool[]; tool_count: number }>
   getAgentTasks(agentId?: string): Promise<{ tasks: AgentTaskScope[]; task_count: number }>

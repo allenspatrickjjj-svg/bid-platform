@@ -17,6 +17,9 @@ interface ScoreItem extends UnknownRecord {
 }
 
 interface StrategyData {
+  execution_id?: string
+  request_id?: string
+  review_state?: string
   strategy?: string
   actions?: string[]
   evidence?: string[]
@@ -37,6 +40,9 @@ export default function StrategyCenter() {
   const d = useDashboard(id, rk) as Dashboard | null
   const [result, setResult] = useState<StrategyState | null>(null)   // { s, data }
   const [busy, setBusy] = useState<Id | null>(null)
+  const [reviewState, setReviewState] = useState<string>('WAITING_HUMAN')
+  const [acting, setActing] = useState(false)
+  const [appliedInfo, setAppliedInfo] = useState<{ version?: number } | null>(null)
 
   if (!d) return <LoadingBlock />
   const strategies = d.scores.filter((s) => s.strategy)
@@ -48,6 +54,8 @@ export default function StrategyCenter() {
       // d 已非空 ⇒ id 必然已解析（useDashboard 对未解析 id 返回 null）
       const data = (await api.suggestStrategy(id as Id, s)) as unknown as StrategyData
       setResult({ s, data })
+      setReviewState(data.review_state || 'WAITING_HUMAN')
+      setAppliedInfo(null)
     } catch (e: unknown) {
       notify((e instanceof Error ? e.message : '') || '生成失败', 'err')
     } finally {
@@ -55,15 +63,45 @@ export default function StrategyCenter() {
     }
   }
 
-  const saveStrategy = async () => {
-    if (!result) return
-    const { s, data } = result
-    const text = [data.strategy, data.actions?.length ? `执行动作：${data.actions.join('；')}` : '',
-      data.evidence?.length ? `证明材料：${data.evidence.join('；')}` : ''].filter(Boolean).join('\n')
-    await api.update('score', s.id, { strategy: text })
-    notify('策略已写回该评分点')
-    setResult(null)
-    bump()
+  const errText = (e: unknown, fallback: string) => {
+    const code = (e as { errorCode?: string })?.errorCode
+    if (code === 'ALREADY_APPLIED') return '该策略已应用过，无需重复应用'
+    if (code === 'VERSION_CONFLICT') return '评分点内容已被他人更新，请重新生成后再应用（不会覆盖他人修改）'
+    if (code === 'APPLY_NOT_SUPPORTED') return '该生成结果没有可信目标，无法应用，请重新生成'
+    if (code === 'INVALID_STATE') return '当前状态不允许应用，请先审核通过'
+    return (e instanceof Error ? e.message : '') || fallback
+  }
+
+  const approveStrategy = async () => {
+    const execId = result?.data.execution_id || result?.data.request_id
+    if (!execId) { notify('缺少执行标识，请重新生成', 'err'); return }
+    setActing(true)
+    try {
+      await api.approveReview(String(execId), {})
+      setReviewState('APPROVED')
+      notify('审核通过，可应用到评分点')
+    } catch (e: unknown) {
+      notify(errText(e, '审核失败'), 'err')
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const applyStrategy = async () => {
+    const execId = result?.data.execution_id || result?.data.request_id
+    if (!execId) { notify('缺少执行标识，请重新生成', 'err'); return }
+    setActing(true)
+    try {
+      const res = (await api.applyReview(String(execId))) as { review_state?: string; target?: { version?: number } }
+      setReviewState(res?.review_state || 'APPLIED')
+      setAppliedInfo({ version: res?.target?.version })
+      notify('已应用到该评分点')
+      bump()
+    } catch (e: unknown) {
+      notify(errText(e, '应用失败'), 'err')
+    } finally {
+      setActing(false)
+    }
   }
 
   return (
@@ -117,11 +155,28 @@ export default function StrategyCenter() {
               <span className="sg-note-right">
                 引擎：{result.data.engine === 'llm' ? '真实大模型' : '规则化示例'} · {result.data.note}
               </span>
+              <Tag tone={reviewState === 'APPLIED' ? 'green' : reviewState === 'APPROVED' ? 'blue' : 'amber'}>
+                {reviewState === 'APPLIED' ? '已应用' : reviewState === 'APPROVED' ? '已审核' : '待审核'}
+              </Tag>
               <button className="btn ghost" onClick={() => setResult(null)}>关闭</button>
-              <button className="btn" onClick={() => void saveStrategy()}>写回该评分点</button>
+              {reviewState === 'WAITING_HUMAN' && (
+                <button className="btn" disabled={acting} onClick={() => void approveStrategy()}>
+                  {acting ? '处理中…' : '审核通过'}
+                </button>
+              )}
+              {reviewState === 'APPROVED' && (
+                <button className="btn" disabled={acting} onClick={() => void applyStrategy()}>
+                  {acting ? '应用中…' : '应用到评分点'}
+                </button>
+              )}
             </>
           }
         >
+          {appliedInfo && (
+            <div className="sg-hint sg-mb">
+              已写入评分点「{result.s.name}」，业务版本 v{appliedInfo.version ?? '-'}
+            </div>
+          )}
           <div className="sg-lead">{result.data.strategy}</div>
           {result.data.actions && result.data.actions.length > 0 && (
             <>
