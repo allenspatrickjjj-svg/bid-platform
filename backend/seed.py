@@ -176,6 +176,16 @@ def _resolve_admin_password() -> tuple[str, bool]:
     return secrets.token_urlsafe(16), True
 
 
+def _bootstrap_principals(db, tenant_id, users):
+    """为启动账号建立 principal 绑定（幂等，失败不阻断启动）。"""
+    from identity_binding import bootstrap_principal
+    for u in users:
+        try:
+            bootstrap_principal(db, user=u, tenant_id=tenant_id)
+        except Exception:
+            db.rollback()
+
+
 def ensure_default_users():
     """按运行环境装配启动账号。
 
@@ -250,6 +260,12 @@ def ensure_default_users():
                 ))
 
         db.commit()
+        # DASHBOARD-PRINCIPAL-01：为已有租户成员关系建立 principal 绑定，
+        # 否则 canonical 端点（dashboard 等）会因 principal=None 提前 403。
+        _bootstrap_principals(
+            db, default_tenant.id,
+            db.query(User).filter(User.username.in_([u["username"] for u in DEFAULT_USERS])).all(),
+        )
         if db.query(User).count() == len(DEFAULT_USERS):
             print("默认用户已写入（admin / manager / member，密码 123456）")
     finally:

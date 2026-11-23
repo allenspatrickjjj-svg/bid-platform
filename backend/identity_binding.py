@@ -500,3 +500,74 @@ def bind_principal_sole_admin_bootstrap(
         "bootstrap": True,
         "audit_reason": audit_reason,
     }
+
+def bootstrap_principal(db: Session, *, user: Any, tenant_id: Any) -> dict:
+    """为**已有租户成员关系**的 legacy 用户建立初始 principal 绑定。
+
+    与 ``bind_principal`` 的区别：
+    * 不需要 actor 口令（由服务端初始化流程调用，非人工签发）；
+    * 仍然拒绝跨租户、拒绝覆盖已有绑定、拒绝抢占他人 principal；
+    * 幂等：已绑定则原样返回，不重复写事件；
+    * 只在 ``LegacyUserMembership`` 已存在时工作 —— 成员关系仍是前提，
+      绝不凭用户名/邮箱猜测归属。
+
+    审计：写 ``IdentityBindingEvent``，reason 固定为 ``bootstrap:seed``。
+    """
+    from models import TenantUser, User as _User  # noqa: F401
+
+    uid = _required_int(user.id, "user_id")
+    tid = _required_int(tenant_id, "tenant_id")
+
+    membership = (
+        db.query(LegacyUserMembership)
+        .filter(LegacyUserMembership.user_id == uid,
+                LegacyUserMembership.tenant_id == tid)
+        .first()
+    )
+    if membership is None:
+        raise IdentityBindingNotAllowedError("用户不是该租户成员，拒绝绑定")
+
+    if membership.tenant_user_id is not None:
+        return {
+            "action": "noop",
+            "membership_id": membership.id,
+            "tenant_user_id": membership.tenant_user_id,
+            "reason": "already_bound",
+        }
+
+    username = f"legacy:{user.username}"
+    principal = (
+        db.query(TenantUser)
+        .filter(TenantUser.username == username)
+        .first()
+    )
+    if principal is None:
+        principal = TenantUser(
+            tenant_id=tid, username=username, name=user.name or user.username,
+            password_hash="!bootstrap-no-login", title=user.title, status="active",
+        )
+        db.add(principal); db.flush()
+    if int(principal.tenant_id) != tid:
+        raise IdentityBindingNotAllowedError("principal 属于其他租户")
+
+    taken = (
+        db.query(LegacyUserMembership)
+        .filter(LegacyUserMembership.tenant_user_id == principal.id,
+                LegacyUserMembership.id != membership.id)
+        .first()
+    )
+    if taken is not None:
+        raise IdentityBindingConflictError("该 TenantUser 已绑定到其他身份")
+
+    now = _now_iso()
+    membership.tenant_user_id = principal.id
+    membership.bridge_bound_at = now
+    membership.bridge_bound_by = uid
+    db.add(IdentityBindingEvent(
+        membership_id=membership.id, user_id=uid, tenant_id=tid,
+        tenant_user_id=principal.id, action=BIND_ACTION, actor_user_id=uid,
+        reason="bootstrap:seed", created_at=now,
+    ))
+    db.commit()
+    return {"action": BIND_ACTION, "membership_id": membership.id,
+            "tenant_user_id": principal.id, "bound_at": now}
