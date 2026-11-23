@@ -369,6 +369,8 @@ export interface ApiClient {
   saveAIConfig(data: UnknownRecord): Promise<UnknownRecord>
   testAI(): Promise<UnknownRecord>
   rewriteModule(projectId: Id, module: unknown, category: string, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
+  post(url: string, data?: UnknownRecord): Promise<UnknownRecord>
+  get(url: string): Promise<UnknownRecord>
   suggestStrategy(projectId: Id, item: UnknownRecord): Promise<UnknownRecord>
   // APPLY-01B/C：审批与业务应用
   approveReview(reviewId: string, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>

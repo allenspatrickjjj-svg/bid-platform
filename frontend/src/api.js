@@ -86,6 +86,7 @@ export const api = {
   // request() 内部已统一注入 X-Tenant-ID 与鉴权头（见上方 request 实现），
   // 因此这里只需转发，调用方无需也不能再自行拼租户参数。
   get: (url) => request(url),
+  post: (url, data = {}) => request(url, { method: 'POST', body: JSON.stringify(data) }),
   // ---- AI Review & Audit (W2-A05) ----
   listReviews: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()

@@ -9,6 +9,7 @@ import ScoreCenter from './pages/ScoreCenter'
 import AnalysisCenter from './pages/AnalysisCenter'
 import PricingWorkspace from './pages/PricingWorkspace'
 import StrategyCenter from './pages/StrategyCenter'
+import ProjectMapping from './pages/ProjectMapping'
 import SchemeCenter from './pages/SchemeCenter'
 import SourcingCenter from './pages/SourcingCenter'
 import SelectionCenter from './pages/SelectionCenter'
@@ -273,6 +274,7 @@ export default function App() {
             <Route path="/analysis/price" element={<AnalysisCenter cat="价格" />} />
             <Route path="/scores" element={<ScoreCenter />} />
             <Route path="/strategy" element={<StrategyCenter />} />
+            <Route path="/project-mapping" element={<ProjectMapping />} />
             <Route path="/schemes" element={<SchemeCenter />} />
             <Route path="/sourcing" element={<SourcingCenter />} />
             <Route path="/selection" element={<SelectionCenter />} />
