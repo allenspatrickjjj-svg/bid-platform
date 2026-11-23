@@ -94,6 +94,10 @@ SUITES = {
     "project_mapping_api": [
         "tests/test_project_mapping_03.py",
     ],
+    # BID-INTEL-01：招标文件结构化提取与人工确认
+    "bid_intel": [
+        "tests/test_bid_intel_01.py",
+    ],
 }
 
 
