@@ -104,6 +104,35 @@ def project_dashboard(project_id: int,
     # products / tasks / inquiries / schemes / cost / result）尚未随 canonical
     # 项目迁移，此处返回**空集合并显式标注**，绝不伪造行、绝不 resurrect legacy
     # Project 作为业务权威。
+    # 仅经显式桥（canonical_entity_links）连接 legacy 项目；无桥 = 空集合。
+    # 绝不按 ID 相等或名称推断，绝不跨租户。
+    from models import CanonicalEntityLink, ScoreItem
+
+    legacy_ids = [
+        link.legacy_id
+        for link in db.query(CanonicalEntityLink).filter(
+            CanonicalEntityLink.tenant_id == p.tenant_id,
+            CanonicalEntityLink.legacy_type == "project",
+            CanonicalEntityLink.canonical_type == "biz_project",
+            CanonicalEntityLink.canonical_id == p.id,
+            CanonicalEntityLink.voided_at.is_(None),
+        ).all()
+    ]
+    scores = []
+    if legacy_ids:
+        rows = (db.query(ScoreItem)
+                .filter(ScoreItem.tenant_id == p.tenant_id,
+                        ScoreItem.project_id.in_(legacy_ids))
+                .order_by(ScoreItem.id)
+                .all())
+        scores = [{
+            "id": s.id, "project_id": s.project_id, "category": s.category,
+            "name": s.name, "requirement": s.requirement,
+            "max_score": s.max_score, "target_score": s.target_score,
+            "current_score": s.current_score, "strategy": s.strategy,
+            "status": s.status, "version": int(s.version or 0),
+        } for s in rows]
+
     return {
         "project": {
             "id": p.id,
@@ -115,7 +144,7 @@ def project_dashboard(project_id: int,
             "created_at": p.created_at,
             "source": "canonical:biz_projects",
         },
-        "scores": [],
+        "scores": scores,
         "products": [],
         "tasks": [],
         "inquiries": [],

@@ -86,6 +86,10 @@ SUITES = {
     "dashboard_principal_binding": [
         "tests/test_dashboard_principal_01_binding.py",
     ],
+    # MAPPING-02：Dashboard 仅返回经显式桥关联的评分项
+    "dashboard_mapping": [
+        "tests/test_dashboard_mapping_02.py",
+    ],
 }
 
 
