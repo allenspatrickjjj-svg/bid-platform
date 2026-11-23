@@ -82,6 +82,10 @@ SUITES = {
     "apply_01c_strategy_handler": [
         "tests/test_apply_01c_strategy_handler.py",
     ],
+    # DASHBOARD-PRINCIPAL-01：legacy 用户的 principal 引导绑定
+    "dashboard_principal_binding": [
+        "tests/test_dashboard_principal_01_binding.py",
+    ],
 }
 
 
