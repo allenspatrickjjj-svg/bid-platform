@@ -50,7 +50,8 @@ import main  # noqa: E402,F401
 # Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131；
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
 # Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
-EXPECTED_HEAD_TABLES = 135
+# TP-03 144010：新增 schema_column_provenance → 136。
+EXPECTED_HEAD_TABLES = 136
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"

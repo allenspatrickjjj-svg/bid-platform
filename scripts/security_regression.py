@@ -98,6 +98,10 @@ SUITES = {
     "bid_intel": [
         "tests/test_bid_intel_01.py",
     ],
+    # TP-01：技术方案章节正文写入与版本控制
+    "proposal_module_apply": [
+        "tests/test_proposal_01_module_apply.py",
+    ],
 }
 
 

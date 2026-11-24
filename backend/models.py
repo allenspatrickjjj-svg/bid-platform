@@ -7,6 +7,7 @@ TASK-007 新增租户域模型（Tenant / Organization / TenantUser / Membership
 import datetime
 
 from sqlalchemy import (
+    Table,
     Boolean,
     CheckConstraint,
     Column,
@@ -300,6 +301,16 @@ class Inquiry(LegacyTenantOwned, Base):
     project = relationship("Project", back_populates="inquiries")
 
 
+# TP-03：迁移归属记录（非业务模型；由 144010 创建/删除）
+schema_column_provenance = Table(
+    "schema_column_provenance", Base.metadata,
+    Column("revision", String(32), primary_key=True),
+    Column("object_type", String(32), primary_key=True),
+    Column("object_name", String(160), primary_key=True),
+    Column("created_at", String(32)),
+)
+
+
 class SchemeModule(LegacyTenantOwned, Base):
     __tablename__ = "scheme_modules"
 
@@ -308,6 +319,10 @@ class SchemeModule(LegacyTenantOwned, Base):
     name = Column(String)              # 技术方案 / 技术指标 / 自主可控 ...
     category = Column(String)          # 技术 / 商务
     progress = Column(Integer, default=0)
+    content = Column(Text)             # TP-01 章节正文
+    version = Column(Integer, default=0, nullable=False, server_default="0")
+    updated_at = Column(String)
+    applied_at = Column(String)
 
     project = relationship("Project", back_populates="schemes")
 
