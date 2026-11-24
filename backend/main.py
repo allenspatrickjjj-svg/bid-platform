@@ -90,21 +90,26 @@ async def lifespan(_app: FastAPI):
     logger.info("database initialized", extra={
         "event": "startup.database", "outcome": db_action})
     ensure_default_users()
-    # DASHBOARD-PRINCIPAL-01：启动时为默认账号建立 principal 绑定（幂等）。
-    # 放在启动而非 seed 内，避免影响测试夹具依赖的 TenantUser ID 序列。
-    try:
-        from database import SessionLocal as _SL
-        from seed import _bootstrap_principals
-        from models import Tenant as _Tenant, User as _User
-        _db = _SL()
+    # DASHBOARD-PRINCIPAL-01：为默认账号建立 principal 绑定（幂等）。
+    # 仅当 BID_BOOTSTRAP_PRINCIPALS=1 时执行：测试环境默认不创建 TenantUser，
+    # 以免影响依赖"未绑定 principal"语义的既有用例（fail closed 仍是默认）。
+    import os as _os
+
+    if _os.environ.get("BID_BOOTSTRAP_PRINCIPALS", "0") == "1":
         try:
-            _t = _db.query(_Tenant).filter(_Tenant.code == "legacy-default-v1").first()
-            if _t is not None:
-                _bootstrap_principals(_db, _t.id, _db.query(_User).all())
-        finally:
-            _db.close()
-    except Exception:
-        pass  # 绑定失败不阻断启动；resolve_principal 会 fail closed
+            from database import SessionLocal as _SL
+            from seed import _bootstrap_principals
+            from models import Tenant as _Tenant, User as _User
+
+            _db = _SL()
+            try:
+                _t = _db.query(_Tenant).filter(_Tenant.code == "legacy-default-v1").first()
+                if _t is not None:
+                    _bootstrap_principals(_db, _t.id, _db.query(_User).all())
+            finally:
+                _db.close()
+        except Exception:
+            pass  # 绑定失败不阻断启动；resolve_principal 之后仍 fail closed
 
     purge_db = SessionLocal()
     try:
