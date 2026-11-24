@@ -224,6 +224,19 @@ SERVICE_LAYER_AUDIT["agent_execution.py"] = [
      "decide", "approve"),
     ("batch_reject_agent_executions", "agent_runtime/batch_gate.py",
      "decide", "reject"),
+    ("approve_agent_execution", "agent_runtime/gate.py", "approve", "approve"),
+    ("reject_agent_execution", "agent_runtime/gate.py", "reject", "reject"),
+]
+
+SERVICE_LAYER_AUDIT["ai.py"] = [
+    ("approve_review", "ai/human_gate.py", "approve", "approve"),
+    ("reject_review", "ai/human_gate.py", "reject", "reject"),
+    # C-5.8: batch decisions are audited individually by _decide with one
+    # transaction per item; AgentTask batch_gate is a separate mechanism.
+    ("decide_reviews_batch", "ai/human_gate.py", "decide_batch", "approve"),
+    ("decide_reviews_batch", "ai/human_gate.py", "decide_batch", "reject"),
+    # APPLY-01B：应用写回的审计在 apply_service 内完成（_write_apply_audit）。
+    ("apply_review", "ai/apply_service.py", "apply_review", "apply"),
 ]
 
 #: 恒 403 的「保留但禁用」端点：不产生任何写入 → 无需审计，但必须证明它真的没写。
@@ -269,6 +282,37 @@ def _expand(node: ast.AST, helpers: dict[str, str], depth: int = 3) -> str:
                     extra += h
         blob += _expand_from_blob(extra, helpers, depth - 1)
     return blob
+
+
+def _service_call_graph(source: str) -> dict[str, set[str]]:
+    """Return actual local method calls, including ``self._decide(...)``."""
+    functions = {
+        n.name: n for n in ast.walk(ast.parse(source))
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    graph = {}
+    for name, node in functions.items():
+        graph[name] = {
+            func.id if isinstance(func, ast.Name) else func.attr
+            for call in ast.walk(node) if isinstance(call, ast.Call)
+            for func in [call.func]
+            if isinstance(func, ast.Name)
+            or (isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name) and func.value.id == "self")
+        } & functions.keys()
+    return graph
+
+
+def _service_calls(graph: dict[str, set[str]], method: str) -> set[str]:
+    reached = set()
+    pending = [method]
+    while pending:
+        current = pending.pop()
+        if current in reached:
+            continue
+        reached.add(current)
+        pending.extend(graph.get(current, ()) - reached)
+    return reached
 
 
 def _expand_from_blob(blob: str, helpers: dict[str, str], depth: int) -> str:
@@ -367,6 +411,22 @@ def test_service_layer_audit_chain(module: str):
             f"{module}::{route_func} 未见对服务方法 {method} 的调用（审计链路断裂）")
         methods = _service_methods(service_file)
         assert method in methods, f"{service_file}::{method} 不存在（审计链路断裂）"
+        if module == "ai.py" and method == "apply_review":
+            calls = _service_calls(_service_call_graph(
+                (ROUTERS.parent / service_file).read_text(encoding="utf-8"),
+            ), method)
+            assert "_write_apply_audit" in calls, (
+                "AI apply must reach service-layer audit; "
+                f"actual service calls: {sorted(calls)}")
+            continue
+        if module == "ai.py" and method == "decide_batch":
+            calls = _service_calls(_service_call_graph(
+                (ROUTERS.parent / service_file).read_text(encoding="utf-8"),
+            ), method)
+            assert {"_decide", "_write_decision_audit"} <= calls, (
+                "AI Review batch must reach per-item statutory audit; "
+                f"actual service calls: {sorted(calls)}")
+            continue
         assert f"'{action}'" in methods[method], (
             f"{service_file}::{method} 内未见审计 action {action}")
 
