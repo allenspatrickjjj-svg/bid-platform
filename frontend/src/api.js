@@ -87,6 +87,7 @@ export const api = {
   // 因此这里只需转发，调用方无需也不能再自行拼租户参数。
   get: (url) => request(url),
   post: (url, data = {}) => request(url, { method: 'POST', body: JSON.stringify(data) }),
+  put: (url, data = {}) => request(url, { method: 'PUT', body: JSON.stringify(data) }),
   // ---- AI Review & Audit (W2-A05) ----
   listReviews: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
@@ -276,6 +277,16 @@ export const api = {
   importProducts: (projectId, csv, mode = 'append') =>
     request(`/api/projects/${projectId}/products/import`, body({ csv, mode })),
   exportProducts: (projectId) => request(`/api/projects/${projectId}/products/export`),
+
+  // TP-02 技术方案编制
+  proposalModules: (projectId) => request(`/api/proposal/projects/${projectId}/modules`),
+  generateModuleDraft: (moduleId) =>
+    request(`/api/proposal/modules/${moduleId}/generate`, { method: 'POST', body: JSON.stringify({}) }),
+  saveModuleContent: (moduleId, content, expectedVersion) =>
+    request(`/api/proposal/modules/${moduleId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, expected_version: expectedVersion }),
+    }),
   applyAnalysis: (projectId, scoreItems, tasks) =>
     request('/api/biddoc/apply', body({ project_id: projectId, score_items: scoreItems, tasks })),
   batchTasks: (projectId, names, extra = {}) =>

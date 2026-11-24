@@ -371,9 +371,14 @@ export interface ApiClient {
   rewriteModule(projectId: Id, module: unknown, category: string, allowedDocumentIds?: Id[]): Promise<UnknownRecord>
   post(url: string, data?: UnknownRecord): Promise<UnknownRecord>
   get(url: string): Promise<UnknownRecord>
+  put(url: string, data?: UnknownRecord): Promise<UnknownRecord>
+  proposalModules(projectId: Id): Promise<UnknownRecord>
+  generateModuleDraft(moduleId: Id): Promise<UnknownRecord>
+  saveModuleContent(moduleId: Id, content: string, expectedVersion: number): Promise<UnknownRecord>
   suggestStrategy(projectId: Id, item: UnknownRecord): Promise<UnknownRecord>
   // APPLY-01B/C：审批与业务应用
   approveReview(reviewId: string, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  rejectReview(reviewId: string, data?: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
   applyReview(reviewId: string, expectedVersion?: number, tenantId?: Id): Promise<UnknownRecord>
   getDocHistory(): Promise<UnknownRecord[]>
   getAgentTools(agentId?: string): Promise<{ tools: AgentTool[]; tool_count: number }>
