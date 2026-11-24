@@ -20,6 +20,8 @@ import llm
 import main as app_main
 import rbac as rbac_service
 import seed as seed_mod
+from ai.execution_persistence import ExecutionPersistenceService
+from ai.human_gate import AIExecutionReview, HumanGateService
 from database import Base, get_db
 from models import AuditLog, GovernanceEvent
 
@@ -142,27 +144,15 @@ class TestAiReviewDecisionAudit:
     不重复覆盖 Human Gate 自身的状态机（那由 test_review / test_human_* 负责）。
     """
 
-    def _stub(self, monkeypatch, *, status="approved", state="APPROVED", action="approve"):
-        import types
+    def _stub(self, monkeypatch, db, execution_id, tenant_id):
         import routers.ai as ai_router
 
-        class _Stub:
-            def approve(self, **kw):
-                # 路由返回体引用 execution_id/state/action/reviewed_at → 桩需齐备
-                return types.SimpleNamespace(execution_id=kw.get("execution_id"),
-                                             status=status, state="APPROVED",
-                                             action="approve",
-                                             reviewer=kw.get("reviewer"),
-                                             reviewed_at=None,
-                                             comments=kw.get("comments"), applied=False,
-                                             applied_at=None)
-
-            def reject(self, **kw):
-                return types.SimpleNamespace(execution_id=kw.get("execution_id"),
-                                             state=state, action=action, reviewer=kw.get("reviewer"),
-                                             reviewed_at=None, comments=kw.get("comments"))
-
-        monkeypatch.setattr(ai_router, "get_human_gate_service", lambda db: _Stub())
+        service = HumanGateService(ExecutionPersistenceService(db))
+        service.mark_for_review(
+            execution_id=execution_id, request_id=execution_id,
+            tenant_id=tenant_id, output_type="solution", content_hash="hash",
+        )
+        monkeypatch.setattr(ai_router, "get_human_gate_service", lambda db: service)
 
     def test_approve_writes_audit_log(self, client, monkeypatch):
         c, db = client
@@ -172,7 +162,7 @@ class TestAiReviewDecisionAudit:
         uid = db.query(User).filter_by(username="admin").first().id
         db.add(LegacyUserMembership(user_id=uid, tenant_id=t.id, role_code="member"))
         db.commit()
-        self._stub(monkeypatch)
+        self._stub(monkeypatch, db, "ext-p45-1", t.id)
 
         auth = _login(c)
         r = c.post("/api/ai/reviews/ext-p45-1/approve",
@@ -193,7 +183,7 @@ class TestAiReviewDecisionAudit:
         uid = db.query(User).filter_by(username="admin").first().id
         db.add(LegacyUserMembership(user_id=uid, tenant_id=t.id, role_code="member"))
         db.commit()
-        self._stub(monkeypatch, status="rejected", state="REJECTED", action="reject")
+        self._stub(monkeypatch, db, "ext-p45-2", t.id)
 
         auth = _login(c)
         r = c.post("/api/ai/reviews/ext-p45-2/reject",

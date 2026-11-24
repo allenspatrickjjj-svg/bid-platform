@@ -119,6 +119,12 @@ class TestTenantAudit:
     def test_attach_resource_is_audited(self, client, monkeypatch):
         tok = bootstrap_platform_admin(client, monkeypatch)
         tid = create_tenant(client, tok, "p44-e", "租户E")
+        # BP-SEC-F2-05：资源归属端点现要求调用方是目标租户成员。
+        # 平台管理员按「未绑定主体」绑定成员关系，不改变本用例的审计断言。
+        from models import LegacyUserMembership
+        _db().add(LegacyUserMembership(user_id=user_id_by_username("admin"),
+                                     tenant_id=tid, role_code="member"))
+        _db().commit()
         r = client.post(f"/api/tenants/{tid}/resources", headers=auth(tok),
                         json={"resource_type": "project", "resource_id": 42})
         assert r.status_code == 200, r.text

@@ -679,8 +679,18 @@ class TestHumanGate:
         # Approve task
 
         gate = HumanGate(db_session)
+        from models import LegacyUserMembership, User
 
-        approved = gate.approve(task_id=task.id, approved_by="test_user", notes="Looks good")
+        reviewer = User(
+            username="test_user", name="Test User", role="manager",
+            password_hash="unused",
+        )
+        db_session.add(reviewer)
+        db_session.add(LegacyUserMembership(user=reviewer, tenant_id=1))
+        db_session.commit()
+        approved = gate.approve(
+            task_id=task.id, tenant_id=1, user=reviewer, notes="Looks good"
+        )
 
 
 
@@ -727,8 +737,18 @@ class TestHumanGate:
         # Reject task
 
         gate = HumanGate(db_session)
+        from models import LegacyUserMembership, User
 
-        rejected = gate.reject(task_id=task.id, rejected_by="test_user", reason="Not correct")
+        reviewer = User(
+            username="test_user", name="Test User", role="manager",
+            password_hash="unused",
+        )
+        db_session.add(reviewer)
+        db_session.add(LegacyUserMembership(user=reviewer, tenant_id=1))
+        db_session.commit()
+        rejected = gate.reject(
+            task_id=task.id, tenant_id=1, user=reviewer, reason="Not correct"
+        )
 
 
 

@@ -31,6 +31,9 @@ class FakeAIService:
     def __init__(self):
         self.calls = []
 
+    def is_available(self, capability):
+        return True
+
     def generate_with_fallback(self, capability, **kwargs):
         self.calls.append((capability, kwargs))
         match = re.search(r"chunk #(\d+)", kwargs["user_prompt"])
