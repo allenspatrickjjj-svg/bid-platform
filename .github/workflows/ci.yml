@@ -180,6 +180,10 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+
   # ------------------------------------------------------------------ FULL GATE
   # V1.0-31 — PostgreSQL 迁移链路：真实 PG 上验证 alembic up/down + init_db +
   # 种子/演示重建（含 PG 强制外键）。只在 FULL GATE 跑（migration/DB/跨层/高风险）。

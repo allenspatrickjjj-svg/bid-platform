@@ -1,5 +1,8 @@
 name: security-scan
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [master, main]
@@ -8,9 +11,12 @@ on:
 jobs:
   tenant-authorization-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: BLOCKING — AST scan (SEC-CI-001/002/003)
@@ -22,7 +28,7 @@ jobs:
         run: |
           python scripts/security_scan.py --root backend/routers \
             --json security-scan-advisory.json --fail-on "" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
         # 判定结果已由前序 step 的退出码确定，此处仅留证据。
@@ -35,9 +41,12 @@ jobs:
 
   rbac-drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: Install backend deps
@@ -46,7 +55,7 @@ jobs:
         run: |
           cd backend && PYTHONPATH=. python ../scripts/rbac_drift_check.py \
             --baseline ../security/rbac-baseline.json --json ../rbac-drift.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
         # 判定结果已由前序 step 的退出码确定，此处仅留证据。
@@ -57,9 +66,12 @@ jobs:
 
   tenant-isolation:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: Install backend deps
@@ -68,7 +80,7 @@ jobs:
         run: |
           python scripts/security_regression.py \
             --basetemp /tmp/sec-reg --json /tmp/tenant-regression.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
         # 判定结果已由前序 step 的退出码确定，此处仅留证据。
@@ -79,16 +91,19 @@ jobs:
 
   dependency-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.13"
       - name: ADVISORY — OSV dependency scan
         run: |
           python scripts/dependency_scan.py --requirements backend/requirements.txt \
             --json dependency-scan.json || echo "advisory only"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         # 归档失败（如 artifact 配额满）不应使安全门禁结论变红：
         # 判定结果已由前序 step 的退出码确定，此处仅留证据。
