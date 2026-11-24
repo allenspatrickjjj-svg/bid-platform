@@ -44,6 +44,9 @@ def adopt_builtin(code: str, payload: dict = Body(default=None),
     """
     opts = payload if isinstance(payload, dict) else {}
     tenant_id = resolve_tenant_for_user(db, user.id, opts.get("tenant_id"))
+    # BP-SEC-F2-10：采纳模板属业务写操作，需 solution.write（复用共用授权闸）。
+    from routers.bidops import _require_project_permission
+    _require_project_permission(db, user, tenant_id, "solution.write")
     try:
         row, created = adopt_template(db, tenant_id, code, actor=user,
                                       template_code=opts.get("template_code"))
