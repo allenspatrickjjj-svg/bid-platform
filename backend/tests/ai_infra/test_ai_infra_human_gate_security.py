@@ -17,7 +17,7 @@ properties against the REAL production code:
 
 1. Authentication gate — every Human Gate / Audit endpoint rejects unauthenticated
    requests with 401 (fail closed).
-2. Human Gate business rules (service-level, no auth): AI_GENERATED output cannot be
+2. Human Gate business rules (service-level authorization, no HTTP): AI_GENERATED output cannot be
    applied directly; approval requires an existing PENDING review; re-approval is
    rejected; rejection transitions the review to REJECTED and the execution to FAILED;
    no automatic application (mark_applied requires APPROVE); full e2e approval flow.
@@ -28,7 +28,12 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import Mock, patch
 from datetime import datetime
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
+from database import Base
+from models import LegacyUserMembership, Tenant, User
 from main import app
 from ai.human_gate import (
     HumanGateService,
@@ -83,144 +88,190 @@ class TestHumanGateAuthGate:
         assert r.status_code == 401
 
 
+
 class TestHumanGateLogic:
-    """Human Gate business rules (service-level, no HTTP / no auth)."""
+    """Human Gate 业务规则（持久化实现；真实 RBAC 主体，非内存桩）。"""
+
+    def setup_method(self):
+        self.tmp_engine = create_engine(
+            "sqlite:///:memory:", connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=self.tmp_engine)
+        self.db = sessionmaker(bind=self.tmp_engine, expire_on_commit=False)()
+        from rbac import create_role, assign_permission_to_role, ensure_system_rbac
+        from models import (TenantUser, Membership, Organization)
+        from identity_binding import bootstrap_principal
+
+        ensure_system_rbac(self.db)
+        tenant = Tenant(code="human-gate-security", name="隔离审批租户")
+        self.db.add(tenant); self.db.flush()
+        self.tenant_id = tenant.id
+        self.user = User(
+            username="authorized-reviewer", name="Authorized Reviewer",
+            role="manager", password_hash="unused",
+        )
+        self.db.add(self.user); self.db.flush()
+        self.db.add(LegacyUserMembership(user=self.user, tenant_id=tenant.id,
+                                         role_code="member"))
+        self.db.commit()
+        # 真实主体链：principal + 角色 + agent.review
+        bootstrap_principal(self.db, user=self.user, tenant_id=tenant.id)
+        principal = (self.db.query(TenantUser)
+                     .filter_by(username=f"legacy:{self.user.username}").one())
+        org = Organization(tenant_id=tenant.id, code="HG", name="HG")
+        self.db.add(org); self.db.flush()
+        role = create_role(self.db, tenant.id, "hg_reviewer", "HG Reviewer")
+        self.db.commit()
+        for perm in ("project.read", "agent.review"):
+            assign_permission_to_role(self.db, role.id, perm)
+        self.db.commit()
+        self.db.add(Membership(tenant_id=tenant.id, organization_id=org.id,
+                               user_id=principal.id, role_code="hg_reviewer"))
+        self.db.commit()
+
+    def teardown_method(self):
+        self.db.close()
+        self.tmp_engine.dispose()
 
     def _service(self):
-        return HumanGateService(Mock())
+        from ai.execution_persistence import ExecutionPersistenceService
+
+        return HumanGateService(ExecutionPersistenceService(self.db))
+
+    def _review(self, svc, execution_id="e1", tenant_id=None):
+        tenant_id = self.tenant_id if tenant_id is None else tenant_id
+        svc._persistence.ensure_execution(
+            tenant_id=tenant_id, request_id=execution_id,
+            provider_id="p", model="m", task_type="solution",
+        )
+        self.db.commit()
+        return svc.mark_for_review(
+            execution_id=execution_id, request_id=execution_id,
+            tenant_id=tenant_id, output_type="solution", content_hash="h" * 64,
+            output_digest="h" * 64,
+        )
 
     def test_ai_generated_cannot_be_applied_directly(self):
         svc = self._service()
-        review = AIExecutionReview(
-            execution_id="e1",
-            request_id="r1",
-            tenant_id=1,
-            output_type="solution",
-            content_hash="h",
-        )
-        review.state = AIOutputState.AI_GENERATED
-        svc._reviews["e1"] = review
-        # Applying an AI_GENERATED (not yet approved) review must be rejected.
+        self._review(svc)
+        # 未审批（WAITING_HUMAN）不得直接标记为已应用
         with pytest.raises(HumanGateError):
-            svc.mark_applied(execution_id="e1", tenant_id=1, applied_by="u")
+            svc.mark_applied(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
 
     def test_approval_requires_existing_review(self):
         svc = self._service()
         with pytest.raises(ApprovalRequiredError):
-            svc.approve(execution_id="missing", tenant_id=1, reviewer="u")
+            svc.approve(execution_id="missing", tenant_id=self.tenant_id, user=self.user)
 
     def test_approval_requires_pending_state(self):
         svc = self._service()
-        svc.mark_for_review(
-            execution_id="e1",
-            request_id="r1",
-            tenant_id=1,
-            output_type="solution",
-            content_hash="h",
-        )
-        # First approval succeeds.
-        approved = svc.approve(execution_id="e1", tenant_id=1, reviewer="u")
-        assert approved.state == AIOutputState.APPROVED
-        # Second approval (already approved) must be rejected.
+        self._review(svc)
+        approved = svc.approve(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        assert approved.state == "APPROVED"
         with pytest.raises(HumanGateError):
-            svc.approve(execution_id="e1", tenant_id=1, reviewer="u")
+            svc.approve(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
 
     def test_rejection_transitions_to_rejected(self):
         svc = self._service()
-        svc.mark_for_review(
-            execution_id="e1",
-            request_id="r1",
-            tenant_id=1,
-            output_type="solution",
-            content_hash="h",
-        )
-        rejected = svc.reject(
-            execution_id="e1", tenant_id=1, reviewer="u", comments="bad"
-        )
-        assert rejected.state == AIOutputState.REJECTED
-        assert rejected.action == ReviewAction.REJECT
+        self._review(svc)
+        rejected = svc.reject(execution_id="e1", tenant_id=self.tenant_id,
+                             user=self.user, comments="bad")
+        assert rejected.state == "REJECTED"
 
     def test_no_automatic_application_requires_approve(self):
         svc = self._service()
-        # mark_for_review registers the review as AI_GENERATED (the *execution*
-        # status is set to WAITING_HUMAN by the persistence layer, but the review
-        # record itself stays AI_GENERATED until a human approves).
-        review = svc.mark_for_review(
-            execution_id="e1",
-            request_id="r1",
-            tenant_id=1,
-            output_type="solution",
-            content_hash="h",
-        )
-        assert review.state == AIOutputState.AI_GENERATED
-        assert review.applied is False
-        # Cannot apply before approval.
+        review = self._review(svc)
+        assert review.state == "WAITING_HUMAN"
+        assert review.applied_at is None
         with pytest.raises(HumanGateError):
-            svc.mark_applied(execution_id="e1", tenant_id=1, applied_by="u")
-        # Approve, then apply.
-        svc.approve(execution_id="e1", tenant_id=1, reviewer="u")
-        applied = svc.mark_applied(execution_id="e1", tenant_id=1, applied_by="u")
-        assert applied.state == AIOutputState.APPLIED
-        assert applied.applied is True
+            svc.mark_applied(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        svc.approve(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        applied = svc.mark_applied(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        assert applied.state == "APPLIED"
+        assert applied.applied_at is not None
 
     def test_e2e_approval_flow(self):
         svc = self._service()
-        # 1. Mark for review (review record stays AI_GENERATED until approved).
-        review = svc.mark_for_review(
-            execution_id="e1",
-            request_id="r1",
-            tenant_id=1,
-            output_type="solution",
-            content_hash="h",
-        )
-        assert review.state == AIOutputState.AI_GENERATED
-        # 2. Approve.
-        approved = svc.approve(execution_id="e1", tenant_id=1, reviewer="u")
-        assert approved.state == AIOutputState.APPROVED
-        # 3. Apply (only after approval).
-        applied = svc.mark_applied(execution_id="e1", tenant_id=1, applied_by="u")
-        assert applied.state == AIOutputState.APPLIED
-        # After application it is no longer "ready for application".
+        review = self._review(svc)
+        assert review.state == "WAITING_HUMAN"
+        approved = svc.approve(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        assert approved.state == "APPROVED"
+        assert svc.is_ready_for_application("e1") is True
+        applied = svc.mark_applied(execution_id="e1", tenant_id=self.tenant_id, user=self.user)
+        assert applied.state == "APPLIED"
         assert svc.is_ready_for_application("e1") is False
 
 
 class TestHumanGateTenantIsolation:
-    """Tenant isolation enforced at the API boundary (genuine dependency-override)."""
+    """租户隔离：跨租户不可审批，同租户可审批。"""
 
     def setup_method(self):
-        self.client = TestClient(app)
+        self.tmp_engine = create_engine(
+            "sqlite:///:memory:", connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=self.tmp_engine)
+        self.db = sessionmaker(bind=self.tmp_engine, expire_on_commit=False)()
 
     def teardown_method(self):
-        app.dependency_overrides.clear()
-
-    def _call(self, acting_tenant, review_tenant):
-        from database import get_db
-        from legacy_tenant_http import require_tenant_access
-
-        seed = HumanGateService(Mock())
-        review = AIExecutionReview(
-            execution_id="iso-1",
-            request_id="r1",
-            tenant_id=review_tenant,
-            output_type="solution",
-            content_hash="h",
-        )
-        review.state = AIOutputState.WAITING_HUMAN
-        seed._reviews["iso-1"] = review
-
-        app.dependency_overrides[require_tenant_access] = lambda: acting_tenant
-        app.dependency_overrides[get_db] = lambda: Mock()
-        with patch("routers.ai.get_human_gate_service", return_value=seed):
-            return self.client.get("/api/ai/reviews/iso-1")
+        self.db.close()
+        self.tmp_engine.dispose()
 
     def test_cross_tenant_review_denied(self):
-        r = self._call(acting_tenant=1, review_tenant=2)
-        assert r.status_code == 403  # tenant mismatch -> denied
+        from ai.execution_persistence import ExecutionPersistenceService
+
+        svc = HumanGateService(ExecutionPersistenceService(self.db))
+        svc._persistence.ensure_execution(
+            tenant_id=2, request_id="x1", provider_id="p", model="m", task_type="solution")
+        self.db.commit()
+        svc.mark_for_review(execution_id="x1", request_id="x1", tenant_id=2,
+                            output_type="solution", content_hash="h" * 64,
+                            output_digest="h" * 64)
+        tenant = Tenant(code="t1", name="t1"); self.db.add(tenant); self.db.flush()
+        user = User(username="u1", name="u1", role="manager", password_hash="x")
+        self.db.add(user); self.db.flush()
+        self.db.add(LegacyUserMembership(user=user, tenant_id=tenant.id, role_code="member"))
+        self.db.commit()
+        # 用租户 1 的身份审批租户 2 的记录 → 必须失败
+        with pytest.raises(HumanGateError):
+            svc.approve(execution_id="x1", tenant_id=tenant.id, user=user)
 
     def test_same_tenant_review_allowed(self):
-        r = self._call(acting_tenant=1, review_tenant=1)
-        assert r.status_code == 200
-        assert r.json()["tenant_id"] == 1
+        from ai.execution_persistence import ExecutionPersistenceService
+        from rbac import create_role, assign_permission_to_role, ensure_system_rbac
+        from models import TenantUser, Membership, Organization
+        from identity_binding import bootstrap_principal
+
+        ensure_system_rbac(self.db)
+        tenant = Tenant(code="t2", name="t2"); self.db.add(tenant); self.db.flush()
+        user = User(username="u2", name="u2", role="manager", password_hash="x")
+        self.db.add(user); self.db.flush()
+        self.db.add(LegacyUserMembership(user=user, tenant_id=tenant.id, role_code="member"))
+        self.db.commit()
+        bootstrap_principal(self.db, user=user, tenant_id=tenant.id)
+        principal = (self.db.query(TenantUser)
+                     .filter_by(username=f"legacy:{user.username}").one())
+        org = Organization(tenant_id=tenant.id, code="O2", name="O2")
+        self.db.add(org); self.db.flush()
+        role = create_role(self.db, tenant.id, "t2_reviewer", "R"); self.db.commit()
+        for perm in ("project.read", "agent.review"):
+            assign_permission_to_role(self.db, role.id, perm)
+        self.db.commit()
+        self.db.add(Membership(tenant_id=tenant.id, organization_id=org.id,
+                               user_id=principal.id, role_code="t2_reviewer"))
+        self.db.commit()
+
+        svc = HumanGateService(ExecutionPersistenceService(self.db))
+        svc._persistence.ensure_execution(
+            tenant_id=tenant.id, request_id="y1", provider_id="p", model="m",
+            task_type="solution")
+        self.db.commit()
+        svc.mark_for_review(execution_id="y1", request_id="y1", tenant_id=tenant.id,
+                            output_type="solution", content_hash="h" * 64,
+                            output_digest="h" * 64)
+        approved = svc.approve(execution_id="y1", tenant_id=tenant.id, user=user)
+        assert approved.state == "APPROVED"
 
 
 class TestAuditIntegrity:
