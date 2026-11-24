@@ -54,6 +54,14 @@ def _auth(c):
 def _tenant(db, code):
     t = tenant_service.create_tenant(db, code, f"租户{code}")
     db.commit()
+    # 租户端点要求成员关系；admin 默认只在默认租户内，此处补成员关系（非放宽授权）
+    from models import User as _User, LegacyUserMembership as _LUM
+    _admin = db.query(_User).filter_by(username="admin").first()
+    exists = (db.query(_LUM)
+              .filter_by(user_id=_admin.id, tenant_id=t.id).first())
+    if exists is None:
+        db.add(_LUM(user_id=_admin.id, tenant_id=t.id, role_code="member"))
+        db.commit()
     return t
 
 

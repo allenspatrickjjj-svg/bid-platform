@@ -47,6 +47,11 @@ def test_jobs_with_lone_surrogate_result_does_not_500(monkeypatch):
     h = _auth(c)
     t = tenant_service.create_tenant(db, "sur1", "代理租户")
     db.commit()
+    # 租户端点要求成员关系；admin 默认只在默认租户内，此处补成员关系（非放宽授权）
+    from models import User, LegacyUserMembership
+    _admin = db.query(User).filter_by(username="admin").first()
+    db.add(LegacyUserMembership(user_id=_admin.id, tenant_id=t.id, role_code="member"))
+    db.commit()
 
     # 构造含孤立代理字符的 job result（模拟外部 AI 回传 / 历史脏数据）
     job = job_service.create_job(db, t.id, "external_task",
@@ -72,6 +77,10 @@ def test_normal_response_unchanged(monkeypatch):
     c, db = _make_client(monkeypatch)
     h = _auth(c)
     t = tenant_service.create_tenant(db, "sur2", "正常租户")
+    db.commit()
+    from models import User, LegacyUserMembership
+    _admin = db.query(User).filter_by(username="admin").first()
+    db.add(LegacyUserMembership(user_id=_admin.id, tenant_id=t.id, role_code="member"))
     db.commit()
     job = job_service.create_job(db, t.id, "external_task", input_data={})
     job_service.transition_job(db, job.id, "running")
