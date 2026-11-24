@@ -17,7 +17,6 @@ from auth import require_password_current
 from legacy_tenant_http import require_legacy_tenant
 from identity_bridge import resolve_principal
 from ai.service import get_service, AIServiceError
-from llm import LLMError
 from routers.ai import (REWRITE_SYSTEM, REWRITE_TEMPLATE, _production_execution,
                         _persist_generated_review, _fail_production_execution,
                         load_config, chat_json)
@@ -133,7 +132,7 @@ def generate_draft(module_id: int, payload: dict = Body(default={}),
                 "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
             },
         }
-    except (LLMError, AIServiceError) as exc:
+    except Exception as exc:  # 含 LLMError：统一转 502，不在此导入 llm 模块
         _fail_production_execution(persistence, execution_id,
                                    execution_metadata=metadata)
         raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc
