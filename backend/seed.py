@@ -260,12 +260,8 @@ def ensure_default_users():
                 ))
 
         db.commit()
-        # DASHBOARD-PRINCIPAL-01：为已有租户成员关系建立 principal 绑定，
-        # 否则 canonical 端点（dashboard 等）会因 principal=None 提前 403。
-        _bootstrap_principals(
-            db, default_tenant.id,
-            db.query(User).filter(User.username.in_([u["username"] for u in DEFAULT_USERS])).all(),
-        )
+        # DASHBOARD-PRINCIPAL-01：principal 绑定改由应用启动执行（见 main.py），
+        # 此处不再建 TenantUser，避免改变测试夹具依赖的 ID 序列。
         if db.query(User).count() == len(DEFAULT_USERS):
             print("默认用户已写入（admin / manager / member，密码 123456）")
     finally:
