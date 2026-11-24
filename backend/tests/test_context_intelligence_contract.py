@@ -61,7 +61,7 @@ from models import (
 # 服务层注入的确定性时间戳（防真实时钟漂移）
 # BP-SEC-POLICY-14：改为动态 UTC 基准（原硬编码 2026-11-15 10:30 + TTL 3600
 # 会在当天 11:30 UTC 之后永久过期，属测试时间炸弹）。TTL 语义与断言保持不变。
-_T0 = datetime.datetime.utcnow().replace(microsecond=0) - datetime.timedelta(minutes=1)
+_T0 = datetime.datetime.now(datetime.UTC).replace(tzinfo=None, microsecond=0) - datetime.timedelta(minutes=1)
 _T1 = _T0 + datetime.timedelta(minutes=5)
 
 
