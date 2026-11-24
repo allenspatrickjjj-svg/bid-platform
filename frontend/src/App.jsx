@@ -11,6 +11,7 @@ import PricingWorkspace from './pages/PricingWorkspace'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
 import BidDocIntel from './pages/BidDocIntel'
+import TechnicalProposal from './pages/TechnicalProposal'
 import SchemeCenter from './pages/SchemeCenter'
 import SourcingCenter from './pages/SourcingCenter'
 import SelectionCenter from './pages/SelectionCenter'
@@ -277,6 +278,7 @@ export default function App() {
             <Route path="/strategy" element={<StrategyCenter />} />
             <Route path="/project-mapping" element={<ProjectMapping />} />
             <Route path="/bid-intel" element={<BidDocIntel />} />
+            <Route path="/proposal" element={<TechnicalProposal />} />
             <Route path="/schemes" element={<SchemeCenter />} />
             <Route path="/sourcing" element={<SourcingCenter />} />
             <Route path="/selection" element={<SelectionCenter />} />
