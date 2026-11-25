@@ -301,7 +301,7 @@ class Inquiry(LegacyTenantOwned, Base):
     project = relationship("Project", back_populates="inquiries")
 
 
-# TP-03：迁移归属记录（非业务模型；由 144010 创建/删除）
+# TP-03：迁移归属记录（非业务模型，仅供 144010 判定列归属；随迁移创建/删除）
 schema_column_provenance = Table(
     "schema_column_provenance", Base.metadata,
     Column("revision", String(32), primary_key=True),
@@ -319,7 +319,8 @@ class SchemeModule(LegacyTenantOwned, Base):
     name = Column(String)              # 技术方案 / 技术指标 / 自主可控 ...
     category = Column(String)          # 技术 / 商务
     progress = Column(Integer, default=0)
-    content = Column(Text)             # TP-01 章节正文
+    # TP-01：章节正文与业务版本（防并发静默覆盖）
+    content = Column(Text)
     version = Column(Integer, default=0, nullable=False, server_default="0")
     updated_at = Column(String)
     applied_at = Column(String)
@@ -2991,7 +2992,9 @@ class ClarificationLetter(Base):
     )
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
+    # 144012：project_id 指向 canonical biz_projects 或 legacy projects（双平面，
+    # 故不再加 FK；归属由 routers/clarification._project 校验）
+    project_id = Column(Integer, nullable=True)
     document_id = Column(Integer, ForeignKey("bid_documents.id"), nullable=True)
     title = Column(String, nullable=False)
     reference_no = Column(String)

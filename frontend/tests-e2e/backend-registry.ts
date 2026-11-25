@@ -256,6 +256,10 @@ export async function stopBackend(b: Backend): Promise<void> {
   await new Promise((r) => setTimeout(r, 300))
   try { fs.closeSync(b.logFd) } catch { /* ignore */ }
 
+  if (process.env.E2E_KEEP_TMP === '1') {
+    // 排障用：保留临时目录与 backend.log（含 uvicorn 堆栈）
+    return
+  }
   // 删除临时目录：Windows 上**不用** fs.rmSync —— 它会被本机安全删除 shim
   // （回收站机制）接管，导致收尾极慢甚至卡住。改用系统 rmdir：直接删除且带超时。
   try {

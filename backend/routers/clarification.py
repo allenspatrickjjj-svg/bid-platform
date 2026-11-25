@@ -11,7 +11,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import BidDocument, ClarificationItem, ClarificationLetter, Project
+from models import (BidDocument, BizProject, ClarificationItem,
+                    ClarificationLetter, Project)
 from auth import require_password_current
 from legacy_tenant_http import require_legacy_tenant
 from identity_bridge import resolve_principal
@@ -23,6 +24,19 @@ router = APIRouter(prefix="/api/clarification", tags=["clarification"])
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def _project(db: Session, tenant_id: int, project_id: int):
+    """项目校验跨双平面：canonical biz_projects 优先，回退 legacy projects。
+
+    业务页面用 biz_projects 的 id；仅校验 legacy 会让真实业务项目 404。
+    """
+    row = db.query(BizProject).filter(
+        BizProject.id == project_id, BizProject.tenant_id == tenant_id).first()
+    if row is not None:
+        return row
+    return db.query(Project).filter(
+        Project.id == project_id, Project.tenant_id == tenant_id).first()
 
 
 def _letter(db: Session, tenant_id: int, letter_id: int) -> ClarificationLetter:
@@ -81,12 +95,13 @@ def create_letter(payload: dict = Body(...),
             raise HTTPException(status_code=404, detail="文档不存在")
     project_id = payload.get("project_id") or (doc.project_id if doc else None)
     if project_id is not None:
-        p = db.query(Project).filter(Project.id == int(project_id),
-                                     Project.tenant_id == tenant_id).first()
+        p = _project(db, tenant_id, int(project_id))
         if p is None:
             raise HTTPException(status_code=404, detail="项目不存在")
 
-    found = rules.detect(doc.content or "") if doc else []
+    raw_text = (payload.get("text") or "").strip()
+    source_text = raw_text or ((doc.content or "") if doc else "")
+    found = rules.detect(source_text)
     now = _now()
     letter = ClarificationLetter(
         tenant_id=tenant_id, project_id=project_id,
@@ -216,9 +231,7 @@ def export_docx(letter_id: int,
         raise HTTPException(status_code=409, detail={"code": "NOT_CONFIRMED"})
     from docx import Document
 
-    p = None
-    if letter.project_id:
-        p = db.query(Project).filter(Project.id == letter.project_id).first()
+    p = _project(db, tenant_id, letter.project_id) if letter.project_id else None
     doc = Document()
     doc.add_heading(letter.title, 0)
     doc.add_paragraph(f"项目：{getattr(p, 'name', '—')}")
