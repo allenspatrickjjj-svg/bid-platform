@@ -50,8 +50,9 @@ import main  # noqa: E402,F401
 # Phase C-5.2（D-10）MCP 工具依赖图 +1（mcp_tool_dependencies）→ 131；
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
 # Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
-# TP-03 144010：新增 schema_column_provenance → 136。
-EXPECTED_HEAD_TABLES = 138
+# Phase C-5.8 AI Review 持久化 +2（ai_execution_reviews / ai_execution_events）→ 135。
+# TP-03 144010 新增 schema_column_provenance；BC-01 144011 新增澄清函两表 → 138。
+EXPECTED_HEAD_TABLES = 140
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"
@@ -63,22 +64,6 @@ def _alembic_cfg_for(url: str) -> Config:
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     cfg.set_main_option("sqlalchemy.url", url)
     return cfg
-
-
-def _script_heads(cfg):
-    """返回 (当前 head 全集, 所有 head 的完整祖先谱系)。
-
-    用 get_heads() 而非 get_current_head()：本仓库的历史 fixture 中存在
-    多分支场景，get_current_head() 会抛 MultipleHeads。
-    """
-    from alembic.script import ScriptDirectory
-    script = ScriptDirectory.from_config(cfg)
-    heads = set(script.get_heads())
-    ancestry = set(heads)
-    for head in heads:
-        for rev in script.iterate_revisions(head, "base"):
-            ancestry.add(rev.revision)
-    return heads, ancestry
 
 
 def _biz_table_names(eng) -> set[str]:
@@ -606,7 +591,6 @@ class TestBaselineMigration:
 
         cfg = _alembic_cfg_for(tmp_url)
         command.upgrade(cfg, "144003")
-        _tables_at_144003 = len(_biz_table_names(tmp_engine))
         ver_cols_before = {c["name"] for c in
                            inspect(tmp_engine).get_columns("mcp_tool_versions")}
         assert "permission_required" not in ver_cols_before
@@ -648,8 +632,7 @@ class TestBaselineMigration:
         ver_cols_after = {c["name"] for c in
                           inspect(tmp_engine).get_columns("mcp_tool_versions")}
         assert "permission_required" not in ver_cols_after
-        # 对称降级：表数必须回到 144003 时的数量（不绑定具体数字）
-        assert len(_biz_table_names(tmp_engine)) == _tables_at_144003
+        assert len(_biz_table_names(tmp_engine)) == 133
 
 
     def test_d15_context_fk_repoint_handles_populated_orphans(self, tmp_url, tmp_engine):
@@ -697,13 +680,11 @@ class TestBaselineMigration:
         command.upgrade(cfg, "head")
 
         insp = inspect(tmp_engine)
-        # 1) 版本落地（head 现为 144006；144005 的 FK 重指效果由下方断言证明）
+        # 1) 版本落地（当前 head 为 144007；144005 的 FK 重指效果由下方断言证明）
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        _heads, _anc = _script_heads(cfg)
-        assert "144006" in _anc, f"144006 应已应用于当前 head {sorted(_heads)}"
-        assert applied == _heads, f"应停在与脚本一致的 head 集，实际 {applied}"
+        assert applied == {"144007"}, f"head 应为 144007，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         for tbl in ("context_cache", "agent_context_snapshots"):
@@ -783,9 +764,7 @@ class TestBaselineMigration:
         with tmp_engine.connect() as conn:
             applied = {r[0] for r in conn.execute(
                 text("SELECT version_num FROM alembic_version")).all()}
-        _heads2, _anc2 = _script_heads(cfg)
-        assert "144006" in _anc2, f"144006 应已应用于当前 head {sorted(_heads2)}"
-        assert applied == _heads2, f"应停在与脚本一致的 head 集，实际 {applied}"
+        assert applied == {"144007"}, f"head 应为 144007，实际 {applied}"
 
         # 2) FK 靶改为 biz_projects，且不再指向 projects
         proj_fks = [fk for fk in insp.get_foreign_keys("agent_tasks")

@@ -3023,3 +3023,35 @@ class ClarificationItem(Base):
     severity = Column(String)
     included = Column(Boolean, nullable=False, default=True, server_default="1")
     created_at = Column(String)
+
+
+class Supplier(Base):
+    """产品寻源供应商（BS-01）；与产品多对多，价格/交期记录在关联上。"""
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        CheckConstraint("status IN ('ACTIVE','INACTIVE')", name="ck_supplier_status"),
+        Index("ix_supplier_tenant", "tenant_id", "name"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    name = Column(String, nullable=False)
+    contact = Column(String)
+    phone = Column(String)
+    note = Column(Text)
+    status = Column(String, nullable=False, default="ACTIVE")
+    created_by = Column(String, nullable=False)
+    created_at = Column(String)
+
+
+class ProductSupplier(Base):
+    __tablename__ = "product_suppliers"
+    __table_args__ = (UniqueConstraint("product_id", "supplier_id",
+                                       name="uq_product_supplier"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
+    unit_price = Column(Float)
+    lead_time_days = Column(Integer)
+    source_ref = Column(String)
+    created_at = Column(String)

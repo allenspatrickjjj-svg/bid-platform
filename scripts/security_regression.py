@@ -106,6 +106,14 @@ SUITES = {
     "clarification": [
         "tests/test_clarification_01.py",
     ],
+    # BS-01：产品寻源（供应商、关联、偏差）
+    "sourcing": [
+        "tests/test_sourcing_01.py",
+    ],
+    # BS-02：寻源产品 → SelectionCandidate 桥接
+    "sourcing_bridge": [
+        "tests/test_sourcing_02_bridge.py",
+    ],
 }
 
 
