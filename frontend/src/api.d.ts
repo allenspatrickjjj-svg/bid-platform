@@ -372,6 +372,12 @@ export interface ApiClient {
   post(url: string, data?: UnknownRecord): Promise<UnknownRecord>
   get(url: string): Promise<UnknownRecord>
   put(url: string, data?: UnknownRecord): Promise<UnknownRecord>
+  clarificationLetters(projectId: Id): Promise<UnknownRecord>
+  createClarification(payload: UnknownRecord): Promise<UnknownRecord>
+  getClarification(letterId: Id): Promise<UnknownRecord>
+  saveClarification(letterId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  confirmClarification(letterId: Id): Promise<UnknownRecord>
+  exportClarification(letterId: Id): Promise<Blob>
   proposalModules(projectId: Id): Promise<UnknownRecord>
   generateModuleDraft(moduleId: Id): Promise<UnknownRecord>
   saveModuleContent(moduleId: Id, content: string, expectedVersion: number): Promise<UnknownRecord>

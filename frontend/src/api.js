@@ -278,6 +278,28 @@ export const api = {
     request(`/api/projects/${projectId}/products/import`, body({ csv, mode })),
   exportProducts: (projectId) => request(`/api/projects/${projectId}/products/export`),
 
+  // BC-01 澄清问询函
+  clarificationLetters: (projectId) =>
+    request(`/api/clarification/letters?project_id=${projectId}`),
+  createClarification: (payload) =>
+    request('/api/clarification/letters', { method: 'POST', body: JSON.stringify(payload) }),
+  getClarification: (letterId) => request(`/api/clarification/letters/${letterId}`),
+  saveClarification: (letterId, payload) =>
+    request(`/api/clarification/letters/${letterId}`, {
+      method: 'PUT', body: JSON.stringify(payload),
+    }),
+  confirmClarification: (letterId) =>
+    request(`/api/clarification/letters/${letterId}/confirm`, { method: 'POST', body: '{}' }),
+  exportClarification: async (letterId) => {
+    const token = getToken()
+    const headers = { 'X-Tenant-ID': String(defaultTenant()) }
+    if (token) headers.Authorization = `Bearer ${token}`
+    const res = await fetch(`${BASE}/api/clarification/letters/${letterId}/export`, { headers })
+    if (!res.ok) throw new Error(await res.text())
+    return res.blob()
+  },
+
+
   // TP-02 技术方案编制
   proposalModules: (projectId) => request(`/api/proposal/projects/${projectId}/modules`),
   generateModuleDraft: (moduleId) =>
