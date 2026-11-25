@@ -44,7 +44,8 @@ def test_upgrade_adds_columns_and_records_ownership(url):
     cfg = _cfg(url)
     command.upgrade(cfg, "144010")
     assert set(COLS) <= _cols(url)
-    assert {r[0] for r in _prov(url)} == {"column"}
+    kinds = {r[0] for r in _prov(url)}
+    assert "column" in kinds        # 144011 会追加 table 归属，故只断言包含
     cmd = __import__("alembic.script", fromlist=["ScriptDirectory"])
     assert cmd.ScriptDirectory.from_config(cfg).get_heads() == ["144010"]
 

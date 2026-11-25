@@ -41,7 +41,7 @@ test.describe('P2-A 业务闭环', () => {
   test('步骤1：建招标（全链路的共同前置）', async ({ page }) => {
     await establishAuthorizedMember(
       page,
-      ['project.read', 'tender.read', 'tender.write', 'strategy.write', 'review.accept'],
+      ['project.read', 'tender.read', 'tender.write', 'strategy.write', 'review.accept', 'solution.write'],
       'closedloop',
     )
     await createTenderViaUI(page, TENDER)

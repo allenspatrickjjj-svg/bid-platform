@@ -61,7 +61,7 @@ async function unlockMember(page: import('@playwright/test').Page): Promise<numb
   expect(roleResp.status(), `建角色失败：${await roleResp.text()}`).toBe(200)
   const roleId = ((await roleResp.json()) as { role_id: number }).role_id
 
-  for (const perm of ['tender.read', 'tender.write']) {
+  for (const perm of ['tender.read', 'tender.write', 'solution.write']) {
     const permResp = await page.request.post(`/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`, {
       headers: mgrAuth,
       data: { permission_code: perm, actor_password: MANAGER.password },
