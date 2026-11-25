@@ -80,6 +80,8 @@ const MODULES = [
     { icon: '🧭', label: '投标策略', path: '/tender-strategies' },
     { icon: '📝', label: '方案工作台', path: '/solution-workspace' },
     { icon: '📑', label: '方案生成工作台', path: '/proposal-generation' },
+    { icon: '📝', label: '技术方案编制', path: '/proposal' },
+    { icon: '❓', label: '澄清问询函', path: '/clarification' },
     { icon: '🤖', label: 'AI 任务确收', path: '/ai-tasks' },
     { icon: '🔄', label: '飞轮复盘回流', path: '/retrospective' },
     { icon: '📡', label: '可观测性', path: '/observability' },

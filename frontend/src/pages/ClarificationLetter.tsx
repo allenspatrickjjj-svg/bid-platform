@@ -127,7 +127,7 @@ export default function ClarificationLetter() {
       <PageTitle title="❓ 澄清问询函" sub="从招标文件识别待澄清问题，人工编辑与确认后导出正式函件" />
       <div className="panel sg-mb"><div className="panel-b sg-toolbar">
         <span className="sg-label">当前项目：</span>
-        <ProjectSelect projects={projects} value={projectId} onChange={setPid} />
+        <span data-testid="cl-project"><ProjectSelect projects={projects} value={projectId} onChange={setPid} /></span>
         <button className="btn" disabled={busy} onClick={() => void create(docs[0]?.id)}>
           {busy ? '处理中…' : '从招标文件生成'}
         </button>
@@ -144,7 +144,7 @@ export default function ClarificationLetter() {
           {letters.length === 0 && <div className="sg-hint">暂无问询函</div>}
           {letters.map((l) => (
             <div className="sg-row" key={l.id} style={{ cursor: 'pointer' }}
-              onClick={() => void open(l.id)}>
+              data-testid={`cl-letter-${l.id}`} onClick={() => void open(l.id)}>
               <span>{l.title}（{l.items} 条）</span>
               <span className="sg-hint">v{l.version} · {l.status === 'CONFIRMED'
                 ? <Tag tone="green">已确认</Tag> : <Tag tone="blue">草稿</Tag>}</span>
@@ -154,11 +154,11 @@ export default function ClarificationLetter() {
         <Panel title="操作">
           <div className="sg-hint">草稿可改；确认后锁定并成为正式函件。</div>
           <div className="sg-toolbar sg-mt10">
-            <button className="btn ghost" disabled={busy || !letter || letter.status === 'CONFIRMED'}
+            <button data-testid="cl-save" className="btn ghost" disabled={busy || !letter || letter.status === 'CONFIRMED'}
               onClick={() => void save()}>保存草稿</button>
-            <button className="btn ghost" disabled={busy || !letter || letter.status === 'CONFIRMED'}
+            <button data-testid="cl-confirm" className="btn ghost" disabled={busy || !letter || letter.status === 'CONFIRMED'}
               onClick={() => void confirmLetter()}>确认正式</button>
-            <button className="btn" disabled={busy || !letter || letter.status !== 'CONFIRMED'}
+            <button data-testid="cl-export" className="btn" disabled={busy || !letter || letter.status !== 'CONFIRMED'}
               onClick={() => void exportDoc()}>导出 DOCX</button>
           </div>
         </Panel>
@@ -172,7 +172,7 @@ export default function ClarificationLetter() {
                 <div style={{ flex: 1 }}>
                   <input className="inp" value={it.title}
                     onChange={(e) => patchItem(idx, { title: e.target.value })} />
-                  <textarea className="inp sg-mt6" rows={2} value={it.question}
+                  <textarea data-testid={`cl-q-${idx}`} className="inp sg-mt6" rows={2} value={it.question}
                     onChange={(e) => patchItem(idx, { question: e.target.value })} />
                   {it.source_quote && (
                     <div className="sg-hint">依据（{it.source_locator}）：{it.source_quote}</div>
