@@ -278,6 +278,22 @@ export const api = {
     request(`/api/projects/${projectId}/products/import`, body({ csv, mode })),
   exportProducts: (projectId) => request(`/api/projects/${projectId}/products/export`),
 
+  // BS-01 产品寻源：供应商与偏差
+  sourcingSuppliers: () => request('/api/sourcing/suppliers'),
+  sourcingCreateSupplier: (payload) =>
+    request('/api/sourcing/suppliers', { method: 'POST', body: JSON.stringify(payload) }),
+  sourcingLinkSupplier: (productId, payload) =>
+    request(`/api/sourcing/products/${productId}/suppliers`, {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+  sourcingProductSuppliers: (productId) =>
+    request(`/api/sourcing/products/${productId}/suppliers`),
+  sourcingCandidates: (projectId) => request(`/api/sourcing/projects/${projectId}/candidates`),
+  sourcingAddToSelection: (projectId, payload) =>
+    request(`/api/sourcing/projects/${projectId}/selection-bridge`, {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
+
   // BC-01 澄清问询函
   clarificationLetters: (projectId) =>
     request(`/api/clarification/letters?project_id=${projectId}`),
@@ -298,7 +314,6 @@ export const api = {
     if (!res.ok) throw new Error(await res.text())
     return res.blob()
   },
-
 
   // TP-02 技术方案编制
   proposalModules: (projectId) => request(`/api/proposal/projects/${projectId}/modules`),

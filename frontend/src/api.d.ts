@@ -372,6 +372,12 @@ export interface ApiClient {
   post(url: string, data?: UnknownRecord): Promise<UnknownRecord>
   get(url: string): Promise<UnknownRecord>
   put(url: string, data?: UnknownRecord): Promise<UnknownRecord>
+  sourcingSuppliers(): Promise<UnknownRecord>
+  sourcingCreateSupplier(payload: UnknownRecord): Promise<UnknownRecord>
+  sourcingLinkSupplier(productId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  sourcingProductSuppliers(productId: Id): Promise<UnknownRecord>
+  sourcingCandidates(projectId: Id): Promise<UnknownRecord>
+  sourcingAddToSelection(projectId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   clarificationLetters(projectId: Id): Promise<UnknownRecord>
   createClarification(payload: UnknownRecord): Promise<UnknownRecord>
   getClarification(letterId: Id): Promise<UnknownRecord>

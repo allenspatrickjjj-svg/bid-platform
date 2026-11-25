@@ -145,6 +145,112 @@ function AutoMatchPanel() {
   )
 }
 
+
+/** 供应商寻源：为候选产品关联供应商（BS-01，最小增量接入既有页面）。 */
+function SupplierSourcingPanel({ products, projectId }: { products: Product[]; projectId: number }) {
+  const [suppliers, setSuppliers] = useState<Array<{ id: number; name: string }>>([])
+  const [productId, setProductId] = useState<number | ''>('')
+  const [supplierId, setSupplierId] = useState<number | ''>('')
+  const [links, setLinks] = useState<Array<{ supplier_id: number; name: string; unit_price?: number }>>([])
+  const [versionId, setVersionId] = useState<string>('')
+  const [bridged, setBridged] = useState<{ candidate_id: number; idempotent: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const loadSuppliers = async () => {
+    try {
+      const res = (await api.sourcingSuppliers()) as unknown as { suppliers: Array<{ id: number; name: string }> }
+      setSuppliers(res.suppliers || [])
+    } catch { setSuppliers([]) }
+  }
+  const loadLinks = async (id: number) => {
+    try {
+      const res = (await api.sourcingProductSuppliers(id)) as unknown as { suppliers: typeof links }
+      setLinks(res.suppliers || [])
+    } catch { setLinks([]) }
+  }
+  useEffect(() => { void loadSuppliers() }, [])
+  useEffect(() => { if (productId) void loadLinks(Number(productId)); else setLinks([]) }, [productId])
+
+  const link = async () => {
+    if (!productId || !supplierId) { notify('请选择产品与供应商', 'err'); return }
+    setBusy(true)
+    try {
+      await api.sourcingLinkSupplier(Number(productId), { supplier_id: Number(supplierId) })
+      notify('已关联供应商')
+      await loadLinks(Number(productId))
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '关联失败', 'err')
+    } finally { setBusy(false) }
+  }
+
+  const create = async () => {
+    const name = window.prompt('新供应商名称')
+    if (!name) return
+    setBusy(true)
+    try {
+      await api.sourcingCreateSupplier({ name })
+      notify('供应商已创建')
+      await loadSuppliers()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '创建失败', 'err')
+    } finally { setBusy(false) }
+  }
+
+  const addToSelection = async () => {
+    if (!productId || !versionId) { notify('请选择产品并填写选型版本 ID', 'err'); return }
+    setBusy(true); setBridged(null)
+    try {
+      const out = (await api.sourcingAddToSelection(projectId, {
+        product_id: Number(productId),
+        selection_version_id: Number(versionId),
+        supplier_id: supplierId ? Number(supplierId) : undefined,
+      })) as unknown as { candidate_id: number; idempotent: boolean }
+      setBridged(out)
+      notify(out.idempotent ? '该产品已在选型候选中' : `已加入选型候选 #${out.candidate_id}`)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : ''
+      notify(/409/.test(msg) ? '版本或归属冲突：请确认版本为草稿且产品属于本项目' : (msg || '加入失败'), 'err')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <Panel title="供应商寻源（候选产品 → 供应商 → 选型候选）">
+      <div className="sg-toolbar">
+        <select className="inp" value={productId} onChange={(e) => setProductId(Number(e.target.value) || '')}>
+          <option value="">选择候选产品</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name}{p.model ? ` / ${p.model}` : ''}</option>)}
+        </select>
+        <select className="inp" value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value) || '')}>
+          <option value="">选择供应商</option>
+          {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <button className="btn" disabled={busy} onClick={() => void link()}>关联</button>
+        <button className="btn ghost" disabled={busy} onClick={() => void create()}>新建供应商</button>
+      </div>
+      {productId === '' && <div className="sg-hint sg-mt10">先选择候选产品，再关联供应商</div>}
+      {productId !== '' && links.length === 0 && <div className="sg-hint sg-mt10">该产品暂无关联供应商</div>}
+      <div className="sg-toolbar sg-mt10">
+        <input className="inp" placeholder="选型版本 ID（草稿）" value={versionId}
+          onChange={(e) => setVersionId(e.target.value)} />
+        <button className="btn" disabled={busy || !productId} onClick={() => void addToSelection()}>
+          加入选型候选
+        </button>
+        {bridged && (
+          <span className="sg-hint">
+            候选 #{bridged.candidate_id}{bridged.idempotent ? '（已存在）' : ''}
+          </span>
+        )}
+      </div>
+      {links.map((l) => (
+        <div className="sg-row" key={l.supplier_id}>
+          <span>{l.name}</span>
+          <span className="sg-hint">{l.unit_price != null ? `单价 ${l.unit_price}` : '未报价'}</span>
+        </div>
+      ))}
+    </Panel>
+  )
+}
+
 export default function SourcingCenter() {
   const projects = useProjects()
   const [pid, setPid] = useProjectParam(projects)
@@ -269,6 +375,8 @@ export default function SourcingCenter() {
           )
         })}
       </div>
+
+      <SupplierSourcingPanel products={d.products} projectId={Number(pid) || 0} />
 
       {editing && (
         <FormModal
