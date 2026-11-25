@@ -32,7 +32,7 @@ test.describe('P2-B1 飞轮复盘 → 知识回流闭环', () => {
   test('步骤1：建招标 + 建方案（飞轮编排需挂方案才会跑 AI Review / 仿真）', async ({ page }) => {
     await establishAuthorizedMember(
       page,
-      ['project.read', 'tender.read', 'tender.write', 'review.accept', 'knowledge.deposit'],
+      ['project.read', 'tender.read', 'tender.write', 'solution.write', 'review.accept', 'knowledge.deposit'],
       'retrospective',
     )
     await createTenderViaUI(page, TENDER)

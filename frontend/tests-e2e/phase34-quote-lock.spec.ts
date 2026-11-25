@@ -25,7 +25,8 @@ const TS = Date.now()
 const TENDER_TITLE = `E2E-Phase34-报价招标-${TS}`
 const PRODUCT_LINE = `E2E-核心交换机-${TS}`
 
-const QUOTE_PERMS = ['quote.read', 'quote.write', 'quote.review', 'quote.lock', 'quote.snapshot']
+// 需要读取项目/招标上下文（页面导航前置）
+const QUOTE_PERMS = ['project.read', 'tender.read', 'quote.read', 'quote.write', 'quote.review', 'quote.lock', 'quote.snapshot']
 const ANALYSIS_PERMS = ['analysis.read', 'analysis.edit', 'analysis.confirm']
 
 async function defaultTenantId(page: import('@playwright/test').Page): Promise<number> {

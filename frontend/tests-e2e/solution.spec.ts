@@ -27,7 +27,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('P1-C Solution', () => {
   test('前置：UI 建招标供方案关联', async ({ page }) => {
-    await establishAuthorizedMember(page, ['tender.read', 'tender.write', 'review.accept'], 'solution')
+    await establishAuthorizedMember(page, ['project.read', 'tender.read', 'tender.write', 'solution.write', 'review.accept'], 'solution')
     await createTenderViaUI(page, TENDER)
   })
 
