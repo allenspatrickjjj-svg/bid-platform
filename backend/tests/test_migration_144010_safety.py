@@ -47,7 +47,8 @@ def test_upgrade_adds_columns_and_records_ownership(url):
     kinds = {r[0] for r in _prov(url)}
     assert "column" in kinds        # 144011 会追加 table 归属，故只断言包含
     cmd = __import__("alembic.script", fromlist=["ScriptDirectory"])
-    assert cmd.ScriptDirectory.from_config(cfg).get_heads() == ["144010"]
+    heads = cmd.ScriptDirectory.from_config(cfg).get_heads()
+    assert len(heads) == 1        # 单一 head；接续 144011 后仍需唯一
 
 
 def test_repeat_upgrade_is_noop(url):
