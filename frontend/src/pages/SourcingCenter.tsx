@@ -154,6 +154,7 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
   const [links, setLinks] = useState<Array<{ supplier_id: number; name: string; unit_price?: number }>>([])
   const [versionId, setVersionId] = useState<string>('')
   const [bridged, setBridged] = useState<{ candidate_id: number; idempotent: boolean } | null>(null)
+  const [dev, setDev] = useState<{ items: Array<{ spec_name: string; requirement_value?: string; our_value?: string; match_status: string }>; match_counts: Record<string, number>; has_blocking: boolean; pending: number } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const loadSuppliers = async () => {
@@ -170,6 +171,50 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
   }
   useEffect(() => { void loadSuppliers() }, [])
   useEffect(() => { if (productId) void loadLinks(Number(productId)); else setLinks([]) }, [productId])
+  useEffect(() => {
+    if (!productId) { setDev(null); return }
+    let alive = true
+    void (async () => {
+      try {
+        const out = (await api.sourcingDeviation(Number(productId))) as unknown as typeof dev
+        if (alive) setDev(out)
+      } catch { if (alive) setDev(null) }
+    })()
+    return () => { alive = false }
+  }, [productId])
+
+  const submitReview = async () => {
+    if (!versionId) { notify('请填写选型版本 ID', 'err'); return }
+    setBusy(true)
+    try {
+      await api.selectionSubmit(Number(versionId))
+      notify('已提交评审，可执行确认')
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '提交失败', 'err')
+    } finally { setBusy(false) }
+  }
+
+  const confirmSelection = async () => {
+    if (!versionId || !bridged) { notify('请先加入选型候选', 'err'); return }
+    const risks = dev ? (dev.match_counts['偏差'] || 0) + (dev.match_counts['不满足'] || 0) : 0
+    const pending = dev?.pending ?? 0
+    if (risks + pending > 0) {
+      const ok = window.confirm(`当前产品存在 ${risks} 项负偏差、${pending} 项待确认。确认后将形成正式选型，风险由确认人承担。继续？`)
+      if (!ok) return
+    }
+    const rationale = window.prompt('选型依据（将写入审计）', '技术满足且价格可接受')
+    if (!rationale) { notify('确认必须填写选型依据', 'err'); return }
+    setBusy(true)
+    try {
+      await api.selectionConfirm(Number(versionId), {
+        candidate_id: bridged.candidate_id, rationale,
+      })
+      notify('选型已确认')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : ''
+      notify(/409/.test(msg) ? '版本状态冲突：请刷新确认当前版本状态' : (msg || '确认失败'), 'err')
+    } finally { setBusy(false) }
+  }
 
   const link = async () => {
     if (!productId || !supplierId) { notify('请选择产品与供应商', 'err'); return }
@@ -216,11 +261,11 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
   return (
     <Panel title="供应商寻源（候选产品 → 供应商 → 选型候选）">
       <div className="sg-toolbar">
-        <select className="inp" value={productId} onChange={(e) => setProductId(Number(e.target.value) || '')}>
+        <select data-testid="src-product" className="inp" value={productId} onChange={(e) => setProductId(Number(e.target.value) || '')}>
           <option value="">选择候选产品</option>
           {products.map((p) => <option key={p.id} value={p.id}>{p.name}{p.model ? ` / ${p.model}` : ''}</option>)}
         </select>
-        <select className="inp" value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value) || '')}>
+        <select data-testid="src-supplier" className="inp" value={supplierId} onChange={(e) => setSupplierId(Number(e.target.value) || '')}>
           <option value="">选择供应商</option>
           {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
@@ -230,9 +275,9 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
       {productId === '' && <div className="sg-hint sg-mt10">先选择候选产品，再关联供应商</div>}
       {productId !== '' && links.length === 0 && <div className="sg-hint sg-mt10">该产品暂无关联供应商</div>}
       <div className="sg-toolbar sg-mt10">
-        <input className="inp" placeholder="选型版本 ID（草稿）" value={versionId}
+        <input data-testid="src-version" className="inp" placeholder="选型版本 ID（草稿）" value={versionId}
           onChange={(e) => setVersionId(e.target.value)} />
-        <button className="btn" disabled={busy || !productId} onClick={() => void addToSelection()}>
+        <button data-testid="src-bridge" className="btn" disabled={busy || !productId} onClick={() => void addToSelection()}>
           加入选型候选
         </button>
         {bridged && (
@@ -240,6 +285,31 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
             候选 #{bridged.candidate_id}{bridged.idempotent ? '（已存在）' : ''}
           </span>
         )}
+      </div>
+      {dev && (
+        <div className="sg-mt10">
+          <div className="sg-hint" data-testid="src-dev-summary">
+            技术响应：{Object.entries(dev.match_counts).map(([k, v]) => `${k} ${v}`).join(' · ')}
+            {dev.has_blocking ? ' ｜ 存在负偏差，确认前需人工复核' : ''}
+            {dev.pending ? ` ｜ ${dev.pending} 项待确认` : ''}
+          </div>
+          {dev.items.map((it) => (
+            <div className="sg-row" key={it.spec_name}>
+              <span>{it.spec_name}</span>
+              <span className="sg-hint">
+                要求 {it.requirement_value || '—'} ／ 响应 {it.our_value || '未提供'} ／ {it.match_status}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="sg-toolbar sg-mt10">
+        <button data-testid="src-submit" className="btn ghost" disabled={busy || !versionId} onClick={() => void submitReview()}>
+          提交评审
+        </button>
+        <button data-testid="src-confirm" className="btn" disabled={busy || !bridged} onClick={() => void confirmSelection()}>
+          确认选型
+        </button>
       </div>
       {links.map((l) => (
         <div className="sg-row" key={l.supplier_id}>

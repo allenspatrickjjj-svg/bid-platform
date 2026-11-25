@@ -289,6 +289,13 @@ export const api = {
   sourcingProductSuppliers: (productId) =>
     request(`/api/sourcing/products/${productId}/suppliers`),
   sourcingCandidates: (projectId) => request(`/api/sourcing/projects/${projectId}/candidates`),
+  sourcingDeviation: (productId) => request(`/api/sourcing/products/${productId}/deviation`),
+  selectionSubmit: (versionId) =>
+    request(`/api/selection-versions/${versionId}/submit`, { method: 'POST', body: '{}' }),
+  selectionConfirm: (versionId, payload) =>
+    request(`/api/selection-versions/${versionId}/confirm`, {
+      method: 'POST', body: JSON.stringify(payload),
+    }),
   sourcingAddToSelection: (projectId, payload) =>
     request(`/api/sourcing/projects/${projectId}/selection-bridge`, {
       method: 'POST', body: JSON.stringify(payload),

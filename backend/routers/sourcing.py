@@ -182,20 +182,37 @@ def update_spec(spec_id: int, payload: dict = Body(...),
 
 # ---------------------------------------------------------------- 选型桥接
 
-def _canonical_for(db: Session, tenant_id: int, product: Product) -> CanonicalProduct:
+def _canonical_for(db: Session, tenant_id: int, product: Product,
+                   explicit_id: int | None = None) -> CanonicalProduct:
     """legacy Product → canonical_products。
 
-    选型表引用的是 canonical_products.id；按 (brand, model, name) 精确匹配复用，
-    不用名称相似度猜，避免把不同型号并成一个。
+    身份判定顺序：
+    1. 调用方显式指定 canonical_product_id（可信映射），仅在租户内校验；
+    2. 否则按 (name, brand, model) **完全相等**匹配；
+    3. 命中 0 条 → 新建；命中 >1 条 → 409 歧义，绝不"取第一条"静默合并。
     """
-    row = (db.query(CanonicalProduct)
-           .filter(CanonicalProduct.tenant_id == tenant_id,
-                   CanonicalProduct.name == (product.name or ""),
-                   CanonicalProduct.brand == (product.brand or None),
-                   CanonicalProduct.model == (product.model or None))
-           .first())
-    if row is not None:
+    if explicit_id is not None:
+        row = db.query(CanonicalProduct).filter(
+            CanonicalProduct.id == int(explicit_id),
+            CanonicalProduct.tenant_id == tenant_id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="指定的 canonical 产品不存在")
         return row
+
+    rows = (db.query(CanonicalProduct)
+            .filter(CanonicalProduct.tenant_id == tenant_id,
+                    CanonicalProduct.name == (product.name or ""),
+                    CanonicalProduct.brand == (product.brand or None),
+                    CanonicalProduct.model == (product.model or None))
+            .limit(2).all())
+    if len(rows) > 1:
+        raise HTTPException(status_code=409, detail={
+            "code": "AMBIGUOUS_CANONICAL_PRODUCT",
+            "message": "存在多个同名同品牌同型号的 canonical 产品，请显式指定 canonical_product_id",
+            "candidates": [r.id for r in rows],
+        })
+    if rows:
+        return rows[0]
     row = CanonicalProduct(
         tenant_id=tenant_id, name=product.name or f"product-{product.id}",
         category=product.category, brand=product.brand, model=product.model,
@@ -252,7 +269,8 @@ def add_to_selection(project_id: int, payload: dict = Body(...),
         if linked is None:
             raise HTTPException(status_code=409, detail="该供应商未与此产品关联")
 
-    canonical = _canonical_for(db, tenant_id, product)
+    canonical = _canonical_for(db, tenant_id, product,
+                               payload.get("canonical_product_id"))
     dup = db.query(SelectionCandidate).filter(
         SelectionCandidate.tenant_id == tenant_id,
         SelectionCandidate.selection_version_id == version.id,
@@ -275,3 +293,35 @@ def add_to_selection(project_id: int, payload: dict = Body(...),
            detail=f"source=sourcing product#{product.id} version#{version.id}")
     return {"candidate_id": cand.id, "idempotent": False,
             "selection_version_id": version.id, "canonical_product_id": canonical.id}
+
+
+@router.get("/products/{product_id}/deviation")
+def product_deviation(product_id: int,
+                      tenant_id: int = Depends(require_legacy_tenant),
+                      user=Depends(require_password_current),
+                      db: Session = Depends(get_db)):
+    """技术响应偏差清单（只读）：未知状态一律归入「待确认」，不出具「满足」结论。"""
+    product = _product(db, tenant_id, product_id)
+    specs = (db.query(ProductSpec)
+             .filter(ProductSpec.product_id == product.id)
+             .order_by(ProductSpec.id).all())
+    rows, counts = [], {}
+    for spec in specs:
+        status = spec.match_status or "待确认"
+        if status not in MATCH_STATES:
+            status = "待确认"
+        counts[status] = counts.get(status, 0) + 1
+        rows.append({
+            "spec_id": spec.id, "spec_name": spec.spec_name,
+            "spec_type": spec.spec_type,
+            "requirement_value": spec.requirement_value,
+            "our_value": spec.our_value, "match_status": status,
+            "is_deviation": status in ("偏差", "不满足", "未提供", "待确认"),
+        })
+    return {
+        "product": {"id": product.id, "name": product.name, "brand": product.brand,
+                    "model": product.model},
+        "items": rows, "match_counts": counts,
+        "has_blocking": any(r["match_status"] in ("偏差", "不满足") for r in rows),
+        "pending": sum(1 for r in rows if r["match_status"] in ("未提供", "待确认")),
+    }
