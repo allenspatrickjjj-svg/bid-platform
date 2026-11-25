@@ -49,7 +49,7 @@ test.describe('Phase 33.6 三域分析视图 → 真实分析数据', () => {
     })
     expect(roleResp.status(), `建角色失败：${await roleResp.text()}`).toBe(200)
     const roleId = ((await roleResp.json()) as { role_id: number }).role_id
-    for (const perm of ['project.read', 'tender.read', 'analysis.read', 'analysis.edit', 'analysis.confirm']) {
+    for (const perm of ['project.read', 'tender.read', 'tender.write', 'analysis.read', 'analysis.edit', 'analysis.confirm']) {
       const pr = await page.request.post(`/api/governance/tenants/${tenantId}/roles/${roleId}/permissions`, {
         headers: mgrAuth, data: { permission_code: perm, actor_password: MANAGER.password },
       })

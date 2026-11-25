@@ -301,7 +301,8 @@ jobs:
       # 「Run browser E2E」仍是硬失败，静态守卫 test_ci_workflow_structure.py 锁定）。
       # 保留期 14 → 3 天，降低配额耗尽概率（trace/video 体积最大）。
       - name: Upload E2E evidence (trace / screenshot / video / report)
-        if: always()
+        # 仅失败时上传：通过时 trace/video 无排障价值，配额留给真正需要复盘的那次
+        if: failure()
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

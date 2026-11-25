@@ -102,10 +102,37 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   assertDistBuilt()
 
   // ---- 外部真实 runtime 优先；未配置时回退到 per-spec 隔离 backend ----
-  const specFiles = fs
+
+/**
+ * 只启动本次会被执行的 spec 的 backend（单 spec 排障必需）。
+ *
+ * 优先级：E2E_SPECS 环境变量（逗号分隔，文件名或去后缀名）> CLI 位置参数中的
+ * *.spec.ts > 全部。完整套件不传参时行为与之前完全一致（逐个 spec 都能跑）。
+ */
+function selectSpecs(all: string[]): string[] {
+  const norm = (v: string) => v.replace(/\.spec\.ts$/, '')
+  const explicit = (process.env.E2E_SPECS || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
+  if (explicit.length) {
+    const want = new Set(explicit.map(norm))
+    const picked = all.filter((f) => want.has(norm(f)))
+    if (picked.length) return picked
+  }
+  const hinted = process.argv
+    .slice(2)
+    .filter((a) => a.endsWith('.spec.ts'))
+    .map((a) => path.basename(a))
+    .filter((b) => all.includes(b))
+  if (hinted.length) return all.filter((f) => hinted.includes(f))
+  return all
+}
+
+  const specFiles = selectSpecs(fs
     .readdirSync(__dirname)
     .filter((f) => f.endsWith('.spec.ts') && !f.startsWith('_'))
-    .sort()
+    .sort())
 
   const externalUrl = externalRuntimeUrl()
   const backends: Backend[] = externalUrl

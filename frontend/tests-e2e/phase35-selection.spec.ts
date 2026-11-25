@@ -35,7 +35,7 @@ const PRODUCT_MODEL = 'CE8850'
 const PRODUCT_MFR = '华为'
 
 const SELECTION_PERMS = [
-  'project.read', 'tender.read',
+  'project.read', 'tender.read', 'tender.write',
   'selection.read', 'selection.write', 'selection.review', 'selection.confirm',
   'analysis.read', 'analysis.edit', 'analysis.confirm', 'product.write',
 ]
