@@ -132,7 +132,9 @@ def generate_draft(module_id: int, payload: dict = Body(default={}),
                 "materials_needed": [str(x) for x in (raw.get("materials_needed") or [])],
             },
         }
-    except Exception as exc:  # 含 LLMError：统一转 502，不在此导入 llm 模块
+    except HTTPException:
+        raise  # 认证/授权/校验类 4xx 原样上抛，不得被改写成 502
+    except Exception:  # 含 LLMError：统一转 502，不在此导入 llm 模块
         _fail_production_execution(persistence, execution_id,
                                    execution_metadata=metadata)
         raise HTTPException(status_code=502, detail="AI_EXECUTION_FAILED") from exc

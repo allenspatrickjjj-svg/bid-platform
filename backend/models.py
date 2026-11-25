@@ -2979,3 +2979,44 @@ class InquiryLetter(Base):
     created_at = Column(String, nullable=False,
                         default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     updated_at = Column(String)
+
+
+class ClarificationLetter(Base):
+    """澄清问询函（编制与确认）；发出/回复跟踪见 InquiryLetter。"""
+    __tablename__ = "clarification_letters"
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT', 'CONFIRMED')",
+                        name="ck_clarification_letter_status"),
+        Index("ix_clarification_letter_tenant", "tenant_id", "project_id"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=True)
+    document_id = Column(Integer, ForeignKey("bid_documents.id"), nullable=True)
+    title = Column(String, nullable=False)
+    reference_no = Column(String)
+    status = Column(String, nullable=False, default="DRAFT")
+    version = Column(Integer, nullable=False, default=0, server_default="0")
+    created_by = Column(String, nullable=False)
+    confirmed_by = Column(String)
+    confirmed_at = Column(String)
+    created_at = Column(String)
+    updated_at = Column(String)
+
+
+class ClarificationItem(Base):
+    __tablename__ = "clarification_items"
+    __table_args__ = (Index("ix_clarification_item_letter", "letter_id", "item_order"),)
+    id = Column(Integer, primary_key=True)
+    letter_id = Column(Integer, ForeignKey("clarification_letters.id"), nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    item_order = Column(Integer, nullable=False, default=0, server_default="0")
+    title = Column(String, nullable=False)
+    question_type = Column(String)
+    source_quote = Column(Text)
+    source_locator = Column(String)
+    question = Column(Text, nullable=False)
+    suggestion = Column(Text)
+    severity = Column(String)
+    included = Column(Boolean, nullable=False, default=True, server_default="1")
+    created_at = Column(String)

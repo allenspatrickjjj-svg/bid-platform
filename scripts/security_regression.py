@@ -102,6 +102,10 @@ SUITES = {
     "proposal_module_apply": [
         "tests/test_proposal_01_module_apply.py",
     ],
+    # BC-01：澄清问询函识别、编辑、确认、导出
+    "clarification": [
+        "tests/test_clarification_01.py",
+    ],
 }
 
 
