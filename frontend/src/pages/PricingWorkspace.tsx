@@ -3,6 +3,7 @@ import {
   PageTitle, Panel, Tag, StatGrid, AddButton, FormModal, notify,
   EmptyBlock, LoadingBlock, type FormField,
 } from '../components'
+import { matchSupplier, toOptionalNumber } from '../pricingQuote'
 import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 
 /* ------------------------------------------------------------------
@@ -308,11 +309,15 @@ export default function PricingWorkspace() {
     }
     const mode = modeCode(form.pricing_mode)
     const supName = String(form.supplier_name || '').trim()
-    const sup = suppliers.find((x) => x.name === supName)
+    const sup = matchSupplier(suppliers, supName)
     payload.supplier_id = sup ? sup.id : null
     payload.supplier_quote_ref = form.supplier_quote_ref || null
-    payload.lead_time_days = form.lead_time_days === '' || form.lead_time_days == null
-      ? null : Number(form.lead_time_days)
+    const lead = toOptionalNumber(form.lead_time_days)
+    if (typeof lead === 'number' && Number.isNaN(lead)) {
+      notify('交期必须是数字', 'err')
+      return
+    }
+    payload.lead_time_days = lead
     payload.quote_valid_until = form.quote_valid_until || null
     if (mode === 'MANUAL') payload.unit_bid_price = form.unit_bid_price
     if (mode === 'TARGET_MARGIN') payload.target_margin_pct = form.target_margin_pct

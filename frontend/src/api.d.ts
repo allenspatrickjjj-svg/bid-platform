@@ -545,6 +545,11 @@ export interface ApiClient {
   listQuoteVersions(tenderId: Id, tenantId?: Id): Promise<UnknownRecord>
   getQuoteVersion(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   previewQuoteFromAnalysis(tenderId: Id, analysisVersionId: Id, tenantId?: Id): Promise<UnknownRecord>
+  deliveryPackages(projectId: string): Promise<UnknownRecord>
+  deliveryPackage(id: Id): Promise<UnknownRecord>
+  createDeliveryPackage(payload: UnknownRecord): Promise<UnknownRecord>
+  upsertDeliveryItem(id: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  freezeDeliveryPackage(id: Id): Promise<UnknownRecord>
   quoteComparison(versionId: Id, tenantId?: Id): Promise<UnknownRecord>
   chooseQuoteOffer(versionId: Id, payload: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
   addQuoteItem(versionId: Id, data: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>

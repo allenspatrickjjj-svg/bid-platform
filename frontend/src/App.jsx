@@ -8,6 +8,7 @@ import ProjectCenter from './pages/ProjectCenter'
 import ScoreCenter from './pages/ScoreCenter'
 import AnalysisCenter from './pages/AnalysisCenter'
 import PricingWorkspace from './pages/PricingWorkspace'
+import DeliveryCenter from './pages/DeliveryCenter'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
 import BidDocIntel from './pages/BidDocIntel'
@@ -100,6 +101,7 @@ const MODULES = [
     { icon: '🎯', label: '产品选型工作台', path: '/selection-workspace' },
     { icon: '📚', label: '产品/指标知识库', path: '/knowledge' },
     { icon: '💰', label: '定价与报价工作区', path: '/pricing' },
+    { icon: '📦', label: '交付成果包', path: '/delivery' },
     { icon: '📑', label: '商务条款中心', path: '/commercial' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents', legacy: true, domain: 'assembly_document' },
@@ -289,6 +291,7 @@ export default function App() {
             <Route path="/selection-workspace" element={<SelectionWorkspace />} />
             <Route path="/knowledge" element={<KnowledgeBase />} />
             <Route path="/pricing" element={<PricingWorkspace />} />
+            <Route path="/delivery" element={<DeliveryCenter />} />
             <Route path="/commercial" element={<CommercialCenter />} />
             <Route path="/timeline" element={<TimelineWorkspace />} />
             <Route path="/cost" element={<CostCenter />} />
