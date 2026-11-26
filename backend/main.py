@@ -179,7 +179,10 @@ async def lifespan(_app: FastAPI):
             # 交付租户口径（f168d9f）：前端默认租户=3 且全局注入 X-Tenant-ID，
             # 隔离库必须种入同一租户拓扑，否则全部租户作用域请求 404。
             ensure_e2e_delivery_tenant(gov_db)
-            ensure_e2e_legacy_project(gov_db)
+            # 仅寻源类 spec 需要「已映射的项目对」；默认不注入，避免污染
+            # 其它 spec 的项目列表断言（列表是 canonical 投影，多一行即变）。
+            if os.environ.get("BID_E2E_SOURCING_SEED") == "1":
+                ensure_e2e_legacy_project(gov_db)
         finally:
             gov_db.close()
 
