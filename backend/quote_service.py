@@ -337,6 +337,10 @@ def delete_item(db: Session, tenant_id: int, item_id: int) -> bool:
     it = get_item(db, tenant_id, item_id)
     version = get_version(db, tenant_id, it.quote_version_id)
     _require_editable(version)
+    # chosen_item_id 无 DB 外键，删除必须由服务层守住，否则会留下悬空的"正式选定"
+    if version.chosen_item_id == item_id:
+        raise QuoteValidationError(
+            "不可删除已选定为正式依据的报价；请先改选或派生新版本")
     db.delete(it)
     db.commit()
     return True
@@ -572,6 +576,9 @@ def lock_version(db: Session, tenant_id: int, version_id: int, *,
         raise QuoteTenancyError("报价版本不存在或不属于当前租户")
     if v.status != "PENDING_REVIEW":
         raise QuoteLifecycleError(f"仅 PENDING_REVIEW 可锁定（当前 {v.status}）")
+    # 职责分离：锁定必须以已完成的评审为前提（评审通过保持 PENDING_REVIEW 并写 reviewed_by）
+    if not v.reviewed_by:
+        raise QuoteLockError("版本尚未通过评审，不得锁定")
 
     result = calculate(db, tenant_id, v.id, persist=False)
     try:

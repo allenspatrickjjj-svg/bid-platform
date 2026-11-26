@@ -203,3 +203,60 @@ def test_choose_rejected_when_locked(env):
         choose_offer(ver.id, {"item_id": it.id, "reason": "改选"}, session_tenant=t.id,
                      user=u, db=db)
     assert ei.value.status_code == 409
+
+
+# ------------------------------------------------ 状态机与选定完整性（PR-03）
+
+def test_lock_requires_review(env):
+    db, t, u, pr, prod, s1, s2, ver = env
+    ver.status = "PENDING_REVIEW"; ver.reviewed_by = None; db.commit()
+    with pytest.raises(svc.QuoteLockError):
+        svc.lock_version(db, t.id, ver.id, locked_by="user:1")
+
+
+def test_delete_chosen_item_rejected(env):
+    db, t, u, pr, prod, s1, s2, ver = env
+    it = _add(db, t, ver, product_id=prod.id, supplier_id=s1.id)
+    ver.chosen_item_id = it.id; db.commit()
+    with pytest.raises(svc.QuoteValidationError):
+        svc.delete_item(db, t.id, it.id)
+    assert db.query(QuoteItem).filter_by(id=it.id).count() == 1
+
+
+def test_choose_rejects_item_from_other_version(env):
+    db, t, u, pr, prod, s1, s2, ver = env
+    other = QuoteVersion(tenant_id=t.id, quote_id=ver.quote_id, version_no=9,
+                         status="DRAFT", currency="CNY", tax_mode="EXCLUSIVE",
+                         default_tax_rate=0, ceiling_source="NONE",
+                         created_by="t", created_at="now")
+    db.add(other); db.commit()
+    it = _add(db, t, other, product_id=prod.id, supplier_id=s1.id)
+    from routers.pricing import choose_offer
+    with pytest.raises(HTTPException) as ei:
+        choose_offer(ver.id, {"item_id": it.id, "reason": "x"}, session_tenant=t.id,
+                     user=u, db=db)
+    assert ei.value.status_code == 404
+
+
+def test_choose_idempotent_update_allowed(env):
+    """重复选定同一 item：覆盖为最新理由（幂等，不产生第二条记录）。"""
+    db, t, u, pr, prod, s1, s2, ver = env
+    it = _add(db, t, ver, product_id=prod.id, supplier_id=s1.id)
+    from routers.pricing import choose_offer
+    choose_offer(ver.id, {"item_id": it.id, "reason": "第一次"}, session_tenant=t.id,
+                 user=u, db=db)
+    choose_offer(ver.id, {"item_id": it.id, "reason": "第二次"}, session_tenant=t.id,
+                 user=u, db=db)
+    db.refresh(ver)
+    assert ver.chosen_item_id == it.id and ver.chosen_reason == "第二次"
+
+
+def test_choose_blocked_after_lock(env):
+    db, t, u, pr, prod, s1, s2, ver = env
+    it = _add(db, t, ver, product_id=prod.id, supplier_id=s1.id)
+    ver.status = "LOCKED"; db.commit()
+    from routers.pricing import choose_offer
+    with pytest.raises(HTTPException) as ei:
+        choose_offer(ver.id, {"item_id": it.id, "reason": "改"}, session_tenant=t.id,
+                     user=u, db=db)
+    assert ei.value.status_code == 409
