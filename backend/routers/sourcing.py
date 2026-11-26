@@ -325,3 +325,43 @@ def product_deviation(product_id: int,
         "has_blocking": any(r["match_status"] in ("偏差", "不满足") for r in rows),
         "pending": sum(1 for r in rows if r["match_status"] in ("未提供", "待确认")),
     }
+
+
+@router.post("/projects/{project_id}/products")
+def create_candidate_product(project_id: int, payload: dict = Body(...),
+                             tenant_id: int = Depends(require_legacy_tenant),
+                             user=Depends(require_password_current),
+                             db: Session = Depends(get_db)):
+    """寻源侧建候选产品（挂 legacy 项目）。
+
+    产品 CRUD 走 legacy manager 角色；寻源岗通常只有 RBAC 权限，故提供
+    本端点：只校验项目归属 + sourcing.write，不触碰 legacy 角色体系。
+    """
+    from routers.bidops import _require_project_permission
+
+    if _project(db, tenant_id, project_id) is None:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    _require_project_permission(db, user, tenant_id, "sourcing.write")
+    name = (payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="产品名称必填")
+    row = Product(tenant_id=tenant_id, project_id=project_id, name=name[:120],
+                  category=payload.get("category"), brand=payload.get("brand"),
+                  model=payload.get("model"),
+                  manufacturer=payload.get("manufacturer"),
+                  sourcing_status="待寻源")
+    db.add(row); db.flush()
+    spec_rows = []
+    for raw in payload.get("specs") or []:
+        if not isinstance(raw, dict) or not (raw.get("spec_name") or "").strip():
+            continue
+        spec = ProductSpec(tenant_id=tenant_id, product_id=row.id,
+                           spec_type=raw.get("spec_type") or "技术",
+                           spec_name=str(raw["spec_name"])[:120],
+                           requirement_value=raw.get("requirement_value"),
+                           our_value=raw.get("our_value"),
+                           match_status=raw.get("match_status"))
+        db.add(spec); spec_rows.append(spec)
+    db.commit()
+    return {"id": row.id, "name": row.name, "brand": row.brand, "model": row.model,
+            "spec_count": len(spec_rows)}

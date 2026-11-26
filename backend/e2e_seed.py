@@ -108,3 +108,28 @@ def ensure_e2e_delivery_tenant(db: Session, *, tenant_id: int = 3,
             tenant_id=tenant_id, user_id=governor.id, created_at=_now_iso()))
 
     db.commit()
+
+
+def ensure_e2e_legacy_project(db: Session, *, tenant_id: int = 3,
+                              project_id: int = 9001,
+                              name: str = "E2E Legacy 项目") -> None:
+    """幂等确保隔离库里存在一个 **legacy** 项目，供产品/寻源类 spec 造数。
+
+    为何需要
+    --------
+    产品与寻源只能挂在 legacy ``projects`` 下（canonical ``biz_projects`` 会被
+    拒绝：LEGACY_PROJECT_CANONICAL）。而 legacy 项目只能由 legacy manager 的
+    CRUD 创建，E2E 的授权身份（RBAC principal）通常不是 legacy manager，
+    导致 spec 无法自建项目又不想放大真实账号权限。
+
+    本函数仅在 E2E 隔离 backend 启动时（BID_E2E_ISOLATED=1）落一条固定 id 的
+    项目，spec 直接引用，不涉及任何生产数据与授权变更。
+    """
+    from models import Project
+
+    exists = db.query(Project).filter(Project.id == project_id).first()
+    if exists is not None:
+        return
+    db.add(Project(id=project_id, tenant_id=tenant_id, name=name,
+                   tenderer="E2E", description="E2E 固定项目（隔离库）"))
+    db.commit()
