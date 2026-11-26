@@ -3066,3 +3066,42 @@ class ProductSupplier(Base):
     lead_time_days = Column(Integer)
     source_ref = Column(String)
     created_at = Column(String)
+
+
+class DeliveryPackage(Base):
+    """投标成果交付包（DL-01）：冻结后内容不可变，变更须派生新版本。"""
+    __tablename__ = "delivery_packages"
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT','FROZEN')", name="ck_delivery_status"),
+        UniqueConstraint("tenant_id", "biz_project_id", "title", "version_no",
+                         name="uq_delivery_pkg"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    title = Column(String, nullable=False)
+    version_no = Column(Integer, nullable=False, default=1)
+    status = Column(String, nullable=False, default="DRAFT")
+    excluded_json = Column(Text)
+    created_by = Column(String, nullable=False)
+    confirmed_by = Column(String)
+    created_at = Column(String)
+    confirmed_at = Column(String)
+    export_digest = Column(String)
+    exported_at = Column(String)
+
+
+class DeliveryPackageItem(Base):
+    __tablename__ = "delivery_package_items"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    package_id = Column(Integer, ForeignKey("delivery_packages.id"), nullable=False)
+    section_key = Column(String, nullable=False)
+    source_type = Column(String, nullable=False)
+    source_id = Column(Integer)
+    source_label = Column(String)
+    order_no = Column(Integer, nullable=False, default=0)
+    content_text = Column(Text)
+    content_digest = Column(String)
+    included = Column(Boolean, nullable=False, default=True)
+    excluded_reason = Column(String)
