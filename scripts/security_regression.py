@@ -114,6 +114,10 @@ SUITES = {
     "sourcing_bridge": [
         "tests/test_sourcing_02_bridge.py",
     ],
+    # BS-04：项目双平面映射解析
+    "sourcing_project_bridge": [
+        "tests/test_sourcing_04_project_bridge.py",
+    ],
 }
 
 
