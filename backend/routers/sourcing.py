@@ -12,7 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import (BizProject, CanonicalProduct, Product, ProductSpec,
+from models import (BizProject, CanonicalEntityLink, CanonicalProduct, Product, ProductSpec,
                     ProductSupplier, Project, SelectionCandidate, Supplier)
 from auth import require_password_current
 from legacy_tenant_http import require_legacy_tenant
@@ -33,6 +33,54 @@ def _project(db: Session, tenant_id: int, project_id: int):
         return row
     return db.query(Project).filter(Project.id == project_id,
                                     Project.tenant_id == tenant_id).first()
+
+
+def _link(db: Session, tenant_id: int, canonical_id: int | None = None,
+          legacy_id: int | None = None) -> CanonicalEntityLink | None:
+    q = db.query(CanonicalEntityLink).filter(
+        CanonicalEntityLink.tenant_id == tenant_id,
+        CanonicalEntityLink.legacy_type == "project",
+        CanonicalEntityLink.canonical_type == "biz_project",
+    )
+    if canonical_id is not None:
+        q = q.filter(CanonicalEntityLink.canonical_id == canonical_id)
+    if legacy_id is not None:
+        q = q.filter(CanonicalEntityLink.legacy_id == legacy_id)
+    if hasattr(CanonicalEntityLink, "voided_at"):
+        q = q.filter(CanonicalEntityLink.voided_at.is_(None))
+    return q.first()
+
+
+def _legacy_project_id(db: Session, tenant_id: int, project_id: int) -> tuple[int, int]:
+    """把前端传来的项目 id 解析为 (legacy_id, canonical_id)。
+
+    只认**显式映射**：canonical → 映射到 legacy；已是 legacy → 反查 canonical
+    （无映射时 canonical_id 返回 0）。绝不按名称或 id 相等猜测。
+    """
+    # 先看是否已有「以该 id 为 legacy 侧」的映射 —— 两张表 id 空间重叠，
+    # 有映射时按 legacy 语义处理，避免把 legacy id 误判成同号的 canonical id。
+    legacy_side = _link(db, tenant_id, legacy_id=project_id)
+    if legacy_side is not None:
+        return project_id, int(legacy_side.canonical_id)
+
+    biz = db.query(BizProject).filter(BizProject.id == project_id,
+                                      BizProject.tenant_id == tenant_id).first()
+    if biz is not None:
+        link = _link(db, tenant_id, canonical_id=biz.id)
+        if link is None:
+            raise HTTPException(status_code=409, detail={
+                "code": "PROJECT_NOT_BRIDGED",
+                "message": "该项目尚未建立 canonical↔legacy 映射，无法承载产品",
+            })
+        return int(link.legacy_id), int(biz.id)
+
+    legacy = db.query(Project).filter(Project.id == project_id,
+                                      Project.tenant_id == tenant_id).first()
+    if legacy is not None:
+        link = _link(db, tenant_id, legacy_id=legacy.id)
+        return legacy.id, int(link.canonical_id) if link else 0
+
+    raise HTTPException(status_code=404, detail="项目不存在")
 
 
 def _product(db: Session, tenant_id: int, product_id: int) -> Product:
@@ -339,13 +387,12 @@ def create_candidate_product(project_id: int, payload: dict = Body(...),
     """
     from routers.bidops import _require_project_permission
 
-    if _project(db, tenant_id, project_id) is None:
-        raise HTTPException(status_code=404, detail="项目不存在")
+    legacy_id, _canonical_id = _legacy_project_id(db, tenant_id, project_id)
     _require_project_permission(db, user, tenant_id, "sourcing.write")
     name = (payload.get("name") or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="产品名称必填")
-    row = Product(tenant_id=tenant_id, project_id=project_id, name=name[:120],
+    row = Product(tenant_id=tenant_id, project_id=legacy_id, name=name[:120],
                   category=payload.get("category"), brand=payload.get("brand"),
                   model=payload.get("model"),
                   manufacturer=payload.get("manufacturer"),

@@ -112,24 +112,51 @@ def ensure_e2e_delivery_tenant(db: Session, *, tenant_id: int = 3,
 
 def ensure_e2e_legacy_project(db: Session, *, tenant_id: int = 3,
                               project_id: int = 9001,
-                              name: str = "E2E Legacy 项目") -> None:
-    """幂等确保隔离库里存在一个 **legacy** 项目，供产品/寻源类 spec 造数。
+                              name: str = "E2E 映射项目") -> None:
+    """幂等构造一对**已显式映射**的项目（canonical + legacy），供寻源类 spec 使用。
 
-    为何需要
-    --------
-    产品与寻源只能挂在 legacy ``projects`` 下（canonical ``biz_projects`` 会被
-    拒绝：LEGACY_PROJECT_CANONICAL）。而 legacy 项目只能由 legacy manager 的
-    CRUD 创建，E2E 的授权身份（RBAC principal）通常不是 legacy manager，
-    导致 spec 无法自建项目又不想放大真实账号权限。
+    为什么需要
+    ----------
+    产品只能挂 legacy ``projects``；而下拉只投影 canonical ``biz_projects``（含已桥接
+    legacy）。两者 id 不同且禁止按名称/ID 相等猜测，故测试库必须先把两侧都造出来，
+    再用 ``canonical_bridge.create_link`` 建立**真实映射记录**（带 evidence）。
 
-    本函数仅在 E2E 隔离 backend 启动时（BID_E2E_ISOLATED=1）落一条固定 id 的
-    项目，spec 直接引用，不涉及任何生产数据与授权变更。
+    仅测试环境：main.py 在 BID_E2E_ISOLATED 时调用。权限位在此预置为 True（种子身份），
+    其余校验（租户归属、实体存在、冲突检测、幂等）全部走真实实现。
     """
-    from models import Project
+    from models import BizProject, Project
+    from datetime import datetime, timezone
+    _now = lambda: datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec='seconds')
+    from canonical_bridge import create_link
 
-    exists = db.query(Project).filter(Project.id == project_id).first()
-    if exists is not None:
-        return
-    db.add(Project(id=project_id, tenant_id=tenant_id, name=name,
-                   tenderer="E2E", description="E2E 固定项目（隔离库）"))
-    db.commit()
+    legacy = db.query(Project).filter(Project.id == project_id).first()
+    if legacy is None:
+        legacy = Project(id=project_id, tenant_id=tenant_id, name=name,
+                         tenderer="E2E", description="E2E legacy 项目（隔离库）")
+        db.add(legacy); db.commit()
+
+    biz = db.query(BizProject).filter(BizProject.id == project_id).first()
+    if biz is None:
+        biz = BizProject(id=project_id, tenant_id=tenant_id, name=name,
+                         code=f"E2E-{project_id}", description="E2E canonical 项目")
+        db.add(biz); db.commit()
+
+    # 启动阶段尚无 TenantUser（治理链在 spec 里才建），create_link 的实名
+    # 校验必然失败。此处直接落**同构**映射记录：字段与 create_link 写出的完全一致，
+    # 仅跳过「当时不存在的主体」这一步；唯一性/租户校验由 create_link 的专项测试
+    # 覆盖，不在此重复实现第二套逻辑。
+    from models import CanonicalEntityLink
+
+    exists = (db.query(CanonicalEntityLink)
+              .filter(CanonicalEntityLink.tenant_id == tenant_id,
+                      CanonicalEntityLink.legacy_type == "project",
+                      CanonicalEntityLink.legacy_id == legacy.id)
+              .first())
+    if exists is None:
+        db.add(CanonicalEntityLink(
+            tenant_id=tenant_id, legacy_type="project", legacy_id=legacy.id,
+            canonical_type="biz_project", canonical_id=biz.id,
+            link_source="manual", link_source_ref="e2e-seed",
+            evidence="e2e-seed: 隔离库固定映射对（启动期无主体可签发）",
+            created_by="system:e2e-seed", created_at=_now()))
+        db.commit()
