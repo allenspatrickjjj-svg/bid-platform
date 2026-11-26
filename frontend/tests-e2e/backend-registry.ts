@@ -194,6 +194,8 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
         // aiCfg.enabled/configured 翻真，改变既有解析类页面（BidDocAnalysis 等）
         // 的渲染/状态，破坏其确定性规则模拟路径 —— 曾致 biddoc-score 闭环回归。
         ...(key.includes('business-ai-launch') ? { BID_AI_E2E_ECHO: '1' } : {}),
+        // 寻源/报价/交付三类 spec 需要「已映射项目对」种子
+        ...(['sourcing','pricing','delivery'].some((k) => key.includes(k)) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
         // 仅寻源 spec 注入「已映射项目对」种子，避免影响其它 spec 的项目列表
         ...((key.includes('sourcing') || key.includes('pricing')) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
       },
