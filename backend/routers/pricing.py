@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -452,3 +454,131 @@ def verify_snapshot(version_id: int, snapshot_id: int = Query(...),
         return svc.verify_snapshot(db, tenant_id, snapshot_id)
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
+
+
+# ----------------------------------------------------------------------
+# PR-01：多供应商横向比较（只读，不改任何金额）
+# ----------------------------------------------------------------------
+
+@router.get("/api/pricing/quote-versions/{version_id}/comparison")
+def compare_quotes(version_id: int,
+                   session_tenant: int = Depends(require_legacy_tenant),
+                   user=Depends(require_password_current),
+                   db: Session = Depends(get_db)):
+    """同一产品下多供应商报价横向比较。
+
+    最低价只做**提示**，不产生任何自动选择；技术偏差与报价缺失作为风险单列。
+    金额用 Decimal 计算（与 quote_service 一致），不混币种求和。
+    """
+    from decimal import Decimal, ROUND_HALF_UP
+    from models import ProductSpec, QuoteItem, Supplier, Product
+
+    tenant_id, principal, allowed = _actor(db, user, session_tenant, "quote.read")
+    _require(tenant_id, principal, allowed, "quote.read")
+    version = svc.get_version(db, tenant_id, version_id)
+
+    items = (db.query(QuoteItem)
+             .filter(QuoteItem.tenant_id == tenant_id,
+                     QuoteItem.quote_version_id == version.id)
+             .order_by(QuoteItem.line_no).all())
+    sup_names = {s.id: s.name for s in db.query(Supplier).filter(
+        Supplier.tenant_id == tenant_id).all()}
+    spec_by_product: dict[int, list] = {}
+    for spec in (db.query(ProductSpec)
+                 .filter(ProductSpec.tenant_id == tenant_id,
+                         ProductSpec.product_id.in_([i.product_id for i in items if i.product_id]))
+                 .all()):
+        spec_by_product.setdefault(spec.product_id, []).append(spec)
+
+    def money(v) -> Decimal:
+        return Decimal(str(v or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    groups: dict[str, dict] = {}
+    for it in items:
+        key = str(it.product_id or it.name)
+        g = groups.setdefault(key, {"product_id": it.product_id, "name": it.name,
+                                    "currency": version.currency, "offers": []})
+        subtotal = money(Decimal(str(it.quantity or 0)) * Decimal(str(it.unit_cost or 0)))
+        specs = spec_by_product.get(it.product_id or -1, [])
+        deviations = [s.spec_name for s in specs
+                      if (s.match_status or "") in ("偏差", "不满足", "未提供")]
+        pending = [s.spec_name for s in specs
+                   if (s.match_status or "") in (None, "", "待确认")]
+        risks = []
+        if deviations:
+            risks.append(f"技术负偏差：{'、'.join(deviations)}")
+        if pending:
+            risks.append(f"参数待确认：{'、'.join(pending)}")
+        if not it.quote_valid_until:
+            risks.append("缺少报价有效期")
+        if it.lead_time_days is None:
+            risks.append("缺少交期")
+        g["offers"].append({
+            "item_id": it.id, "line_no": it.line_no,
+            "supplier_id": it.supplier_id,
+            "supplier_name": sup_names.get(it.supplier_id) or "未指定",
+            "unit_cost": money(it.unit_cost), "quantity": str(it.quantity),
+            "subtotal": subtotal, "lead_time_days": it.lead_time_days,
+            "quote_valid_until": it.quote_valid_until,
+            "supplier_quote_ref": it.supplier_quote_ref,
+            "deviations": deviations, "pending": pending, "risks": risks,
+        })
+
+    out = []
+    for g in groups.values():
+        offers = sorted(g["offers"], key=lambda o: Decimal(str(o["subtotal"])))
+        if offers:
+            offers[0]["lowest"] = True
+            for o in offers[1:]:
+                o["lowest"] = False
+        g["offers"] = offers
+        g["supplier_count"] = len({o["supplier_id"] for o in offers})
+        g["risk_count"] = sum(1 for o in offers if o["risks"])
+        out.append(g)
+    return {"version_id": version.id, "currency": version.currency,
+            "status": version.status, "groups": out}
+
+
+@router.post("/api/pricing/quote-versions/{version_id}/choose")
+def choose_offer(version_id: int, payload: Any = Body(default=None),
+                 session_tenant: int = Depends(require_legacy_tenant),
+                 user=Depends(require_password_current),
+                 db: Session = Depends(get_db)):
+    """人工选定一条供应商报价（不影响金额，只落"选了谁 + 为什么"）。
+
+    不自动选最低价；理由必填；锁定后不可改选（需走既有 revision 派生新版本）。
+    """
+    from models import QuoteItem
+
+    body = _body(payload) if payload else {}
+    tenant_id, principal, allowed = _actor(
+        db, user, body.get("tenant_id", session_tenant), "quote.write")
+    _require(tenant_id, principal, allowed, "quote.write")
+    version = svc.get_version(db, tenant_id, version_id)
+    if str(version.status) == "LOCKED":
+        raise HTTPException(status_code=409,
+                            detail="版本已锁定，改选需先派生新版本（revision）")
+
+    item_id = body.get("item_id")
+    reason = (body.get("reason") or "").strip()
+    if not item_id:
+        raise HTTPException(status_code=400, detail="请选择报价单（item_id）")
+    if not reason:
+        raise HTTPException(status_code=400, detail="请填写选择理由")
+
+    item = db.query(QuoteItem).filter(
+        QuoteItem.id == int(item_id),
+        QuoteItem.tenant_id == tenant_id,
+        QuoteItem.quote_version_id == version.id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="报价单不存在或不属于该版本")
+
+    version.chosen_item_id = item.id
+    version.chosen_reason = reason[:500]
+    version.chosen_by = _operator(db, user)
+    version.chosen_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+    db.commit()
+    _audit(db, tenant_id, action="choose", principal=principal,
+           entity_id=version.id, entity_type="quote_version",
+           detail=f"item#{item.id} supplier#{item.supplier_id}")
+    return svc.version_dict(db, version)

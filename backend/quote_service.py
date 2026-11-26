@@ -182,14 +182,55 @@ def _normalize_item(data: dict) -> dict:
         "unit_bid_price": data.get("unit_bid_price"),
         "target_margin_pct": data.get("target_margin_pct"),
         "markup_pct": data.get("markup_pct"),
+        # PR-01：供应商报价维度
+        "supplier_id": int(data["supplier_id"]) if data.get("supplier_id") not in (None, "") else None,
+        "lead_time_days": int(data["lead_time_days"]) if data.get("lead_time_days") not in (None, "") else None,
+        "quote_valid_until": (data.get("quote_valid_until") or None),
+        "supplier_quote_ref": (data.get("supplier_quote_ref") or None),
     }
+    # 前端表单未填的数值字段会传空串；Numeric 列不接受 ''，统一归一为 None
+    for key in ("unit_bid_price", "tax_rate", "target_margin_pct", "markup_pct"):
+        if out.get(key) == "":
+            out[key] = None
+        elif isinstance(out.get(key), str):
+            try:
+                Decimal(str(out[key]))
+            except Exception as exc:
+                raise QuoteValidationError(f"{key} 不是合法数值：{out[key]}") from exc
     if not out["name"]:
         raise QuoteValidationError("分项 name 必填")
     if out["cost_basis_source"] not in ("PRODUCT", "MANUAL", "SNAPSHOT"):
         raise QuoteValidationError(f"非法 cost_basis_source：{out['cost_basis_source']}")
     if out["pricing_mode"] not in ("MANUAL", "TARGET_MARGIN", "MARKUP"):
         raise QuoteValidationError(f"非法 pricing_mode：{out['pricing_mode']}")
+    if out["lead_time_days"] is not None and out["lead_time_days"] < 0:
+        raise QuoteValidationError("交期不能为负")
+    if out["quote_valid_until"] is not None and len(str(out["quote_valid_until"])) > 32:
+        raise QuoteValidationError("报价有效期格式过长")
     return out
+
+
+def _assert_supplier(db: Session, tenant_id: int, item: QuoteItem) -> None:
+    """供应商必须属于本租户，且（若填了产品）与该产品存在真实关联。
+
+    只认 suppliers / product_suppliers 的显式记录，不按名称或 id 巧合匹配。
+    """
+    if item.supplier_id is None:
+        return
+    from models import ProductSupplier, Supplier
+    sup = db.query(Supplier).filter(Supplier.id == item.supplier_id,
+                                    Supplier.tenant_id == tenant_id).first()
+    if sup is None:
+        raise QuoteValidationError("供应商不存在或不属于当前租户")
+    if str(sup.status) != "ACTIVE":
+        raise QuoteValidationError("供应商已停用")
+    if item.product_id:
+        link = db.query(ProductSupplier).filter(
+            ProductSupplier.tenant_id == tenant_id,
+            ProductSupplier.product_id == item.product_id,
+            ProductSupplier.supplier_id == sup.id).first()
+        if link is None:
+            raise QuoteValidationError("该供应商未与此产品关联（需先完成寻源关联）")
 
 
 def _capture_cost_basis(db: Session, tenant_id: int, data: dict) -> dict:
@@ -265,6 +306,7 @@ def add_item(db: Session, tenant_id: int, version: QuoteVersion, data: dict, *,
         payload["line_no"] = (last.line_no + 1) if last and last.line_no else 1
     it = QuoteItem(tenant_id=tenant_id, quote_version_id=version.id,
                    created_by=created_by, created_at=_now(), **payload)
+    _assert_supplier(db, tenant_id, it)
     db.add(it)
     db.flush()
     return it
@@ -749,6 +791,9 @@ def item_dict(it: QuoteItem) -> dict:
         "discount_amount": s(it.discount_amount),
         "adjustment_reason": it.adjustment_reason,
         "pricing_mode": it.pricing_mode, "unit_bid_price": s(it.unit_bid_price),
+        "supplier_id": it.supplier_id, "lead_time_days": it.lead_time_days,
+        "quote_valid_until": it.quote_valid_until,
+        "supplier_quote_ref": it.supplier_quote_ref,
         "target_margin_pct": s(it.target_margin_pct), "markup_pct": s(it.markup_pct),
         "line_cost_excl_tax": s(it.line_cost_excl_tax),
         "line_total_excl_tax": s(it.line_total_excl_tax),
@@ -766,7 +811,11 @@ def version_dict(db: Session, v: QuoteVersion, *, include_items: bool = False) -
         return None if val is None else str(val)
     d = {
         "id": v.id, "tenant_id": v.tenant_id, "quote_id": v.quote_id,
-        "version_no": v.version_no, "status": v.status, "currency": v.currency,
+        "version_no": v.version_no, "status": v.status,
+        "chosen_item_id": v.chosen_item_id,
+        "chosen_reason": v.chosen_reason,
+        "chosen_by": v.chosen_by,
+        "chosen_at": v.chosen_at, "currency": v.currency,
         "tax_mode": v.tax_mode, "default_tax_rate": s(v.default_tax_rate),
         "ceiling_source": v.ceiling_source, "ceiling_amount": s(v.ceiling_amount),
         "ceiling_analysis_item_id": v.ceiling_analysis_item_id,

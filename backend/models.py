@@ -1999,6 +1999,12 @@ class QuoteVersion(Base):
 
     # 计算结果（服务端确定性引擎产出并冻结）
     calculation_result_json = Column(Text)
+    # 144015：人工选定的报价单（PR-02）；锁定后仍保留依据
+    # 不加 FK：会与 quote_items.quote_version_id 形成二义 join；归属由 choose 接口校验
+    chosen_item_id = Column(Integer, nullable=True)
+    chosen_reason = Column(Text)
+    chosen_by = Column(String)
+    chosen_at = Column(String)
     calculation_digest = Column(String)
     calculation_rule_version = Column(String)
 
@@ -2056,6 +2062,11 @@ class QuoteItem(Base):
     adjustment_reason = Column(String)
 
     pricing_mode = Column(String, nullable=False, default="MANUAL")
+    # 144014：供应商报价维度（PR-01），为空表示人工录入成本
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
+    lead_time_days = Column(Integer)
+    quote_valid_until = Column(String)
+    supplier_quote_ref = Column(String)
     unit_bid_price = Column(Numeric(18, 6))                # MANUAL 输入 / 其余模式引擎算出
     target_margin_pct = Column(Numeric(18, 6))             # 毛利率（on price）
     markup_pct = Column(Numeric(18, 6))                    # 加成率（on cost）
