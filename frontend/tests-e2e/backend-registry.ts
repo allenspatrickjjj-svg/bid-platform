@@ -195,7 +195,7 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
         // 的渲染/状态，破坏其确定性规则模拟路径 —— 曾致 biddoc-score 闭环回归。
         ...(key.includes('business-ai-launch') ? { BID_AI_E2E_ECHO: '1' } : {}),
         // 仅寻源 spec 注入「已映射项目对」种子，避免影响其它 spec 的项目列表
-        ...(key.includes('sourcing') ? { BID_E2E_SOURCING_SEED: '1' } : {}),
+        ...((key.includes('sourcing') || key.includes('pricing')) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
       },
       // 写文件而非 pipe：pipe 写满会让 uvicorn block 在 write() 上无法响应 kill。
       stdio: ['ignore', logFd, logFd],
