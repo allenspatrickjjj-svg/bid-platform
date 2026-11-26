@@ -597,6 +597,11 @@ export const api = {
     request(`/api/pricing/quote-versions/${versionId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
   previewQuoteFromAnalysis: (tenderId, analysisVersionId, tenantId = defaultTenant()) =>
     request(`/api/pricing/tenders/${tenderId}/quote-preview?analysis_version_id=${analysisVersionId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  quoteComparison: (versionId, tenant) =>
+    request(`/api/pricing/quote-versions/${versionId}/comparison`, {}, tenant),
+  chooseQuoteOffer: (versionId, payload, tenant) =>
+    request(`/api/pricing/quote-versions/${versionId}/choose`,
+      { method: 'POST', body: JSON.stringify(payload) }, tenant),
   addQuoteItem: (versionId, data, tenantId = defaultTenant()) =>
     request(`/api/pricing/quote-versions/${versionId}/items`, { ...body(data), headers: { 'X-Tenant-ID': String(tenantId) } }),
   editQuoteItem: (itemId, data, tenantId = defaultTenant()) =>

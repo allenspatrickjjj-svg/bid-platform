@@ -106,6 +106,18 @@ const TAX_MODE_LABEL: Record<string, string> = {
   EXEMPT: '免税',
 }
 
+function itemFields(suppliers: Array<{ id: number; name: string }>): FormField[] {
+  return [
+    ...ITEM_FIELDS,
+    { key: 'supplier_name', label: '供应商', type: 'select', half: true,
+      options: ['（不指定）', ...suppliers.map((x) => x.name)],
+      hint: '仅列出租户内有效供应商；后端校验与产品的寻源关联' },
+    { key: 'supplier_quote_ref', label: '供应商报价单号', half: true },
+    { key: 'lead_time_days', label: '交期（天）', type: 'number', half: true },
+    { key: 'quote_valid_until', label: '报价有效期', half: true, placeholder: '2026-12-31' },
+  ]
+}
+
 const ITEM_FIELDS: FormField[] = [
   { key: 'name', label: '分项名称', required: true, half: true, placeholder: '如：核心交换机' },
   { key: 'unit', label: '单位', half: true, default: '项', placeholder: '台/套/项' },
@@ -134,6 +146,72 @@ function num(value: unknown, digits = 2): string {
   return Number.isFinite(n) ? n.toFixed(digits) : String(value)
 }
 
+
+/** 多供应商比价：金额直接用后端 Decimal 结果，前端不重算。 */
+function QuoteComparison({ versionId, chosenItemId }: { versionId: Id; chosenItemId?: Id | null }) {
+  const [data, setData] = useState<{ groups: Array<{ name: string; offers: Array<{ item_id: number; supplier_name: string; quantity: string; unit_cost: string; subtotal: string; lead_time_days?: number | null; quote_valid_until?: string | null; deviations: string[]; pending: string[]; risks: string[]; lowest: boolean }> }> } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      setData((await api.quoteComparison(versionId, TENANT)) as unknown as typeof data)
+    } catch { setData(null) }
+  }, [versionId])
+
+  useEffect(() => { void load() }, [load])
+
+  const choose = async (itemId: number, supplier: string) => {
+    const reason = window.prompt(`选择「${supplier}」的理由（将写入审计）`, '交期可满足且价格可接受')
+    if (!reason) { notify('必须填写选择理由', 'err'); return }
+    setBusy(true)
+    try {
+      await api.chooseQuoteOffer(versionId, { item_id: itemId, reason, tenant_id: TENANT }, TENANT)
+      notify('已选定该供应商报价')
+      await load()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : ''
+      notify(/409/.test(msg) ? '版本已锁定或冲突，改选需派生新版本' : (msg || '选定失败'), 'err')
+    } finally { setBusy(false) }
+  }
+
+  if (!data) return null
+  return (
+    <Panel title="供应商比价（最低价仅供参考，不自动选定）">
+      {data.groups.length === 0 && <div className="sg-hint">暂无报价分项</div>}
+      {data.groups.map((g) => (
+        <div key={g.name} className="sg-mt10">
+          <div className="sg-hint">{g.name}</div>
+          {g.offers.map((o) => (
+            <div className="sg-row" key={o.item_id}
+                 data-testid={`cmp-item-${o.item_id}`}>
+              <span>
+                {o.supplier_name}
+                {o.lowest ? ' · 最低价' : ''}
+                {chosenItemId === o.item_id ? ' · 已选定' : ''}
+              </span>
+              <span className="sg-hint">
+                {o.quantity} × {o.unit_cost} = {o.subtotal}
+                {o.lead_time_days != null ? ` ｜ 交期 ${o.lead_time_days} 天` : ' ｜ 无交期'}
+                {o.quote_valid_until ? ` ｜ 有效至 ${o.quote_valid_until}` : ' ｜ 无有效期'}
+              </span>
+              {o.risks.length > 0 && (
+                <span className="sg-hint" data-testid={`cmp-risk-${o.item_id}`}>
+                  ⚠ {o.risks.join('；')}
+                </span>
+              )}
+              <button className="btn ghost" disabled={busy || chosenItemId === o.item_id}
+                      data-testid={`cmp-choose-${o.item_id}`}
+                      onClick={() => void choose(o.item_id, o.supplier_name)}>
+                选定
+              </button>
+            </div>
+          ))}
+        </div>
+      ))}
+    </Panel>
+  )
+}
+
 export default function PricingWorkspace() {
   const [tenders, setTenders] = useState<CanonicalTender[] | null>(null)
   const [tenderId, setTenderId] = useState<Id | null>(null)
@@ -141,6 +219,7 @@ export default function PricingWorkspace() {
   const [current, setCurrent] = useState<QuoteVersion | null>(null)
   const [loading, setLoading] = useState(false)
   const [editing, setEditing] = useState<QuoteItem | 'new' | null>(null)
+  const [suppliers, setSuppliers] = useState<Array<{ id: number; name: string }>>([])
 
   const reload = useCallback(async () => {
     if (!tenderId) return
@@ -171,6 +250,16 @@ export default function PricingWorkspace() {
       setLoading(false)
     }
   }, [tenderId])
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = (await api.sourcingSuppliers()) as unknown as
+          { suppliers: Array<{ id: number; name: string }> }
+        setSuppliers(res.suppliers || [])
+      } catch { setSuppliers([]) }
+    })()
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -218,6 +307,13 @@ export default function PricingWorkspace() {
       discount_amount: form.discount_amount,
     }
     const mode = modeCode(form.pricing_mode)
+    const supName = String(form.supplier_name || '').trim()
+    const sup = suppliers.find((x) => x.name === supName)
+    payload.supplier_id = sup ? sup.id : null
+    payload.supplier_quote_ref = form.supplier_quote_ref || null
+    payload.lead_time_days = form.lead_time_days === '' || form.lead_time_days == null
+      ? null : Number(form.lead_time_days)
+    payload.quote_valid_until = form.quote_valid_until || null
     if (mode === 'MANUAL') payload.unit_bid_price = form.unit_bid_price
     if (mode === 'TARGET_MARGIN') payload.target_margin_pct = form.target_margin_pct
     if (mode === 'MARKUP') payload.markup_pct = form.markup_pct
@@ -373,6 +469,11 @@ export default function PricingWorkspace() {
             </div>
           )}
 
+          {current && (
+            <QuoteComparison versionId={current.id}
+              chosenItemId={(current as unknown as { chosen_item_id?: number }).chosen_item_id} />
+          )}
+
           <Panel
             title="报价分项（BOQ）"
             extra={editable ? <AddButton onClick={() => setEditing('new')}>＋ 新增分项</AddButton> : <Tag tone="green">锁定只读</Tag>}
@@ -450,7 +551,7 @@ export default function PricingWorkspace() {
       {editing && v && (
         <FormModal
           title={editing === 'new' ? '新增报价分项' : `编辑分项 · ${editing.name}`}
-          fields={ITEM_FIELDS}
+          fields={itemFields(suppliers)}
           initial={editing === 'new' ? {} : (editing as unknown as UnknownRecord)}
           onSubmit={saveItem}
           onClose={() => setEditing(null)}
