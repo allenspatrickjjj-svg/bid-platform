@@ -106,7 +106,7 @@ def project_dashboard(project_id: int,
     # Project 作为业务权威。
     # 仅经显式桥（canonical_entity_links）连接 legacy 项目；无桥 = 空集合。
     # 绝不按 ID 相等或名称推断，绝不跨租户。
-    from models import CanonicalEntityLink, ScoreItem
+    from models import CanonicalEntityLink, Product, ProductSpec, ScoreItem
 
     legacy_ids = [
         link.legacy_id
@@ -133,6 +133,37 @@ def project_dashboard(project_id: int,
             "status": s.status, "version": int(s.version or 0),
         } for s in rows]
 
+    # 产品投影：仅经显式映射的 legacy 项目下的产品（与上 scores 同一口径）。
+    # 未映射 = 空集合，绝不按 ID 相等或名称猜；租户恒取自资源本身。
+    products = []
+    if legacy_ids:
+        rows_p = (db.query(Product)
+                  .filter(Product.tenant_id == p.tenant_id,
+                          Product.project_id.in_(legacy_ids))
+                  .order_by(Product.id).all())
+        spec_rows = {}
+        if rows_p:
+            for spec in (db.query(ProductSpec)
+                         .filter(ProductSpec.tenant_id == p.tenant_id,
+                                 ProductSpec.product_id.in_([x.id for x in rows_p]))
+                         .order_by(ProductSpec.id).all()):
+                spec_rows.setdefault(spec.product_id, []).append({
+                    "id": spec.id, "spec_type": spec.spec_type,
+                    "spec_name": spec.spec_name,
+                    "requirement_value": spec.requirement_value,
+                    "our_value": spec.our_value,
+                    "match_status": spec.match_status,
+                })
+        products = [{
+            "id": row.id, "project_id": row.project_id, "name": row.name,
+            "category": row.category, "brand": row.brand, "model": row.model,
+            "manufacturer": row.manufacturer, "quantity": row.quantity,
+            "cost_price": row.cost_price, "bid_price": row.bid_price,
+            "sourcing_status": row.sourcing_status,
+            "compared_count": int(row.compared_count or 0),
+            "specs": spec_rows.get(row.id, []),
+        } for row in rows_p]
+
     return {
         "project": {
             "id": p.id,
@@ -145,7 +176,7 @@ def project_dashboard(project_id: int,
             "source": "canonical:biz_projects",
         },
         "scores": scores,
-        "products": [],
+        "products": products,
         "tasks": [],
         "inquiries": [],
         "schemes": [],

@@ -290,8 +290,10 @@ export const api = {
     request(`/api/sourcing/products/${productId}/suppliers`),
   sourcingCandidates: (projectId) => request(`/api/sourcing/projects/${projectId}/candidates`),
   sourcingDeviation: (productId) => request(`/api/sourcing/products/${productId}/deviation`),
-  selectionSubmit: (versionId) =>
-    request(`/api/selection-versions/${versionId}/submit`, { method: 'POST', body: '{}' }),
+  selectionSubmit: (versionId, payload) =>
+    request(`/api/selection-versions/${versionId}/submit`, {
+      method: 'POST', body: JSON.stringify(payload || {}),
+    }),
   selectionConfirm: (versionId, payload) =>
     request(`/api/selection-versions/${versionId}/confirm`, {
       method: 'POST', body: JSON.stringify(payload),

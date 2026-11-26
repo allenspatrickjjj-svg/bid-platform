@@ -378,7 +378,7 @@ export interface ApiClient {
   sourcingProductSuppliers(productId: Id): Promise<UnknownRecord>
   sourcingCandidates(projectId: Id): Promise<UnknownRecord>
   sourcingDeviation(productId: Id): Promise<UnknownRecord>
-  selectionSubmit(versionId: Id): Promise<UnknownRecord>
+  selectionSubmit(versionId: Id, payload?: UnknownRecord): Promise<UnknownRecord>
   selectionConfirm(versionId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   sourcingAddToSelection(projectId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   clarificationLetters(projectId: Id): Promise<UnknownRecord>

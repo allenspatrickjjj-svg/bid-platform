@@ -187,7 +187,7 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
     if (!versionId) { notify('请填写选型版本 ID', 'err'); return }
     setBusy(true)
     try {
-      await api.selectionSubmit(Number(versionId))
+      await api.selectionSubmit(Number(versionId), { tenant_id: defaultTenant() })
       notify('已提交评审，可执行确认')
     } catch (e) {
       notify(e instanceof Error ? e.message : '提交失败', 'err')
@@ -207,6 +207,7 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
     setBusy(true)
     try {
       await api.selectionConfirm(Number(versionId), {
+        tenant_id: defaultTenant(),
         candidate_id: bridged.candidate_id, rationale,
       })
       notify('选型已确认')
