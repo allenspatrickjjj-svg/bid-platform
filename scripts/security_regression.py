@@ -115,6 +115,12 @@ SUITES = {
         "tests/test_sourcing_02_bridge.py",
     ],
     # BS-04：项目双平面映射解析
+    "pricing_supplier": [
+        "tests/test_pricing_01_supplier_quote.py",
+    ],
+    "delivery": [
+        "tests/test_delivery_01.py",
+    ],
     "sourcing_project_bridge": [
         "tests/test_sourcing_04_project_bridge.py",
     ],
@@ -126,6 +132,7 @@ def run(groups: list[str], basetemp: str, junit_dir: Path) -> dict:
     for g in groups:
         files = [str(BACKEND / f) for f in SUITES[g]]
         junit = junit_dir / f"junit-{g}.xml"
+        junit.unlink(missing_ok=True)   # 防止读到上一轮残留
         cmd = [sys.executable, "-m", "pytest", *files, "-p", "no:cacheprovider",
                f"--basetemp={Path(basetemp) / g}", f"--junitxml={junit}", "-q"]
         proc = subprocess.run(cmd, cwd=str(BACKEND), capture_output=True, text=True)
@@ -136,6 +143,10 @@ def run(groups: list[str], basetemp: str, junit_dir: Path) -> dict:
             t = int(a["tests"]); f_ = int(a["failures"]); e = int(a["errors"])
             stats.update({"tests": t, "passed": t - f_ - e, "failed": f_, "errors": e,
                           "skipped": int(a["skipped"])})
+        # 空报告/缺 jUnit 一律判失败，避免路径错误伪造 PASS
+        if not junit.exists() or stats["tests"] == 0:
+            stats["failed"] += 1
+            stats["missing_junit"] = not junit.exists()
         stats["junit"] = str(junit)
         out[g] = stats
     return out
@@ -148,9 +159,10 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
     groups = [g.strip() for g in args.groups.split(",") if g.strip()]
-    junit_dir = Path(args.basetemp) / "junit"
+    junit_dir = (Path(args.basetemp) / "junit").resolve()
+    basetemp = str(Path(args.basetemp).resolve())
     junit_dir.mkdir(parents=True, exist_ok=True)
-    res = run(groups, args.basetemp, junit_dir)
+    res = run(groups, basetemp, junit_dir)
     total_failed = sum(v["failed"] + v["errors"] for v in res.values())
     payload = {"suites": res, "total_tests": sum(v["tests"] for v in res.values()),
                "total_failed": total_failed,
