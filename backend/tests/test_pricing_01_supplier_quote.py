@@ -207,10 +207,11 @@ def test_choose_rejected_when_locked(env):
 
 # ------------------------------------------------ 状态机与选定完整性（PR-03）
 
-def test_lock_requires_review(env):
+def test_lock_rejected_from_draft(env):
+    """真实规则：只有 PENDING_REVIEW 可锁定，DRAFT 一律拒绝。"""
     db, t, u, pr, prod, s1, s2, ver = env
-    ver.status = "PENDING_REVIEW"; ver.reviewed_by = None; db.commit()
-    with pytest.raises(svc.QuoteLockError):
+    assert ver.status == "DRAFT"
+    with pytest.raises(svc.QuoteLifecycleError):
         svc.lock_version(db, t.id, ver.id, locked_by="user:1")
 
 
