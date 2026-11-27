@@ -91,6 +91,28 @@ from strategy import (
 
 router = APIRouter(prefix="/api", tags=["bidops-scoring-strategy"])
 
+def _points_to_weight(payload: dict) -> tuple[float, float]:
+    """业务分值 → 归一化权重。
+
+    业务人员填的是「分值」（0~100，如 12 / 4.5 / 22.5）；模型 weight 是 0~1 的
+    归一化权重。两者必须显式区分，且用 Decimal 换算避免 0.1*3 之类的浮点误差。
+    """
+    from decimal import Decimal, InvalidOperation
+
+    if payload.get("points") in (None, ""):
+        return float(payload.get("weight", 0.0) or 0.0), float(payload.get("max_score", 0.0) or 0.0)
+    try:
+        pts = Decimal(str(payload["points"]))
+    except (InvalidOperation, ValueError) as exc:
+        raise HTTPException(400, "分值必须是数字") from exc
+    if pts < 0:
+        raise HTTPException(400, "分值不能为负")
+    if pts > 100:
+        raise HTTPException(400, "单项分值不能超过 100")
+    return float(pts / Decimal(100)), float(pts)
+
+
+
 _NOT_FOUND = (ScoreCardNotFoundError, ScoreItemNotFoundError,
               StrategyNotFoundError, TenderNotFoundError)
 
@@ -178,6 +200,8 @@ def create_score_card_api(tenant_id: int, payload: dict = Body(...),
 def get_score_card_api(card_id: int, tenant_id: int = Query(...),
                        db: Session = Depends(get_db),
                        user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         c = get_score_card(db, card_id)
@@ -192,6 +216,8 @@ def get_score_card_api(card_id: int, tenant_id: int = Query(...),
 def list_score_items_api(card_id: int, tenant_id: int = Query(...),
                          db: Session = Depends(get_db),
                          user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         return [serialize(i) for i in list_score_items(db, authorized, card_id)]
@@ -209,8 +235,8 @@ def add_score_item_api(card_id: int, payload: dict = Body(...),
             db, authorized, card_id,
             name=payload.get("name", ""),
             category=payload.get("category", "technical"),
-            weight=payload.get("weight", 0.0),
-            max_score=payload.get("max_score", 0.0),
+            weight=(_w := _points_to_weight(payload))[0],
+            max_score=_w[1],
             requirement_id=payload.get("requirement_id"),
             target_score=payload.get("target_score"),
         )
@@ -249,6 +275,8 @@ def update_score_item_api(item_id: int, payload: dict = Body(...),
 def weighted_total_api(card_id: int, tenant_id: int = Query(...),
                        db: Session = Depends(get_db),
                        user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         c = get_score_card(db, card_id)
@@ -263,6 +291,8 @@ def weighted_total_api(card_id: int, tenant_id: int = Query(...),
 def list_evidences_api(item_id: int, tenant_id: int = Query(...),
                        db: Session = Depends(get_db),
                        user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         return [serialize(e) for e in list_evidences(db, authorized, item_id)]
@@ -329,6 +359,8 @@ def create_strategy_api(tenant_id: int, payload: dict = Body(...),
 def get_strategy_api(strategy_id: int, tenant_id: int = Query(...),
                      db: Session = Depends(get_db),
                      user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         s = get_strategy(db, strategy_id)
@@ -394,6 +426,8 @@ def reject_strategy_api(strategy_id: int, payload: dict = Body(...),
 def list_strategy_versions_api(strategy_id: int, tenant_id: int = Query(...),
                                db: Session = Depends(get_db),
                                user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         return [serialize(v) for v in
@@ -407,6 +441,8 @@ def approved_version_api(strategy_id: int, tenant_id: int = Query(...),
                          db: Session = Depends(get_db),
                          user=Depends(require_password_current)):
     """最近一个**已批准**版本；不存在返回 null（下游据此 fail closed）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         v = latest_approved_version(db, authorized, strategy_id)
@@ -440,6 +476,8 @@ def generate_swot_api(strategy_id: int, payload: dict = Body(...),
 def swot_api(strategy_id: int, tenant_id: int = Query(...),
              db: Session = Depends(get_db),
              user=Depends(require_password_current)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     try:
         authorized = _authorize(db, user, tenant_id, "tender.read")
         return get_strategy_swot(db, authorized, strategy_id)
@@ -532,3 +570,74 @@ def add_weakness_api(strategy_id: int, payload: dict = Body(...),
         return serialize(w)
     except Exception as e:
         raise _err(e)
+
+
+
+
+def check_card_total(card, items) -> float:
+    """正式确认前的一致性校验（纯函数，便于单测）。
+
+    - 空矩阵拒绝
+    - 分值合计必须等于卡片总分（不同计分制按 card.total_score，不写死 100）
+    - 每项 weight 必须等于 max_score/100（防止历史手工误差污染正式结果）
+    """
+    from decimal import Decimal
+
+    if not items:
+        raise HTTPException(400, "评分矩阵为空，不能确认")
+    actual = sum((Decimal(str(i.max_score or 0)) for i in items), Decimal(0))
+    expected = Decimal(str(card.total_score or 100))
+    if actual != expected:
+        raise HTTPException(400, {
+            "code": "SCORE_TOTAL_MISMATCH",
+            "message": "评分项分值合计与评分卡总分不一致，不能正式确认",
+            "expected": float(expected), "actual": float(actual),
+            "delta": float(expected - actual), "items": len(items),
+        })
+    for it in items:
+        if abs(float(it.weight or 0) - float(it.max_score or 0) / 100.0) > 1e-9:
+            raise HTTPException(400, {
+                "code": "SCORE_WEIGHT_DRIFT",
+                "message": f"评分项「{it.name}」的权重与分值不一致（{it.weight} vs {it.max_score}/100）",
+                "item_id": it.id,
+            })
+    return float(actual)
+
+@router.get("/score-cards/{card_id}/completeness")
+def card_completeness(card_id: int, tenant_id: int = Query(None),
+                      user=Depends(require_password_current), db: Session = Depends(get_db)):
+    """草稿阶段的总分完整性（只读，不阻止编辑）。"""
+    card = get_score_card(db, card_id)
+    _authorize(db, user, card.tenant_id, "tender.read")
+    from decimal import Decimal
+
+    items = list_score_items(db, card.tenant_id, card_id)
+    actual = sum((Decimal(str(i.max_score or 0)) for i in items), Decimal(0))
+    expected = Decimal(str(card.total_score or 100))
+    return {"card_id": card_id, "status": card.status, "item_count": len(items),
+            "expected_total": float(expected), "actual_total": float(actual),
+            "delta": float(expected - actual), "complete": actual == expected,
+            "is_percent_scale": float(expected) == 100.0}
+
+
+@router.post("/score-cards/{card_id}/confirm")
+def confirm_card(card_id: int, payload: dict = Body(default=None),
+                 user=Depends(require_password_current), db: Session = Depends(get_db)):
+    """正式确认：服务端重算总分，必须与评分规则要求的总分一致。
+
+    草稿阶段不限制；确认阶段才硬校验（不同计分制按卡片 total_score 判定，
+    不把「必须 100」写死成全局规则）。
+    """
+    from decimal import Decimal
+
+    card = get_score_card(db, card_id)
+    _authorize(db, user, card.tenant_id, "tender.write")
+    if card.status == "active":
+        return {"card_id": card_id, "status": "active", "idempotent": True}
+
+    actual = check_card_total(card, list_score_items(db, card.tenant_id, card_id))
+    card.status = "active"
+    _audit(db, card.tenant_id, user, entity_type="score_card", action="confirm",
+           detail=f"total={actual} items={len(items)}")
+    db.commit()
+    return {"card_id": card_id, "status": "active", "actual_total": actual}

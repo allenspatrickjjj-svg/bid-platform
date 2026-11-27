@@ -474,6 +474,12 @@ export interface ApiClient {
   writeSectionContent(solutionId: Id, sectionId: Id, data: UnknownRecord): Promise<UnknownRecord>
   listSolutionVersions(id: Id, tenantId?: number): Promise<UnknownRecord[]>
   runReview(solutionId: Id, data: UnknownRecord): Promise<UnknownRecord>
+  scoreCardCompleteness(cardId: Id): Promise<{
+    expected_total: number; actual_total: number; delta: number
+    complete: boolean; status: string; item_count: number
+  }>
+  confirmScoreCard(cardId: Id): Promise<UnknownRecord>
+  myTenants(): Promise<{ tenants: Array<{ id: number; code: string; name: string }> }>
   listReviews(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>
   getReview(id: Id, tenantId?: number): Promise<UnknownRecord>
   runSimulate(solutionId: Id, data: UnknownRecord): Promise<UnknownRecord>

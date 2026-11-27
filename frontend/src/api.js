@@ -89,6 +89,10 @@ export const api = {
   post: (url, data = {}) => request(url, { method: 'POST', body: JSON.stringify(data) }),
   put: (url, data = {}) => request(url, { method: 'PUT', body: JSON.stringify(data) }),
   // ---- AI Review & Audit (W2-A05) ----
+  scoreCardCompleteness: (cardId) => request(`/api/score-cards/${cardId}/completeness`),
+  confirmScoreCard: (cardId) =>
+    request(`/api/score-cards/${cardId}/confirm`, { method: 'POST', body: '{}' }),
+  myTenants: () => request('/api/me/tenants'),
   listReviews: (tenantId = defaultTenant(), params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {
