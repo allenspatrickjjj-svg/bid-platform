@@ -65,7 +65,7 @@ test.describe('P1-A Scoring', () => {
     await page.getByRole('button', { name: /＋ 评分项/ }).click()
     await expect(page.locator('.t', { hasText: '新增评分项' })).toBeVisible()
     await fillFormInput(page, '评分项名称', ITEM)
-    await fillFormInput(page, '权重（0-1）', '0.5')
+    await fillFormInput(page, '分值（0-100，如 12 / 4.5 / 22.5）', '50')
     await fillFormInput(page, '满分', '10')
     await page.getByRole('button', { name: '新增评分项' }).click()
 

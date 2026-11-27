@@ -100,6 +100,7 @@ export default function ScoringWorkspace() {
     // 业务输入的是分值（0~100），服务端按 Decimal 换算成归一化权重
     await api.createScoreItem(cardId, {
       name: form.name, category: form.category, points: Number(form.points) || 0,
+      max_score: Number(form.max_score) || 0,
     })
     setItemForm(false); notify('评分项已新增'); await refreshItems(cardId)
   }
@@ -215,6 +216,7 @@ export default function ScoringWorkspace() {
             // 只让业务填「分值」；权重由服务端按 Decimal 换算，不再人工计算
             { key: 'points', label: '分值（0-100，如 12 / 4.5 / 22.5）',
               type: 'number', default: 0, required: true },
+            { key: 'max_score', label: '满分', type: 'number', default: 0 },
           ]}
           onClose={() => setItemForm(false)} onSubmit={createItem} submitText="新增评分项" />
       )}
