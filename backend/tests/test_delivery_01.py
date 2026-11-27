@@ -398,3 +398,25 @@ def test_freeze_rejects_cross_tenant_snapshot(env):
     with pytest.raises(HTTPException) as ei:
         freeze_package(pkg["id"], tenant_id=t.id, user=u, db=db)
     assert ei.value.status_code == 409
+
+
+def test_export_is_byte_deterministic(env):
+    """同一冻结版本两次导出必须字节一致（DOCX 内嵌时间会破坏可复现性）。"""
+    import time
+    db, t, u, biz, letter, selver, qv = env
+    letter.status = "CONFIRMED"; db.commit()
+    pkg = _mk(db, t, u, biz)
+    upsert_item(pkg["id"], {"section_key": "clarification", "source_type": "clarification",
+                            "source_id": letter.id}, tenant_id=t.id, user=u, db=db)
+    freeze_package(pkg["id"], tenant_id=t.id, user=u, db=db)
+    first = export_zip(pkg["id"], tenant_id=t.id, user=u, db=db).body
+    time.sleep(1.2)                      # 跨过秒边界，暴露时间戳漂移
+    second = export_zip(pkg["id"], tenant_id=t.id, user=u, db=db).body
+
+    def docs(blob):
+        zf = zipfile.ZipFile(io.BytesIO(blob))
+        return {n: hashlib.sha256(zf.read(n)).hexdigest()
+                for n in zf.namelist() if n.endswith(".docx")}
+
+    # 正文文件必须逐字节一致（manifest 含导出时间，允许不同）
+    assert docs(first) == docs(second)

@@ -423,7 +423,7 @@ def export_zip(package_id: int,
     for idx, item in enumerate(items, start=1):
         name = f"{idx:02d}_{item.section_key}.docx"
         data = _docx_bytes(SECTION_LABELS.get(item.section_key, item.section_key),
-                           item.content_text or "")
+                           item.content_text or "", row.confirmed_at)
         files[name] = data
         manifest_files.append({
             "file": name, "section": item.section_key,
@@ -457,13 +457,44 @@ def export_zip(package_id: int,
                              f'attachment; filename="delivery-{row.id}-v{row.version_no}.zip"'})
 
 
-def _docx_bytes(title: str, body: str) -> bytes:
+_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+
+
+def _docx_bytes(title: str, body: str, stamp: str | None = None) -> bytes:
+    """确定性导出：同一冻结版本多次导出必须字节一致。
+
+    python-docx 默认把「当前时间」写进 docProps/core.xml，导致同一版本两次导出
+    SHA256 不同 —— manifest 就无法作为可复现凭据。这里把创建/修改时间固定为
+    冻结时刻，并固定 zip 条目时间戳。
+    """
+    import datetime as _dt
+
     from docx import Document
 
     doc = Document()
     doc.add_heading(title, level=1)
     for line in (body or "").splitlines():
         doc.add_paragraph(line)
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    fixed = _dt.datetime(1980, 1, 1, 0, 0, 0)
+    if stamp:
+        try:
+            fixed = _dt.datetime.fromisoformat(stamp)
+        except ValueError:
+            pass
+    doc.core_properties.created = fixed
+    doc.core_properties.modified = fixed
+    doc.core_properties.last_modified_by = "delivery"
+    doc.core_properties.revision = 1
+
+    raw = io.BytesIO()
+    doc.save(raw)
+    raw.seek(0)
+    out = io.BytesIO()
+    with zipfile.ZipFile(raw) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info.filename)
+            zi = zipfile.ZipInfo(info.filename, date_time=_ZIP_EPOCH)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o600 << 16
+            dst.writestr(zi, data)
+    return out.getvalue()
