@@ -194,15 +194,21 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
         // aiCfg.enabled/configured 翻真，改变既有解析类页面（BidDocAnalysis 等）
         // 的渲染/状态，破坏其确定性规则模拟路径 —— 曾致 biddoc-score 闭环回归。
         ...(key.includes('business-ai-launch') ? { BID_AI_E2E_ECHO: '1' } : {}),
-        // 寻源/报价/交付三类 spec 需要「已映射项目对」种子
-        ...(['sourcing','pricing','delivery'].some((k) => key.includes(k)) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
         // 仅寻源 spec 注入「已映射项目对」种子，避免影响其它 spec 的项目列表
-        ...((key.includes('sourcing') || key.includes('pricing')) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
+        ...(['sourcing','pricing','delivery'].some((k) => key.includes(k)) ? { BID_E2E_SOURCING_SEED: '1' } : {}),
       },
       // 写文件而非 pipe：pipe 写满会让 uvicorn block 在 write() 上无法响应 kill。
       stdio: ['ignore', logFd, logFd],
     }
   )
+  // 诊断：spawn 失败（ENOENT/EACCES）不会写日志文件，必须显式打到 Job Log
+  proc.on('error', (err) => {
+    // eslint-disable-next-line no-console
+    console.error(`[e2e-backend] spawn 失败 spec=${key} port=${port} ` +
+      `cmd=${resolvePython()} cwd=${BACKEND_DIR}: ${err.message}`)
+  })
+  // eslint-disable-next-line no-console
+  console.log(`[e2e-backend] 启动 spec=${key} pid=${proc.pid ?? 'n/a'} port=${port} log=${logPath}`)
   proc.unref()
 
   const b: Backend = { key, url: `http://127.0.0.1:${port}`, port, proc, tmpDir, logPath, logFd, managed: true }
@@ -219,9 +225,27 @@ export async function startBackend(key: string, timeoutMs = 120000): Promise<Bac
     if (READY_RE.test(tailLog(logPath))) break
     if (Date.now() - started > timeoutMs) {
       await stopBackend(b)
+      // 诊断：超时必须能区分「没起来 / 起来了但没监听 / 监听但没就绪」
+      let listening = false
+      await new Promise<void>((resolve) => {
+        const sock = net.connect({ host: '127.0.0.1', port }, () => {
+          listening = true; sock.destroy(); resolve()
+        })
+        sock.on('error', () => { sock.destroy(); resolve() })
+        setTimeout(() => { sock.destroy(); resolve() }, 1500)
+      })
+      const logBody = tailLog(logPath)
+      // eslint-disable-next-line no-console
+      console.error(
+        `[e2e-backend] 超时诊断 spec=${key} pid=${proc.pid ?? 'n/a'} ` +
+        `exitCode=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'} ` +
+        `portListening=${listening} logBytes=${logBody.length}\n` +
+        `--- backend log ---\n${logBody || '(空)'}`)
       throw new Error(
         `backend 未就绪超时 ${timeoutMs}ms (spec=${key}, port=${port})\n` +
-        `--- backend log ---\n${tailLog(logPath)}`
+        `pid=${proc.pid ?? 'n/a'} exit=${proc.exitCode ?? 'null'} ` +
+        `listening=${listening} logBytes=${logBody.length}\n` +
+        `--- backend log ---\n${logBody || '(空；spawn 失败或进程被杀时通常为空)'}`
       )
     }
     await new Promise((r) => setTimeout(r, 200))

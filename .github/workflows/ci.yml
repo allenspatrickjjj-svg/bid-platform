@@ -294,6 +294,9 @@ jobs:
         working-directory: frontend
         env:
           E2E_PYTHON: python3
+          # 并发启动上限：spec 数已过百，全并行会让 uvicorn+Alembic 冷启动互相饿死
+          # （表现为 backend.log 空白、进程存活、120s 未 ready）。限流不减少任何用例。
+          E2E_BACKEND_START_CONCURRENCY: 4
         run: npm run test:e2e
 
       # 证据上传是**辅助**产物：仓库制品配额（account-level）耗尽时上传会失败，
@@ -310,7 +313,7 @@ jobs:
           path: |
             frontend/test-results/
             frontend/playwright-report/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
   # 镜像构建 + 容器启动冒烟（/api/health=200）在独立 workflow：
