@@ -148,7 +148,7 @@ export default function ScoringWorkspace() {
       {cardId && (
         <Panel title={`评分项（${items.length}）`}
           extra={
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <div className="sw-tools">
               {completeness && (
                 <span data-testid="score-total" className="sw-note">
                   分值合计 <strong>{completeness.actual_total}</strong> / 目标 {completeness.expected_total}

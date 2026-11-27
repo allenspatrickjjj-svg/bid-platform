@@ -24,8 +24,13 @@ export default function TenantSwitcher() {
         // 当前租户不在授权范围内（例如换了账号）→ 自动落到第一个可用租户
         if (list.length > 0 && !list.some((t) => t.id === current)) {
           const first = list[0]
-          if (first) setTenantId(first.id)
-          window.location.reload()
+          // 只有「当前租户不在授权列表」才自动纠正，且每个会话最多纠正一次，
+          // 避免任何异常情况下出现刷新死循环。
+          if (first && !sessionStorage.getItem('bid.tenantAutofix')) {
+            sessionStorage.setItem('bid.tenantAutofix', '1')
+            setTenantId(first.id)
+            window.location.reload()
+          }
         }
       } catch {
         setTenants([])

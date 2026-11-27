@@ -1496,3 +1496,6 @@ tr:last-child td { border-bottom: none; }
 .bda-fill-result-item.is-skipped { border-left-color: var(--text-3); }
 .bda-fill-result-t { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
 .bda-fill-result-note { font-size: 12px; color: var(--text-2); text-align: right; line-height: 1.6; }
+
+/* 评分面板工具条（ACC-04）：放置总分与确认按钮，避免内联样式 */
+.sw-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
