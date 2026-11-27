@@ -1499,3 +1499,12 @@ tr:last-child td { border-bottom: none; }
 
 /* 评分面板工具条（ACC-04）：放置总分与确认按钮，避免内联样式 */
 .sw-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* 租户切换器（ACC-04）：按钮 + 菜单，不用原生 select */
+.tenant-switch { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.tenant-switch-label { font-size: 12px; color: var(--text-3); }
+.tenant-switch-btn { background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.tenant-switch-btn:disabled { cursor: default; opacity: .85; }
+.tenant-switch-id { color: var(--text-3); font-size: 11.5px; }
+.tenant-switch-menu { position: absolute; top: 30px; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; z-index: 40; min-width: 180px; }
+.tenant-switch-menu button { display: flex; justify-content: space-between; gap: 10px; width: 100
