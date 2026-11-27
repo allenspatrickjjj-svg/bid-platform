@@ -355,3 +355,19 @@ def _ro_public(ro) -> dict:
     return {"id": ro.id, "tenant_id": ro.tenant_id, "resource_type": ro.resource_type,
             "resource_id": ro.resource_id, "owner_user_id": ro.owner_user_id,
             "created_at": ro.created_at}
+
+
+@router.get("/me/tenants")
+def my_tenants(user=Depends(require_password_current), db: Session = Depends(get_db)):
+    """当前登录用户可访问的租户（供前端租户切换器使用）。
+
+    只返回本人确有成员关系的租户；**不做任何权限授予** —— 具体操作仍逐请求
+    走 ``resolve_tenant_for_user`` + RBAC 校验。
+    """
+    from legacy_tenant_http import tenant_ids_for_user
+    from models import Tenant
+
+    ids = tenant_ids_for_user(db, user.id)
+    rows = (db.query(Tenant).filter(Tenant.id.in_(ids)).order_by(Tenant.id).all()
+            if ids else [])
+    return {"tenants": [{"id": t.id, "code": t.code, "name": t.name} for t in rows]}
