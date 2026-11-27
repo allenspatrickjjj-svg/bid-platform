@@ -9,6 +9,7 @@ import ScoreCenter from './pages/ScoreCenter'
 import AnalysisCenter from './pages/AnalysisCenter'
 import PricingWorkspace from './pages/PricingWorkspace'
 import DeliveryCenter from './pages/DeliveryCenter'
+import TenantSwitcher from './TenantSwitcher'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
 import BidDocIntel from './pages/BidDocIntel'
@@ -247,6 +248,7 @@ export default function App() {
         <header className="topbar">
           <div className="crumb">投标作战一张图</div>
           <GlobalSearch />
+          <TenantSwitcher />
           <button className="ai-btn" onClick={() => setAiOpen(true)}>✦ 企业投标智能中枢</button>
         </header>
         <div className="content">

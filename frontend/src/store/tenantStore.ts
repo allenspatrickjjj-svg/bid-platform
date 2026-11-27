@@ -11,6 +11,18 @@
 import { create } from 'zustand'
 
 export const DEFAULT_TENANT_ID = 3
+const STORAGE_KEY = 'bid.currentTenantId'
+
+/** 读取上次选择的租户；非法值回退默认租户。 */
+function initialTenantId(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    const n = Number(raw)
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : DEFAULT_TENANT_ID
+  } catch {
+    return DEFAULT_TENANT_ID
+  }
+}
 
 export interface TenantState {
   currentTenantId: number
@@ -19,9 +31,11 @@ export interface TenantState {
 }
 
 export const useTenantStore = create<TenantState>()((set) => ({
-  currentTenantId: DEFAULT_TENANT_ID,
+  currentTenantId: initialTenantId(),
   setTenantId: (id: number | string) => {
     const n = Number(id)
-    set({ currentTenantId: Number.isFinite(n) && n > 0 ? Math.trunc(n) : DEFAULT_TENANT_ID })
+    const next = Number.isFinite(n) && n > 0 ? Math.trunc(n) : DEFAULT_TENANT_ID
+    try { localStorage.setItem(STORAGE_KEY, String(next)) } catch { /* 隐私模式忽略 */ }
+    set({ currentTenantId: next })
   },
 }))

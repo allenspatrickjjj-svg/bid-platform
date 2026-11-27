@@ -115,14 +115,20 @@ SUITES = {
         "tests/test_sourcing_02_bridge.py",
     ],
     # BS-04：项目双平面映射解析
+    "sourcing_project_bridge": [
+        "tests/test_sourcing_04_project_bridge.py",
+    ],
+    # PR-01/02/03：供应商报价、选定、锁定
     "pricing_supplier": [
         "tests/test_pricing_01_supplier_quote.py",
     ],
+    # DL-01：成果交付包冻结与导出
     "delivery": [
         "tests/test_delivery_01.py",
     ],
-    "sourcing_project_bridge": [
-        "tests/test_sourcing_04_project_bridge.py",
+    # ACCEPTANCE-03：租户上下文 / 分值换算 / 身份初始化
+    "productization": [
+        "tests/test_productization_03.py",
     ],
 }
 
@@ -132,7 +138,7 @@ def run(groups: list[str], basetemp: str, junit_dir: Path) -> dict:
     for g in groups:
         files = [str(BACKEND / f) for f in SUITES[g]]
         junit = junit_dir / f"junit-{g}.xml"
-        junit.unlink(missing_ok=True)   # 防止读到上一轮残留
+        junit.unlink(missing_ok=True)   # 防止读到上一轮残留的 junit
         cmd = [sys.executable, "-m", "pytest", *files, "-p", "no:cacheprovider",
                f"--basetemp={Path(basetemp) / g}", f"--junitxml={junit}", "-q"]
         proc = subprocess.run(cmd, cwd=str(BACKEND), capture_output=True, text=True)
@@ -143,7 +149,8 @@ def run(groups: list[str], basetemp: str, junit_dir: Path) -> dict:
             t = int(a["tests"]); f_ = int(a["failures"]); e = int(a["errors"])
             stats.update({"tests": t, "passed": t - f_ - e, "failed": f_, "errors": e,
                           "skipped": int(a["skipped"])})
-        # 空报告/缺 jUnit 一律判失败，避免路径错误伪造 PASS
+        # 没产出 junit（pytest 根本没跑起来）或一个用例都没收集到，
+        # 必须算失败 —— 否则并行/环境冲突会伪造出一个 total=0 的 PASS。
         if not junit.exists() or stats["tests"] == 0:
             stats["failed"] += 1
             stats["missing_junit"] = not junit.exists()
@@ -159,6 +166,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
     groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+    # 必须绝对化：子进程 cwd=BACKEND，相对路径会写到别处，导致 junit 找不到
     junit_dir = (Path(args.basetemp) / "junit").resolve()
     basetemp = str(Path(args.basetemp).resolve())
     junit_dir.mkdir(parents=True, exist_ok=True)
