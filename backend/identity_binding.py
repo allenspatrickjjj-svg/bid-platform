@@ -541,6 +541,15 @@ def bootstrap_principal(db: Session, *, user: Any, tenant_id: Any) -> dict:
         .filter(TenantUser.username == username)
         .first()
     )
+    # username 全局唯一：同一 legacy 用户加入第二个租户时，必须显式派生
+    # 租户级登录名，否则会被误判为「principal 属于其他租户」而初始化失败。
+    if principal is not None and int(principal.tenant_id) != tid:
+        username = f"legacy:{user.username}@{tid}"
+        principal = (
+            db.query(TenantUser)
+            .filter(TenantUser.username == username)
+            .first()
+        )
     if principal is None:
         principal = TenantUser(
             tenant_id=tid, username=username, name=user.name or user.username,
