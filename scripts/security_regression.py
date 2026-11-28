@@ -129,6 +129,7 @@ SUITES = {
     # ACCEPTANCE-03：租户上下文 / 分值换算 / 身份初始化
     "productization": [
         "tests/test_productization_03.py",
+        "tests/test_score_points_total.py",
     ],
 }
 

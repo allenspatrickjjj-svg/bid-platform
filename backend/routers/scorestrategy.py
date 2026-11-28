@@ -638,7 +638,8 @@ def confirm_card(card_id: int, payload: dict = Body(default=None),
     if card.status == "active":
         return {"card_id": card_id, "status": "active", "idempotent": True}
 
-    actual = check_card_total(card, list_score_items(db, card.tenant_id, card_id))
+    items = list_score_items(db, card.tenant_id, card_id)
+    actual = check_card_total(card, items)
     card.status = "active"
     _audit(db, card.tenant_id, user, entity_type="score_card", action="confirm",
            detail=f"total={actual} items={len(items)}")
