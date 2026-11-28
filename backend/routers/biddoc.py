@@ -252,7 +252,11 @@ async def analyze(
 
     if file is not None:
         data = await file.read()
-        raw_text = extract_text(data, name)
+        try:
+            raw_text = extract_text(data, name)
+        except ValueError as exc:
+            # 不支持的类型要给出明确业务错误，而不是 500
+            raise HTTPException(400, f"不支持的文件类型或文件已损坏：{exc}") from exc
     elif text:
         raw_text = text
 
