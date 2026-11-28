@@ -109,7 +109,10 @@ def _points_to_weight(payload: dict) -> tuple[float, float]:
         raise HTTPException(400, "分值不能为负")
     if pts > 100:
         raise HTTPException(400, "单项分值不能超过 100")
-    return float(pts / Decimal(100)), float(pts)
+    # 满分留空时按分值兜底：业务上「12 分」通常既是分值也是满分，
+    # 避免 weight=0.12 而 max_score=0 的漂移在确认阶段才炸出来。
+    declared = Decimal(str(payload.get("max_score") or 0))
+    return float(pts / Decimal(100)), float(declared if declared > 0 else pts)
 
 
 
