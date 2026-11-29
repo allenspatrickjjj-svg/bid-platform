@@ -114,6 +114,36 @@ USER_TEMPLATE = """请解读以下招标文件原文，并输出如下结构的 
 
 # ---------------------------------------------------------------- 模拟解析（回退）
 
+
+
+def _unparsed_analysis(filename: Optional[str], raw_text: str) -> dict:
+    """未配置大模型时的诚实回退。
+
+    【为什么不能复用 _simulate_analysis】
+    示例解析返回的是硬编码的演示项目（某市智慧城市政务云 / 1280 万预算）。
+    真实文件上传时若也返回这套数据，等于把虚构项目写进解析记录，
+    后续作为证据调阅时会污染判断。这里只输出「原文可验证的统计」。
+    """
+    text = raw_text or ""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    return {
+        "project_info": {
+            "project_name": "", "project_code": "", "tenderer": "",
+            "agency": "", "budget": "", "deadline": "", "open_time": "",
+        },
+        "score_items": [],
+        "abolishments": [],
+        "risks": [],
+        "tasks": [],
+        "text_stats": {
+            "chars": len(text),
+            "lines": len(lines),
+            "star_marks": text.count("★"),
+            "triangle_marks": text.count("▲"),
+            "deviation_words": text.count("偏离"),
+        },
+    }
+
 def _simulate_analysis(filename: Optional[str]):
     """规则化示例解析结果（无大模型或调用失败时使用）。"""
     return {
@@ -227,6 +257,8 @@ def _normalize(raw: dict, filename: Optional[str]) -> dict:
         "risks": [r for r in risks if r["desc"]],
         "tasks": tasks,
         "reference_summary": str(raw.get("reference_summary") or "").strip(),
+        # 未配置大模型时的原文可验证统计（真实文件回退路径使用）
+        "text_stats": raw.get("text_stats") or None,
     }
 
 
@@ -273,6 +305,7 @@ async def analyze(
     except RagError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    llm_err: Exception | None = None
     if raw_text.strip():
         try:
             payload = truncate(raw_text)
@@ -288,10 +321,20 @@ async def analyze(
             note = f"由真实大模型解析（原文 {len(raw_text)} 字）。"
         except (LLMError, AIServiceError, Exception) as e:
             result = None
-            note = f"大模型调用失败，已回退规则化模拟解析：{e}"
+            llm_err = e
+            note = f"大模型调用失败：{e}"
 
     if result is None:
-        result = _normalize(_simulate_analysis(name), name)
+        # 只有「示例文档」才使用内置演示数据；真实文件不允许被塞入虚构项目信息
+        if raw_text.strip() == SAMPLE_DOC.strip():
+            result = _normalize(_simulate_analysis(name), name)
+            note = "内置示例文档解析（演示数据，非真实招标文件）"
+        else:
+            result = _normalize(_unparsed_analysis(name, raw_text), name)
+            engine = "none"
+            reason = f"大模型不可用（{llm_err}）" if llm_err else "未配置大模型"
+            note = (f"{reason}：仅提取原文 {len(raw_text)} 字符，未做语义解析。"
+                    "项目信息、评分项、废标条款需人工录入，或修复 AI 引擎后重新解析。")
         if rag_context.chunk_ids:
             result["reference_summary"] = (
                 "本次解析参考了授权知识片段以辅助术语理解，"
