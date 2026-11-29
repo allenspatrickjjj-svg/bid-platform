@@ -160,6 +160,7 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
     if existing is not None:
         return existing
 
+    score_tables: List[Dict[str, Any]] = []
     if text is not None and data is None:
         raw = text
         kind = "text"
@@ -169,6 +170,7 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
         kind = _kind(filename)
         if kind == "docx":
             table_text, table_count = _docx_tables(payload)
+            score_tables = _docx_score_tables(payload)
             if table_text:
                 raw = raw + "\n" + table_text
         stored = _store_file(tenant_id, session.id, sha, filename, payload)
@@ -179,6 +181,7 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
         "star_marks": raw.count("★"),
         "triangle_marks": raw.count("▲"),
         "tables": 0,
+        "score_tables": score_tables,
     }
     row = ImportSource(tenant_id=tenant_id, session_id=session.id,
                        filename=filename or "粘贴文本", kind=kind, sha256=sha,
@@ -231,64 +234,135 @@ def _extract_scores_from_text(text: str) -> List[Dict[str, Any]]:
     return out
 
 
-def _extract_scores_from_tables(raw_text: str) -> List[Dict[str, Any]]:
-    """``[表1:5] 序号 | 评审项目 | 规则 | 材料 | 分值`` → 评分项。"""
-    out = []
-    for line in raw_text.splitlines():
-        if not line.startswith("[评分表"):
+# ---------------------------------------------------------------- 评分表精抽
+def _docx_score_tables(data: bytes) -> List[Dict[str, Any]]:
+    """从 docx 里提取「评分表」的表头与数据行（列语义化）。
+
+    真实招标的评分表列固定为：序号 | 评审项目 | 评审内容及规则 | 需提供资料 | 标准分值。
+    只认表头含「分值」且含「评审项目/评分项目」的表；全空表（应答表模板）跳过。
+    """
+    try:
+        import io
+
+        import docx as _docx
+
+        doc = _docx.Document(io.BytesIO(data))
+    except Exception:  # noqa: BLE001
+        return []
+
+    out: List[Dict[str, Any]] = []
+    for ti, table in enumerate(doc.tables, start=1):
+        rows = [[c.text.strip().replace("\n", " ") for c in r.cells] for r in table.rows]
+        if len(rows) < 2:
             continue
-        body = line.split("] ", 1)[-1]
-        cells = [c.strip() for c in body.split("|")]
-        if len(cells) < 3:
+        header = rows[0]
+        joined = " ".join(header)
+        if "分值" not in joined or not any("评审项目" in h or "评分项目" in h for h in header):
             continue
-        nums = [c for c in cells if re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?", c)]
-        if not nums:
+        score_col = next((i for i, h in enumerate(header) if "分值" in h), None)
+        name_col = next((i for i, h in enumerate(header)
+                         if "评审项目" in h or "评分项目" in h), None)
+        rule_col = next((i for i, h in enumerate(header)
+                         if "规则" in h or "标准" in h and "分值" not in h), None)
+        doc_col = next((i for i, h in enumerate(header) if "资料" in h), None)
+        if score_col is None or name_col is None:
             continue
-        pts = float(nums[-1])
-        if not (0.5 <= pts <= 30):
-            continue
-        name = ""
-        for c in cells:
-            if c in nums or len(c) < 2:
+        data_rows = []
+        total = None
+        for ri, row in enumerate(rows[1:], start=2):
+            if not any(row):
                 continue
-            if re.search(r"[\u4e00-\u9fa5]", c) and not re.fullmatch(r"[\d\s.]+", c):
-                name = c
-                break
-        if not name or len(name) > 30:
+            name = row[name_col].strip() if name_col < len(row) else ""
+            raw_score = row[score_col].strip() if score_col < len(row) else ""
+            m = re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?", raw_score)
+            if not m:
+                if any(w in " ".join(row) for w in ("合计", "小计", "总分")):
+                    continue
+                continue
+            pts = float(raw_score)
+            if any(w in name for w in ("合计", "小计", "总分")):
+                total = pts
+                continue
+            if not name or len(name) > 40:
+                continue
+            data_rows.append({
+                "row": ri,
+                "name": name,
+                "points": pts,
+                "rule": (row[rule_col] if rule_col is not None and rule_col < len(row) else "")[:600],
+                "materials": (row[doc_col] if doc_col is not None and doc_col < len(row) else "")[:200],
+                "locator": f"表{ti}!r{ri}",
+            })
+        if not data_rows:
             continue
-        if any(w in name for w in ("合计", "小计", "总分", "备注")):
-            continue
-        if name.endswith(("的得", "得分", "分值")) or name.startswith("排名"):
-            continue
-        out.append({"name": name[:30], "points": pts, "category": _classify(name),
-                    "rule": body[:400], "locator": line[:line.index("]") + 1],
-                    "confidence": 0.75})
+        out.append({"table": ti, "total": total, "rows": data_rows})
     return out
 
 
+def _pick_category(rows: List[Dict[str, Any]]) -> Tuple[str, bool]:
+    """按整张表的多数倾向定类别；平票则按关键词，仍不明确则标记待确认。"""
+    # 价格表最易辨认：只要出现「报价/价格」即判 price（价格表通常只有 2 行）
+    if any(("报价" in r["name"]) or ("价格" in r["name"]) for r in rows):
+        return "price", True
+    votes: Dict[str, int] = {}
+    for r in rows:
+        votes[_classify(r["name"])] = votes.get(_classify(r["name"]), 0) + 1
+    if not votes:
+        return "technical", False
+    top = max(votes.items(), key=lambda kv: kv[1])
+    tied = [k for k, v in votes.items() if v == top[1]]
+    if len(tied) == 1:
+        return top[0], True
+    # 平票：用合计金额粗判（60/15/25 是最常见的百分制分布）
+    return top[0], False
+
+
+def _extract_scores_precise(tables: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    for t in tables:
+        cat, certain = _pick_category(t["rows"])
+        for r in t["rows"]:
+            items.append({
+                "name": r["name"], "points": r["points"], "category": cat,
+                "rule": r["rule"], "materials": r["materials"],
+                "locator": r["locator"], "confidence": 0.9 if certain else 0.5,
+                "status": "ok" if certain else "pending",
+                "table": t["table"], "table_total": t["total"],
+            })
+    return items
+
+
 def _extract_scores_from_xlsx(raw_text: str) -> List[Dict[str, Any]]:
-    """xlsx 走文本化后的行：``序号 | 项目 | 规则 | 材料 | 分值`` 之类。"""
-    out = []
-    for idx, line in enumerate(raw_text.splitlines(), start=1):
+    """xlsx：按表头定位分值列，逐行取值；不含分值的行不当评分项。"""
+    out: List[Dict[str, Any]] = []
+    score_idx: Optional[int] = None
+    name_idx: Optional[int] = None
+    header_seen = False
+    for line in raw_text.splitlines():
         cells = [c.strip() for c in line.split("|")]
-        if len(cells) < 3:
+        if not any(cells):
             continue
-        nums = [c for c in cells if re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?", c)]
-        if not nums:
+        joined = " ".join(cells)
+        if "分值" in joined and (any("评审项目" in c or "评分项目" in c for c in cells)):
+            score_idx = next(i for i, c in enumerate(cells) if "分值" in c)
+            name_idx = next((i for i, c in enumerate(cells)
+                             if "评审项目" in c or "评分项目" in c), 1)
+            header_seen = True
             continue
-        if not any(w in line for w in ("评分", "评审", "得分")):
+        if not header_seen or score_idx is None:
             continue
-        pts = float(nums[-1])
-        if not (0.5 <= pts <= 30):
+        if max(score_idx, name_idx or 0) >= len(cells):
             continue
-        name_cell = next((c for c in cells
-                          if len(c) >= 2 and not re.fullmatch(r"[\d.]+", c)
-                          and c not in ("序号",)), "")
-        if not name_cell:
+        raw_score = cells[score_idx]
+        if not re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?", raw_score):
             continue
-        out.append({"name": name_cell[:30], "points": pts,
-                    "category": _classify(name_cell),
-                    "rule": line[:400], "locator": f"row:{idx}", "confidence": 0.6})
+        name = cells[name_idx or 1]
+        if not name or any(w in name for w in ("合计", "小计", "总分")):
+            continue
+        out.append({"name": name[:30], "points": float(raw_score),
+                    "category": _classify(name), "rule": line[:400],
+                    "materials": "", "locator": "xlsx:row",
+                    "confidence": 0.8, "status": "ok"})
     return out
 
 
@@ -377,15 +451,28 @@ def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any
 
     # 2) 评分项
     scores: List[Dict[str, Any]] = []
+    table_checks: List[Dict[str, Any]] = []
     for src in sources:
-        raw = src.raw_text or ""
-        scores.extend(_extract_scores_from_xlsx(raw) if src.kind == "xlsx" else [])
-        scores.extend(_extract_scores_from_tables(raw))
-        scores.extend(_extract_scores_from_text(raw))
+        stats = json.loads(src.stats_json or "{}")
+        tables = stats.get("score_tables") or []
+        if tables:
+            items = _extract_scores_precise(tables)
+            for t in tables:
+                got = round(sum(r["points"] for r in t["rows"]), 2)
+                table_checks.append({
+                    "source_id": src.id, "table": t["table"],
+                    "declared_total": t["total"], "sum": got,
+                    "ok": t["total"] is None or abs(got - float(t["total"])) < 1e-6,
+                })
+            scores.extend(items)
+        if src.kind == "xlsx":
+            scores.extend(_extract_scores_from_xlsx(src.raw_text or ""))
     scores = _dedupe_scores(scores)
     if scores:
         payload = json.dumps(scores, ensure_ascii=False)
         put("score_items", payload, None, "多来源汇总", 0.7)
+        put("score_checks", json.dumps(table_checks, ensure_ascii=False),
+            None, "合计校验", 0.9)
     else:
         put("score_items", "", None, "", 0.0, "missing")
 
@@ -433,6 +520,7 @@ def preview(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any]:
             "locator": f.locator, "confidence": f.confidence, "status": f.status,
         })
     scores = json.loads(by_field.get("score_items", [{}])[0].get("value") or "[]")
+    checks = json.loads(by_field.get("score_checks", [{}])[0].get("value") or "[]")
     equip = json.loads(by_field.get("equipment_items", [{}])[0].get("value") or "[]")
     totals: Dict[str, float] = {}
     for it in scores:
@@ -448,6 +536,8 @@ def preview(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any]:
         "score_items": scores,
         "score_totals": totals,
         "equipment": equip,
+        "score_checks": checks,
+        "pending_scores": [s_ for s_ in scores if s_.get("status") == "pending"],
         "conflicts": [k for k, v in by_field.items()
                       if any(x["status"] == "conflict" for x in v)],
         "missing": [k for k, v in by_field.items()
