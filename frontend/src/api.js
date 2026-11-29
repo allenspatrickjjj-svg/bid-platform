@@ -81,7 +81,35 @@ const withQuery = (path, params = {}) => {
 }
 const patch = (data) => ({ method: 'PATCH', body: JSON.stringify(data) })
 
+async function rawJson(path, init = {}) {
+  const headers = { ...(init.headers || {}) }
+  const token = localStorage.getItem('token')
+  if (token) headers.Authorization = `Bearer ${token}`
+  headers['X-Tenant-ID'] = String(useTenantStore.getState().currentTenantId)
+  const res = await fetch(path, { ...init, headers })
+  if (!res.ok) {
+    let detail = `请求失败: ${res.status}`
+    try { const j = await res.json(); detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* noop */ }
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
 export const api = {
+  createImportSession: () => rawJson('/api/import/sessions', { method: 'POST' }),
+  addImportSource: async (sessionId, file, text) => {
+    const fd = new FormData()
+    if (file) fd.append('file', file)
+    if (text) { fd.append('text', text); fd.append('filename', '粘贴文本.txt') }
+    return rawJson(`/api/import/sessions/${sessionId}/sources`, { method: 'POST', body: fd })
+  },
+  parseImportSession: (sessionId) => rawJson(`/api/import/sessions/${sessionId}/parse`, { method: 'POST' }),
+  getImportSession: (sessionId) => rawJson(`/api/import/sessions/${sessionId}`),
+  patchImportField: (fieldId, payload) => rawJson(`/api/import/fields/${fieldId}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+  commitImportSession: (sessionId) => rawJson(`/api/import/sessions/${sessionId}/commit`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+
   // ---- 通用 GET（部分页面以 api.get('/api/xxx') 直接调用）----
   // request() 内部已统一注入 X-Tenant-ID 与鉴权头（见上方 request 实现），
   // 因此这里只需转发，调用方无需也不能再自行拼租户参数。

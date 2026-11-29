@@ -3101,7 +3101,70 @@ class DeliveryPackageItem(Base):
     source_id = Column(Integer)
     source_label = Column(String)
     order_no = Column(Integer, nullable=False, default=0)
-    content_text = Column(Text)
-    content_digest = Column(String)
+    content_text = Column(Text)          # 冻结时刻渲染正文；导出只读这里
+    content_digest = Column(String)      # sha256(content_text)
     included = Column(Boolean, nullable=False, default=True)
     excluded_reason = Column(String)
+
+
+class ImportSession(Base):
+    """招标资料导入会话（PROJECT_INTELLIGENCE_01）。
+
+    只承载「解析中/待确认」的临时状态；提交后被 committed_project_id 指回正式项目。
+    文件正文不入本表，落 BID_ARTIFACT_ROOT 下的持久目录（见 import_intel_service）。
+    """
+    __tablename__ = "import_sessions"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','parsed','committed','failed')",
+                        name="ck_import_session_status"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    status = Column(String, nullable=False, default="draft")
+    note = Column(Text)
+    committed_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=True)
+    committed_at = Column(String)
+    created_by = Column(String, nullable=False)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class ImportSource(Base):
+    """导入会话里的单个来源（文件或粘贴文本）。"""
+    __tablename__ = "import_sources"
+    __table_args__ = (
+        UniqueConstraint("session_id", "sha256", name="uq_import_source_sha"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    session_id = Column(Integer, ForeignKey("import_sessions.id", ondelete="CASCADE"),
+                        nullable=False)
+    filename = Column(String, nullable=False)
+    kind = Column(String, nullable=False)          # docx/xlsx/pdf/txt/text
+    sha256 = Column(String, nullable=False)
+    size = Column(Integer, default=0)
+    text_len = Column(Integer, default=0)
+    stored_path = Column(String)                   # 持久化相对路径（可为空：纯文本）
+    raw_text = Column(Text)                        # 提取文本（截断由服务层控制）
+    stats_json = Column(Text)                      # 行数/★▲计数/表结构等
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+
+class ImportField(Base):
+    """识别出的单个字段，保留来源与定位，支持冲突与人工确认。"""
+    __tablename__ = "import_fields"
+    __table_args__ = (
+        UniqueConstraint("session_id", "field", "source_id", name="uq_import_field"),
+        CheckConstraint("status IN ('auto','manual','conflict','missing')",
+                        name="ck_import_field_status"),
+    )
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    session_id = Column(Integer, ForeignKey("import_sessions.id", ondelete="CASCADE"),
+                        nullable=False)
+    field = Column(String, nullable=False)
+    value = Column(Text)
+    source_id = Column(Integer, ForeignKey("import_sources.id", ondelete="SET NULL"))
+    locator = Column(String)                       # 段落/工作表!单元格
+    confidence = Column(Float, default=0.0)
+    status = Column(String, nullable=False, default="auto")
+    updated_at = Column(String)

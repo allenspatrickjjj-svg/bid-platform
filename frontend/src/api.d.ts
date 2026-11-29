@@ -479,6 +479,12 @@ export interface ApiClient {
     complete: boolean; status: string; item_count: number
   }>
   confirmScoreCard(cardId: Id): Promise<UnknownRecord>
+  createImportSession(): Promise<{ id: number; status: string }>
+  addImportSource(sessionId: Id, file?: File, text?: string): Promise<{ source_id: number; sha256: string }>
+  parseImportSession(sessionId: Id): Promise<UnknownRecord>
+  getImportSession(sessionId: Id): Promise<UnknownRecord>
+  patchImportField(fieldId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  commitImportSession(sessionId: Id): Promise<{ project_id: number; idempotent: boolean }>
   myTenants(): Promise<{ tenants: Array<{ id: number; code: string; name: string }> }>
   listReviews(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>
   getReview(id: Id, tenantId?: number): Promise<UnknownRecord>
