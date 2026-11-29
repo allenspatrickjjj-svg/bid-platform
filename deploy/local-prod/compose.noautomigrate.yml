@@ -1,0 +1,5 @@
+# 临时覆盖：只换镜像、不动数据库（PROD 两步走的第一步）
+services:
+  api:
+    environment:
+      BID_AUTO_MIGRATE: "0"
