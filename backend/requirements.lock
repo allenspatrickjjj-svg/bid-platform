@@ -4,6 +4,8 @@
 # Docker image installs THIS file for reproducibility; CI test job installs requirements.txt.
 Mako==1.4.1
 MarkupSafe==3.0.3
+openpyxl==3.1.5
+et-xmlfile==2.0.0
 PyYAML==6.0.3
 Pygments==2.21.0
 SQLAlchemy==2.0.52

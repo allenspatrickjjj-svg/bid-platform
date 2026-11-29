@@ -1,31 +1,13 @@
-# 避免把开发期产物 / 依赖 / 密钥带入镜像
-**/node_modules
-# 宿主 dist 不进上下文 —— 前端在镜像内由 node 阶段全新构建（见 Dockerfile Stage 1）
-**/dist
-**/__pycache__
+# 构建上下文瘦身：临时测试产物曾让 COPY backend/ 卡住 2 小时
+.tmp/
+.tmp_*/
+backend/.tmp*/
+**/__pycache__/
 **/*.pyc
-**/*.pyo
-**/.pytest_cache
-**/.git
-**/.github
-**/.venv
-**/venv
-**/*.db
-**/*.sqlite
-**/*.sqlite3
-**/.env
-**/.env.*
-**/*.log
-# vite dev 临时文件（timestamp 产物，非源码）
-**/vite.config.js.timestamp-*
-docs/
-.workbuddy/
-
-# 注意：前端源码 frontend/【必须】进入构建上下文（多阶段构建 Stage 1 用它 npm build），
-# 故此处不排除 frontend/；仅排除其 node_modules 与宿主 dist（由上面规则覆盖）。
-# 不要写 `**/_*` —— 那会连带排除所有 __init__.py，
-# 导致镜像构建成功但运行时 ImportError。
-
-# 说明：packages/config/*.json 只含 `api_key_ref: env:...` 引用，不含密钥，
-# 需随镜像分发（或用 BID_CONFIG_DIR / 挂载覆盖），否则容器内无真实 Provider。
-# 但本地 .env 等变量文件绝不入镜像。
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+.git/
+.venv/
+**/.pytest_cache/
