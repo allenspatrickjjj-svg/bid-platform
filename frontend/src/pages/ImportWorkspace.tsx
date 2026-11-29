@@ -12,6 +12,8 @@ type Preview = {
   fields: Record<string, FieldRow[]>
   score_items: Array<{ name: string; points: number; category: string; locator?: string }>
   score_totals: Record<string, number>
+  score_checks?: Array<{ table: number; declared_total: number | null; sum: number; ok: boolean }>
+  pending_scores?: Array<{ name: string }>
   equipment: Array<{ no: number; name: string; quantity: string; locator?: string }>
   conflicts: string[]
   missing: string[]
@@ -163,13 +165,13 @@ export default function ImportWorkspace() {
             </table>
           </Panel>
 
-          <Panel title="3. 评分标准">
+          <Panel title={`3. 评分标准${totals ? `（${totals}）` : ''}`}>
             {preview.score_items.length === 0
               ? <EmptyBlock>未识别到评分项，请补充资料或手工建卡</EmptyBlock>
               : (
                 <div className="sw-scroll">
                   <table>
-                    <thead><tr><th>类别</th><th>评分项</th><th>分值</th><th>定位</th></tr></thead>
+                    <thead><tr><th>类别</th><th>评分项</th><th>分值</th><th>定位</th><th>核对</th></tr></thead>
                     <tbody>
                       {preview.score_items.map((it, i) => (
                         <tr key={`${it.name}-${i}`}>
@@ -177,6 +179,7 @@ export default function ImportWorkspace() {
                           <td>{it.name}</td>
                           <td>{it.points}</td>
                           <td className="sw-muted-clip">{it.locator || '—'}</td>
+                          <td>{(it as { status?: string }).status === 'pending' ? '待确认' : '已识别'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -213,6 +216,16 @@ export default function ImportWorkspace() {
                 </li>
               ))}
             </ul>
+            {(preview.score_checks || []).length > 0 && (
+              <div className="sw-note" data-testid="imp-checks">
+                合计校验：
+                {(preview.score_checks || []).map((c) => (
+                  <span key={c.table} style={{ marginRight: 10 }}>
+                    表{c.table} {c.sum}/{c.declared_total ?? '—'} {c.ok ? '✓' : '✗ 不一致'}
+                  </span>
+                ))}
+              </div>
+            )}
             {preview.conflicts.length > 0 && (
               <div className="sw-note">待解决冲突：{preview.conflicts.map((c) => LABELS[c] || c).join('、')}</div>
             )}
