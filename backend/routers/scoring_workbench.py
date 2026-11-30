@@ -196,6 +196,24 @@ def update_task_api(task_id: int, payload: dict = Body(default=None),
         raise _err(exc)
 
 
+@router.get("/tasks/{task_id}/draft.docx")
+def task_docx_api(task_id: int,
+                  tenant_id: int = Depends(require_legacy_tenant),
+                  db: Session = Depends(get_db),
+                  user=Depends(require_password_current)):
+    from fastapi import Response
+
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        blob = wb.task_docx(db, tenant_id, task_id)
+        return Response(
+            content=blob,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="draft-{task_id}.docx"'})
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/tasks/{task_id}/versions")
 def versions_api(task_id: int,
                  tenant_id: int = Depends(require_legacy_tenant),

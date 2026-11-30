@@ -251,6 +251,36 @@ def summary_docx(db: Session, tenant_id: int, pid: int) -> bytes:
     return buf.getvalue()
 
 
+def task_docx(db: Session, tenant_id: int, task_id: int) -> bytes:
+    """把某条编写任务的正文导出成 DOCX（草稿/审核稿均可）。"""
+    import io
+
+    from docx import Document
+    from docx.shared import Pt
+
+    t = (db.query(WorkbenchTask)
+         .filter(WorkbenchTask.id == task_id,
+                 WorkbenchTask.tenant_id == tenant_id).first())
+    if t is None:
+        raise LookupError("编写任务不存在或不属于当前租户")
+    doc = Document()
+    doc.styles["Normal"].font.name = "微软雅黑"
+    doc.styles["Normal"].font.size = Pt(10.5)
+    doc.add_heading(t.title, level=1)
+    doc.add_paragraph(f"状态：{t.status} · 版本 v{t.version}")
+    for line in (t.content or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if re.match(r"^[一二三四五六七八九十]+、", s):
+            doc.add_heading(s, level=2)
+        else:
+            doc.add_paragraph(s)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
 def get_summary(db: Session, tenant_id: int, pid: int) -> Dict[str, Any]:
     row = (db.query(WorkbenchSummary)
            .filter(WorkbenchSummary.tenant_id == tenant_id,
