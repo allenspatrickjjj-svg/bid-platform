@@ -496,6 +496,8 @@ export interface ApiClient {
   updateWorkbenchTask(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
   workbenchProgress(projectId: Id): Promise<UnknownRecord>
+  priceMethods(): Promise<UnknownRecord>
+  priceSimulate(payload: UnknownRecord): Promise<UnknownRecord>
   platformInfo(): Promise<{ version: string; commit: string; db_revision: string | null; env: string; mode: string; deployed: Record<string, boolean>; table_count: number }>
   myTenants(): Promise<{ tenants: Array<{ id: number; code: string; name: string }> }>
   listReviews(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>

@@ -126,6 +126,9 @@ export const api = {
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
+  priceMethods: () => rawJson('/api/price-eval/methods'),
+  priceSimulate: (payload) => rawJson('/api/price-eval/simulate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
 
   // ---- 通用 GET（部分页面以 api.get('/api/xxx') 直接调用）----
   // request() 内部已统一注入 X-Tenant-ID 与鉴权头（见上方 request 实现），

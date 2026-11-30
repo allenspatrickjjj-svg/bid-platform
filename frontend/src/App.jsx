@@ -12,6 +12,7 @@ import DeliveryCenter from './pages/DeliveryCenter'
 import ImportWorkspace from './pages/ImportWorkspace'
 import ScoringWorkbench from './pages/ScoringWorkbench'
 import PlatformGuide from './pages/PlatformGuide'
+import PriceEvaluation from './pages/PriceEvaluation'
 import TenantSwitcher from './TenantSwitcher'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
@@ -108,6 +109,7 @@ const MODULES = [
     { icon: '📦', label: '交付成果包', path: '/delivery' },
     { icon: '📥', label: '招标资料智能导入', path: '/import' },
     { icon: '🧭', label: '平台功能总览与使用指南', path: '/guide' },
+    { icon: '💰', label: '价格评审工作台', path: '/price-eval' },
     { icon: '📑', label: '商务条款中心', path: '/commercial' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents', legacy: true, domain: 'assembly_document' },
@@ -262,6 +264,7 @@ export default function App() {
             <Route path="/project/:id" element={<ProjectDashboard />} />
             <Route path="/workbench/:projectId" element={<ScoringWorkbench />} />
             <Route path="/guide" element={<PlatformGuide />} />
+            <Route path="/price-eval" element={<PriceEvaluation />} />
             <Route path="/projects/:projectId/commander" element={<CommanderWorkspace />} />
             <Route path="/projects" element={<ProjectCenter />} />
             <Route path="/enterprises" element={<EnterpriseCenter />} />
