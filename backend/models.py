@@ -3284,3 +3284,45 @@ class DocTemplateSection(Base):
     title = Column(String)
     body = Column(Text)
     generic = Column(Integer, default=1)           # 1=可参考框架，0=旧项目专有
+
+
+class AiAuthoringProvider(Base):
+    """方案编写用的第三方 AI Provider（密钥加密存放，不回显）。"""
+
+    __tablename__ = "ai_authoring_providers"
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_ai_provider_name"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    name = Column(String, nullable=False)
+    base_url = Column(String, nullable=False)      # 需通过 SSRF 校验
+    model = Column(String, nullable=False)
+    api_key_enc = Column(Text)                     # Fernet 密文
+    timeout_s = Column(Integer, default=60)
+    enabled = Column(Integer, default=1)
+    note = Column(String)
+    created_by = Column(String)
+    created_at = Column(String)
+    last_test_at = Column(String)
+    last_test_ok = Column(Integer)
+
+
+class AiAuthoringRequest(Base):
+    """发送授权凭证：预览时落库，确认时校验内容未被篡改。"""
+
+    __tablename__ = "ai_authoring_requests"
+    id = Column(Integer, primary_key=True)
+    request_id = Column(String, nullable=False, unique=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, nullable=False)
+    score_item_id = Column(Integer, nullable=False)
+    template_id = Column(Integer, nullable=True)
+    provider_id = Column(Integer, nullable=False)
+    model = Column(String)
+    payload = Column(Text)                         # 实际将发送的文本
+    payload_hash = Column(String, nullable=False)
+    status = Column(String, default="pending")     # pending/confirmed/sent/failed/cancelled
+    error = Column(Text)
+    created_by = Column(String)
+    created_at = Column(String)
+    expires_at = Column(String)
+    result_chars = Column(Integer, default=0)

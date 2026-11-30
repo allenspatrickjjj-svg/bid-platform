@@ -496,6 +496,14 @@ export interface ApiClient {
   updateWorkbenchTask(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
   workbenchProgress(projectId: Id): Promise<UnknownRecord>
+  aiProviders(): Promise<UnknownRecord>
+  aiProviderCreate(payload: UnknownRecord): Promise<UnknownRecord>
+  aiProviderUpdate(id: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  aiProviderDelete(id: Id): Promise<UnknownRecord>
+  aiProviderTest(id: Id): Promise<{ ok: boolean; error?: string }>
+  aiAuthoringPreview(payload: UnknownRecord): Promise<UnknownRecord>
+  aiAuthoringRun(requestId: string, confirmed: boolean): Promise<UnknownRecord>
+  aiAuthoringCancel(requestId: string): Promise<UnknownRecord>
   templateKinds(): Promise<UnknownRecord>
   templateList(kind?: string, q?: string): Promise<UnknownRecord>
   templateDetail(id: Id): Promise<UnknownRecord>

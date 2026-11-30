@@ -28,6 +28,23 @@ export default function TemplateWorkspace() {
   const [paste, setPaste] = useState('')
   const [meta, setMeta] = useState({ name: '', kind: 'after_sales', scenario: '', original_project: '' })
   const [busy, setBusy] = useState('')
+  const [providers, setProviders] = useState<Array<{ id: number; name: string; model: string; enabled: boolean; api_key_masked: string }>>([])
+  const [providerId, setProviderId] = useState<number | null>(null)
+  const [pv, setPv] = useState<{ request_id: string; provider: string; model: string; payload: string; chars: number; flags: string[]; expires_at: string } | null>(null)
+  const [ackSend, setAckSend] = useState(false)
+  const [aiOut, setAiOut] = useState('')
+  const [aiVer, setAiVer] = useState<number | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await api.aiProviders() as unknown as { providers: typeof providers }
+        const list = (r.providers || []).filter((x) => x.enabled)
+        setProviders(list)
+        if (list.length && !providerId) setProviderId(list[0]!.id)
+      } catch { /* 未配置 Provider 时保持空 */ }
+    })()
+  }, [providerId])
 
   const loadList = useCallback(async () => {
     try {
@@ -232,7 +249,71 @@ export default function TemplateWorkspace() {
         </Panel>
       )}
 
-      <Panel title="6. 导入外部 AI 编写结果">
+      <Panel title="6. 使用平台 AI 编写（第三方直连）">
+        {providers.length === 0 ? (
+          <EmptyBlock>还没有可用的 AI Provider，请先到「AI Provider 配置」新增并测试连接</EmptyBlock>
+        ) : (
+          <>
+            <div className="form-grid">
+              <label className="field"><span>Provider</span>
+                <select data-testid="ai-provider" value={providerId ?? ''}
+                        onChange={(e) => { setProviderId(Number(e.target.value)); setPv(null); setAiOut('') }}>
+                  {providers.map((x) => <option key={x.id} value={x.id}>{x.name}（{x.model}）</option>)}
+                </select></label>
+            </div>
+            <div className="sw-tools">
+              <button className="btn ghost" data-testid="ai-preview"
+                      onClick={async () => {
+                        if (!pid || !itemId || !providerId) { notify('请先选项目、评分点与 Provider', 'err'); return }
+                        try {
+                          setPv(await api.aiAuthoringPreview({ project_id: pid, score_item_id: itemId, provider_id: providerId, template_id: cur?.id }) as unknown as typeof pv)
+                          setAckSend(false); setAiOut('')
+                        } catch (e) { notify((e as Error).message || '预览失败', 'err') }
+                      }}>生成发送预览</button>
+            </div>
+
+            {pv && (
+              <div className="sw-detail" data-testid="ai-preview-box">
+                <p><strong>发送确认</strong>　Provider：{pv.provider} · 模型：{pv.model} · {pv.chars} 字符 · 有效期至 {pv.expires_at}</p>
+                <p className="sw-note">将发送以下文本（不含整份招标文件、资质、报价）：</p>
+                <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }} data-testid="ai-payload">{pv.payload}</pre>
+                {pv.flags.map((f, i) => <p key={i} className="sw-note">· {f}</p>)}
+                <label className="sw-note" style={{ display: 'block', margin: '8px 0' }}>
+                  <input type="checkbox" checked={ackSend} data-testid="ai-ack"
+                         onChange={(e) => setAckSend(e.target.checked)} /> 我已确认以上内容可发送给该第三方模型
+                </label>
+                <div className="sw-tools">
+                  <button className="btn" disabled={!ackSend} data-testid="ai-send"
+                          onClick={async () => {
+                            try {
+                              const r = await api.aiAuthoringRun(pv.request_id, true) as unknown as { content: string; version: number }
+                              setAiOut(r.content); setAiVer(r.version)
+                              notify(`已生成草稿 v${r.version}，请人工核对后提交审核`)
+                            } catch (e) { notify((e as Error).message || '发送失败', 'err') }
+                          }}>确认发送</button>
+                  <button className="btn ghost" data-testid="ai-cancel"
+                          onClick={async () => {
+                            try { await api.aiAuthoringCancel(pv.request_id); notify('已取消，未调用外部模型') }
+                            catch (e) { notify((e as Error).message || '取消失败', 'err') }
+                            finally { setPv(null); setAckSend(false) }
+                          }}>取消发送</button>
+                </div>
+              </div>
+            )}
+
+            {aiOut && (
+              <div className="sw-detail" data-testid="ai-result">
+                <p><strong>AI 返回（v{aiVer} 草稿）</strong>　内容未经核验，仅供修改</p>
+                <textarea rows={12} value={aiOut} data-testid="ai-output"
+                          onChange={(e) => setAiOut(e.target.value)} />
+                <p className="sw-note">已保存为新草稿；在「编写进度与审核」中提交审核后可导出 DOCX。</p>
+              </div>
+            )}
+          </>
+        )}
+      </Panel>
+
+      <Panel title="7. 导入外部 AI 编写结果">
         <p className="sw-note">把外部 AI 返回的正文粘贴到这里；保存后进入待审核，不会覆盖已审核版本。</p>
         <textarea rows={8} value={paste} onChange={(e) => setPaste(e.target.value)}
                   placeholder="粘贴 AI 返回的方案正文…" data-testid="tpl-paste" />

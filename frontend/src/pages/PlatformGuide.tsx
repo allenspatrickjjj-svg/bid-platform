@@ -141,6 +141,15 @@ const MODULES: Module[] = [
 
 const RELEASES = [
   {
+    tag: 'v1.4.9 · AI_PROVIDER_AUTHORING_01', date: '2026-11-30',
+    added: ['AI Provider 配置：地址/模型/密钥（加密存储、掩码回显）、连接测试、SSRF 校验',
+            'AI 直连编写：发送预览 → 人工确认 → 生成草稿 → 人工修改 → 审核',
+            '取消发送不产生外部调用；已审核版本不被覆盖'],
+    fixed: ['外部 AI 回传与平台直连两条路径统一落为新版本草稿'],
+    usable: ['Provider 配置与测试', 'AI 草稿生成（需真实 Provider）'],
+    pending: ['真实 Provider 凭据验收', '费用/额度统计', '批量生成'],
+  },
+  {
     tag: 'v1.4.7 · AI_TEMPLATE_WORKSPACE_01', date: '2026-11-30',
     added: ['历史模板库：DOCX/TXT/XLSX/PDF 上传、章节切分、旧项目专有内容标记',
             '评分点模板匹配（关键词 F1 排序，附可用/需替换章节）',
