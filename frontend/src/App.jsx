@@ -10,6 +10,7 @@ import AnalysisCenter from './pages/AnalysisCenter'
 import PricingWorkspace from './pages/PricingWorkspace'
 import DeliveryCenter from './pages/DeliveryCenter'
 import ImportWorkspace from './pages/ImportWorkspace'
+import ScoringWorkbench from './pages/ScoringWorkbench'
 import TenantSwitcher from './TenantSwitcher'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
@@ -257,6 +258,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/project/:id" element={<ProjectDashboard />} />
+            <Route path="/workbench/:projectId" element={<ScoringWorkbench />} />
             <Route path="/projects/:projectId/commander" element={<CommanderWorkspace />} />
             <Route path="/projects" element={<ProjectCenter />} />
             <Route path="/enterprises" element={<EnterpriseCenter />} />

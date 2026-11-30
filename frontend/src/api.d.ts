@@ -485,6 +485,17 @@ export interface ApiClient {
   getImportSession(sessionId: Id): Promise<UnknownRecord>
   patchImportField(fieldId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   commitImportSession(sessionId: Id): Promise<{ project_id: number; idempotent: boolean }>
+  workbenchOverview(projectId: Id): Promise<UnknownRecord>
+  workbenchSummary(projectId: Id): Promise<{ content: string; exists: boolean }>
+  generateWorkbenchSummary(projectId: Id): Promise<{ content: string }>
+  saveWorkbenchSummary(projectId: Id, content: string): Promise<UnknownRecord>
+  workbenchOutline(projectId: Id): Promise<UnknownRecord>
+  generateWorkbenchOutline(projectId: Id): Promise<UnknownRecord>
+  workbenchTasks(projectId: Id): Promise<UnknownRecord>
+  createWorkbenchTask(projectId: Id, payload: UnknownRecord): Promise<{ id: number; existing: boolean }>
+  updateWorkbenchTask(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
+  workbenchProgress(projectId: Id): Promise<UnknownRecord>
   myTenants(): Promise<{ tenants: Array<{ id: number; code: string; name: string }> }>
   listReviews(solutionId: Id, tenantId?: number): Promise<UnknownRecord[]>
   getReview(id: Id, tenantId?: number): Promise<UnknownRecord>

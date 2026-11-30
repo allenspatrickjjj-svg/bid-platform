@@ -3168,3 +3168,83 @@ class ImportField(Base):
     confidence = Column(Float, default=0.0)
     status = Column(String, nullable=False, default="auto")
     updated_at = Column(String)
+
+
+class WorkbenchSummary(Base):
+    """项目建设内容总结（纯文本，可人工编辑并保存）。"""
+
+    __tablename__ = "wb_summaries"
+    __table_args__ = (UniqueConstraint("tenant_id", "biz_project_id",
+                                       name="uq_wb_summary_project"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    content = Column(Text)
+    source = Column(String, default="generated")     # generated/manual
+    updated_by = Column(String)
+    updated_at = Column(String)
+
+
+class WorkbenchChapter(Base):
+    """技术/商务标书框架章节。"""
+
+    __tablename__ = "wb_chapters"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    name = Column(String, nullable=False)
+    order_no = Column(Integer, default=0)
+    category = Column(String, default="technical")     # technical/commercial
+    objective = Column(Text)
+    focus = Column(Text)
+    details = Column(Text)
+    materials = Column(Text)
+    status = Column(String, default="planned")          # planned/writing/review/approved
+    created_at = Column(String)
+
+
+class WorkbenchChapterScore(Base):
+    """章节 ↔ 评分项 多对多。"""
+
+    __tablename__ = "wb_chapter_scores"
+    __table_args__ = (UniqueConstraint("chapter_id", "score_item_id",
+                                       name="uq_wb_chapter_score"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    chapter_id = Column(Integer, ForeignKey("wb_chapters.id", ondelete="CASCADE"),
+                        nullable=False)
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=False)
+
+
+class WorkbenchTask(Base):
+    """方案编写任务（一个评分点/章节一份），保存正文与审核状态。"""
+
+    __tablename__ = "wb_tasks"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    score_item_id = Column(Integer, ForeignKey("score_items_v2.id"), nullable=True)
+    chapter_id = Column(Integer, ForeignKey("wb_chapters.id", ondelete="SET NULL"),
+                        nullable=True)
+    title = Column(String, nullable=False)
+    content = Column(Text)
+    status = Column(String, default="draft")
+    version = Column(Integer, default=1)
+    assignee = Column(String)
+    review_note = Column(Text)
+    created_at = Column(String)
+    updated_at = Column(String)
+
+
+class WorkbenchTaskVersion(Base):
+    """任务版本快照（每次保存/审核留档）。"""
+
+    __tablename__ = "wb_task_versions"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    task_id = Column(Integer, ForeignKey("wb_tasks.id", ondelete="CASCADE"), nullable=False)
+    version = Column(Integer, nullable=False)
+    content = Column(Text)
+    status = Column(String)
+    saved_by = Column(String)
+    saved_at = Column(String)

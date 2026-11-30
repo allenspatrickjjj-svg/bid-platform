@@ -110,6 +110,22 @@ export const api = {
   commitImportSession: (sessionId) => rawJson(`/api/import/sessions/${sessionId}/commit`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
 
+  // ---- 评分工作台（SCORING_WORKBENCH_01）
+  workbenchOverview: (projectId) => rawJson(`/api/workbench/projects/${projectId}`),
+  workbenchSummary: (projectId) => rawJson(`/api/workbench/projects/${projectId}/summary`),
+  generateWorkbenchSummary: (projectId) => rawJson(`/api/workbench/projects/${projectId}/summary/generate`, { method: 'POST' }),
+  saveWorkbenchSummary: (projectId, content) => rawJson(`/api/workbench/projects/${projectId}/summary`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) }),
+  workbenchOutline: (projectId) => rawJson(`/api/workbench/projects/${projectId}/outline`),
+  generateWorkbenchOutline: (projectId) => rawJson(`/api/workbench/projects/${projectId}/outline`, { method: 'POST' }),
+  workbenchTasks: (projectId) => rawJson(`/api/workbench/projects/${projectId}/tasks`),
+  createWorkbenchTask: (projectId, payload) => rawJson(`/api/workbench/projects/${projectId}/tasks`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  updateWorkbenchTask: (taskId, payload) => rawJson(`/api/workbench/tasks/${taskId}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
+  workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
+
   // ---- 通用 GET（部分页面以 api.get('/api/xxx') 直接调用）----
   // request() 内部已统一注入 X-Tenant-ID 与鉴权头（见上方 request 实现），
   // 因此这里只需转发，调用方无需也不能再自行拼租户参数。
