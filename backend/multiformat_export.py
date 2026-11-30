@@ -114,12 +114,18 @@ def _requirements(db: Session, tenant_id: int, pid: int) -> List[Dict[str, Any]]
                       Tender.biz_project_id == pid).first())
     if tender is None:
         return []
+    # 评分细则也存 requirement，但它是评分依据不是设备要求 → 排除
+    rule_ids = {i.requirement_id for i in
+                (db.query(BizScoreItem)
+                 .filter(BizScoreItem.tenant_id == tenant_id,
+                         BizScoreItem.requirement_id.isnot(None)).all())}
+    rows = (db.query(Requirement)
+            .filter(Requirement.tenant_id == tenant_id,
+                    Requirement.tender_id == tender.id)
+            .order_by(Requirement.id).all())
     return [{"name": r.name, "content": r.content or "",
              "category": r.category or "technical"}
-            for r in (db.query(Requirement)
-                      .filter(Requirement.tenant_id == tenant_id,
-                              Requirement.tender_id == tender.id)
-                      .order_by(Requirement.id).all())]
+            for r in rows if r.id not in rule_ids]
 
 
 def options(db: Session, tenant_id: int, pid: int) -> Dict[str, Any]:
