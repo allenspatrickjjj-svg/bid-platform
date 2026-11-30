@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { api } from '../api'
 import { PageTitle, Panel } from '../components'
 
 type Status = 'done' | 'partial' | 'wip' | 'todo' | 'blocked'
@@ -175,6 +176,23 @@ function Badge({ status }: { status: Status | boolean | 'partial' }) {
 export default function PlatformGuide() {
   const [tab, setTab] = useState<'modules' | 'releases' | 'guide' | 'flow'>('modules')
   const [q, setQ] = useState('')
+  const [info, setInfo] = useState<{ version: string; commit: string; db_revision: string | null; env: string; mode: string; deployed: Record<string, boolean>; table_count: number } | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      try { setInfo(await api.platformInfo()) } catch { setInfo(null) }
+    })()
+  }, [])
+
+  // 模块 → 部署特征键：只有当前环境真的建了对应表，才认为该功能已部署
+  const DEPLOY_KEY: Record<string, string> = {
+    import: 'import', project: 'import', tech: 'workbench', biz: 'workbench',
+    writing: 'workbench', delivery: 'delivery', quote: 'supplier',
+  }
+  const notDeployed = (key: string) => {
+    const dk = DEPLOY_KEY[key]
+    return !!(dk && info && info.deployed && info.deployed[dk] === false)
+  }
 
   const shown = useMemo(
     () => MODULES.filter((m) => !q || m.name.includes(q) || m.purpose.includes(q)),
@@ -190,6 +208,16 @@ export default function PlatformGuide() {
     <>
       <PageTitle title="平台功能总览与使用指南"
                  sub="这里能看到每个模块现在能不能用、怎么用、还缺什么" />
+
+      <Panel title="当前运行环境">
+        {info ? (
+          <p className="sw-note" data-testid="guide-env">
+            版本 <strong>{info.version}</strong> · 提交 <strong>{info.commit}</strong> ·
+            数据库 <strong>{info.db_revision || '未知'}</strong> · 环境 <strong>{info.env}</strong>（{info.mode}）·
+            业务表 {info.table_count} 张
+          </p>
+        ) : <p className="sw-note">环境信息读取失败（不影响其他功能）</p>}
+      </Panel>
 
       <div className="sw-tabs" role="tablist">
         {([['modules', '功能总览'], ['releases', '最新进展'], ['guide', '使用指南'], ['flow', '新用户操作指引']] as const).map(([k, label]) => (
@@ -212,7 +240,10 @@ export default function PlatformGuide() {
                 {MODULES.map((m) => (
                   <tr key={m.key} data-testid={`guide-module-${m.key}`}>
                     <td>{m.name}</td>
-                    <td><Badge status={m.status} /></td>
+                    <td>
+                      <Badge status={m.status} />
+                      {notDeployed(m.key) && <span className="wb-badge wb-badge-todo" style={{ marginLeft: 6 }}>当前环境未部署</span>}
+                    </td>
                     <td className="sw-muted-clip">{m.purpose}</td>
                     <td className="sw-muted-clip">{m.entry}</td>
                     <td className="sw-muted-clip">{m.limits}</td>
