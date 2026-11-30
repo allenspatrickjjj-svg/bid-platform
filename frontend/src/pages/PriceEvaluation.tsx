@@ -46,6 +46,10 @@ export default function PriceEvaluation() {
     { upto: '10', per: '1' },
   ])
   const [res, setRes] = useState<Result | null>(null)
+  const [mode, setMode] = useState<'scenario' | 'formal'>('scenario')
+  const [curve, setCurve] = useState<{ samples: Array<{ price: number; score: number | null; base: number | null }>; current: { price: number; score: number; base: number }; cap: number; disclaimer: string; generated_at: string } | null>(null)
+  const [quotes, setQuotes] = useState<{ rows: unknown[]; note: string } | null>(null)
+  const [range, setRange] = useState({ low: '', high: '' })
   const [busy, setBusy] = useState(false)
   const [params] = useSearchParams()
   const projectId = params.get('project')
@@ -70,6 +74,7 @@ export default function PriceEvaluation() {
     setBusy(true)
     try {
       const payload = {
+        mode,
         max_price: maxPrice || undefined,
         cost: cost || undefined,
         our_price: ourPrice,
@@ -92,6 +97,45 @@ export default function PriceEvaluation() {
     } finally { setBusy(false) }
   }
 
+  const buildPayload = () => ({
+    mode,
+    max_price: maxPrice || undefined,
+    cost: cost || undefined,
+    our_price: ourPrice,
+    competitors: competitors.split(/[\s,，;；\n]+/).filter(Boolean),
+    rule: method === 'deduction'
+      ? { method: 'deduction', base_method: baseMethod, base_score: baseScore,
+          up_per_pct: upPer, down_per_pct: downPer, floor, confirmed,
+          ...(bonusPer ? { down_bonus_per_pct: bonusPer, max_bonus: maxBonus || '0' } : {}),
+          ...(segmented
+            ? { segments_above: segments.filter((r) => r.upto && r.per)
+                  .map((r) => ({ upto_pct: r.upto, per_pct: r.per })),
+                segments_below: segmentsBelow.filter((r) => r.upto && r.per)
+                  .map((r) => ({ upto_pct: r.upto, per_pct: r.per })) }
+            : {}) }
+      : { method, base_score: baseScore, confirmed },
+  })
+
+  const loadCurve = async () => {
+    try {
+      const body = { ...buildPayload(), range_low: range.low || undefined, range_high: range.high || undefined }
+      setCurve(await api.priceCurve(body) as unknown as typeof curve)
+    } catch (e) { notify((e as Error).message || '曲线计算失败', 'err') }
+  }
+
+  const download = async (kind: 'xlsx' | 'pptx') => {
+    try {
+      const blob = kind === 'xlsx'
+        ? await api.priceExportXlsx(Number(projectId || 0), buildPayload())
+        : await api.priceExportPptx(Number(projectId || 0), buildPayload())
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url; a.download = `价格分析.${kind}`; a.click()
+      URL.revokeObjectURL(url)
+      notify(`已导出 ${kind.toUpperCase()}`)
+    } catch (e) { notify((e as Error).message || '导出失败', 'err') }
+  }
+
   return (
     <>
       <PageTitle title="价格评审工作台"
@@ -108,6 +152,26 @@ export default function PriceEvaluation() {
           </label>
         </Panel>
       )}
+
+      <Panel title="模式">
+        <div className="sw-tools">
+          <label className="sw-note"><input type="radio" checked={mode === 'scenario'}
+                 onChange={() => { setMode('scenario'); setQuotes(null) }} data-testid="pe-mode-scenario" /> 情景模拟</label>
+          <label className="sw-note"><input type="radio" checked={mode === 'formal'}
+                 onChange={async () => {
+                   setMode('formal')
+                   if (projectId) {
+                     try { setQuotes(await api.priceQuotes(Number(projectId)) as unknown as typeof quotes) }
+                     catch { setQuotes({ rows: [], note: '暂无已核验报价' }) }
+                   }
+                 }} data-testid="pe-mode-formal" /> 正式报价分析</label>
+        </div>
+        {mode === 'formal' && (
+          <p className="sw-note" data-testid="pe-formal-note">
+            {quotes ? `${quotes.note}（${quotes.rows.length} 条）` : '读取报价模块…'}
+          </p>
+        )}
+      </Panel>
 
       <Panel title="1. 报价与规则">
         <div className="form-grid">
@@ -224,7 +288,23 @@ export default function PriceEvaluation() {
             )}
           </Panel>
 
-          <Panel title="3. 敏感度（按当前分段公式）">
+          <Panel title="3. 价格得分曲线">
+            <div className="sw-tools">
+              <input placeholder="区间下界" value={range.low} style={{ width: 120 }}
+                     onChange={(e) => setRange({ ...range, low: e.target.value })} />
+              <input placeholder="区间上界" value={range.high} style={{ width: 120 }}
+                     onChange={(e) => setRange({ ...range, high: e.target.value })} />
+              <button className="btn ghost" onClick={loadCurve} data-testid="pe-curve">刷新曲线</button>
+              <button className="btn ghost" onClick={() => download('xlsx')} data-testid="pe-export-xlsx">导出 Excel</button>
+              <button className="btn ghost" onClick={() => download('pptx')} data-testid="pe-export-pptx">导出 PPT</button>
+            </div>
+            {!curve ? <p className="sw-note">点「刷新曲线」按同一评分引擎逐点计算</p> : (
+              <CurveChart data={curve} />
+            )}
+            <p className="sw-note">{curve?.disclaimer || '情景模拟，非正式报价依据'}</p>
+          </Panel>
+
+          <Panel title="4. 敏感度（按当前分段公式）">
             <div className="sw-scroll">
               <table>
                 <thead>
@@ -248,5 +328,37 @@ export default function PriceEvaluation() {
         </>
       )}
     </>
+  )
+}
+
+
+function CurveChart({ data }: { data: { samples: Array<{ price: number; score: number | null }>; current: { price: number; score: number }; cap: number } }) {
+  const pts = data.samples.filter((s) => s.score !== null) as Array<{ price: number; score: number }>
+  if (!pts.length) return <p className="sw-note">区间内没有有效报价点</p>
+  const w = 720, h = 260, pad = 34
+  const xs = pts.map((p) => p.price).concat([data.current.price, data.cap])
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const ys = pts.map((p) => p.score).concat([data.current.score])
+  const minY = Math.min(...ys), maxY = Math.max(...ys)
+  const sx = (v: number) => pad + ((v - minX) / (maxX - minX || 1)) * (w - pad * 2)
+  const sy = (v: number) => h - pad - ((v - minY) / (maxY - minY || 1)) * (h - pad * 2)
+  const path = pts.map((p, i) => `${i ? 'L' : 'M'}${sx(p.price).toFixed(1)},${sy(p.score).toFixed(1)}`).join(' ')
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} data-testid="pe-curve-svg" role="img">
+      <rect x="0" y="0" width={w} height={h} fill="transparent" />
+      <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="#c9d1d9" />
+      <line x1={pad} y1={pad} x2={pad} y2={h - pad} stroke="#c9d1d9" />
+      <path d={path} fill="none" stroke="#2f6feb" strokeWidth="2" />
+      <circle cx={sx(data.current.price)} cy={sy(data.current.score)} r="5" fill="#d9480f" />
+      <text x={sx(data.current.price) + 8} y={sy(data.current.score) - 8} fontSize="12" fill="#d9480f">
+        当前 {data.current.price.toLocaleString()} 元 / {data.current.score} 分
+      </text>
+      <line x1={sx(data.cap)} y1={pad} x2={sx(data.cap)} y2={h - pad} stroke="#a12626" strokeDasharray="4 4" />
+      <text x={sx(data.cap) - 90} y={pad + 12} fontSize="11" fill="#a12626">最高限价</text>
+      <text x={pad} y={h - 8} fontSize="11" fill="#57606a">{minX.toLocaleString()}</text>
+      <text x={w - pad - 60} y={h - 8} fontSize="11" fill="#57606a">{maxX.toLocaleString()}</text>
+      <text x={4} y={pad + 4} fontSize="11" fill="#57606a">{maxY}</text>
+      <text x={4} y={h - pad} fontSize="11" fill="#57606a">{minY}</text>
+    </svg>
   )
 }

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import price_evaluation as pe
+import price_export as px
 import rbac as rbac_service
 from auth import require_password_current
 from database import get_db
@@ -119,3 +120,77 @@ def simulate_api(payload: dict = Body(default=None),
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, str(exc)) from exc
+
+
+@router.post("/curve")
+def curve_api(payload: dict = Body(default=None),
+              tenant_id: int = Depends(require_legacy_tenant),
+              db: Session = Depends(get_db),
+              user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        body = payload or {}
+        return px.compute_curve(body,
+                                points=int(body.get("points") or 21),
+                                low=body.get("range_low"), high=body.get("range_high"))
+    except pe.PriceRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/projects/{project_id}/quotes")
+def quotes_api(project_id: int,
+               tenant_id: int = Depends(require_legacy_tenant),
+               db: Session = Depends(get_db),
+               user=Depends(require_password_current)):
+    _authz(db, tenant_id, user, "project.read")
+    return px.formal_quotes(db, tenant_id, project_id)
+
+
+@router.post("/projects/{project_id}/export.xlsx")
+def export_xlsx_api(project_id: int, payload: dict = Body(default=None),
+                    tenant_id: int = Depends(require_legacy_tenant),
+                    db: Session = Depends(get_db),
+                    user=Depends(require_password_current)):
+    import re
+    from urllib.parse import quote
+
+    from fastapi import Response
+
+    _authz(db, tenant_id, user, "project.read")
+    try:
+        blob = px.build_xlsx(db, tenant_id, project_id, payload or {})
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+    name = (payload or {}).get("filename") or f"price-analysis-{project_id}"
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or f"price-{project_id}"
+    return Response(content=blob,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{ascii_name}.xlsx"; '
+                             f"filename*=UTF-8''{quote(name)}.xlsx"})
+
+
+@router.post("/projects/{project_id}/export.pptx")
+def export_pptx_api(project_id: int, payload: dict = Body(default=None),
+                    tenant_id: int = Depends(require_legacy_tenant),
+                    db: Session = Depends(get_db),
+                    user=Depends(require_password_current)):
+    import re
+    from urllib.parse import quote
+
+    from fastapi import Response
+
+    _authz(db, tenant_id, user, "project.read")
+    try:
+        blob = px.build_pptx(db, tenant_id, project_id, payload or {})
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+    name = (payload or {}).get("filename") or f"price-analysis-{project_id}"
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or f"price-{project_id}"
+    return Response(content=blob,
+                    media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="{ascii_name}.pptx"; '
+                             f"filename*=UTF-8''{quote(name)}.pptx"})

@@ -517,6 +517,10 @@ export interface ApiClient {
   workbenchTaskpack(projectId: Id, payload: UnknownRecord): Promise<{ text: string }>
   importExternalDraft(taskId: Id, content: string, note?: string): Promise<UnknownRecord>
   priceMethods(): Promise<UnknownRecord>
+  priceCurve(payload: UnknownRecord): Promise<UnknownRecord>
+  priceQuotes(projectId: Id): Promise<{ rows: UnknownRecord[]; note: string }>
+  priceExportXlsx(projectId: Id, payload: UnknownRecord): Promise<Blob>
+  priceExportPptx(projectId: Id, payload: UnknownRecord): Promise<Blob>
   priceProjectContext(projectId: Id): Promise<UnknownRecord>
   priceSimulate(payload: UnknownRecord): Promise<UnknownRecord>
   platformInfo(): Promise<{ version: string; commit: string; db_revision: string | null; env: string; mode: string; deployed: Record<string, boolean>; table_count: number }>

@@ -95,6 +95,23 @@ async function rawJson(path, init = {}) {
   return res.json()
 }
 
+async function postBlob(path, payload) {
+  const token = localStorage.getItem('token')
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'X-Tenant-ID': String(useTenantStore.getState().currentTenantId) },
+    body: JSON.stringify(payload || {}),
+  })
+  if (!res.ok) {
+    let detail = `导出失败：${res.status}`
+    try { const j = await res.json(); detail = typeof j.detail === 'string' ? j.detail : detail } catch { /* noop */ }
+    throw new Error(detail)
+  }
+  return res.blob()
+}
+
 export const api = {
   createImportSession: () => rawJson('/api/import/sessions', { method: 'POST' }),
   addImportSource: async (sessionId, file, text) => {
@@ -174,6 +191,10 @@ export const api = {
   importExternalDraft: (taskId, content, note) => rawJson(`/api/workbench/tasks/${taskId}/import-external`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, note }) }),
   priceMethods: () => rawJson('/api/price-eval/methods'),
+  priceCurve: (payload) => rawJson('/api/price-eval/curve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  priceQuotes: (projectId) => rawJson(`/api/price-eval/projects/${projectId}/quotes`),
+  priceExportXlsx: async (projectId, payload) => postBlob(`/api/price-eval/projects/${projectId}/export.xlsx`, payload),
+  priceExportPptx: async (projectId, payload) => postBlob(`/api/price-eval/projects/${projectId}/export.pptx`, payload),
   priceProjectContext: (projectId) => rawJson(`/api/price-eval/projects/${projectId}/context`),
   priceSimulate: (payload) => rawJson('/api/price-eval/simulate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
