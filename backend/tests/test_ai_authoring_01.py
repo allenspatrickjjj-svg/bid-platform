@@ -48,3 +48,72 @@ def test_key_roundtrip_and_mask(monkeypatch):
 
 def test_mask_empty_key():
     assert svc.mask_key("") == "（未配置）"
+
+
+class _Resp:
+    def __init__(self, status, payload=None, text=None):
+        self.status_code = status
+        self._payload = payload
+        self._text = text
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("bad json")
+        return self._payload
+
+
+class _Client:
+    def __init__(self, resp):
+        self._resp = resp
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def post(self, *a, **k):
+        return self._resp
+
+
+def _provider():
+    from models import AiAuthoringProvider
+    p = AiAuthoringProvider(id=1, tenant_id=3, name="mock",
+                            base_url="http://127.0.0.1:9", model="m",
+                            api_key_enc="", timeout_s=5)
+    return p
+
+
+def test_error_mapping_401(monkeypatch):
+    monkeypatch.setattr(svc.httpx, "Client", lambda **k: _Client(_Resp(401)))
+    ok, _, err = svc._call_provider(_provider(), "[SYSTEM]s[USER]u", "m")
+    assert not ok and "API Key 无效" in err
+
+
+def test_error_mapping_429(monkeypatch):
+    monkeypatch.setattr(svc.httpx, "Client", lambda **k: _Client(_Resp(429)))
+    ok, _, err = svc._call_provider(_provider(), "[SYSTEM]s[USER]u", "m")
+    assert not ok and "限流" in err
+
+
+def test_error_mapping_bad_json(monkeypatch):
+    monkeypatch.setattr(svc.httpx, "Client", lambda **k: _Client(_Resp(200, None)))
+    ok, _, err = svc._call_provider(_provider(), "[SYSTEM]s[USER]u", "m")
+    assert not ok and "JSON" in err
+
+
+def test_error_mapping_empty_content(monkeypatch):
+    monkeypatch.setattr(svc.httpx, "Client",
+                        lambda **k: _Client(_Resp(200, {"choices": [{"message": {"content": ""}}]})))
+    ok, _, err = svc._call_provider(_provider(), "[SYSTEM]s[USER]u", "m")
+    assert not ok and "为空" in err
+
+
+def test_timeout_mapping(monkeypatch):
+    class _TimeoutClient(_Client):
+        def post(self, *a, **k):
+            raise svc.httpx.TimeoutException("t")
+
+    monkeypatch.setattr(svc.httpx, "Client", lambda **k: _TimeoutClient(None))
+    ok, _, err = svc._call_provider(_provider(), "[SYSTEM]s[USER]u", "m")
+    assert not ok and "超时" in err

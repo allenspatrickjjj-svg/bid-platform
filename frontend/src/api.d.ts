@@ -506,7 +506,7 @@ export interface ApiClient {
   aiProviderDelete(id: Id): Promise<UnknownRecord>
   aiProviderTest(id: Id): Promise<{ ok: boolean; error?: string }>
   aiAuthoringPreview(payload: UnknownRecord): Promise<UnknownRecord>
-  aiAuthoringRun(requestId: string, confirmed: boolean): Promise<UnknownRecord>
+  aiAuthoringRun(requestId: string, confirmed: boolean, extra?: UnknownRecord): Promise<UnknownRecord>
   aiAuthoringCancel(requestId: string): Promise<UnknownRecord>
   templateKinds(): Promise<UnknownRecord>
   templateList(kind?: string, q?: string): Promise<UnknownRecord>

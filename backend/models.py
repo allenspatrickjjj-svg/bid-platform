@@ -3304,6 +3304,7 @@ class AiAuthoringProvider(Base):
     created_at = Column(String)
     last_test_at = Column(String)
     last_test_ok = Column(Integer)
+    last_test_error = Column(String)
 
 
 class AiAuthoringRequest(Base):

@@ -160,8 +160,27 @@ def build_payload(db: Session, tenant_id: int, project_id: int, score_item_id: i
             "flags": flags, "chars": len(payload)}
 
 
+def _flags_for(text: str) -> List[str]:
+    flags = []
+    checks = [("整份招标文件", ("招标文件", "投标人须知", "评标办法")),
+              ("企业资质材料", ("营业执照", "资质证书", "审计报告", "开户许可")),
+              ("供应商报价", ("报价单", "报价明细", "成本价")),
+              ("个人身份信息", ("身份证", "手机号", "社保")),
+              ("历史项目专有信息", ("合同编号", "项目编号", "业绩"))]
+    for label, words in checks:
+        if any(w in text for w in words):
+            flags.append(f"疑似包含：{label}")
+    if "评分要求原文" in text or "评分项：" in text:
+        flags.append("含评分要求（非整份招标文件）")
+    if "可参考的模板框架" in text:
+        flags.append("含历史模板片段（仅通用章节）")
+    return flags
+
+
 def create_preview(db: Session, tenant_id: int, *, project_id: int, score_item_id: int,
-                   provider_id: int, template_id: Optional[int], user) -> Dict[str, Any]:
+                   provider_id: int, template_id: Optional[int], user,
+                   payload_text: Optional[str] = None,
+                   model: Optional[str] = None) -> Dict[str, Any]:
     provider = (db.query(AiAuthoringProvider)
                 .filter(AiAuthoringProvider.id == provider_id,
                         AiAuthoringProvider.tenant_id == tenant_id).first())
@@ -174,11 +193,16 @@ def create_preview(db: Session, tenant_id: int, *, project_id: int, score_item_i
         raise ValueError(f"Provider 地址未通过安全校验：{why}")
 
     built = build_payload(db, tenant_id, project_id, score_item_id, template_id)
+    if payload_text is not None and payload_text.strip():
+        # 用户在预览里编辑过正文：以编辑后的文本为准，重新计算哈希
+        text = payload_text.strip()
+        built = {"payload": text[:MAX_PAYLOAD], "chars": len(text),
+                 "flags": _flags_for(text), "system": "", "user": ""}
     rid = uuid.uuid4().hex
     row = AiAuthoringRequest(
         request_id=rid, tenant_id=tenant_id, project_id=project_id,
         score_item_id=score_item_id, template_id=template_id,
-        provider_id=provider_id, model=provider.model,
+        provider_id=provider_id, model=(model or provider.model),
         payload=built["payload"],
         payload_hash=hashlib.sha256(built["payload"].encode()).hexdigest(),
         status="pending", created_by=getattr(user, "username", ""),
@@ -220,9 +244,18 @@ def _call_provider(provider: AiAuthoringProvider, payload: str,
             r = client.post(url, json=body, headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json"})
+        if r.status_code in (401, 403):
+            return False, "", "API Key 无效或无权限（401/403）"
+        if r.status_code == 429:
+            return False, "", "Provider 限流（429），请稍后重试"
+        if r.status_code >= 500:
+            return False, "", f"Provider 服务异常（{r.status_code}）"
         if r.status_code >= 400:
             return False, "", f"Provider 返回 {r.status_code}"
-        data = r.json()
+        try:
+            data = r.json()
+        except ValueError:
+            return False, "", "Provider 响应不是合法 JSON"
         text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
         if not text:
             return False, "", "Provider 返回为空或格式异常"
@@ -234,7 +267,8 @@ def _call_provider(provider: AiAuthoringProvider, payload: str,
 
 
 def run_request(db: Session, tenant_id: int, *, request_id: str, confirmed: bool,
-                user) -> Dict[str, Any]:
+                user, model: Optional[str] = None,
+                payload_text: Optional[str] = None) -> Dict[str, Any]:
     row = (db.query(AiAuthoringRequest)
            .filter(AiAuthoringRequest.request_id == request_id,
                    AiAuthoringRequest.tenant_id == tenant_id).first())
@@ -248,6 +282,14 @@ def run_request(db: Session, tenant_id: int, *, request_id: str, confirmed: bool
         row.status = "cancelled"
         db.commit()
         raise ValueError("授权已过期，请重新预览")
+
+    # 服务端校验：模型与授权时一致；若前端提交了正文，必须与授权哈希一致
+    if model and model != row.model:
+        raise ValueError("模型与授权时不一致，请重新生成预览并获得授权")
+    if payload_text is not None:
+        sent_hash = hashlib.sha256(payload_text.encode()).hexdigest()
+        if sent_hash != row.payload_hash:
+            raise ValueError("发送正文与授权内容不一致，请重新预览并确认")
 
     provider = (db.query(AiAuthoringProvider)
                 .filter(AiAuthoringProvider.id == row.provider_id,

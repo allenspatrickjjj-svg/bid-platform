@@ -35,6 +35,9 @@ export default function TemplateWorkspace() {
   const [aiOut, setAiOut] = useState('')
   const [aiVer, setAiVer] = useState<number | null>(null)
   const [aiTaskId, setAiTaskId] = useState<number | null>(null)
+  const [aiModel, setAiModel] = useState('')
+  const [aiPayload, setAiPayload] = useState('')
+  const [aiError, setAiError] = useState('')
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
   useEffect(() => {
@@ -257,6 +260,10 @@ export default function TemplateWorkspace() {
         ) : (
           <>
             <div className="form-grid">
+              <label className="field"><span>模型（默认取 Provider 配置）</span>
+                <input data-testid="ai-model" value={aiModel}
+                       placeholder={providers.find((x) => x.id === providerId)?.model || ''}
+                       onChange={(e) => setAiModel(e.target.value)} /></label>
               <label className="field"><span>Provider</span>
                 <select data-testid="ai-provider" value={providerId ?? ''}
                         onChange={(e) => { setProviderId(Number(e.target.value)); setPv(null); setAiOut('') }}>
@@ -268,9 +275,11 @@ export default function TemplateWorkspace() {
                       onClick={async () => {
                         if (!pid || !itemId || !providerId) { notify('请先选项目、评分点与 Provider', 'err'); return }
                         try {
-                          setPv(await api.aiAuthoringPreview({ project_id: pid, score_item_id: itemId, provider_id: providerId, template_id: cur?.id }) as unknown as typeof pv)
-                          setAckSend(false); setAiOut('')
-                        } catch (e) { notify((e as Error).message || '预览失败', 'err') }
+                          setAiError('')
+                          const r = await api.aiAuthoringPreview({ project_id: pid, score_item_id: itemId, provider_id: providerId, template_id: cur?.id,
+                            ...(aiModel ? { model: aiModel } : {}) }) as unknown as typeof pv
+                          setPv(r); setAiPayload(r?.payload || ''); setAckSend(false); setAiOut('')
+                        } catch (e) { const m = (e as Error).message || '预览失败'; setAiError(m); notify(m, 'err') }
                       }}>生成发送预览</button>
             </div>
 
@@ -278,7 +287,24 @@ export default function TemplateWorkspace() {
               <div className="sw-detail" data-testid="ai-preview-box">
                 <p><strong>发送确认</strong>　Provider：{pv.provider} · 模型：{pv.model} · {pv.chars} 字符 · 有效期至 {pv.expires_at}</p>
                 <p className="sw-note">将发送以下文本（不含整份招标文件、资质、报价）：</p>
-                <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }} data-testid="ai-payload">{pv.payload}</pre>
+                <textarea rows={10} data-testid="ai-payload-edit" value={aiPayload}
+                          onChange={(e) => { setAiPayload(e.target.value); setAckSend(false) }}
+                          style={{ width: '100%', fontFamily: 'inherit' }} />
+                {aiPayload !== pv.payload && (
+                  <p className="diff-add">正文已修改：需点「重新授权」生成新的发送授权，旧授权自动失效。</p>
+                )}
+                <div className="sw-tools">
+                  <button className="btn ghost" data-testid="ai-repreview"
+                          onClick={async () => {
+                            try {
+                              setAiError('')
+                              const r = await api.aiAuthoringPreview({ project_id: pid, score_item_id: itemId, provider_id: providerId,
+                                template_id: cur?.id, payload_text: aiPayload, ...(aiModel ? { model: aiModel } : {}) }) as unknown as typeof pv
+                              setPv(r); setAiPayload(r?.payload || ''); setAckSend(false)
+                              notify('已按修改后的正文重新生成授权')
+                            } catch (e) { const m = (e as Error).message || '重新授权失败'; setAiError(m); notify(m, 'err') }
+                          }}>重新授权</button>
+                </div>
                 {pv.flags.map((f, i) => <p key={i} className="sw-note">· {f}</p>)}
                 <label className="sw-note" style={{ display: 'block', margin: '8px 0' }}>
                   <input type="checkbox" checked={ackSend} data-testid="ai-ack"
@@ -288,10 +314,14 @@ export default function TemplateWorkspace() {
                   <button className="btn" disabled={!ackSend} data-testid="ai-send"
                           onClick={async () => {
                             try {
-                              const r = await api.aiAuthoringRun(pv.request_id, true) as unknown as { content: string; version: number; task_id: number }
+                              setAiError('')
+                              const r = await api.aiAuthoringRun(pv.request_id, true, {
+                                ...(aiModel ? { model: aiModel } : {}),
+                                payload_text: aiPayload,
+                              }) as unknown as { content: string; version: number; task_id: number }
                               setAiOut(r.content); setAiVer(r.version); setAiTaskId(r.task_id); setDiff(null)
                               notify(`已生成草稿 v${r.version}，请人工核对后提交审核`)
-                            } catch (e) { notify((e as Error).message || '发送失败', 'err') }
+                            } catch (e) { const m = (e as Error).message || '发送失败'; setAiError(m); notify(m, 'err') }
                           }}>确认发送</button>
                   <button className="btn ghost" data-testid="ai-cancel"
                           onClick={async () => {
@@ -300,6 +330,7 @@ export default function TemplateWorkspace() {
                             finally { setPv(null); setAckSend(false) }
                           }}>取消发送</button>
                 </div>
+                {aiError && <p className="diff-del" data-testid="ai-error">发送失败：{aiError}</p>}
               </div>
             )}
 

@@ -144,7 +144,7 @@ const MODULES: Module[] = [
             '人工修改后提交审核'],
     needs: '可用的第三方模型服务与 API Key',
     result: 'AI 草稿（新版本），不覆盖已审核内容',
-    limits: '未配置真实 Provider 时不可用；发送内容不含整份招标文件/资质/报价；需人工审核。',
+    limits: '未配置真实 Provider 时不可用；服务端校验模型与正文哈希，改内容/换模型都会使授权失效；发送内容不含整份招标文件/资质/报价。',
   },
   {
     key: 'deploy', name: '平台部署与数据管理', status: 'partial',

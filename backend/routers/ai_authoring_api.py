@@ -40,7 +40,8 @@ def _ser(p: AiAuthoringProvider) -> dict:
     return {"id": p.id, "name": p.name, "base_url": p.base_url, "model": p.model,
             "api_key_masked": svc.mask_key(p.api_key_enc), "timeout_s": p.timeout_s,
             "enabled": bool(p.enabled), "note": p.note,
-            "last_test_at": p.last_test_at, "last_test_ok": bool(p.last_test_ok)}
+            "last_test_at": p.last_test_at, "last_test_ok": bool(p.last_test_ok),
+            "last_test_error": p.last_test_error}
 
 
 @router.get("/api/ai-providers")
@@ -161,6 +162,7 @@ def test_provider(provider_id: int,
             ok2, err = False, type(exc).__name__
         p.last_test_at = svc._now()
         p.last_test_ok = 1 if ok2 else 0
+        p.last_test_error = None if ok2 else (err or "未知错误")
         db.commit()
         return {"ok": ok2, "error": err, "tested_at": p.last_test_at}
     except Exception as exc:  # noqa: BLE001
@@ -183,7 +185,9 @@ def preview_api(payload: dict = Body(default=None),
                                   score_item_id=int(body["score_item_id"]),
                                   provider_id=int(body["provider_id"]),
                                   template_id=body.get("template_id"),
-                                  user=user)
+                                  user=user,
+                                  payload_text=body.get("payload_text"),
+                                  model=body.get("model"))
     except Exception as exc:  # noqa: BLE001
         raise _err(exc)
 
@@ -199,7 +203,9 @@ def run_api(payload: dict = Body(default=None),
         return svc.run_request(db, tenant_id,
                                request_id=body.get("request_id") or "",
                                confirmed=bool(body.get("confirmed")),
-                               user=user)
+                               user=user,
+                               model=body.get("model"),
+                               payload_text=body.get("payload_text"))
     except Exception as exc:  # noqa: BLE001
         raise _err(exc)
 

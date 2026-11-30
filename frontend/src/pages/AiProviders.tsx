@@ -5,7 +5,7 @@ import { PageTitle, Panel, EmptyBlock, notify } from '../components'
 type Provider = {
   id: number; name: string; base_url: string; model: string
   api_key_masked: string; timeout_s: number; enabled: boolean; note?: string
-  last_test_at?: string | null; last_test_ok?: boolean
+  last_test_at?: string | null; last_test_ok?: boolean; last_test_error?: string | null
 }
 
 const BLANK = { name: '', base_url: '', model: '', api_key: '', timeout_s: '60', note: '' }
@@ -106,11 +106,20 @@ export default function AiProviders() {
                     <td className="sw-muted-clip">{p.base_url}</td>
                     <td>{p.model}</td>
                     <td>{p.api_key_masked}</td>
-                    <td>{p.last_test_at ? `${p.last_test_at} ${p.last_test_ok ? '✔' : '✘'}` : '—'}</td>
+                    <td>
+                      {p.last_test_at ? `${p.last_test_at} ${p.last_test_ok ? '✔' : '✘'}` : '—'}
+                      {p.last_test_error && <div className="diff-del">失败原因：{p.last_test_error}</div>}
+                    </td>
                     <td>
                       <button className="btn ghost sw-btn-xs" onClick={() => test(p.id)} data-testid={`prov-test-${p.id}`}>测试</button>
                       <button className="btn ghost sw-btn-xs"
                               onClick={() => { setEditing(p.id); setForm({ ...BLANK, name: p.name, base_url: p.base_url, model: p.model, timeout_s: String(p.timeout_s), note: p.note || '' }) }}>编辑</button>
+                      <button className="btn ghost sw-btn-xs"
+                              data-testid={`prov-toggle-${p.id}`}
+                              onClick={async () => {
+                                try { await api.aiProviderUpdate(p.id, { enabled: !p.enabled }); await load() }
+                                catch (e) { notify((e as Error).message || '操作失败', 'err') }
+                              }}>{p.enabled ? '停用' : '启用'}</button>
                       <button className="btn ghost sw-btn-xs" onClick={() => remove(p.id)}>删除</button>
                     </td>
                   </tr>
