@@ -2,7 +2,7 @@
 services:
   api:
     environment:
-      BID_BUILD_COMMIT: "57ff18d"
-      BID_BUILD_VERSION: "1.4.6"
+      BID_BUILD_COMMIT: "69e6194"
+      BID_BUILD_VERSION: "1.4.7"
       BID_ARTIFACT_ROOT: "/data"
       BID_AUTO_MIGRATE: "0"
