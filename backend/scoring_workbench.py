@@ -471,6 +471,63 @@ def update_task(db: Session, tenant_id: int, task_id: int, *,
             "updated_at": t.updated_at}
 
 
+def line_diff(old: str, new: str, context: int = 2) -> Dict[str, Any]:
+    """行级 diff（统一格式），返回带类型的行与增删统计。"""
+    import difflib
+
+    a = (old or "").splitlines()
+    b = (new or "").splitlines()
+    out: List[Dict[str, Any]] = []
+    added = removed = 0
+    for line in difflib.unified_diff(a, b, lineterm="", n=context):
+        if line.startswith("+++") or line.startswith("---"):
+            continue
+        if line.startswith("@@"):
+            out.append({"type": "hunk", "text": line})
+            continue
+        if line.startswith("+"):
+            added += 1
+            out.append({"type": "add", "text": line[1:]})
+        elif line.startswith("-"):
+            removed += 1
+            out.append({"type": "del", "text": line[1:]})
+        else:
+            out.append({"type": "same", "text": line[1:] if line.startswith(" ") else line})
+    return {"lines": out, "added": added, "removed": removed,
+            "old_lines": len(a), "new_lines": len(b),
+            "changed": added > 0 or removed > 0}
+
+
+def task_diff(db: Session, tenant_id: int, task_id: int, *,
+              from_version: Optional[int] = None,
+              to_version: Optional[int] = None) -> Dict[str, Any]:
+    """对比两个版本；默认取「最新版本」与「上一版本」。"""
+    t = (db.query(WorkbenchTask)
+         .filter(WorkbenchTask.id == task_id,
+                 WorkbenchTask.tenant_id == tenant_id).first())
+    if t is None:
+        raise LookupError("编写任务不存在或不属于当前租户")
+    versions = (db.query(WorkbenchTaskVersion)
+                .filter(WorkbenchTaskVersion.tenant_id == tenant_id,
+                        WorkbenchTaskVersion.task_id == task_id)
+                .order_by(WorkbenchTaskVersion.version).all())
+    if not versions:
+        return {"from": None, "to": None, "lines": [], "added": 0, "removed": 0,
+                "changed": False, "note": "该任务还没有版本记录"}
+    to_v = to_version if to_version is not None else versions[-1].version
+    from_v = from_version
+    if from_v is None:
+        older = [v for v in versions if v.version < to_v]
+        from_v = older[-1].version if older else to_v
+    old = next((v.content for v in versions if v.version == from_v), "")
+    new = next((v.content for v in versions if v.version == to_v), "")
+    result = line_diff(old or "", new or "")
+    result.update({"from": from_v, "to": to_v,
+                   "from_status": next((v.status for v in versions if v.version == from_v), None),
+                   "to_status": next((v.status for v in versions if v.version == to_v), None)})
+    return result
+
+
 def task_versions(db: Session, tenant_id: int, task_id: int) -> List[Dict[str, Any]]:
     rows = (db.query(WorkbenchTaskVersion)
             .filter(WorkbenchTaskVersion.tenant_id == tenant_id,

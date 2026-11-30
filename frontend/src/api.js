@@ -123,6 +123,7 @@ export const api = {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
   updateWorkbenchTask: (taskId, payload) => rawJson(`/api/workbench/tasks/${taskId}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  workbenchTaskDiff: (taskId, fromVersion, toVersion) => rawJson(`/api/workbench/tasks/${taskId}/diff?${new URLSearchParams({ ...(fromVersion ? { from_version: String(fromVersion) } : {}), ...(toVersion ? { to_version: String(toVersion) } : {}) })}`),
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),

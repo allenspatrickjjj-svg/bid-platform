@@ -214,6 +214,20 @@ def task_docx_api(task_id: int,
         raise _err(exc)
 
 
+@router.get("/tasks/{task_id}/diff")
+def task_diff_api(task_id: int, from_version: Optional[int] = None,
+                  to_version: Optional[int] = None,
+                  tenant_id: int = Depends(require_legacy_tenant),
+                  db: Session = Depends(get_db),
+                  user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return wb.task_diff(db, tenant_id, task_id,
+                            from_version=from_version, to_version=to_version)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/tasks/{task_id}/versions")
 def versions_api(task_id: int,
                  tenant_id: int = Depends(require_legacy_tenant),

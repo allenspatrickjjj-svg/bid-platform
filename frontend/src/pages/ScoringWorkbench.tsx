@@ -49,6 +49,7 @@ export default function ScoringWorkbench() {
   const [draft, setDraft] = useState('')
   const [detail, setDetail] = useState<Item | null>(null)
   const [selChapter, setSelChapter] = useState<Chapter | null>(null)
+  const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
   const exportWord = async () => {
     try {
@@ -296,6 +297,20 @@ export default function ScoringWorkbench() {
         </Panel>
       )}
 
+      {diff && (
+        <Panel title={`版本差异 v${diff.from} → v${diff.to}`}>
+          <p className="sw-note"><span className="diff-add">+{diff.added}</span> / <span className="diff-del">-{diff.removed}</span></p>
+          <pre className="diff-box">
+            {diff.lines.map((l, i) => (
+              <div key={i} className={l.type === 'add' ? 'diff-add' : l.type === 'del' ? 'diff-del' : l.type === 'hunk' ? 'diff-hunk' : ''}>
+                {l.type === 'add' ? '+ ' : l.type === 'del' ? '- ' : '  '}{l.text}
+              </div>
+            ))}
+          </pre>
+          <button className="btn ghost" onClick={() => setDiff(null)}>关闭</button>
+        </Panel>
+      )}
+
       {tab === 'progress' && (
         <Panel title="编写进度与审核">
           {(ov.tasks || []).length === 0 ? <EmptyBlock>还没有编写任务</EmptyBlock> : (
@@ -310,6 +325,11 @@ export default function ScoringWorkbench() {
                       <td>v{t.version}</td>
                       <td>
                         <button className="btn ghost sw-btn-xs" onClick={() => { setEditing(t.id); setDraft('') }}>编辑</button>
+                        <button className="btn ghost sw-btn-xs" data-testid={`wb-diff-${t.id}`}
+                                onClick={async () => {
+                                  try { setDiff(await api.workbenchTaskDiff(t.id) as unknown as typeof diff) }
+                                  catch (e) { notify((e as Error).message || '对比失败', 'err') }
+                                }}>对比</button>
                         <button className="btn ghost sw-btn-xs" onClick={() => saveTask(t.id, '', 'pending_review')}>提交审核</button>
                         <button className="btn ghost sw-btn-xs" onClick={() => saveTask(t.id, '', 'approved')}>通过</button>
                         <button className="btn ghost sw-btn-xs" onClick={() => saveTask(t.id, '', 'rejected')}>退回</button>

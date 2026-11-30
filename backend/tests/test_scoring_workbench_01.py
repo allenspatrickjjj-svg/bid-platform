@@ -39,3 +39,23 @@ def test_money_and_short_helpers():
 
 def test_allowed_status():
     assert wb.ALLOWED_STATUS == ("draft", "pending_review", "approved", "rejected")
+
+
+def test_line_diff_counts_added_and_removed():
+    old = "第一章 目标\n旧内容\n共同行"
+    new = "第一章 目标\n新内容\n共同行\n新增段落"
+    d = wb.line_diff(old, new)
+    assert d["added"] == 2 and d["removed"] == 1
+    assert d["changed"] is True
+    kinds = [x["type"] for x in d["lines"]]
+    assert "add" in kinds and "del" in kinds
+
+
+def test_line_diff_identical_has_no_change():
+    d = wb.line_diff("同一段", "同一段")
+    assert d["changed"] is False and d["added"] == 0 and d["removed"] == 0
+
+
+def test_line_diff_handles_empty_old():
+    d = wb.line_diff("", "全新草稿\n第二行")
+    assert d["added"] == 2 and d["old_lines"] == 0

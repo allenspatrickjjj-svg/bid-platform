@@ -34,6 +34,8 @@ export default function TemplateWorkspace() {
   const [ackSend, setAckSend] = useState(false)
   const [aiOut, setAiOut] = useState('')
   const [aiVer, setAiVer] = useState<number | null>(null)
+  const [aiTaskId, setAiTaskId] = useState<number | null>(null)
+  const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -286,8 +288,8 @@ export default function TemplateWorkspace() {
                   <button className="btn" disabled={!ackSend} data-testid="ai-send"
                           onClick={async () => {
                             try {
-                              const r = await api.aiAuthoringRun(pv.request_id, true) as unknown as { content: string; version: number }
-                              setAiOut(r.content); setAiVer(r.version)
+                              const r = await api.aiAuthoringRun(pv.request_id, true) as unknown as { content: string; version: number; task_id: number }
+                              setAiOut(r.content); setAiVer(r.version); setAiTaskId(r.task_id); setDiff(null)
                               notify(`已生成草稿 v${r.version}，请人工核对后提交审核`)
                             } catch (e) { notify((e as Error).message || '发送失败', 'err') }
                           }}>确认发送</button>
@@ -306,7 +308,28 @@ export default function TemplateWorkspace() {
                 <p><strong>AI 返回（v{aiVer} 草稿）</strong>　内容未经核验，仅供修改</p>
                 <textarea rows={12} value={aiOut} data-testid="ai-output"
                           onChange={(e) => setAiOut(e.target.value)} />
-                <p className="sw-note">已保存为新草稿；在「编写进度与审核」中提交审核后可导出 DOCX。</p>
+                <div className="sw-tools">
+                  <button className="btn ghost" data-testid="ai-diff" disabled={!aiTaskId}
+                          onClick={async () => {
+                            if (!aiTaskId) return
+                            try { setDiff(await api.workbenchTaskDiff(aiTaskId) as unknown as typeof diff) }
+                            catch (e) { notify((e as Error).message || '对比失败', 'err') }
+                          }}>与旧草稿对比</button>
+                  <span className="sw-note">已保存为新草稿；在「编写进度与审核」中提交审核后可导出 DOCX。</span>
+                </div>
+                {diff && (
+                  <div className="sw-detail" data-testid="ai-diff-panel">
+                    <p><strong>版本差异</strong>　v{diff.from} → v{diff.to}　
+                      <span className="diff-add">+{diff.added}</span> / <span className="diff-del">-{diff.removed}</span></p>
+                    <pre className="diff-box">
+                      {diff.lines.map((l, i) => (
+                        <div key={i} className={l.type === 'add' ? 'diff-add' : l.type === 'del' ? 'diff-del' : l.type === 'hunk' ? 'diff-hunk' : ''}>
+                          {l.type === 'add' ? '+ ' : l.type === 'del' ? '- ' : '  '}{l.text}
+                        </div>
+                      ))}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
           </>
