@@ -213,10 +213,21 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
                       else rule.get("base_method") if method == "deduction" else method)
 
     segments = rule.get("segments") or []
+    segs_above = rule.get("segments_above") or []
+    segs_below = rule.get("segments_below") or []
+
+    def _segs_for(dev_value: D):
+        """按偏离方向取分段表：优先方向专用表，其次通用 segments。"""
+        if dev_value >= 0:
+            return segs_above or segments
+        return segs_below or segments
+
     is_deduction = method == "deduction" or rule.get("mode") == "deduction"
+    segs: List[Dict[str, Any]] = []
     if is_deduction:
         dev = deviation_pct(our_price, base)
-        if bonus_per > D("0") and not segments:
+        segs = _segs_for(dev)
+        if bonus_per > D("0") and not segs:
             score = score_with_bonus(dev, base_score=base_score, up_per_pct=up,
                                      bonus_per_pct=bonus_per, max_bonus=max_bonus,
                                      floor=floor, cap=cap)
@@ -228,10 +239,10 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 formula = (f"基准价={_q2(base)}；偏离 +{_q4(dev)}%；"
                            f"高于基准每 1% 扣 {_q2(up)} 分 → {_q2(base_score)}-{_q4(dev)}×{_q2(up)}={_q2(score)}")
-        elif segments:
+        elif segs:
             score = score_by_segments(dev, base_score=base_score,
-                                      segments=segments, floor=floor, cap=cap)
-            rate = _segment_rate(dev, segments)
+                                      segments=segs, floor=floor, cap=cap)
+            rate = _segment_rate(dev, segs)
             formula = (f"基准价={_q2(base)}；偏差率={_q4(dev)}%；"
                        f"分段扣分按当前区间 {int(abs(dev))}% 对应每 1% 扣 {_q2(rate or D('0'))} 分"
                        f" → 得分 {_q2(score)}")
@@ -268,7 +279,10 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
                                  if _d(x, "竞争报价") not in others_valid],
         "is_scenario": (not others_valid) or (not confirmed),
         "rule_confirmed": confirmed,
-        "segmented": bool(segments),
+        "segmented": bool(segs),
+        "segments_side": ("above" if (segs_above and dev >= 0)
+                          else "below" if (segs_below and dev < 0)
+                          else ("both" if segments else None)),
         "bonus_rule": ({"per_pct": str(_q2(bonus_per)), "max_bonus": str(_q2(max_bonus))}
                        if bonus_per > 0 and not segments else None),
         "warnings": warnings,
@@ -284,8 +298,8 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     # 敏感度：逐档按同一公式重算（不做线性外推）
     sens: List[Dict[str, Any]] = []
     if is_deduction:
-        if segments:
-            rate_now = _segment_rate(dev, segments)
+        if segs:
+            rate_now = _segment_rate(dev, segs)
         elif dev >= 0:
             rate_now = up
         else:
@@ -296,9 +310,9 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
             for delta in (-3, -2, -1, 0, 1, 2, 3):
                 price = our_price + D(delta) * step_amount
                 d2 = deviation_pct(price, base)
-                if segments:
+                if segs:
                     s2 = _q2(score_by_segments(d2, base_score=base_score,
-                                               segments=segments, floor=floor, cap=cap))
+                                               segments=segs, floor=floor, cap=cap))
                 else:
                     s2 = _q2(score_by_deviation(d2, base_score=base_score, up_per_pct=up,
                                                 down_per_pct=down, floor=floor, cap=cap))

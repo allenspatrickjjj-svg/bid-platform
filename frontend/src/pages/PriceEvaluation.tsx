@@ -38,8 +38,12 @@ export default function PriceEvaluation() {
   const [floor, setFloor] = useState('0')
   const [segmented, setSegmented] = useState(false)
   const [segments, setSegments] = useState<Array<{ upto: string; per: string }>>([
-    { upto: '5', per: '1' },
-    { upto: '10', per: '2' },
+    { upto: '5', per: '2' },
+    { upto: '10', per: '3' },
+  ])
+  const [segmentsBelow, setSegmentsBelow] = useState<Array<{ upto: string; per: string }>>([
+    { upto: '5', per: '0.5' },
+    { upto: '10', per: '1' },
   ])
   const [res, setRes] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
@@ -156,27 +160,35 @@ export default function PriceEvaluation() {
 
         {method === 'deduction' && segmented && (
           <div className="sw-detail" data-testid="pe-segments">
-            <p><strong>分段扣分表</strong><span className="sw-note">　偏差率落在哪一段，就按该段每 1% 分值累计扣分（超出最后一段按最后一段）</span></p>
-            <table>
-              <thead><tr><th>偏差上限（%）</th><th>该段每 1% 扣分</th><th>操作</th></tr></thead>
-              <tbody>
-                {segments.map((row, i) => (
-                  <tr key={i}>
-                    <td><input data-testid={`pe-seg-upto-${i}`} value={row.upto}
-                               onChange={(e) => setSegments(segments.map((r, j) => j === i ? { ...r, upto: e.target.value } : r))} /></td>
-                    <td><input data-testid={`pe-seg-per-${i}`} value={row.per}
-                               onChange={(e) => setSegments(segments.map((r, j) => j === i ? { ...r, per: e.target.value } : r))} /></td>
-                    <td><button className="btn ghost sw-btn-xs"
-                                onClick={() => setSegments(segments.filter((_, j) => j !== i))}>删除</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="sw-tools">
-              <button className="btn ghost sw-btn-xs" data-testid="pe-seg-add"
-                      onClick={() => setSegments([...segments, { upto: '', per: '' }])}>＋ 添加一段</button>
-              <span className="sw-note">例：0–5% 扣 1 分/%；5–10% 扣 2 分/%</span>
-            </div>
+            <p><strong>分段扣分表</strong><span className="sw-note">　高于/低于基准各一套；偏差落在哪一段就按该段每 1% 累计扣分（超出最后一段按最后一段）</span></p>
+            {([
+              ['高于基准', 'above', segments, setSegments],
+              ['低于基准', 'below', segmentsBelow, setSegmentsBelow],
+            ] as const).map(([label, key, rows, setter]) => (
+              <div key={key} data-testid={`pe-seg-${key}`}>
+                <p className="sw-note"><strong>{label}</strong></p>
+                <table>
+                  <thead><tr><th>偏差上限（%）</th><th>该段每 1% 扣分</th><th>操作</th></tr></thead>
+                  <tbody>
+                    {rows.map((row, i) => (
+                      <tr key={i}>
+                        <td><input data-testid={`pe-seg-${key}-upto-${i}`} value={row.upto}
+                                   onChange={(e) => setter(rows.map((r, j) => j === i ? { ...r, upto: e.target.value } : r))} /></td>
+                        <td><input data-testid={`pe-seg-${key}-per-${i}`} value={row.per}
+                                   onChange={(e) => setter(rows.map((r, j) => j === i ? { ...r, per: e.target.value } : r))} /></td>
+                        <td><button className="btn ghost sw-btn-xs"
+                                    onClick={() => setter(rows.filter((_, j) => j !== i))}>删除</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="sw-tools">
+                  <button className="btn ghost sw-btn-xs" data-testid={`pe-seg-${key}-add`}
+                          onClick={() => setter([...rows, { upto: '', per: '' }])}>＋ 添加一段</button>
+                </div>
+              </div>
+            ))}
+            <p className="sw-note">例：高于基准 0–5% 扣 2 分/%，5–10% 扣 3 分/%；低于基准 0–5% 扣 0.5 分/%。</p>
           </div>
         )}
 

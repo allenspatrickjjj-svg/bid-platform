@@ -186,3 +186,28 @@ def test_bonus_not_applied_above_base():
                               "confirmed": True}})
     # 基准 1,025,000；偏离 +2.439% → 25 - 2.44 = 22.56
     assert r["score"] == "22.56"
+
+
+def test_dual_segment_tables_choose_by_direction():
+    rule = {"method": "deduction", "base_method": "average", "base_score": "30",
+            "confirmed": True,
+            "segments_above": [{"upto_pct": 5, "per_pct": 2}],
+            "segments_below": [{"upto_pct": 5, "per_pct": 0.5}]}
+    # 基准 1,025,000，高于 2.439% → above 表 2/% → 30-4.88=25.12
+    up = pe.simulate({"our_price": "1050000", "competitors": ["1000000"], "rule": rule})
+    assert up["score"] == "25.12"
+    assert up["segments_side"] == "above"
+
+    # 基准 975,000，低于 2.5641% → below 表 0.5/% → 30-1.28=28.72
+    down = pe.simulate({"our_price": "950000", "competitors": ["1000000"], "rule": rule})
+    assert down["score"] == "28.72"
+    assert down["segments_side"] == "below"
+
+
+def test_dual_tables_fall_back_to_generic_segments():
+    rule = {"method": "deduction", "base_method": "average", "base_score": "30",
+            "confirmed": True, "segments": [{"upto_pct": 5, "per_pct": 1}]}
+    r = pe.simulate({"our_price": "1050000", "competitors": ["1000000"], "rule": rule})
+    # 基准 1,025,000，高于 2.439% → 通用表 1/% → 30-2.44=27.56
+    assert r["score"] == "27.56"
+    assert r["segments_side"] == "both"
