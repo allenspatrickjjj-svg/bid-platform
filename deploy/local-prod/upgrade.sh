@@ -141,8 +141,10 @@ done
 log "5/5 核对运行版本"
 RUN_ID=$(docker inspect "$API_CONTAINER" --format '{{.Image}}')
 [[ "$RUN_ID" == "$CAND_ID" ]] || rollback
-if command -v curl >/dev/null; then
-  INFO=$(curl -s "$HEALTH_URL/../platform/info" -H "Authorization: Bearer ${BID_TOKEN:-}" 2>/dev/null || true)
+# 版本信息需要登录令牌；未提供 BID_TOKEN 时跳过，避免打印 401 噪音
+if [[ -n "${BID_TOKEN:-}" ]] && command -v curl >/dev/null; then
+  INFO=$(curl -s "${BASE_URL:-http://127.0.0.1:${WEB_PORT}}/api/platform/info" \
+          -H "Authorization: Bearer ${BID_TOKEN}" 2>/dev/null || true)
   [[ -n "$INFO" ]] && echo "  $INFO"
 fi
 
