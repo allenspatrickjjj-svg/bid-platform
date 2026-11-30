@@ -10,6 +10,8 @@ pypdf>=5.0.0
 python-docx>=1.1.0
 # 参数对比表/设备清单以 xlsx 为主；解析器 _from_xlsx 依赖它（生产验证版本 3.1.5）
 openpyxl==3.1.5
+# AI 直连需 Fernet 加密 API Key
+cryptography==50.0.1
 
 # AI Platform foundation (TASK-002: registries + config loader + tests)
 jsonschema>=4.20
