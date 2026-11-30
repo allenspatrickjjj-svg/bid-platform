@@ -102,6 +102,14 @@ def ratio_score(price: D, base: D, *, base_score: D) -> D:
     return base_score * base / price
 
 
+def _clamp(score: D, floor: Optional[D], cap: Optional[D]) -> D:
+    if cap is not None:
+        score = min(score, cap)
+    if floor is not None:
+        score = max(score, floor)
+    return score
+
+
 def score_by_segments(dev: D, *, base_score: D, segments: List[Dict[str, Any]],
                       floor: Optional[D] = None, cap: Optional[D] = None) -> D:
     """分段扣分：按 |偏差率| 落到的区间取该段的每 1% 分值。
@@ -121,7 +129,11 @@ def score_by_segments(dev: D, *, base_score: D, segments: List[Dict[str, Any]],
             penalty += (upper - prev) * per
             prev = upper
         if mag <= upto:
-            break
+            return _clamp(base_score - penalty, floor, cap)
+    # 超出最后一段：按最后一段的每 1% 分值继续累计（招标常见表述"超出部分同上"）
+    if segments and mag > prev:
+        last_per = _d(segments[-1].get("per_pct"), "分段每1%扣分")
+        penalty += (mag - prev) * last_per
     score = base_score - penalty
     if cap is not None:
         score = min(score, cap)

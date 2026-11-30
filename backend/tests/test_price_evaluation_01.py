@@ -133,3 +133,14 @@ def test_ratio_method_money_per_point_is_local_not_fixed():
                       "rule": {"method": "lowest", "base_score": "30", "confirmed": True}})
     assert r1["money_per_point"] != r2["money_per_point"]
     assert "非线性" in (r1.get("money_per_point_note") or "")
+
+
+def test_segments_extrapolate_beyond_last_band():
+    # 12.5% 超出最后一段(10%)：5×1 + 5×2 + 2.5×2 = 20 → 22.5-20 = 2.50
+    r = pe.simulate({"our_price": "900000", "competitors": ["800000"],
+                     "rule": {"method": "deduction", "base_method": "lowest",
+                              "base_score": "22.5", "confirmed": True,
+                              "segments": [{"upto_pct": 5, "per_pct": 1},
+                                           {"upto_pct": 10, "per_pct": 2}]}})
+    assert r["deviation_pct"] == "12.5000"
+    assert r["score"] == "2.50"
