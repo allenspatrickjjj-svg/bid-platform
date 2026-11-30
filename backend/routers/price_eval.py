@@ -42,6 +42,71 @@ def methods_api(tenant_id: int = Depends(require_legacy_tenant),
     }
 
 
+@router.get("/projects/{project_id}/context")
+def project_context_api(project_id: int,
+                        tenant_id: int = Depends(require_legacy_tenant),
+                        db: Session = Depends(get_db),
+                        user=Depends(require_password_current)):
+    """从项目真实数据带出最高限价、价格分值与招标规则原文。"""
+    from models import BizProject, BizScoreItem, Requirement, ScoreCard, Tender
+
+    _authz(db, tenant_id, user, "project.read")
+    project = (db.query(BizProject)
+               .filter(BizProject.id == project_id,
+                       BizProject.tenant_id == tenant_id).first())
+    if project is None:
+        raise HTTPException(404, "项目不存在或不属于当前租户")
+
+    tender = (db.query(Tender)
+              .filter(Tender.tenant_id == tenant_id,
+                      Tender.biz_project_id == project_id).first())
+    cards = (db.query(ScoreCard)
+             .filter(ScoreCard.tenant_id == tenant_id,
+                     ScoreCard.tender_id == (tender.id if tender else -1)).all())
+    # 优先取名称含「报价」的评分项（通常就是价格分），其次价格类别
+    price_item = None
+    candidates = []
+    for card in cards:
+        for it in (db.query(BizScoreItem)
+                   .filter(BizScoreItem.tenant_id == tenant_id,
+                           BizScoreItem.score_card_id == card.id).all()):
+            if (getattr(it, "category", "") == "price") or ("价格" in (it.name or "")) \
+                    or ("报价" in (it.name or "")):
+                candidates.append(it)
+    if candidates:
+        price_item = next((i for i in candidates if "报价" in (i.name or "")), candidates[0])
+
+    rule_text = ""
+    if price_item and price_item.requirement_id:
+        req = (db.query(Requirement)
+               .filter(Requirement.id == price_item.requirement_id,
+                       Requirement.tenant_id == tenant_id).first())
+        rule_text = (req.content if req else "") or ""
+
+    max_price = None
+    max_price_unit = None
+    if tender and tender.budget:
+        raw = float(tender.budget)
+        # 解析器把金额规范成「万元」；小于 10000 视为万元并换算成元
+        if raw < 10000:
+            max_price = f"{raw * 10000:.2f}"
+            max_price_unit = "元（原值 %.3f 万元）" % raw
+        else:
+            max_price = f"{raw:.2f}"
+            max_price_unit = "元"
+
+    return {
+        "project": {"id": project.id, "name": project.name, "code": project.code},
+        "max_price": max_price,
+        "max_price_unit": max_price_unit,
+        "price_score": float(price_item.max_score) if price_item else None,
+        "price_item_name": price_item.name if price_item else None,
+        "rule_text": rule_text,
+        "rule_confirmed": False,
+        "note": "规则原文来自招标资料导入结果，须人工核对后再用于测算。",
+    }
+
+
 @router.post("/simulate")
 def simulate_api(payload: dict = Body(default=None),
                  tenant_id: int = Depends(require_legacy_tenant),

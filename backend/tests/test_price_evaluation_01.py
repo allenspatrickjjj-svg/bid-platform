@@ -9,7 +9,7 @@ import price_evaluation as pe
 def test_lowest_price_ratio_score():
     r = pe.simulate({"max_price": "1000000", "our_price": "900000",
                      "competitors": ["900000", "950000"],
-                     "rule": {"method": "lowest", "base_score": "30"}})
+                     "rule": {"method": "lowest", "base_score": "30", "confirmed": True}})
     assert r["base_price"] == "900000.00"
     assert r["score"] == "30.00"
     assert r["is_scenario"] is False
@@ -87,3 +87,49 @@ def test_profit_calculation():
                      "competitors": ["900000"], "rule": {"method": "lowest", "base_score": "30"}})
     assert r["profit"] == "200000.00"
     assert r["profit_pct"] == "22.2222"
+
+
+def test_segmented_deduction_uses_actual_band():
+    # 0~5% 每 1% 扣 1 分；5~10% 每 1% 扣 2 分；偏差 7% → 5×1 + 2×2 = 9 分
+    r = pe.simulate({"our_price": "1070000", "competitors": ["1000000"],
+                     "rule": {"method": "deduction", "base_method": "lowest",
+                              "base_score": "40",
+                              "segments": [{"upto_pct": 5, "per_pct": 1},
+                                           {"upto_pct": 10, "per_pct": 2}]}})
+    assert r["deviation_pct"] == "7.0000"
+    assert r["score"] == "31.00"      # 40 - 9
+    assert r["segmented"] is True
+    # 当前段每 1% = 2 分 → 每分金额 = 基准价×1%/2
+    assert r["money_per_point"] == "5000.00"
+
+
+def test_unconfirmed_rule_marks_scenario():
+    r = pe.simulate({"our_price": "900000", "competitors": ["900000"],
+                     "rule": {"method": "lowest", "base_score": "30"}})
+    assert r["rule_confirmed"] is False
+    assert r["is_scenario"] is True
+    assert any("尚未人工确认" in w for w in r["warnings"])
+
+
+def test_confirmed_rule_not_scenario_when_competitors_known():
+    r = pe.simulate({"our_price": "900000", "competitors": ["900000"],
+                     "rule": {"method": "lowest", "base_score": "30", "confirmed": True}})
+    assert r["is_scenario"] is False and r["warnings"] == []
+
+
+def test_money_per_point_not_applicable_without_coefficient():
+    r = pe.simulate({"our_price": "900000", "competitors": ["1000000"],
+                     "rule": {"method": "deduction", "base_method": "average",
+                              "base_score": "30", "up_per_pct": "0", "down_per_pct": "0"}})
+    assert r["money_per_point"] is None
+    assert "无法唯一求解" in (r.get("money_per_point_note") or "")
+
+
+def test_ratio_method_money_per_point_is_local_not_fixed():
+    # 报价高于基准才产生有效斜率（低于基准会被满分上限截断）
+    r1 = pe.simulate({"our_price": "900000", "competitors": ["800000"],
+                      "rule": {"method": "lowest", "base_score": "30", "confirmed": True}})
+    r2 = pe.simulate({"our_price": "1800000", "competitors": ["800000"],
+                      "rule": {"method": "lowest", "base_score": "30", "confirmed": True}})
+    assert r1["money_per_point"] != r2["money_per_point"]
+    assert "非线性" in (r1.get("money_per_point_note") or "")

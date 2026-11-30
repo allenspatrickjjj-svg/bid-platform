@@ -102,6 +102,48 @@ def ratio_score(price: D, base: D, *, base_score: D) -> D:
     return base_score * base / price
 
 
+def score_by_segments(dev: D, *, base_score: D, segments: List[Dict[str, Any]],
+                      floor: Optional[D] = None, cap: Optional[D] = None) -> D:
+    """分段扣分：按 |偏差率| 落到的区间取该段的每 1% 分值。
+
+    segments 例：[{"upto_pct": 5, "per_pct": 1}, {"upto_pct": 10, "per_pct": 1.5}]
+    表示 0~5% 每 1% 扣 1 分，5~10% 每 1% 扣 1.5 分（超出最后一段按最后一段）。
+    区间按「累计」计算：总分 = 各段长度 × 该段 per_pct 之和。
+    """
+    mag = abs(dev)
+    penalty = D("0")
+    prev = D("0")
+    for seg in segments:
+        upto = _d(seg.get("upto_pct"), "分段上限")
+        per = _d(seg.get("per_pct"), "分段每1%扣分")
+        upper = min(mag, upto)
+        if upper > prev:
+            penalty += (upper - prev) * per
+            prev = upper
+        if mag <= upto:
+            break
+    score = base_score - penalty
+    if cap is not None:
+        score = min(score, cap)
+    if floor is not None:
+        score = max(score, floor)
+    return score
+
+
+def _segment_rate(dev: D, segments: List[Dict[str, Any]]) -> Optional[D]:
+    """当前偏差所处分段的每 1% 扣分（用于每分金额），落不到唯一段则 None。"""
+    mag = abs(dev)
+    prev = D("0")
+    for seg in segments:
+        upto = _d(seg.get("upto_pct"), "分段上限")
+        if prev < mag <= upto or (mag == 0 and prev == 0):
+            return _d(seg.get("per_pct"), "分段每1%扣分")
+        prev = upto
+    if segments:
+        return _d(segments[-1].get("per_pct"), "分段每1%扣分")
+    return None
+
+
 def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     rule = payload.get("rule") or {}
     method = (rule.get("method") or "lowest").strip()
@@ -133,13 +175,23 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     base = base_price(pool, "lowest" if method == "deduction" and "base_method" not in rule
                       else rule.get("base_method") if method == "deduction" else method)
 
-    if method == "deduction" or rule.get("mode") == "deduction":
+    segments = rule.get("segments") or []
+    is_deduction = method == "deduction" or rule.get("mode") == "deduction"
+    if is_deduction:
         dev = deviation_pct(our_price, base)
-        score = score_by_deviation(dev, base_score=base_score, up_per_pct=up,
-                                   down_per_pct=down, floor=floor, cap=cap)
-        formula = (f"基准价={ _q2(base) }；偏差率=({_q2(our_price)}-{_q2(base)})/{_q2(base)}×100%="
-                   f"{_q4(dev)}%；得分={_q2(base_score)}-{_q4(abs(dev))}×"
-                   f"{_q2(up if dev >= 0 else down)}={_q2(score)}")
+        if segments:
+            score = score_by_segments(dev, base_score=base_score,
+                                      segments=segments, floor=floor, cap=cap)
+            rate = _segment_rate(dev, segments)
+            formula = (f"基准价={_q2(base)}；偏差率={_q4(dev)}%；"
+                       f"分段扣分按当前区间 {int(abs(dev))}% 对应每 1% 扣 {_q2(rate or D('0'))} 分"
+                       f" → 得分 {_q2(score)}")
+        else:
+            score = score_by_deviation(dev, base_score=base_score, up_per_pct=up,
+                                       down_per_pct=down, floor=floor, cap=cap)
+            formula = (f"基准价={ _q2(base) }；偏差率=({_q2(our_price)}-{_q2(base)})/{_q2(base)}×100%="
+                       f"{_q4(dev)}%；得分={_q2(base_score)}-{_q4(abs(dev))}×"
+                       f"{_q2(up if dev >= 0 else down)}={_q2(score)}")
     else:
         dev = deviation_pct(our_price, base)
         score = ratio_score(our_price, base, base_score=base_score)
@@ -147,6 +199,13 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
         formula = f"基准价={_q2(base)}；得分={_q2(base_score)}×{_q2(base)}/{_q2(our_price)}={_q2(score)}"
 
     score = _q2(score)
+    confirmed = bool(rule.get("confirmed"))
+    warnings: List[str] = []
+    if not others_valid:
+        warnings.append("缺少竞争报价：结果为情景模拟，不代表真实评标结果")
+    if not confirmed:
+        warnings.append("评分规则尚未人工确认：结果仅供参考，需按招标原文核对后使用")
+
     result: Dict[str, Any] = {
         "method": method,
         "base_price": str(_q2(base)),
@@ -158,8 +217,10 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
         "valid_competitors": [str(_q2(p)) for p in others_valid],
         "excluded_competitors": [str(_q2(_d(x, "竞争报价"))) for x in competitors
                                  if _d(x, "竞争报价") not in others_valid],
-        "is_scenario": not others_valid,
-        "warnings": [] if others_valid else ["缺少竞争报价：结果为情景模拟，不代表真实评标结果"],
+        "is_scenario": (not others_valid) or (not confirmed),
+        "rule_confirmed": confirmed,
+        "segmented": bool(segments),
+        "warnings": warnings,
     }
 
     if max_price:
@@ -169,31 +230,50 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
         result["profit"] = str(_q2(profit))
         result["profit_pct"] = str(_q4(profit / our_price * D("100"))) if our_price else None
 
-    # 敏感度：按当前分段公式，逐档求分数变化与"每 1 分对应金额"
-    sens = []
-    if method == "deduction" or rule.get("mode") == "deduction":
-        # 每 1 分 ≈ 基准价 × (1/(100×每1%扣分)) 元（当前分段方向）
-        step_pct = D("1") / (up if dev >= 0 and up > 0 else (down if down > 0 else D("1"))) if (up > 0 or down > 0) else None
-        for delta in (-3, -2, -1, 0, 1, 2, 3):
-            price = our_price + D(delta) * (base * step_pct / D("100")) if step_pct else our_price
-            d2 = deviation_pct(price, base)
-            s2 = _q2(score_by_deviation(d2, base_score=base_score, up_per_pct=up,
-                                        down_per_pct=down, floor=floor, cap=cap))
-            sens.append({"delta_points": delta, "price": str(_q2(price)), "score": str(s2)})
-        if up > 0:
-            per_point = base * D("0.01") / up
-            result["money_per_point"] = str(_q2(per_point))
+    # 敏感度：逐档按同一公式重算（不做线性外推）
+    sens: List[Dict[str, Any]] = []
+    if is_deduction:
+        rate_now = (_segment_rate(dev, segments) if segments
+                    else (up if dev >= 0 else down))
+        if rate_now and rate_now > 0:
+            # 当前分段每 1% 扣 rate_now 分 → 1 分 ≈ 基准价 × 1% / rate_now
+            step_amount = base * D("0.01") / rate_now
+            for delta in (-3, -2, -1, 0, 1, 2, 3):
+                price = our_price + D(delta) * step_amount
+                d2 = deviation_pct(price, base)
+                if segments:
+                    s2 = _q2(score_by_segments(d2, base_score=base_score,
+                                               segments=segments, floor=floor, cap=cap))
+                else:
+                    s2 = _q2(score_by_deviation(d2, base_score=base_score, up_per_pct=up,
+                                                down_per_pct=down, floor=floor, cap=cap))
+                sens.append({"delta_points": delta, "price": str(_q2(price)), "score": str(s2)})
+            result["money_per_point"] = str(_q2(step_amount))
+        else:
+            # 系数为 0 或无分段信息 → 无法唯一求解每分金额
+            for delta_pct in (-3, -1, 0, 1, 3):
+                price = our_price * (D("1") + D(delta_pct) / D("100"))
+                d2 = deviation_pct(price, base)
+                s2 = _q2(score_by_deviation(d2, base_score=base_score, up_per_pct=up,
+                                            down_per_pct=down, floor=floor, cap=cap))
+                sens.append({"delta_pct": delta_pct, "price": str(_q2(price)), "score": str(s2)})
+            result["money_per_point"] = None
+            result["money_per_point_note"] = "需指定目标分值或提供扣分系数，无法唯一求解每分金额"
     else:
         for delta_pct in (-5, -3, -1, 0, 1, 3, 5):
             price = our_price * (D("1") + D(delta_pct) / D("100"))
             s2 = _q2(min(max(ratio_score(price, base, base_score=base_score), floor), cap))
             sens.append({"delta_pct": delta_pct, "price": str(_q2(price)), "score": str(s2)})
-        # 每 1 分对应金额：在当前点用差分求
+        # 比例法非线性：每分金额用当前点差分，且随报价变化，不是固定值
         p1 = our_price * D("0.995")
         s1 = min(max(ratio_score(p1, base, base_score=base_score), floor), cap)
         dscore = score - s1
         if dscore != 0:
             result["money_per_point"] = str(_q2(abs(our_price - p1) / abs(dscore)))
+            result["money_per_point_note"] = "比例法非线性：该值随报价位置变化，非固定单价"
+        else:
+            result["money_per_point"] = None
+            result["money_per_point_note"] = "当前处于分数上下限区间，每分金额不适用"
 
     result["sensitivity"] = sens
     return result

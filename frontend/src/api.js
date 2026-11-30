@@ -127,6 +127,7 @@ export const api = {
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
   priceMethods: () => rawJson('/api/price-eval/methods'),
+  priceProjectContext: (projectId) => rawJson(`/api/price-eval/projects/${projectId}/context`),
   priceSimulate: (payload) => rawJson('/api/price-eval/simulate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
 

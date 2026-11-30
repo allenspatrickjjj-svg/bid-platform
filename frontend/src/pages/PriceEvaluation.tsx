@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { PageTitle, Panel, notify } from '../components'
 
@@ -9,6 +10,9 @@ type Result = {
   is_scenario: boolean; warnings: string[]
   price_ratio_to_cap?: string; profit?: string; profit_pct?: string
   money_per_point?: string
+  money_per_point_note?: string
+  rule_confirmed?: boolean
+  segmented?: boolean
   sensitivity: Array<{ delta_points?: number; delta_pct?: number; price: string; score: string }>
 }
 
@@ -32,6 +36,23 @@ export default function PriceEvaluation() {
   const [floor, setFloor] = useState('0')
   const [res, setRes] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
+  const [params] = useSearchParams()
+  const projectId = params.get('project')
+  const [ctx, setCtx] = useState<{ project: { name: string; code?: string }; max_price: string | null; price_score: number | null; rule_text: string; note: string } | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
+
+  useEffect(() => {
+    if (!projectId) return
+    void (async () => {
+      try {
+        const c = await api.priceProjectContext(projectId)
+        const data = c as unknown as typeof ctx
+        setCtx(data)
+        if (data?.max_price) setMaxPrice(String(data.max_price).replace(/\.00$/, ''))
+        if (data?.price_score) setBaseScore(String(data.price_score))
+      } catch (e) { notify((e as Error).message || '读取项目价格规则失败', 'err') }
+    })()
+  }, [projectId])
 
   const run = async () => {
     if (!ourPrice.trim()) { notify('请填写拟投标报价', 'err'); return }
@@ -44,8 +65,8 @@ export default function PriceEvaluation() {
         competitors: competitors.split(/[\s,，;；\n]+/).filter(Boolean),
         rule: method === 'deduction'
           ? { method: 'deduction', base_method: baseMethod, base_score: baseScore,
-              up_per_pct: upPer, down_per_pct: downPer, floor }
-          : { method, base_score: baseScore },
+              up_per_pct: upPer, down_per_pct: downPer, floor, confirmed }
+          : { method, base_score: baseScore, confirmed },
       }
       const r = await api.priceSimulate(payload)
       setRes(r as unknown as Result)
@@ -58,6 +79,18 @@ export default function PriceEvaluation() {
     <>
       <PageTitle title="价格评审工作台"
                  sub="按招标规则模拟报价与得分：基准价、偏离率、得分、毛利与敏感度" />
+
+      {ctx && (
+        <Panel title={`项目：${ctx.project.name}${ctx.project.code ? '（' + ctx.project.code + '）' : ''}`}>
+          <p className="sw-note">{ctx.note}</p>
+          <p><strong>招标价格规则原文：</strong></p>
+          <pre className="sw-detail" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{ctx.rule_text || '未提取到价格规则原文，请手工填写'}</pre>
+          <label className="sw-note" style={{ display: 'block', marginTop: 8 }}>
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="pe-confirm" />{' '}
+            我已按招标原文核对评分方法、基准价与扣分系数
+          </label>
+        </Panel>
+      )}
 
       <Panel title="1. 报价与规则">
         <div className="form-grid">
@@ -115,9 +148,12 @@ export default function PriceEvaluation() {
               <div><span>预计价格得分</span><strong data-testid="pe-score">{res.score}</strong></div>
               {res.price_ratio_to_cap && <div><span>占最高限价</span><strong>{res.price_ratio_to_cap}%</strong></div>}
               {res.profit && <div><span>毛利</span><strong>{res.profit}（{res.profit_pct}%）</strong></div>}
-              {res.money_per_point && <div><span>每 1 分对应金额</span><strong>{res.money_per_point} 元</strong></div>}
+              {res.money_per_point
+                ? <div><span>每 1 分对应金额</span><strong>{res.money_per_point} 元</strong></div>
+                : <div><span>每 1 分对应金额</span><strong>不适用</strong></div>}
             </div>
             <p className="sw-note" data-testid="pe-formula">计算过程：{res.formula}</p>
+            {res.money_per_point_note && <p className="sw-note">每分金额说明：{res.money_per_point_note}</p>}
             {res.excluded_competitors.length > 0 && (
               <p className="sw-note">已剔除无效报价：{res.excluded_competitors.join('、')}</p>
             )}
