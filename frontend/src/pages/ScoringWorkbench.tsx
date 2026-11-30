@@ -47,6 +47,27 @@ export default function ScoringWorkbench() {
   const [busy, setBusy] = useState('')
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
+  const [detail, setDetail] = useState<Item | null>(null)
+  const [selChapter, setSelChapter] = useState<Chapter | null>(null)
+
+  const exportWord = async () => {
+    try {
+      const token = localStorage.getItem('token')
+      const tenant = localStorage.getItem('currentTenantId') || '3'
+      const res = await fetch(`/api/workbench/projects/${pid}/summary.docx`, {
+        headers: { Authorization: `Bearer ${token}`, 'X-Tenant-ID': tenant },
+      })
+      if (!res.ok) throw new Error(`导出失败：${res.status}`)
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `建设内容总结-${pid}.docx`
+      a.click()
+      URL.revokeObjectURL(url)
+      notify('已导出 Word')
+    } catch (e) { notify((e as Error).message || '导出失败', 'err') }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -144,6 +165,9 @@ export default function ScoringWorkbench() {
                 <td>{it.has_evidence ? `已有 ${it.evidence_count}` : '缺失'}</td>
                 <td>{it.task_status ? `${STATUS_LABEL[it.task_status] || it.task_status} v${it.task_version}` : '未开始'}</td>
                 <td>
+                  <button className="btn ghost sw-btn-xs"
+                          data-testid={`wb-detail-${it.item_id}`}
+                          onClick={() => setDetail(it)}>详情</button>
                   {it.task_id ? (
                     <button className="btn ghost sw-btn-xs"
                             onClick={() => { setEditing(it.task_id as number); setDraft('') }}>编写</button>
@@ -206,6 +230,7 @@ export default function ScoringWorkbench() {
             </button>
             <button className="btn ghost" onClick={saveSummary} disabled={!!busy || !summary} data-testid="wb-save-summary">保存</button>
             <button className="btn ghost" onClick={copySummary} disabled={!summary} data-testid="wb-copy-summary">一键复制</button>
+            <button className="btn ghost" onClick={exportWord} disabled={!summary} data-testid="wb-export-word">导出 Word</button>
             {ov.summary.exists && <span className="sw-note">上次保存：{ov.summary.updated_at}</span>}
           </div>
           <textarea rows={22} style={{ width: '100%', fontFamily: 'inherit' }}
@@ -236,7 +261,8 @@ export default function ScoringWorkbench() {
                 <thead><tr><th>#</th><th>章节</th><th>对应评分项</th><th>分值</th><th>编写目标</th></tr></thead>
                 <tbody>
                   {chapters.map((c) => (
-                    <tr key={c.id}>
+                    <tr key={c.id} data-testid={`wb-chapter-${c.id}`}
+                        className="wb-click" onClick={() => setSelChapter(c)}>
                       <td>{c.order_no}</td>
                       <td>{c.name}</td>
                       <td>{c.score_items.map((s) => s.name).join('、') || '—'}</td>
@@ -246,6 +272,25 @@ export default function ScoringWorkbench() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {selChapter && (
+            <div className="sw-detail" data-testid="wb-chapter-detail">
+              <h3>{selChapter.order_no}. {selChapter.name}（{selChapter.score_total} 分）</h3>
+              <p><strong>编写目标：</strong>{selChapter.objective}</p>
+              <p><strong>重点响应（招标原文）：</strong>{selChapter.focus}</p>
+              <p><strong>应体现的技术细节：</strong>{selChapter.details}</p>
+              <p><strong>需提供的证明材料：</strong>{selChapter.materials}</p>
+              <p><strong>关联评分项：</strong>
+                {selChapter.score_items.map((s) => `${s.name}（${s.max_score} 分）`).join('、') || '—'}
+              </p>
+              <button className="btn" onClick={async () => {
+                const first = selChapter.score_items[0]
+                if (!first) return
+                await api.createWorkbenchTask(pid, { score_item_id: first.id, chapter_id: selChapter.id })
+                notify('已为本章节创建编写任务')
+                await load()
+              }}>为本章创建编写任务</button>
             </div>
           )}
         </Panel>
@@ -289,6 +334,29 @@ export default function ScoringWorkbench() {
               </div>
             </div>
           )}
+        </Panel>
+      )}
+
+      {detail && (
+        <Panel title={`评分点详情 · ${detail.name}`}>
+          <div className="sw-detail" data-testid="wb-detail-panel">
+            <p><strong>A. 招标要求</strong><br />{detail.requirement || '待确认：未提取到该项原文'}</p>
+            <p><strong>B. 评分规则</strong><br />{detail.requirement_name || '按招标评分表执行'}</p>
+            <p><strong>C. 得分条件 / 满分</strong><br />满分 {detail.max_score} 分（招标分值只读，不可在编写中修改）</p>
+            <p><strong>D. 需要准备的资料</strong><br />按招标要求提供对应证明材料（方案文本 / 证书 / 承诺函）</p>
+            <p><strong>E. 方案编写方向</strong><br />先响应原文条款，再给实施方法与技术细节，避免空泛表述</p>
+            <p><strong>F. 当前缺失内容</strong><br />
+              {detail.has_evidence ? `已有证据 ${detail.evidence_count} 条` : '尚无证据记录'}
+              {detail.task_status ? `；方案状态：${STATUS_LABEL[detail.task_status] || detail.task_status} v${detail.task_version}` : '；尚未创建编写任务'}
+            </p>
+            <p><strong>G. 人工审核意见</strong><br />在「编写进度与审核」中对任务提交审核并填写意见</p>
+          </div>
+          <div className="sw-tools">
+            <button className="btn" onClick={() => { void newTask(detail); setDetail(null) }}>
+              {detail.task_id ? '已有任务（去编写）' : '创建方案编写任务'}
+            </button>
+            <button className="btn ghost" onClick={() => setDetail(null)}>关闭</button>
+          </div>
         </Panel>
       )}
     </>

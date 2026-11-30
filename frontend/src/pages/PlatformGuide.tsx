@@ -1,0 +1,278 @@
+import { useMemo, useState } from 'react'
+import { PageTitle, Panel } from '../components'
+
+type Status = 'done' | 'partial' | 'wip' | 'todo' | 'blocked'
+
+const STATUS_TEXT: Record<Status, string> = {
+  done: '已完成', partial: '部分完成', wip: '开发中', todo: '尚未开发', blocked: '资料待补充',
+}
+
+type Module = {
+  key: string
+  name: string
+  status: Status
+  purpose: string
+  entry: string
+  steps: string[]
+  needs: string
+  result: string
+  limits: string
+}
+
+const MODULES: Module[] = [
+  {
+    key: 'import', name: '招标资料导入', status: 'done',
+    purpose: '把 DOCX / XLSX / PDF / TXT 或一段文字，一次性识别成项目与评分标准。',
+    entry: '左侧菜单 → 招标资料智能导入（/import）',
+    steps: ['拖入多个文件，或粘贴项目说明', '点「上传并解析」', '逐项核对字段；冲突项必须选择并点「确认」',
+            '查看评分项与设备清单，核对合计是否与招标一致', '点「确认创建项目」'],
+    needs: '招标文件（正文或扫描件转出的 DOCX）、评分表、设备清单',
+    result: '生成投标项目 + 技术/商务/价格三张评分卡 + 设备技术要求 + 来源文件 SHA256',
+    limits: '只做规则化识别，不编造字段；识别不到的显示「待确认」，需人工补。',
+  },
+  {
+    key: 'project', name: '自动创建投标项目', status: 'done',
+    purpose: '省掉手工先建项目、再逐条录评分项的过程。',
+    entry: '同上（导入确认后自动建）或 左侧菜单 → 项目中心',
+    steps: ['导入确认后自动生成', '在项目中心查看项目编号与评分卡'],
+    needs: '同「招标资料导入」',
+    result: '项目、评分卡、评分项、技术要求全部关联到同一项目',
+    limits: '重复点「确认创建」不会重复建项目（幂等）。',
+  },
+  {
+    key: 'tech', name: '技术评分管理', status: 'partial',
+    purpose: '按评分项看要求、证据缺口、方案编写与审核状态。',
+    entry: '项目 → 评分工作台 → 技术评分（/workbench/{项目ID}）',
+    steps: ['打开项目评分工作台', '在「技术评分」看每项分值/要求/证据', '点「详情」看评分规则与资料缺口',
+            '点「创建任务」生成方案编写任务'],
+    needs: '已导入的评分标准',
+    result: '评分项清单 + 编写任务 + 审核状态',
+    limits: 'AI 自动分析与建议得分尚未接入，本期只做人工编写与审核闭环。',
+  },
+  {
+    key: 'biz', name: '商务评分管理', status: 'partial',
+    purpose: '区分「证明材料型」与「方案编写型」商务评分项。',
+    entry: '项目 → 评分工作台 → 商务评分',
+    steps: ['打开商务评分页', '看每项得分条件与缺失材料', '售后/进度/培训等可直接创建编写任务'],
+    needs: '企业资质、业绩合同、审计报告等',
+    result: '商务评分清单 + 方案型任务的编写入口',
+    limits: '证明材料上传与自动核验尚未开发，目前只记录证据条数。',
+  },
+  {
+    key: 'price', name: '价格评审', status: 'todo',
+    purpose: '按招标价格公式模拟报价与得分。',
+    entry: '项目 → 评分工作台 → 概览（当前仅展示规则）',
+    steps: ['查看价格评分规则与分值'],
+    needs: '招标价格评分公式原文、最高限价',
+    result: '本期只显示规则，不做计算',
+    limits: '基准价、扣分、敏感度分析全部未开发，下一期实现。',
+  },
+  {
+    key: 'sourcing', name: '产品寻源', status: 'partial',
+    purpose: '按技术参数匹配可投产品。',
+    entry: '左侧菜单 → 产品寻源',
+    steps: ['录入产品与参数', '按评分项参数筛选'],
+    needs: '厂家规格书、检测报告',
+    result: '产品库 + 参数匹配',
+    limits: '参数比对需人工上传资料，自动比对未接入。',
+  },
+  {
+    key: 'quote', name: '供应商报价', status: 'partial',
+    purpose: '管理供应商正式报价并比价。',
+    entry: '左侧菜单 → 报价中心',
+    steps: ['建供应商', '录报价单与明细', '发起比价'],
+    needs: '供应商盖章报价单',
+    result: '报价版本与比价记录',
+    limits: '正式报价需真实单据；无报价时不可锁定。',
+  },
+  {
+    key: 'writing', name: '方案编写', status: 'partial',
+    purpose: '按评分点写方案、存草稿、提交审核、留版本。',
+    entry: '项目 → 评分工作台 → 标书框架 / 编写进度',
+    steps: ['先「按评分项生成框架」', '在编写进度里点「编辑」写正文', '「保存草稿」→「提交审核」→「通过/退回」',
+            '每次保存自动留版本'],
+    needs: '招标评分细则、公司素材',
+    result: '章节框架 + 方案正文 + 版本历史 + 审核状态',
+    limits: 'AI 生成内容与外部 AI 任务包交接未接入，本期为人工编写。',
+  },
+  {
+    key: 'template', name: '模板管理', status: 'todo',
+    purpose: '沉淀历史方案并复用到新项目。',
+    entry: '—（未开放）',
+    steps: ['暂未开放'],
+    needs: '历史方案文件',
+    result: '—',
+    limits: '仅有内置模板，用户模板上传/匹配未开发。',
+  },
+  {
+    key: 'delivery', name: '成果包生成', status: 'done',
+    purpose: '把章节正文冻结成可交付 ZIP，逐文件校验。',
+    entry: '左侧菜单 → 交付成果包',
+    steps: ['新建成果包', '加入章节', '冻结', '导出 ZIP'],
+    needs: '已完成编写的章节',
+    result: 'ZIP + manifest + 每文件 SHA256',
+    limits: '只做 DOCX 与 ZIP；XLSX/PPTX 未开发。',
+  },
+  {
+    key: 'multi', name: '多格式文件导出', status: 'partial',
+    purpose: 'DOCX / XLSX / PPTX 输出。',
+    entry: '成果包导出；建设内容总结「导出 Word」',
+    steps: ['在总结页点「导出 Word」', '或从成果包导出 DOCX'],
+    needs: '—',
+    result: 'DOCX 文件',
+    limits: 'XLSX、PPTX、配图生成均未开发。',
+  },
+  {
+    key: 'deploy', name: '平台部署与数据管理', status: 'partial',
+    purpose: 'NAS 正式运行 + 电脑独立运行，同一套代码。',
+    entry: '运维（本页仅供了解）',
+    steps: ['NAS 用 docker compose 启动', '电脑可用同版本本地启动'],
+    needs: 'NAS 主机、PostgreSQL 卷、备份目录',
+    result: 'NAS 已上线 144018 版本；PC 本地可运行',
+    limits: '双端数据同步未设计；迁移与回滚脚本已备但需人工执行。',
+  },
+]
+
+const RELEASES = [
+  {
+    tag: 'v1.4.3 · fd58276', date: '2026-11-30',
+    added: ['评分工作台：技术/商务评分分区、评分点详情、方案任务编写与审核',
+            '项目建设内容总结：一键生成、编辑保存、复制、导出 Word',
+            '标书框架：按真实评分项生成章节并保留关联'],
+    fixed: ['评分表按列精确抽取（18 项 / 60-15-25 与招标一致）'],
+    usable: ['导入建项', '评分浏览', '方案编写与审核', '总结导出'],
+    pending: ['价格评分计算', 'AI 生成', '模板复用', 'XLSX/PPTX'],
+  },
+  {
+    tag: 'v1.4.2 · 159b479', date: '2026-11-29',
+    added: ['导入页合计校验展示（表5 60/60 ✓）', '待确认评分项标记'],
+    fixed: ['xlsx 解析 500', '真实文件不再返回演示项目信息'],
+    usable: ['导入建项（含 xlsx）'],
+    pending: ['评分工作台'],
+  },
+]
+
+const FLOW = [
+  ['上传招标文件', true, '招标资料智能导入'],
+  ['自动解析', true, '导入页'],
+  ['检查项目信息', true, '导入页字段表'],
+  ['确认创建项目', true, '导入页「确认创建」'],
+  ['检查评分标准', true, '评分工作台 → 技术/商务'],
+  ['技术与商务评分分析', 'partial', '评分点详情（人工分析）'],
+  ['方案编写', true, '标书框架 / 编写进度'],
+  ['产品寻源', 'partial', '产品寻源页'],
+  ['供应商报价', 'partial', '报价中心'],
+  ['价格评审', false, '尚未开放'],
+  ['成果文件生成', true, '交付成果包 / 导出 Word'],
+]
+
+function Badge({ status }: { status: Status | boolean | 'partial' }) {
+  const s: Status = status === true ? 'done' : status === false ? 'todo'
+    : (status as Status)
+  return <span className={`wb-badge wb-badge-${s}`}>{STATUS_TEXT[s]}</span>
+}
+
+export default function PlatformGuide() {
+  const [tab, setTab] = useState<'modules' | 'releases' | 'guide' | 'flow'>('modules')
+  const [q, setQ] = useState('')
+
+  const shown = useMemo(
+    () => MODULES.filter((m) => !q || m.name.includes(q) || m.purpose.includes(q)),
+    [q],
+  )
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {}
+    MODULES.forEach((m) => { c[m.status] = (c[m.status] || 0) + 1 })
+    return c
+  }, [])
+
+  return (
+    <>
+      <PageTitle title="平台功能总览与使用指南"
+                 sub="这里能看到每个模块现在能不能用、怎么用、还缺什么" />
+
+      <div className="sw-tabs" role="tablist">
+        {([['modules', '功能总览'], ['releases', '最新进展'], ['guide', '使用指南'], ['flow', '新用户操作指引']] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k}
+                  className={`btn ghost ${tab === k ? 'active' : ''}`}
+                  data-testid={`guide-tab-${k}`} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'modules' && (
+        <Panel title="模块状态（按实际验收结果标注）">
+          <p className="sw-note">
+            已完成 {counts.done || 0} · 部分完成 {counts.partial || 0} ·
+            尚未开发 {counts.todo || 0} · 资料待补充 {counts.blocked || 0}
+          </p>
+          <div className="sw-scroll">
+            <table>
+              <thead><tr><th>模块</th><th>状态</th><th>用途</th><th>入口</th><th>当前限制</th></tr></thead>
+              <tbody>
+                {MODULES.map((m) => (
+                  <tr key={m.key} data-testid={`guide-module-${m.key}`}>
+                    <td>{m.name}</td>
+                    <td><Badge status={m.status} /></td>
+                    <td className="sw-muted-clip">{m.purpose}</td>
+                    <td className="sw-muted-clip">{m.entry}</td>
+                    <td className="sw-muted-clip">{m.limits}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+
+      {tab === 'releases' && (
+        <Panel title="最新开发进展">
+          {RELEASES.map((r) => (
+            <div key={r.tag} style={{ marginBottom: 18 }}>
+              <h3 style={{ margin: '4px 0' }}>{r.tag}　<span className="sw-note">{r.date}</span></h3>
+              <p><strong>新增：</strong>{r.added.join('；')}</p>
+              <p><strong>修复：</strong>{r.fixed.join('；')}</p>
+              <p><strong>现在能用的：</strong>{r.usable.join('、')}</p>
+              <p><strong>还没做的：</strong>{r.pending.join('、')}</p>
+            </div>
+          ))}
+        </Panel>
+      )}
+
+      {tab === 'guide' && (
+        <>
+          <Panel title="查找模块">
+            <input placeholder="输入模块名或用途关键词" value={q}
+                   onChange={(e) => setQ(e.target.value)} data-testid="guide-search" />
+          </Panel>
+          {shown.map((m) => (
+            <Panel key={m.key} title={`${m.name}　·　${STATUS_TEXT[m.status]}`}>
+              <p><strong>用途：</strong>{m.purpose}</p>
+              <p><strong>从哪里进入：</strong>{m.entry}</p>
+              <p><strong>操作步骤：</strong></p>
+              <ol>{m.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+              <p><strong>需要准备什么：</strong>{m.needs}</p>
+              <p><strong>做完会得到什么：</strong>{m.result}</p>
+              <p><strong>当前限制：</strong>{m.limits}</p>
+            </Panel>
+          ))}
+        </>
+      )}
+
+      {tab === 'flow' && (
+        <Panel title="从一份招标文件到投标成果">
+          <ol>
+            {FLOW.map(([name, ok, where]) => (
+              <li key={name as string} style={{ marginBottom: 8 }}>
+                <strong>{name as string}</strong>　<Badge status={ok as boolean} />
+                <span className="sw-note">　位置：{where as string}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="sw-note">
+            标「尚未开发」的环节暂不可用，不要在客户端承诺已支持。
+          </p>
+        </Panel>
+      )}
+    </>
+  )
+}

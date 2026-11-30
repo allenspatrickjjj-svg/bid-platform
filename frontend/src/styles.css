@@ -1506,5 +1506,19 @@ tr:last-child td { border-bottom: none; }
 .tenant-switch-btn { background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; color: var(--text); cursor: pointer; }
 .tenant-switch-btn:disabled { cursor: default; opacity: .85; }
 .tenant-switch-id { color: var(--text-3); font-size: 11.5px; }
+/* 平台总览状态徽标 + 工作台交互 */
+.wb-badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; line-height: 18px; }
+.wb-badge-done { background: #e7f6ec; color: #1f7a3f; }
+.wb-badge-partial { background: #fff4e0; color: #8a5a00; }
+.wb-badge-wip { background: #e8f0ff; color: #1f4fa8; }
+.wb-badge-todo { background: #eef0f3; color: #5a6472; }
+.wb-badge-blocked { background: #fdeaea; color: #a12626; }
+.wb-click { cursor: pointer; }
+.wb-click:hover { background: rgba(0,0,0,.03); }
+.sw-detail { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2, rgba(0,0,0,.02)); }
+.sw-detail p { margin: 6px 0; line-height: 1.6; }
+.sw-detail h3 { margin: 0 0 8px; font-size: 14px; }
+.sw-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.sw-tabs .btn.active { background: var(--accent, #2f6feb); color: #fff; border-color: transparent; }
 .tenant-switch-menu { position: absolute; top: 30px; right: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.12); overflow: hidden; z-index: 40; min-width: 180px; }
 .tenant-switch-menu button { display: flex; justify-content: space-between; gap: 10px; width: 100

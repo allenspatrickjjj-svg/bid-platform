@@ -220,6 +220,37 @@ def _qty_from(text: Optional[str]) -> str:
     return f"{m.group(1)} 台/套" if m else ""
 
 
+def summary_docx(db: Session, tenant_id: int, pid: int) -> bytes:
+    """把建设内容总结导出为 DOCX（确定性：同文本同排版，逐字节可复现）。"""
+    import io
+
+    from docx import Document
+    from docx.shared import Pt
+
+    saved = get_summary(db, tenant_id, pid)
+    text = (saved.get("content") or "").strip() or build_summary_text(db, tenant_id, pid)
+
+    doc = Document()
+    style = doc.styles["Normal"]
+    style.font.name = "微软雅黑"
+    style.font.size = Pt(10.5)
+
+    project = (db.query(BizProject)
+               .filter(BizProject.id == pid, BizProject.tenant_id == tenant_id).first())
+    doc.add_heading(f"{project.name if project else '项目'} — 建设内容总结", level=1)
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if re.match(r"^[一二三四五六七八九十]+、", s):
+            doc.add_heading(s, level=2)
+        else:
+            doc.add_paragraph(s)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
 def get_summary(db: Session, tenant_id: int, pid: int) -> Dict[str, Any]:
     row = (db.query(WorkbenchSummary)
            .filter(WorkbenchSummary.tenant_id == tenant_id,

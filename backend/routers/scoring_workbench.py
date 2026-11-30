@@ -86,6 +86,24 @@ def generate_summary_api(project_id: int,
         raise _err(exc)
 
 
+@router.get("/projects/{project_id}/summary.docx")
+def summary_docx_api(project_id: int,
+                     tenant_id: int = Depends(require_legacy_tenant),
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
+    from fastapi import Response
+
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        blob = wb.summary_docx(db, tenant_id, project_id)
+        return Response(
+            content=blob,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="summary-{project_id}.docx"'})
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.put("/projects/{project_id}/summary")
 def save_summary_api(project_id: int, payload: dict = Body(default=None),
                      tenant_id: int = Depends(require_legacy_tenant),
