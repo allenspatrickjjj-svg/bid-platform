@@ -127,6 +127,25 @@ export const api = {
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
+  exportOptions: (projectId) => rawJson(`/api/multiformat/projects/${projectId}/options`),
+  exportPreview: (projectId, payload) => rawJson(`/api/multiformat/projects/${projectId}/preview`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  exportGenerate: async (projectId, payload) => {
+    const token = localStorage.getItem('token')
+    const res = await fetch(`/api/multiformat/projects/${projectId}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Tenant-ID': String(useTenantStore.getState().currentTenantId) },
+      body: JSON.stringify(payload || {}),
+    })
+    if (!res.ok) {
+      let detail = `生成失败：${res.status}`
+      try { const j = await res.json(); detail = typeof j.detail === 'string' ? j.detail : detail } catch { /* noop */ }
+      throw new Error(detail)
+    }
+    return res.blob()
+  },
   aiProviders: () => rawJson('/api/ai-providers'),
   aiProviderCreate: (payload) => rawJson('/api/ai-providers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
   aiProviderUpdate: (id, payload) => rawJson(`/api/ai-providers/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),

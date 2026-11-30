@@ -121,12 +121,15 @@ const MODULES: Module[] = [
   },
   {
     key: 'multi', name: '多格式文件导出', status: 'partial',
-    purpose: 'DOCX / XLSX / PPTX 输出。',
-    entry: '成果包导出；建设内容总结「导出 Word」',
-    steps: ['在总结页点「导出 Word」', '或从成果包导出 DOCX'],
-    needs: '—',
-    result: 'DOCX 文件',
-    limits: 'XLSX、PPTX、配图生成均未开发。',
+    purpose: '把项目内容导出为 Word / Excel / PPT，各格式用各自版式。',
+    entry: '左侧菜单 → 多格式成果生成（/export?project=项目ID）',
+    steps: ['选内容范围（总结/技术方案/商务方案/章节/评分点）',
+            '选格式（DOCX/XLSX/PPTX）并填文件名',
+            '点「生成预览」，看文档结构与风险提示',
+            '勾选确认 → 生成并下载'],
+    needs: '已导入的评分卡与方案章节',
+    result: 'DOCX（封面+目录+章节+评分映射表+页码）/ XLSX（5-6 个工作表）/ PPTX（9 页含评分柱状图）',
+    limits: 'Excel 报价表仅在存在真实报价时生成；图表为确定性统计，不含 AI 配图。',
   },
   {
     key: 'ai_provider', name: 'AI 直连编写', status: 'partial',
@@ -153,6 +156,17 @@ const MODULES: Module[] = [
 ]
 
 const RELEASES = [
+  {
+    tag: 'v1.5.0 · MULTIFORMAT_AUTHORING_01', date: '2026-11-30',
+    added: ['多格式成果生成工作台：内容范围选择 → 结构预览 → 风险确认 → 下载',
+            'DOCX 封面/目录/多级标题/评分映射表/页眉页脚页码',
+            'XLSX 多工作表（评分明细、设备要求、偏差响应、商务材料、建设内容、说明）',
+            'PPTX 9 页含原生评分柱状图（技术/商务/价格）',
+            '导出前风险扫描（7×24、到场时限、质保、业绩等）须人工确认'],
+    fixed: ['中文文件名下载不再失败（RFC5987 + ASCII 兜底）'],
+    usable: ['DOCX / XLSX / PPTX 实际下载与打开'],
+    pending: ['AI 配图生成', 'Excel 报价表（需真实报价）', '自定义模板主题'],
+  },
   {
     tag: 'v1.4.9 · AI_PROVIDER_AUTHORING_01', date: '2026-11-30',
     added: ['AI Provider 配置：地址/模型/密钥（加密存储、掩码回显）、连接测试、SSRF 校验',

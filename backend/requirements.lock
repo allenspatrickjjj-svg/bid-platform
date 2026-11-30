@@ -27,6 +27,7 @@ Mako==1.4.1
 MarkupSafe==3.0.3
 openpyxl==3.1.5
 packaging==26.3
+Pillow==13.0.0
 pluggy==1.6.0
 psycopg2-binary==2.9.12
 pycparser==3.0
@@ -39,6 +40,7 @@ pytest==9.1.1
 python-docx==1.2.0
 python-dotenv==1.2.3
 python-multipart==0.0.32
+python-pptx==1.0.2
 PyYAML==6.0.3
 referencing==0.37.0
 rpds-py==2026.6.3
@@ -50,3 +52,4 @@ uvicorn==0.52.4
 uvloop==0.22.1; sys_platform != "win32"
 watchfiles==1.2.0
 websockets==17.1
+XlsxWriter==3.3.5

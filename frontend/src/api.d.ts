@@ -497,6 +497,9 @@ export interface ApiClient {
   workbenchTaskDiff(taskId: Id, fromVersion?: number, toVersion?: number): Promise<UnknownRecord>
   workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
   workbenchProgress(projectId: Id): Promise<UnknownRecord>
+  exportOptions(projectId: Id): Promise<UnknownRecord>
+  exportPreview(projectId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  exportGenerate(projectId: Id, payload: UnknownRecord): Promise<Blob>
   aiProviders(): Promise<UnknownRecord>
   aiProviderCreate(payload: UnknownRecord): Promise<UnknownRecord>
   aiProviderUpdate(id: Id, payload: UnknownRecord): Promise<UnknownRecord>

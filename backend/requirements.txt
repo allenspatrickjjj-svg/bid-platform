@@ -12,6 +12,8 @@ python-docx>=1.1.0
 openpyxl==3.1.5
 # AI 直连需 Fernet 加密 API Key
 cryptography==50.0.1
+# 多格式导出：PPTX 生成
+python-pptx==1.0.2
 
 # AI Platform foundation (TASK-002: registries + config loader + tests)
 jsonschema>=4.20
