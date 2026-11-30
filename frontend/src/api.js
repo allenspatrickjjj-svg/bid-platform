@@ -173,6 +173,17 @@ export const api = {
   aiAuthoringCancel: (requestId) => rawJson('/api/ai-authoring/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_id: requestId }) }),
   templateKinds: () => rawJson('/api/templates/kinds'),
   templateList: (kind, q) => rawJson(`/api/templates?${new URLSearchParams({ ...(kind ? { kind } : {}), ...(q ? { q } : {}) })}`),
+  templateBatch: async (files, meta) => {
+    const fd = new FormData()
+    for (const f of files) fd.append('files', f)
+    Object.entries(meta || {}).forEach(([k, v]) => { if (v !== undefined && v !== '') fd.append(k, String(v)) })
+    const token = localStorage.getItem('token')
+    const res = await fetch('/api/templates/batch', { method: 'POST', body: fd,
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-Tenant-ID': String(useTenantStore.getState().currentTenantId) } })
+    if (!res.ok) throw new Error(`批量上传失败：${res.status}`)
+    return res.json()
+  },
+  templateReuse: (id, projectId, scoreItemId) => rawJson(`/api/templates/${id}/reuse?project_id=${projectId}&score_item_id=${scoreItemId}`),
   templateDetail: (id) => rawJson(`/api/templates/${id}`),
   templateConfirm: (id) => rawJson(`/api/templates/${id}/confirm`, { method: 'POST' }),
   templateMatch: (projectId, scoreItemId) => rawJson(`/api/templates/match/for-score?project_id=${projectId}&score_item_id=${scoreItemId}`),

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 from datetime import datetime
@@ -111,6 +112,99 @@ def split_sections(text: str) -> List[Dict[str, Any]]:
     return out
 
 
+# ---------------------------------------------------------------- 结构化解析
+
+def _docx_blocks(data: bytes) -> List[Dict[str, Any]]:
+    """按文档顺序取段落与表格；表格保留矩阵结构，不拍平。"""
+    import io
+
+    import docx as _docx
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    doc = _docx.Document(io.BytesIO(data))
+    out: List[Dict[str, Any]] = []
+    order = 0
+    body = doc.element.body
+    for child in body.iterchildren():
+        tag = child.tag.split("}")[-1]
+        if tag == "p":
+            para = Paragraph(child, doc)
+            text = (para.text or "").strip()
+            if not text:
+                continue
+            style = (para.style.name or "").lower()
+            level = 0
+            if style.startswith("heading"):
+                digits = re.findall(r"\d+", style)
+                level = int(digits[0]) if digits else 1
+            elif _HEAD.match(text) and len(text) <= 40:
+                level = 2 if re.match(r"^\d{1,2}\.\d", text) else 1
+            order += 1
+            out.append({"kind": "heading" if level else "body", "level": max(level, 1),
+                        "order_no": order, "title": text[:120] if level else "（正文）",
+                        "body": "" if level else text[:4000], "generic": 1})
+        elif tag == "tbl":
+            table = Table(child, doc)
+            rows = []
+            for r in table.rows[:30]:
+                rows.append([c.text.strip().replace("\n", " ")[:60] for c in r.cells][:10])
+            order += 1
+            out.append({"kind": "table", "level": 2, "order_no": order,
+                        "title": f"表格（{len(table.rows)}行×{len(table.columns)}列）",
+                        "body": "", "generic": 1,
+                        "meta_json": json.dumps({"rows": len(table.rows),
+                                                 "cols": len(table.columns),
+                                                 "matrix": rows}, ensure_ascii=False)})
+    return out
+
+
+def _xlsx_blocks(data: bytes) -> List[Dict[str, Any]]:
+    """每个工作表一节，保留表头、行列数与合并单元格。"""
+    import io
+
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), read_only=False, data_only=True)
+    out: List[Dict[str, Any]] = []
+    for idx, ws in enumerate(wb.worksheets, start=1):
+        header = []
+        for row in ws.iter_rows(min_row=1, max_row=1, max_col=min(ws.max_column or 1, 12),
+                                values_only=True):
+            header = [str(c).strip() for c in row if c is not None]
+        sample = []
+        for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row or 1, 15),
+                                max_col=min(ws.max_column or 1, 10), values_only=True):
+            sample.append(["" if c is None else str(c)[:40] for c in row])
+        merged = [str(r) for r in list(getattr(ws, "merged_cells", []).ranges)[:10]] \
+            if hasattr(ws, "merged_cells") else []
+        out.append({"kind": "sheet", "level": 2, "order_no": idx,
+                    "title": f"工作表：{ws.title}",
+                    "body": " | ".join(header),
+                    "generic": 0 if _SPECIFIC.search(" ".join(header)) else 1,
+                    "meta_json": json.dumps({"sheet": ws.title,
+                                             "rows": ws.max_row, "cols": ws.max_column,
+                                             "header": header, "merged": merged,
+                                             "sample": sample}, ensure_ascii=False)})
+    return out
+
+
+def sections_for(filename: str, data: bytes, text: str) -> List[Dict[str, Any]]:
+    name = (filename or "").lower()
+    try:
+        if name.endswith(".docx"):
+            blocks = _docx_blocks(data)
+            if blocks:
+                return blocks[:300]
+        if name.endswith((".xlsx", ".xlsm")):
+            blocks = _xlsx_blocks(data)
+            if blocks:
+                return blocks[:100]
+    except Exception:  # noqa: BLE001
+        pass
+    return split_sections(text)[:300]
+
+
 def create_template(db: Session, tenant_id: int, *, filename: str, data: bytes,
                     user, name: Optional[str] = None, kind: str = "other",
                     scenario: Optional[str] = None,
@@ -140,7 +234,7 @@ def create_template(db: Session, tenant_id: int, *, filename: str, data: bytes,
     db.add(row)
     db.flush()
 
-    for sec in split_sections(text)[:200]:
+    for sec in sections_for(filename, data, text):
         db.add(DocTemplateSection(tenant_id=tenant_id, template_id=row.id, **sec))
     db.commit()
     return {"id": row.id, "existing": False, "sha256": sha,
@@ -362,3 +456,134 @@ def import_external(db: Session, tenant_id: int, task_id: int, *,
     db.commit()
     return {"id": task.id, "version": task.version, "status": task.status,
             "note": note, "overwrote_approved": False}
+
+
+def create_batch(db: Session, tenant_id: int, files: List[Tuple[str, bytes]],
+                 *, user, kind: str = "other", scenario: Optional[str] = None,
+                 original_project: Optional[str] = None,
+                 reparse: bool = False) -> Dict[str, Any]:
+    """批量上传：逐文件独立处理，单个失败不影响其它。"""
+    results = []
+    for filename, data in files:
+        try:
+            if len(data) > UPLOAD_CAP:
+                results.append({"filename": filename, "ok": False,
+                                "error": "超过 25MB 限制"})
+                continue
+            r = create_template(db, tenant_id, filename=filename, data=data, user=user,
+                                kind=kind, scenario=scenario,
+                                original_project=original_project)
+            if reparse and r.get("existing"):
+                # 重复文件要求重新解析：清旧章节后按新解析器重建
+                for old in (db.query(DocTemplateSection)
+                            .filter(DocTemplateSection.tenant_id == tenant_id,
+                                    DocTemplateSection.template_id == r["id"]).all()):
+                    db.delete(old)
+                db.flush()
+                text = detail_text = ""
+                try:
+                    text = extract_text(data, filename)
+                except Exception:  # noqa: BLE001
+                    text = ""
+                for sec in sections_for(filename, data, text):
+                    db.add(DocTemplateSection(tenant_id=tenant_id, template_id=r["id"], **sec))
+                db.commit()
+            secs = (db.query(DocTemplateSection)
+                    .filter(DocTemplateSection.tenant_id == tenant_id,
+                            DocTemplateSection.template_id == r["id"]).all())
+            kinds: Dict[str, int] = {}
+            for x in secs:
+                kinds[x.kind or "heading"] = kinds.get(x.kind or "heading", 0) + 1
+            results.append({"filename": filename, "ok": True, "id": r["id"],
+                            "sha256": r["sha256"], "duplicate": bool(r.get("existing")),
+                            "sections": len(secs), "kinds": kinds})
+        except Exception as exc:  # noqa: BLE001
+            results.append({"filename": filename, "ok": False, "error": str(exc)[:120]})
+    ok_count = sum(1 for x in results if x["ok"])
+    return {"results": results, "ok": ok_count, "failed": len(results) - ok_count,
+            "total": len(results)}
+
+
+def reuse_analysis(db: Session, tenant_id: int, template_id: int, *,
+                   project_id: int, score_item_id: int) -> Dict[str, Any]:
+    """新旧项目复用分析：可参考章节、专有内容、缺失响应、建议框架。"""
+    detail = template_detail(db, tenant_id, template_id)
+    item = (db.query(BizScoreItem)
+            .filter(BizScoreItem.id == score_item_id,
+                    BizScoreItem.tenant_id == tenant_id).first())
+    if item is None:
+        raise LookupError("评分项不存在或不属于当前租户")
+    project = (db.query(BizProject)
+               .filter(BizProject.id == project_id,
+                       BizProject.tenant_id == tenant_id).first())
+    if project is None:
+        raise LookupError("项目不存在或不属于当前租户")
+
+    req_text = ""
+    if item.requirement_id:
+        req = (db.query(Requirement)
+               .filter(Requirement.id == item.requirement_id,
+                       Requirement.tenant_id == tenant_id).first())
+        req_text = (req.content if req else "") or ""
+    target = _tokens((item.name or "") + req_text)
+
+    usable, specific = [], []
+    for sec in detail["sections"]:
+        body = sec["body"] or ""
+        overlap = target & _tokens(body + " " + (sec["title"] or ""))
+        entry = {"order_no": sec["order_no"], "title": sec["title"],
+                 "kind": sec.get("kind", "heading"), "level": sec["level"],
+                 "preview": body[:160], "overlap": len(overlap)}
+        if sec["generic"]:
+            usable.append(entry)
+        else:
+            specific.append({**entry, "reason": "含旧项目专有信息（编号/合同/型号/时限等）"})
+    usable.sort(key=lambda x: -x["overlap"])
+
+    covered = set()
+    for sec in detail["sections"]:
+        covered |= target & _tokens((sec["body"] or "") + (sec["title"] or ""))
+    gaps = sorted(target - covered)[:15]
+
+    outline = []
+    if req_text:
+        for line in req_text.splitlines():
+            line = line.strip()
+            if 4 <= len(line) <= 40 and re.match(r"^[0-9一二三四五六七八九十(（]", line):
+                outline.append(line)
+    if not outline:
+        outline = [f"（模板）{u['title']}" for u in usable[:6]] or ["（需按招标要求补充章节）"]
+    outline = outline[:8]
+
+    points = []
+    for title in outline[:6]:
+        points.append({"chapter": title,
+                       "points": ["对照招标原文逐条响应，未提供信息写待确认",
+                                  "引用模板仅学结构与表达，不照搬旧项目事实"]})
+
+    confirm = []
+    for sec in detail["sections"]:
+        text = (sec["body"] or "") + (sec["title"] or "")
+        for pat, label in ((r"7\s*[×x]\s*24", "7×24 响应承诺"),
+                           (r"\d+\s*小时(?:内)?(?:到场|响应)", "到场/响应时限"),
+                           (r"质保\s*\d+|保修\s*\d+", "质保年限"),
+                           (r"检测报告|CNAS|CMA", "检测报告引用"),
+                           (r"[A-Z]{2,}-?\d{2,}", "设备型号")):
+            m = re.search(pat, text)
+            if m:
+                confirm.append({"where": sec["title"], "label": label,
+                                "evidence": m.group(0)})
+
+    return {"template": {"id": detail["id"], "name": detail["name"],
+                         "kind": detail["kind_label"], "sha256": detail["sha256"]},
+            "project": {"id": project.id, "name": project.name},
+            "score_item": {"id": item.id, "name": item.name,
+                           "max_score": float(item.max_score or 0),
+                           "requirement": req_text},
+            "usable_sections": usable[:8],
+            "specific_sections": specific[:8],
+            "requirement_gaps": gaps,
+            "proposed_outline": outline,
+            "key_points": points,
+            "confirm_items": confirm[:10],
+            "note": "以上为参考建议，旧项目专有信息与未确认承诺不得直接写入新方案。"}

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from typing import List
+
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -57,6 +59,43 @@ async def upload_api(file: UploadFile = File(...),
         return lib.create_template(db, tenant_id, filename=file.filename or "template",
                                    data=data, user=user, name=name, kind=kind,
                                    scenario=scenario, original_project=original_project)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.post("/api/templates/batch")
+async def batch_api(files: List[UploadFile] = File(...),
+                    kind: str = Form("other"),
+                    scenario: Optional[str] = Form(None),
+                    original_project: Optional[str] = Form(None),
+                    reparse: bool = Form(False),
+                    tenant_id: int = Depends(require_legacy_tenant),
+                    db: Session = Depends(get_db),
+                    user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.write")
+        if len(files) > 20:
+            raise ValueError("单次最多 20 个文件")
+        items = []
+        for f in files:
+            items.append((f.filename or "template", await f.read()))
+        return lib.create_batch(db, tenant_id, items, user=user, kind=kind,
+                                scenario=scenario, original_project=original_project,
+                                reparse=reparse)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.get("/api/templates/{template_id}/reuse")
+def reuse_api(template_id: int, project_id: int, score_item_id: int,
+              tenant_id: int = Depends(require_legacy_tenant),
+              db: Session = Depends(get_db),
+              user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return lib.reuse_analysis(db, tenant_id, template_id,
+                                  project_id=project_id,
+                                  score_item_id=score_item_id)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc)
 

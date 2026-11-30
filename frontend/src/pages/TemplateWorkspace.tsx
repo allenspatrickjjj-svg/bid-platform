@@ -7,7 +7,7 @@ type Tpl = {
   id: number; name: string; kind: string; kind_label: string; scenario?: string
   original_project?: string; sha256: string; status: string; confirmed: boolean; uploaded_at?: string
 }
-type Section = { id: number; level: number; order_no: number; title: string; body: string; generic: boolean }
+type Section = { id: number; level: number; order_no: number; title: string; body: string; generic: boolean; kind?: string; flat?: { rows: number; cols: number; matrix: string[][] } | null }
 type Detail = Tpl & { sections: Section[] }
 type Item = { item_id: number; name: string; max_score: number; requirement?: string }
 type Match = { template_id: number; name: string; kind: string; score: number; matched_keywords: string[]; usable_sections: Array<{ order_no: number; title: string }>; specific_sections: Array<{ order_no: number; title: string }> }
@@ -38,6 +38,8 @@ export default function TemplateWorkspace() {
   const [aiModel, setAiModel] = useState('')
   const [aiPayload, setAiPayload] = useState('')
   const [aiError, setAiError] = useState('')
+  const [queue, setQueue] = useState<Array<{ filename: string; ok: boolean; id?: number; sections?: number; kinds?: Record<string, number>; duplicate?: boolean; error?: string }>>([])
+  const [reuse, setReuse] = useState<{ usable_sections: Array<{ order_no: number; title: string; kind: string; preview: string }>; specific_sections: Array<{ title: string; reason: string }>; requirement_gaps: string[]; proposed_outline: string[]; key_points: Array<{ chapter: string; points: string[] }>; confirm_items: Array<{ where: string; label: string; evidence: string }> } | null>(null)
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
   useEffect(() => {
@@ -79,15 +81,27 @@ export default function TemplateWorkspace() {
     } catch (e) { notify((e as Error).message || '读取模板失败', 'err') }
   }
 
-  const upload = async (f: File | null) => {
-    if (!f) return
-    setBusy('上传解析中…')
+
+
+  const batchUpload = async (files: File[]) => {
+    if (!files.length) return
+    setBusy(`上传 ${files.length} 个文件…`)
+    setQueue([])
     try {
-      const r = await api.templateUpload(f, { ...meta, name: meta.name || f.name.replace(/\.[^.]+$/, '') })
-      notify(`已上传，解析出 ${(r as { sections?: number }).sections ?? 0} 个章节`)
+      const r = await api.templateBatch(files, { kind: meta.kind, scenario: meta.scenario, original_project: meta.original_project, reparse: true }) as unknown as { results: typeof queue; ok: number; failed: number }
+      setQueue(r.results || [])
+      notify(`完成：成功 ${r.ok}，失败 ${r.failed}`)
       await loadList()
-    } catch (e) { notify((e as Error).message || '上传失败', 'err') }
+    } catch (e) { notify((e as Error).message || '批量上传失败', 'err') }
     finally { setBusy('') }
+  }
+
+  const doReuse = async () => {
+    if (!cur || !pid || !itemId) { notify('请先选模板、项目与评分点', 'err'); return }
+    try {
+      setReuse(await api.templateReuse(cur.id, pid, itemId) as unknown as typeof reuse)
+      notify('复用分析已生成')
+    } catch (e) { notify((e as Error).message || '复用分析失败', 'err') }
   }
 
   const doMatch = async () => {
@@ -159,11 +173,28 @@ export default function TemplateWorkspace() {
             <input value={meta.original_project} onChange={(e) => setMeta({ ...meta, original_project: e.target.value })} /></label>
           <label className="field"><span>适用场景</span>
             <input value={meta.scenario} onChange={(e) => setMeta({ ...meta, scenario: e.target.value })} /></label>
-          <label className="field full"><span>文件（DOCX / TXT / XLSX / PDF）</span>
-            <input type="file" data-testid="tpl-file"
-                   onChange={(e) => void upload(e.target.files?.[0] || null)} /></label>
+          <label className="field full"><span>批量文件（DOCX / XLSX / PDF / TXT，最多 20 个）</span>
+            <input type="file" multiple data-testid="tpl-files"
+                   onChange={(e) => void batchUpload(Array.from(e.target.files || []))} /></label>
         </div>
         {busy && <p className="sw-note">{busy}</p>}
+        {queue.length > 0 && (
+          <div className="sw-scroll" data-testid="tpl-queue">
+            <table>
+              <thead><tr><th>文件</th><th>结果</th><th>章节</th><th>结构</th></tr></thead>
+              <tbody>
+                {queue.map((q, i) => (
+                  <tr key={i}>
+                    <td>{q.filename}</td>
+                    <td>{q.ok ? (q.duplicate ? '已存在（已重新解析）' : '新增') : <span className="diff-del">{q.error}</span>}</td>
+                    <td>{q.sections ?? '—'}</td>
+                    <td className="sw-muted-clip">{q.kinds ? Object.entries(q.kinds).map(([k, v]) => `${k}:${v}`).join(' ') : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Panel>
 
       <div className="tpl-grid">
@@ -198,13 +229,13 @@ export default function TemplateWorkspace() {
               </p>
               <div className="sw-scroll">
                 <table>
-                  <thead><tr><th>#</th><th>章节</th><th>层级</th><th>可参考</th></tr></thead>
+                  <thead><tr><th>#</th><th>章节</th><th>类型</th><th>可参考</th></tr></thead>
                   <tbody>
                     {cur.sections.map((s) => (
                       <tr key={s.id} data-testid={`tpl-sec-${s.id}`}>
                         <td>{s.order_no}</td>
                         <td title={s.body?.slice(0, 120)}>{s.title}</td>
-                        <td>{s.level}</td>
+                        <td>{s.flat || s.kind === 'table' || s.kind === 'sheet' ? `${s.kind}${s.flat ? ` ${s.flat.rows}×${s.flat.cols}` : ''}` : s.level}</td>
                         <td>{s.generic ? '✔ 框架' : '✘ 旧项目专有'}</td>
                       </tr>
                     ))}
@@ -224,6 +255,7 @@ export default function TemplateWorkspace() {
                 </select></label>
               <div className="sw-tools">
                 <button className="btn ghost" onClick={doMatch} data-testid="tpl-match">匹配模板</button>
+                <button className="btn ghost" onClick={doReuse} data-testid="tpl-reuse">复用分析</button>
                 <button className="btn" onClick={() => genPack(cur?.id)} disabled={!itemId} data-testid="tpl-taskpack">生成任务包</button>
               </div>
               {matches.length > 0 && (
@@ -238,6 +270,27 @@ export default function TemplateWorkspace() {
                 </div>
               )}
               {selItem && <p className="sw-note">当前评分点：{selItem.name}（{selItem.max_score} 分）</p>}
+
+              {reuse && (
+                <div className="sw-detail" data-testid="tpl-reuse-panel">
+                  <p><strong>可参考章节</strong>（{reuse.usable_sections.length}）</p>
+                  <ul className="sw-note">
+                    {reuse.usable_sections.map((x) => <li key={x.order_no}>[{x.kind}] {x.title} — {x.preview?.slice(0, 60)}</li>)}
+                  </ul>
+                  <p><strong>旧项目专有（不可照搬）</strong>（{reuse.specific_sections.length}）</p>
+                  <ul className="diff-del">
+                    {reuse.specific_sections.map((x, i) => <li key={i}>{x.title}：{x.reason}</li>)}
+                  </ul>
+                  <p><strong>招标要求中尚未覆盖</strong>（{reuse.requirement_gaps.length}）</p>
+                  <p className="sw-note">{reuse.requirement_gaps.join('、') || '暂无'}</p>
+                  <p><strong>建议新方案目录</strong></p>
+                  <ol className="sw-note">{reuse.proposed_outline.map((t, i) => <li key={i}>{t}</li>)}</ol>
+                  <p><strong>需人工核实</strong>（{reuse.confirm_items.length}）</p>
+                  <ul className="diff-add">
+                    {reuse.confirm_items.map((c, i) => <li key={i}>[{c.where}] {c.label}：{c.evidence}</li>)}
+                  </ul>
+                </div>
+              )}
             </>
           )}
         </Panel>

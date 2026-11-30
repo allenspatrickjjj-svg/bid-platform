@@ -3284,6 +3284,8 @@ class DocTemplateSection(Base):
     title = Column(String)
     body = Column(Text)
     generic = Column(Integer, default=1)           # 1=可参考框架，0=旧项目专有
+    kind = Column(String, default="heading")       # heading/table/sheet/body
+    meta_json = Column(Text)                       # 表格/工作表结构（行列表头合并等）
 
 
 class AiAuthoringProvider(Base):

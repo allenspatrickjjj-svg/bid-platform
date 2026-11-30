@@ -510,6 +510,8 @@ export interface ApiClient {
   aiAuthoringCancel(requestId: string): Promise<UnknownRecord>
   templateKinds(): Promise<UnknownRecord>
   templateList(kind?: string, q?: string): Promise<UnknownRecord>
+  templateBatch(files: File[], meta: UnknownRecord): Promise<UnknownRecord>
+  templateReuse(id: Id, projectId: Id, scoreItemId: Id): Promise<UnknownRecord>
   templateDetail(id: Id): Promise<UnknownRecord>
   templateConfirm(id: Id): Promise<UnknownRecord>
   templateMatch(projectId: Id, scoreItemId: Id): Promise<UnknownRecord>
