@@ -126,6 +126,25 @@ export const api = {
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
+  templateKinds: () => rawJson('/api/templates/kinds'),
+  templateList: (kind, q) => rawJson(`/api/templates?${new URLSearchParams({ ...(kind ? { kind } : {}), ...(q ? { q } : {}) })}`),
+  templateDetail: (id) => rawJson(`/api/templates/${id}`),
+  templateConfirm: (id) => rawJson(`/api/templates/${id}/confirm`, { method: 'POST' }),
+  templateMatch: (projectId, scoreItemId) => rawJson(`/api/templates/match/for-score?project_id=${projectId}&score_item_id=${scoreItemId}`),
+  templateUpload: async (file, meta) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    Object.entries(meta || {}).forEach(([k, v]) => { if (v) fd.append(k, v) })
+    const token = localStorage.getItem('token')
+    const res = await fetch('/api/templates', { method: 'POST', body: fd,
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-Tenant-ID': String(useTenantStore.getState().currentTenantId) } })
+    if (!res.ok) throw new Error(`上传失败：${res.status}`)
+    return res.json()
+  },
+  workbenchTaskpack: (projectId, payload) => rawJson(`/api/workbench/projects/${projectId}/taskpack`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  importExternalDraft: (taskId, content, note) => rawJson(`/api/workbench/tasks/${taskId}/import-external`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content, note }) }),
   priceMethods: () => rawJson('/api/price-eval/methods'),
   priceProjectContext: (projectId) => rawJson(`/api/price-eval/projects/${projectId}/context`),
   priceSimulate: (payload) => rawJson('/api/price-eval/simulate', {

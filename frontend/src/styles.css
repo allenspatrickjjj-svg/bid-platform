@@ -1527,3 +1527,11 @@ tr:last-child td { border-bottom: none; }
 .pe-grid > div { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .pe-grid span { color: var(--text-3); font-size: 12px; }
 .pe-grid strong { font-size: 18px; }
+
+/* 模板工作台三栏 */
+.tpl-grid { display: grid; grid-template-columns: 260px minmax(320px, 1fr) minmax(320px, 1fr); gap: 12px; }
+@media (max-width: 1200px) { .tpl-grid { grid-template-columns: 1fr; } }
+.tpl-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; }
+.tpl-list li { padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.tpl-list li:hover { background: rgba(0,0,0,.03); }
+.tpl-list li.active { background: rgba(47,111,235,.08); }

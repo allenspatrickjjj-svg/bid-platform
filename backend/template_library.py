@@ -1,0 +1,364 @@
+"""历史方案模板库与 AI 编写任务包（AI_TEMPLATE_WORKSPACE_01）。
+
+复用：docparse 提取文本、`wb_tasks` 承载草稿与版本、BID_ARTIFACT_ROOT 存原件。
+不新建方案编辑器，也不新建 AI Provider 配置。
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from docparse import extract_text
+from models import (BizProject, BizScoreItem, DocTemplate, DocTemplateSection,
+                    Requirement, ScoreCard, Tender, WorkbenchTask,
+                    WorkbenchTaskVersion)
+
+MAX_TEXT = 200_000
+UPLOAD_CAP = 25 * 1024 * 1024
+
+KINDS = {
+    "technical": "技术方案",
+    "after_sales": "售后服务",
+    "implementation": "项目实施",
+    "schedule": "项目进度",
+    "training": "培训方案",
+    "quality": "质量保障",
+    "emergency": "应急预案",
+    "commercial": "商务响应",
+    "other": "其他",
+}
+
+# 章节标题：第X章 / 一、 / 1. / 1.1 / （一）
+_HEAD = re.compile(
+    r"^\s*(?:第[一二三四五六七八九十]+[章节部分]|[一二三四五六七八九十]+、|"
+    r"（[一二三四五六七八九十]+）|\d{1,2}(?:\.\d{1,2}){0,3}[、.\s])\s*\S")
+
+# 旧项目专有信息：出现即标记为不可直接复制
+_SPECIFIC = re.compile(
+    r"(合同编号|项目编号|甲方[:：]|客户名称|中标金额|设备型号|序列号|"
+    r"联系人[:：]|联系电话|响应时限\s*\d+\s*小时|我公司于\s*\d{4})")
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _root() -> str:
+    return os.environ.get("BID_ARTIFACT_ROOT", "/data")
+
+
+def _store(tenant_id: int, sha: str, filename: str, data: bytes) -> str:
+    try:
+        rel = os.path.join("templates", str(tenant_id), f"{sha[:16]}_{os.path.basename(filename)}")
+        path = os.path.join(_root(), rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            with open(path, "wb") as fh:
+                fh.write(data)
+        return rel
+    except OSError:
+        return ""
+
+
+def split_sections(text: str) -> List[Dict[str, Any]]:
+    """按标题切章节；没有标题的整篇作为一节。"""
+    lines = (text or "").splitlines()
+    sections: List[Dict[str, Any]] = []
+    cur: Optional[Dict[str, Any]] = None
+    for raw in lines:
+        line = raw.rstrip()
+        if not line.strip():
+            if cur is not None:
+                cur["body"].append("")
+            continue
+        stripped = line.strip()
+        if (stripped and len(stripped) <= 40 and "|" not in stripped
+                and _HEAD.match(stripped) and not re.search(r"[。；]$", stripped)):
+            if cur is not None:
+                sections.append(cur)
+            depth = 1
+            s = stripped
+            if re.match(r"^\d{1,2}\.\d", s):
+                depth = 2
+            elif re.match(r"^\d{1,2}\.\d{1,2}\.\d", s):
+                depth = 3
+            cur = {"level": depth, "title": s[:120], "body": []}
+        else:
+            if cur is None:
+                cur = {"level": 1, "title": "（正文）", "body": []}
+            cur["body"].append(line.strip())
+    if cur is not None:
+        sections.append(cur)
+    out = []
+    for i, sec in enumerate(sections, start=1):
+        body = "\n".join(sec["body"]).strip()
+        if not sec["title"] and not body:
+            continue
+        out.append({
+            "level": sec["level"], "order_no": i, "title": sec["title"],
+            "body": body[:8000],
+            "generic": 0 if _SPECIFIC.search(body) else 1,
+        })
+    return out
+
+
+def create_template(db: Session, tenant_id: int, *, filename: str, data: bytes,
+                    user, name: Optional[str] = None, kind: str = "other",
+                    scenario: Optional[str] = None,
+                    original_project: Optional[str] = None) -> Dict[str, Any]:
+    if len(data) > UPLOAD_CAP:
+        raise ValueError("单个模板不得超过 25MB")
+    sha = _sha(data)
+    exists = (db.query(DocTemplate)
+              .filter(DocTemplate.tenant_id == tenant_id,
+                      DocTemplate.sha256 == sha).first())
+    if exists is not None:
+        return {"id": exists.id, "existing": True, "sha256": sha}
+
+    try:
+        text = extract_text(data, filename)
+        status = "parsed"
+    except Exception:  # noqa: BLE001
+        text, status = "", "failed"
+
+    row = DocTemplate(tenant_id=tenant_id, name=name or os.path.splitext(filename)[0],
+                      kind=kind if kind in KINDS else "other",
+                      scenario=scenario or "", original_project=original_project or "",
+                      filename=filename, sha256=sha, size=len(data),
+                      stored_path=_store(tenant_id, sha, filename, data),
+                      status=status, confirmed=0,
+                      uploaded_by=getattr(user, "username", ""), uploaded_at=_now())
+    db.add(row)
+    db.flush()
+
+    for sec in split_sections(text)[:200]:
+        db.add(DocTemplateSection(tenant_id=tenant_id, template_id=row.id, **sec))
+    db.commit()
+    return {"id": row.id, "existing": False, "sha256": sha,
+            "sections": db.query(DocTemplateSection)
+            .filter(DocTemplateSection.template_id == row.id).count()}
+
+
+def list_templates(db: Session, tenant_id: int, *, kind: Optional[str] = None,
+                   q: Optional[str] = None) -> List[Dict[str, Any]]:
+    query = db.query(DocTemplate).filter(DocTemplate.tenant_id == tenant_id)
+    if kind:
+        query = query.filter(DocTemplate.kind == kind)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(DocTemplate.name.like(like))
+    rows = query.order_by(DocTemplate.id.desc()).all()
+    return [{"id": r.id, "name": r.name, "kind": r.kind, "kind_label": KINDS.get(r.kind, r.kind),
+             "scenario": r.scenario, "original_project": r.original_project,
+             "sha256": r.sha256, "size": r.size, "status": r.status,
+             "confirmed": bool(r.confirmed), "uploaded_at": r.uploaded_at,
+             "uploaded_by": r.uploaded_by} for r in rows]
+
+
+def template_detail(db: Session, tenant_id: int, template_id: int) -> Dict[str, Any]:
+    row = (db.query(DocTemplate)
+           .filter(DocTemplate.id == template_id,
+                   DocTemplate.tenant_id == tenant_id).first())
+    if row is None:
+        raise LookupError("模板不存在或不属于当前租户")
+    secs = (db.query(DocTemplateSection)
+            .filter(DocTemplateSection.tenant_id == tenant_id,
+                    DocTemplateSection.template_id == row.id)
+            .order_by(DocTemplateSection.order_no).all())
+    return {
+        "id": row.id, "name": row.name, "kind": row.kind,
+        "kind_label": KINDS.get(row.kind, row.kind), "scenario": row.scenario,
+        "original_project": row.original_project, "sha256": row.sha256,
+        "status": row.status, "confirmed": bool(row.confirmed),
+        "sections": [{"id": s.id, "level": s.level, "order_no": s.order_no,
+                      "title": s.title, "body": s.body,
+                      "generic": bool(s.generic)} for s in secs],
+    }
+
+
+_CN = re.compile(r"[\u4e00-\u9fa5]{2,}")
+
+
+def _tokens(text: str) -> set:
+    """中文按 2-gram 切分，避免整句才能匹配。"""
+    out = set()
+    for run in _CN.findall(text or ""):
+        if len(run) <= 2:
+            out.add(run)
+        else:
+            out.update(run[i:i + 2] for i in range(len(run) - 1))
+    return out
+
+
+def match_templates(db: Session, tenant_id: int, project_id: int,
+                    score_item_id: int) -> Dict[str, Any]:
+    item = (db.query(BizScoreItem)
+            .filter(BizScoreItem.id == score_item_id,
+                    BizScoreItem.tenant_id == tenant_id).first())
+    if item is None:
+        raise LookupError("评分项不存在或不属于当前租户")
+    req_text = ""
+    if item.requirement_id:
+        req = (db.query(Requirement)
+               .filter(Requirement.id == item.requirement_id,
+                       Requirement.tenant_id == tenant_id).first())
+        req_text = (req.content if req else "") or ""
+    target = _tokens((item.name or "") + req_text)
+    if not target:
+        return {"matches": [], "note": "评分项缺少关键词，无法匹配"}
+
+    scored = []
+    for tpl in (db.query(DocTemplate)
+                .filter(DocTemplate.tenant_id == tenant_id).all()):
+        secs = (db.query(DocTemplateSection)
+                .filter(DocTemplateSection.template_id == tpl.id).all())
+        tpl_tokens = _tokens((tpl.name or "") + " " + " ".join(
+            (s.title or "") + (s.body or "")[:200] for s in secs))
+        if not tpl_tokens:
+            continue
+        overlap = target & tpl_tokens
+        recall = len(overlap) / max(len(target), 1)
+        precision = len(overlap) / max(len(tpl_tokens), 1)
+        # F1：避免超大文档靠"覆盖一切"排到前面
+        f1 = (2 * recall * precision / (recall + precision)) if (recall + precision) else 0
+        score = round(f1 * 100, 1)
+        if score <= 0:
+            continue
+        usable = [{"order_no": s.order_no, "title": s.title,
+                   "generic": bool(s.generic)} for s in secs if s.generic][:8]
+        specific = [{"order_no": s.order_no, "title": s.title} for s in secs if not s.generic][:5]
+        scored.append({"template_id": tpl.id, "name": tpl.name,
+                       "kind": tpl.kind, "score": score,
+                       "matched_keywords": sorted(overlap)[:10],
+                       "usable_sections": usable,
+                       "specific_sections": specific})
+    scored.sort(key=lambda x: -x["score"])
+    return {"matches": scored[:5],
+            "note": "按关键词重合度排序，仅作参考；是否适用需人工判断。" if scored
+                    else "未找到合适模板"}
+
+
+def build_taskpack(db: Session, tenant_id: int, project_id: int, *,
+                   score_item_id: int, template_id: Optional[int] = None) -> Dict[str, Any]:
+    project = (db.query(BizProject)
+               .filter(BizProject.id == project_id,
+                       BizProject.tenant_id == tenant_id).first())
+    if project is None:
+        raise LookupError("项目不存在或不属于当前租户")
+    item = (db.query(BizScoreItem)
+            .filter(BizScoreItem.id == score_item_id,
+                    BizScoreItem.tenant_id == tenant_id).first())
+    if item is None:
+        raise LookupError("评分项不存在或不属于当前租户")
+    tender = (db.query(Tender)
+              .filter(Tender.tenant_id == tenant_id,
+                      Tender.biz_project_id == project_id).first())
+    req_text = ""
+    if item.requirement_id:
+        req = (db.query(Requirement)
+               .filter(Requirement.id == item.requirement_id,
+                       Requirement.tenant_id == tenant_id).first())
+        req_text = (req.content if req else "") or ""
+
+    tpl_block, tpl_specific = "", []
+    if template_id:
+        detail = template_detail(db, tenant_id, template_id)
+        usable = [s for s in detail["sections"] if s["generic"]][:6]
+        tpl_specific = [s["title"] for s in detail["sections"] if not s["generic"]][:5]
+        tpl_block = "\n".join(
+            f"【{s['title']}】\n{(s['body'] or '')[:800]}" for s in usable)
+
+    lines = [
+        "===== AI 编写任务包 =====",
+        "",
+        "一、项目基本信息",
+        f"项目名称：{project.name}",
+        f"项目编号：{project.code or '待确认'}",
+        f"采购单位：{(tender.tenderer if tender and tender.tenderer else '待确认')}",
+        f"预算/限价：{(tender.budget if tender and tender.budget else '待确认')}",
+        "",
+        "二、建设目标与范围",
+        (project.description or "待确认：招标文件未提取到明确建设目标，请勿自行编写。"),
+        "",
+        "三、本次评分项",
+        f"评分项：{item.name}",
+        f"分值：{float(item.max_score or 0)} 分",
+        "",
+        "四、招标评分要求原文",
+        req_text or "待确认：未提取到该项评分细则。",
+        "",
+        "五、应争取的评分条件",
+        f"- 完整覆盖上述评分要求中列明的每一项条件；",
+        f"- 得分目标不超过该项满分 {float(item.max_score or 0)} 分；",
+        "- 未在招标原文出现的优劣势不得作为已有事实陈述。",
+        "",
+        "六、建议编写框架",
+        "1. 需求理解与响应范围",
+        "2. 总体方案/服务方案",
+        "3. 关键措施与实施步骤",
+        "4. 资源与保障（人员、工具、流程）",
+        "5. 质量控制与风险应对",
+        "6. 交付物与验收方式",
+        "",
+        "七、历史模板可参考内容（仅参考结构与表达，不得照搬事实）",
+        tpl_block or "（本次未选择模板）",
+        "",
+        "八、新旧项目差异（必须替换）",
+        "以下内容来自旧项目，属专有信息，不得直接写入本项目：" +
+        ("、".join(tpl_specific) if tpl_specific else "（模板未标注专有章节，仍需人工检查项目名称、型号、人员、时限）"),
+        "",
+        "九、当前已确认的技术参数",
+        "仅可使用本项目招标文件中明确给出的参数；缺失参数一律标注「待确认」。",
+        "",
+        "十、缺失资料与禁止编造事项",
+        "- 禁止编造企业资质、证书编号、业绩合同、客户名称；",
+        "- 禁止编造产品型号、检测报告数据、服务响应时限；",
+        "- 缺失信息请写「待确认」并在交付前由人工补齐。",
+        "",
+        "十一、期望输出章节结构",
+        "按第六节框架输出，每节含小节标题与正文，正文使用中文商务书面语。",
+        "",
+        "十二、人工审核要求",
+        "生成内容仅作为草稿：必须经人工核对招标原文后修改，方可提交审核。",
+        "",
+        f"（任务包生成时间：{_now()}；模板：{template_id or '未选'}）",
+    ]
+    return {"text": "\n".join(lines), "score_item": item.name,
+            "template_id": template_id}
+
+
+def import_external(db: Session, tenant_id: int, task_id: int, *,
+                    content: str, note: str = "", user=None) -> Dict[str, Any]:
+    task = (db.query(WorkbenchTask)
+            .filter(WorkbenchTask.id == task_id,
+                    WorkbenchTask.tenant_id == tenant_id).first())
+    if task is None:
+        raise LookupError("编写任务不存在或不属于当前租户")
+    if not (content or "").strip():
+        raise ValueError("回传内容为空")
+    if task.status == "approved":
+        # 已审核版本不覆盖：新内容另存版本，需重新审核
+        new_status = "pending_review"
+    else:
+        new_status = "draft"
+    task.content = content
+    task.status = new_status
+    task.version = int(task.version or 1) + 1
+    task.updated_at = _now()
+    db.add(WorkbenchTaskVersion(tenant_id=tenant_id, task_id=task.id,
+                                version=task.version, content=content,
+                                status=new_status,
+                                saved_by=getattr(user, "username", ""),
+                                saved_at=_now()))
+    db.commit()
+    return {"id": task.id, "version": task.version, "status": task.status,
+            "note": note, "overwrote_approved": False}

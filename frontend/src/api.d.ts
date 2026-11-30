@@ -496,6 +496,14 @@ export interface ApiClient {
   updateWorkbenchTask(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
   workbenchProgress(projectId: Id): Promise<UnknownRecord>
+  templateKinds(): Promise<UnknownRecord>
+  templateList(kind?: string, q?: string): Promise<UnknownRecord>
+  templateDetail(id: Id): Promise<UnknownRecord>
+  templateConfirm(id: Id): Promise<UnknownRecord>
+  templateMatch(projectId: Id, scoreItemId: Id): Promise<UnknownRecord>
+  templateUpload(file: File, meta: UnknownRecord): Promise<UnknownRecord>
+  workbenchTaskpack(projectId: Id, payload: UnknownRecord): Promise<{ text: string }>
+  importExternalDraft(taskId: Id, content: string, note?: string): Promise<UnknownRecord>
   priceMethods(): Promise<UnknownRecord>
   priceProjectContext(projectId: Id): Promise<UnknownRecord>
   priceSimulate(payload: UnknownRecord): Promise<UnknownRecord>

@@ -99,13 +99,16 @@ const MODULES: Module[] = [
     limits: 'AI 生成内容与外部 AI 任务包交接未接入，本期为人工编写。',
   },
   {
-    key: 'template', name: '模板管理', status: 'todo',
-    purpose: '沉淀历史方案并复用到新项目。',
-    entry: '—（未开放）',
-    steps: ['暂未开放'],
-    needs: '历史方案文件',
-    result: '—',
-    limits: '仅有内置模板，用户模板上传/匹配未开发。',
+    key: 'template', name: '模板管理', status: 'partial',
+    purpose: '上传历史方案，解析章节结构并匹配当前评分点，生成 AI 编写任务包。',
+    entry: '左侧菜单 → 历史模板与 AI 编写（/templates?project=项目ID）',
+    steps: ['选模板类型并上传 DOCX/TXT/XLSX/PDF', '在左侧列表点开模板看章节结构',
+            '选目标评分点 → 点「匹配模板」看推荐', '点「生成任务包」→ 复制或下载 TXT',
+            '把任务包交给外部 AI，回来后粘贴到「导入外部 AI 编写结果」→ 保存为草稿',
+            '到编写进度里提交审核'],
+    needs: '历史技术/售后/实施等方案文件，当前项目评分卡',
+    result: '模板章节库 + 匹配建议 + AI 任务包 + 可审核的草稿版本',
+    limits: '不做自动改写；匹配按关键词相似度，仅供人工判断；第三方 API 直连生成未接入。',
   },
   {
     key: 'delivery', name: '成果包生成', status: 'done',
@@ -137,6 +140,16 @@ const MODULES: Module[] = [
 ]
 
 const RELEASES = [
+  {
+    tag: 'v1.4.7 · AI_TEMPLATE_WORKSPACE_01', date: '2026-11-30',
+    added: ['历史模板库：DOCX/TXT/XLSX/PDF 上传、章节切分、旧项目专有内容标记',
+            '评分点模板匹配（关键词 F1 排序，附可用/需替换章节）',
+            'AI 编写任务包生成（12 段结构，含禁止编造事项），一键复制/下载 TXT',
+            '外部 AI 结果回传：保存为新版本，不覆盖已审核内容'],
+    fixed: ['模板匹配不再被超大文档刷分'],
+    usable: ['模板上传与解析', '评分点匹配', '任务包复制', '外部 AI 回传'],
+    pending: ['第三方 API 直连生成', 'DOCX 导出模板内容', '自动改写'],
+  },
   {
     tag: 'v1.4.4 · 62671a2', date: '2026-11-30',
     added: ['价格评审工作台：最低价/平均价/去极值/自定义扣分四种规则，Decimal 精算',

@@ -22,6 +22,7 @@ from routers import import_intel as import_intel_router
 from routers import scoring_workbench as workbench_router
 from routers import platform_info as platform_info_router
 from routers import price_eval as price_eval_router
+from routers import template_library_api as template_library_router
 from routers import auth as auth_router
 from routers import agent_execution as agent_execution_router
 from routers import canonical as canonical_router
@@ -329,7 +330,7 @@ from agent_optimization.api import router as agent_optimization_router
 app.include_router(agent_optimization_router)
 
 # 业务路由：全部要求登录；处于"首登/被重置需改密"状态的会话仅放行改密通道（403 兜底）
-PROTECTED = [project_mapping, bid_intel, proposal, clarification, sourcing, home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, delivery_router, import_intel_router, workbench_router, platform_info_router, price_eval_router, selection_router, bid_assembly_router, commercial_router, business_ai_router, bid_knowledge_center, solution_templates_router]
+PROTECTED = [project_mapping, bid_intel, proposal, clarification, sourcing, home, projects, biddoc, results, stats, knowledge, crud, ai, search, tenant, rbac, bidops, scorestrategy, workspace, jobs, traces, ops, flywheel, workflow, platform, agents, capability, identity_binding, v11, external_dispatch, canonical_router, analysis_router, pricing_router, delivery_router, import_intel_router, workbench_router, platform_info_router, price_eval_router, template_library_router, selection_router, bid_assembly_router, commercial_router, business_ai_router, bid_knowledge_center, solution_templates_router]
 from routers import governance as governance_router
 PROTECTED.append(governance_router)
 from routers import bid_commander as bid_commander_router

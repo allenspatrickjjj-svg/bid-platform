@@ -3248,3 +3248,39 @@ class WorkbenchTaskVersion(Base):
     status = Column(String)
     saved_by = Column(String)
     saved_at = Column(String)
+
+
+class DocTemplate(Base):
+    """历史方案模板（用户上传，区别于 solution_templates 的内置模板）。"""
+
+    __tablename__ = "doc_templates"
+    __table_args__ = (UniqueConstraint("tenant_id", "sha256", name="uq_doc_template_sha"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False)          # technical/after_sales/implementation/...
+    scenario = Column(String)                      # 适用场景说明
+    original_project = Column(String)              # 原项目名称（仅留档，不用于新项目事实）
+    filename = Column(String)
+    sha256 = Column(String, nullable=False)
+    size = Column(Integer, default=0)
+    stored_path = Column(String)
+    status = Column(String, default="parsed")      # parsed/failed
+    confirmed = Column(Integer, default=0)         # 人工确认（0/1）
+    uploaded_by = Column(String)
+    uploaded_at = Column(String)
+
+
+class DocTemplateSection(Base):
+    """模板章节：保留原文，并标注是否属于旧项目专有数据。"""
+
+    __tablename__ = "doc_template_sections"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    template_id = Column(Integer, ForeignKey("doc_templates.id", ondelete="CASCADE"),
+                         nullable=False)
+    level = Column(Integer, default=1)
+    order_no = Column(Integer, default=0)
+    title = Column(String)
+    body = Column(Text)
+    generic = Column(Integer, default=1)           # 1=可参考框架，0=旧项目专有
