@@ -34,6 +34,11 @@ export default function PriceEvaluation() {
   const [upPer, setUpPer] = useState('1')
   const [downPer, setDownPer] = useState('0.5')
   const [floor, setFloor] = useState('0')
+  const [segmented, setSegmented] = useState(false)
+  const [segments, setSegments] = useState<Array<{ upto: string; per: string }>>([
+    { upto: '5', per: '1' },
+    { upto: '10', per: '2' },
+  ])
   const [res, setRes] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
   const [params] = useSearchParams()
@@ -65,7 +70,12 @@ export default function PriceEvaluation() {
         competitors: competitors.split(/[\s,，;；\n]+/).filter(Boolean),
         rule: method === 'deduction'
           ? { method: 'deduction', base_method: baseMethod, base_score: baseScore,
-              up_per_pct: upPer, down_per_pct: downPer, floor, confirmed }
+              up_per_pct: upPer, down_per_pct: downPer, floor, confirmed,
+              ...(segmented
+                ? { segments: segments
+                      .filter((r) => r.upto && r.per)
+                      .map((r) => ({ upto_pct: r.upto, per_pct: r.per })) }
+                : {}) }
           : { method, base_score: baseScore, confirmed },
       }
       const r = await api.priceSimulate(payload)
@@ -123,9 +133,42 @@ export default function PriceEvaluation() {
                 <input value={downPer} onChange={(e) => setDownPer(e.target.value)} /></label>
               <label className="field"><span>最低分</span>
                 <input value={floor} onChange={(e) => setFloor(e.target.value)} /></label>
+              <label className="field"><span>扣分方式</span>
+                <select data-testid="pe-seg-mode" value={segmented ? 'segment' : 'single'}
+                        onChange={(e) => setSegmented(e.target.value === 'segment')}>
+                  <option value="single">单一系数（每 1% 固定扣分）</option>
+                  <option value="segment">分段扣分（按偏差区间）</option>
+                </select></label>
             </>
           )}
         </div>
+
+        {method === 'deduction' && segmented && (
+          <div className="sw-detail" data-testid="pe-segments">
+            <p><strong>分段扣分表</strong><span className="sw-note">　偏差率落在哪一段，就按该段每 1% 分值累计扣分（超出最后一段按最后一段）</span></p>
+            <table>
+              <thead><tr><th>偏差上限（%）</th><th>该段每 1% 扣分</th><th>操作</th></tr></thead>
+              <tbody>
+                {segments.map((row, i) => (
+                  <tr key={i}>
+                    <td><input data-testid={`pe-seg-upto-${i}`} value={row.upto}
+                               onChange={(e) => setSegments(segments.map((r, j) => j === i ? { ...r, upto: e.target.value } : r))} /></td>
+                    <td><input data-testid={`pe-seg-per-${i}`} value={row.per}
+                               onChange={(e) => setSegments(segments.map((r, j) => j === i ? { ...r, per: e.target.value } : r))} /></td>
+                    <td><button className="btn ghost sw-btn-xs"
+                                onClick={() => setSegments(segments.filter((_, j) => j !== i))}>删除</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="sw-tools">
+              <button className="btn ghost sw-btn-xs" data-testid="pe-seg-add"
+                      onClick={() => setSegments([...segments, { upto: '', per: '' }])}>＋ 添加一段</button>
+              <span className="sw-note">例：0–5% 扣 1 分/%；5–10% 扣 2 分/%</span>
+            </div>
+          </div>
+        )}
+
         <div className="sw-tools">
           <button className="btn" onClick={run} disabled={busy} data-testid="pe-run">{busy ? '计算中…' : '试算'}</button>
           <button className="btn ghost" onClick={() => { setRes(null); notify('已清空结果') }}>清空结果</button>
@@ -153,6 +196,7 @@ export default function PriceEvaluation() {
                 : <div><span>每 1 分对应金额</span><strong>不适用</strong></div>}
             </div>
             <p className="sw-note" data-testid="pe-formula">计算过程：{res.formula}</p>
+            {res.segmented && <p className="sw-note">本次按分段扣分计算（每分金额取当前所处区间系数）。</p>}
             {res.money_per_point_note && <p className="sw-note">每分金额说明：{res.money_per_point_note}</p>}
             {res.excluded_competitors.length > 0 && (
               <p className="sw-note">已剔除无效报价：{res.excluded_competitors.join('、')}</p>
