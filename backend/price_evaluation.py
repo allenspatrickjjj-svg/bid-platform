@@ -95,6 +95,21 @@ def score_by_deviation(dev: D, *, base_score: D, up_per_pct: D, down_per_pct: D,
     return score
 
 
+def score_with_bonus(dev: D, *, base_score: D, up_per_pct: D,
+                     bonus_per_pct: D, max_bonus: D,
+                     floor: Optional[D] = None, cap: Optional[D] = None) -> D:
+    """低于基准按每 1% 加分（封顶），高于基准仍按每 1% 扣分。
+
+    典型招标表述：「每低于基准价 1% 加 0.5 分，最多加 3 分」。
+    """
+    if dev >= 0:
+        score = base_score - dev * up_per_pct
+    else:
+        bonus = min((-dev) * bonus_per_pct, max_bonus)
+        score = base_score + bonus
+    return _clamp(score, floor, cap)
+
+
 def ratio_score(price: D, base: D, *, base_score: D) -> D:
     """低价优先法：得分 = 满分 × 基准价 / 报价（报价=基准价时满分）。"""
     if price <= 0:
@@ -173,7 +188,17 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     floor = rule.get("floor")
     cap = rule.get("cap")
     floor = _d(floor, "最低分") if floor not in (None, "") else D("0")
-    cap = _d(cap, "最高分") if cap not in (None, "") else base_score
+    cap_explicit = cap not in (None, "")
+    cap = _d(cap, "最高分") if cap_explicit else base_score
+
+    bonus_per = rule.get("down_bonus_per_pct")
+    bonus_per = _d(bonus_per, "低于基准每1%加分") if bonus_per not in (None, "") else D("0")
+    max_bonus = rule.get("max_bonus")
+    max_bonus = _d(max_bonus, "加分上限") if max_bonus not in (None, "") else D("0")
+
+    # 有加分规则且未显式给上限时，上限应放宽到「满分+加分上限」，否则加分会被满分截断
+    if not cap_explicit and bonus_per > D("0") and max_bonus > D("0"):
+        cap = base_score + max_bonus
 
     competitors = [_d(x, "竞争报价") for x in (payload.get("competitors") or []) if str(x).strip()]
 
@@ -191,7 +216,19 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     is_deduction = method == "deduction" or rule.get("mode") == "deduction"
     if is_deduction:
         dev = deviation_pct(our_price, base)
-        if segments:
+        if bonus_per > D("0") and not segments:
+            score = score_with_bonus(dev, base_score=base_score, up_per_pct=up,
+                                     bonus_per_pct=bonus_per, max_bonus=max_bonus,
+                                     floor=floor, cap=cap)
+            if dev < 0:
+                applied = min(abs(dev) * bonus_per, max_bonus)
+                formula = (f"基准价={_q2(base)}；偏离 {_q4(dev)}%；"
+                           f"低于基准每 1% 加 {_q2(bonus_per)} 分，本次加 {_q2(applied)} 分"
+                           f"（上限 {_q2(max_bonus)}）→ 得分 {_q2(base_score)}+{_q2(applied)}={_q2(score)}")
+            else:
+                formula = (f"基准价={_q2(base)}；偏离 +{_q4(dev)}%；"
+                           f"高于基准每 1% 扣 {_q2(up)} 分 → {_q2(base_score)}-{_q4(dev)}×{_q2(up)}={_q2(score)}")
+        elif segments:
             score = score_by_segments(dev, base_score=base_score,
                                       segments=segments, floor=floor, cap=cap)
             rate = _segment_rate(dev, segments)
@@ -232,6 +269,8 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
         "is_scenario": (not others_valid) or (not confirmed),
         "rule_confirmed": confirmed,
         "segmented": bool(segments),
+        "bonus_rule": ({"per_pct": str(_q2(bonus_per)), "max_bonus": str(_q2(max_bonus))}
+                       if bonus_per > 0 and not segments else None),
         "warnings": warnings,
     }
 
@@ -245,8 +284,12 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     # 敏感度：逐档按同一公式重算（不做线性外推）
     sens: List[Dict[str, Any]] = []
     if is_deduction:
-        rate_now = (_segment_rate(dev, segments) if segments
-                    else (up if dev >= 0 else down))
+        if segments:
+            rate_now = _segment_rate(dev, segments)
+        elif dev >= 0:
+            rate_now = up
+        else:
+            rate_now = bonus_per if bonus_per > 0 else down
         if rate_now and rate_now > 0:
             # 当前分段每 1% 扣 rate_now 分 → 1 分 ≈ 基准价 × 1% / rate_now
             step_amount = base * D("0.01") / rate_now

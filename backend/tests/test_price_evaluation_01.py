@@ -144,3 +144,45 @@ def test_segments_extrapolate_beyond_last_band():
                                            {"upto_pct": 10, "per_pct": 2}]}})
     assert r["deviation_pct"] == "12.5000"
     assert r["score"] == "2.50"
+
+
+def test_bonus_below_base_adds_points():
+    # 低于基准 5%，每 1% 加 0.5 分 → 25 + 2.5 = 27.5
+    r = pe.simulate({"our_price": "950000", "competitors": ["1000000"],
+                     "rule": {"method": "deduction", "base_method": "average",
+                              "base_score": "25", "up_per_pct": "1",
+                              "down_bonus_per_pct": "0.5", "max_bonus": "3",
+                              "confirmed": True}})
+    # 基准 = (950000+1000000)/2 = 975000；偏离 -2.5641%；加 1.2821 → 26.28
+    assert r["deviation_pct"] == "-2.5641"
+    assert r["score"] == "26.28"
+    assert r["bonus_rule"]["max_bonus"] == "3.00"
+
+
+def test_bonus_capped_by_max_bonus():
+    # 基准 950000；偏离 -5.2632%；理论加 2.6316（未触顶）→ 27.63
+    r = pe.simulate({"our_price": "900000", "competitors": ["1000000"],
+                     "rule": {"method": "deduction", "base_method": "average",
+                              "base_score": "25", "up_per_pct": "1",
+                              "down_bonus_per_pct": "0.5", "max_bonus": "3",
+                              "confirmed": True}})
+    assert r["score"] == "27.63"
+
+    # 触顶：平均法基准 1,050,000，偏离 -14.29% → 理论 +7.14，封顶 3 → 28.00
+    r2 = pe.simulate({"our_price": "900000", "competitors": ["1200000"],
+                      "rule": {"method": "deduction", "base_method": "average",
+                               "base_score": "25", "up_per_pct": "1",
+                               "down_bonus_per_pct": "0.5", "max_bonus": "3",
+                               "confirmed": True}})
+    assert r2["base_price"] == "1050000.00"
+    assert r2["score"] == "28.00"
+
+
+def test_bonus_not_applied_above_base():
+    r = pe.simulate({"our_price": "1050000", "competitors": ["1000000"],
+                     "rule": {"method": "deduction", "base_method": "average",
+                              "base_score": "25", "up_per_pct": "1",
+                              "down_bonus_per_pct": "0.5", "max_bonus": "3",
+                              "confirmed": True}})
+    # 基准 1,025,000；偏离 +2.439% → 25 - 2.44 = 22.56
+    assert r["score"] == "22.56"

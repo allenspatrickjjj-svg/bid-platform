@@ -33,6 +33,8 @@ export default function PriceEvaluation() {
   const [baseScore, setBaseScore] = useState('25')
   const [upPer, setUpPer] = useState('1')
   const [downPer, setDownPer] = useState('0.5')
+  const [bonusPer, setBonusPer] = useState('')
+  const [maxBonus, setMaxBonus] = useState('')
   const [floor, setFloor] = useState('0')
   const [segmented, setSegmented] = useState(false)
   const [segments, setSegments] = useState<Array<{ upto: string; per: string }>>([
@@ -71,6 +73,9 @@ export default function PriceEvaluation() {
         rule: method === 'deduction'
           ? { method: 'deduction', base_method: baseMethod, base_score: baseScore,
               up_per_pct: upPer, down_per_pct: downPer, floor, confirmed,
+              ...(bonusPer && !segmented
+                ? { down_bonus_per_pct: bonusPer, max_bonus: maxBonus || '0' }
+                : {}),
               ...(segmented
                 ? { segments: segments
                       .filter((r) => r.upto && r.per)
@@ -133,6 +138,12 @@ export default function PriceEvaluation() {
                 <input value={downPer} onChange={(e) => setDownPer(e.target.value)} /></label>
               <label className="field"><span>最低分</span>
                 <input value={floor} onChange={(e) => setFloor(e.target.value)} /></label>
+              <label className="field"><span>低于基准每 1% 加（可空）</span>
+                <input data-testid="pe-bonus" value={bonusPer} placeholder="如 0.5"
+                       onChange={(e) => setBonusPer(e.target.value)} /></label>
+              <label className="field"><span>加分上限（分）</span>
+                <input data-testid="pe-maxbonus" value={maxBonus} placeholder="如 3"
+                       onChange={(e) => setMaxBonus(e.target.value)} /></label>
               <label className="field"><span>扣分方式</span>
                 <select data-testid="pe-seg-mode" value={segmented ? 'segment' : 'single'}
                         onChange={(e) => setSegmented(e.target.value === 'segment')}>
