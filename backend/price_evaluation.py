@@ -227,7 +227,27 @@ def simulate(payload: Dict[str, Any]) -> Dict[str, Any]:
     if is_deduction:
         dev = deviation_pct(our_price, base)
         segs = _segs_for(dev)
-        if bonus_per > D("0") and not segs:
+        if dev < 0 and bonus_per > D("0"):
+            # 低于基准：分段表（per_pct 可为负=加分）与加分规则可同时生效，
+            # 净加分总额不超过 max_bonus；高于基准仍走纯扣分。
+            if segs:
+                raw = score_by_segments(dev, base_score=base_score, segments=segs)
+                delta = raw - base_score
+                capped = delta
+                if delta > 0 and max_bonus > 0:
+                    capped = min(delta, max_bonus)
+                score = _clamp(base_score + capped, floor, cap)
+                formula = (f"基准价={_q2(base)}；偏离 {_q4(dev)}%；"
+                           f"低于基准按分段表计算净变化 {_q2(delta)} 分"
+                           f"（加分上限 {_q2(max_bonus) if max_bonus > 0 else '不限'}）"
+                           f" → 得分 {_q2(score)}")
+            else:
+                applied = min(abs(dev) * bonus_per, max_bonus) if max_bonus > 0 else abs(dev) * bonus_per
+                score = _clamp(base_score + applied, floor, cap)
+                formula = (f"基准价={_q2(base)}；偏离 {_q4(dev)}%；"
+                           f"低于基准每 1% 加 {_q2(bonus_per)} 分，本次加 {_q2(applied)} 分"
+                           f"（上限 {_q2(max_bonus)}）→ 得分 {_q2(base_score)}+{_q2(applied)}={_q2(score)}")
+        elif bonus_per > D("0") and not segs:
             score = score_with_bonus(dev, base_score=base_score, up_per_pct=up,
                                      bonus_per_pct=bonus_per, max_bonus=max_bonus,
                                      floor=floor, cap=cap)

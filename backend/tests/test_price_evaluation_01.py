@@ -211,3 +211,26 @@ def test_dual_tables_fall_back_to_generic_segments():
     # 基准 1,025,000，高于 2.439% → 通用表 1/% → 30-2.44=27.56
     assert r["score"] == "27.56"
     assert r["segments_side"] == "both"
+
+
+def test_bonus_combines_with_below_segments_negative_rates():
+    # segments_below 用负值表示加分：每 1% 加 0.5 分；上限 1 分
+    rule = {"method": "deduction", "base_method": "average", "base_score": "25",
+            "up_per_pct": "1", "down_bonus_per_pct": "0.5", "max_bonus": "1",
+            "segments_above": [{"upto_pct": 5, "per_pct": 2}],
+            "segments_below": [{"upto_pct": 5, "per_pct": -0.5}],
+            "confirmed": True}
+    # 基准 950000，我方 900000 → -5.2632% → 理论加 2.63，封顶 1 → 26.00
+    r = pe.simulate({"our_price": "900000", "competitors": ["1000000"], "rule": rule})
+    assert r["base_price"] == "950000.00"
+    assert r["score"] == "26.00"
+
+
+def test_bonus_with_segments_still_deducts_when_net_negative():
+    # 低于基准且分段为正值（扣分）时，不应被当成加分
+    rule = {"method": "deduction", "base_method": "average", "base_score": "25",
+            "down_bonus_per_pct": "0.5", "max_bonus": "3", "confirmed": True,
+            "segments_below": [{"upto_pct": 5, "per_pct": 1}]}
+    r = pe.simulate({"our_price": "900000", "competitors": ["1000000"], "rule": rule})
+    # 基准 950000，-5.2632% → 扣 5.26 → 19.74（加分不应叠加）
+    assert r["score"] == "19.74"

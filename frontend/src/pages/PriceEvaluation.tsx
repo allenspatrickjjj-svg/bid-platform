@@ -77,9 +77,7 @@ export default function PriceEvaluation() {
         rule: method === 'deduction'
           ? { method: 'deduction', base_method: baseMethod, base_score: baseScore,
               up_per_pct: upPer, down_per_pct: downPer, floor, confirmed,
-              ...(bonusPer && !segmented
-                ? { down_bonus_per_pct: bonusPer, max_bonus: maxBonus || '0' }
-                : {}),
+              ...(bonusPer ? { down_bonus_per_pct: bonusPer, max_bonus: maxBonus || '0' } : {}),
               ...(segmented
                 ? { segments: segments
                       .filter((r) => r.upto && r.per)
@@ -188,7 +186,7 @@ export default function PriceEvaluation() {
                 </div>
               </div>
             ))}
-            <p className="sw-note">例：高于基准 0–5% 扣 2 分/%，5–10% 扣 3 分/%；低于基准 0–5% 扣 0.5 分/%。</p>
+            <p className="sw-note">例：高于基准 0–5% 扣 2 分/%；低于基准填 <strong>负值</strong> 表示加分（-0.5 = 每 1% 加 0.5 分），加分总额受「加分上限」约束。</p>
           </div>
         )}
 
