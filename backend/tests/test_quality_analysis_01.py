@@ -60,3 +60,42 @@ def test_missing_brief_lists_gaps():
     text = qa.missing_brief(r)
     assert "评分点：技术方案" in text
     assert "缺关键词" in text
+
+
+GOOD = ("一、需求理解\n本项目为视频会议室建设，需满足 8m×2.4m 显示面积、点间距 1.25mm、亮度 600cd/㎡。\n"
+        "二、技术方案\n采用 SMD1010 模组 320×160mm，分辨率 256×128，刷新 3840Hz。\n"
+        "三、实施计划\n分三阶段实施，每阶段 5 个工作日，投入 3 名工程师。\n"
+        "四、售后保障\n提供 7×24 小时热线，4 小时内到场，整机质保 3 年。")
+
+
+def _score(text):
+    return qa._specificity_score(text), qa._structure_score(text), qa._conciseness_score(text)
+
+
+def test_specificity_rewards_numbers():
+    spec, _, _ = _score(GOOD)
+    assert spec["numbers"] >= 6
+    assert spec["score"] > 6
+
+
+def test_specificity_penalises_filler():
+    filler = "我们将确保优质高效的全方位一站式服务，专业团队丰富经验，竭诚为您服务。" * 3
+    spec, _, _ = _score(filler)
+    assert spec["filler_hits"] > 0
+    assert spec["score"] < 6
+
+
+def test_structure_counts_headings():
+    _, st, _ = _score(GOOD)
+    assert st["heads"] >= 4
+    assert st["score"] >= 10
+
+
+def test_conciseness_detects_duplicates():
+    _, _, c = _score("同一句话。同一句话。同一句话。")
+    assert c["dup_ratio"] > 0.3
+
+
+def test_empty_text_scores_zero_via_structure():
+    spec, st, c = _score("")
+    assert spec["score"] == 0 and st["heads"] == 0 and c["score"] == 0

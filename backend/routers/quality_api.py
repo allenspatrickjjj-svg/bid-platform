@@ -56,6 +56,27 @@ def project_coverage(project_id: int,
         raise _err(exc)
 
 
+@router.get("/skeletons/{kind}")
+def skeleton_api(kind: str,
+                 tenant_id: int = Depends(require_legacy_tenant),
+                 db: Session = Depends(get_db),
+                 user=Depends(require_password_current)):
+    _authz(db, tenant_id, user, "project.read")
+    return {"skeleton": qa.skeleton_for(kind), "text": qa.skeleton_text(kind)}
+
+
+@router.get("/tasks/{task_id}/score")
+def task_score(task_id: int,
+               tenant_id: int = Depends(require_legacy_tenant),
+               db: Session = Depends(get_db),
+               user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qa.score_task(db, tenant_id, task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.post("/projects/{project_id}/items/{item_id}/brief")
 def brief_api(project_id: int, item_id: int,
               tenant_id: int = Depends(require_legacy_tenant),

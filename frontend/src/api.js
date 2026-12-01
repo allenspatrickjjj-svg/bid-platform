@@ -148,6 +148,8 @@ export const api = {
   setClaimStatus: (taskId, payload) => rawJson(`/api/claims/tasks/${taskId}/status`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
   claimBrief: (taskId) => rawJson(`/api/claims/tasks/${taskId}/brief`, { method: 'POST' }),
+  qualityScore: (taskId) => rawJson(`/api/quality/tasks/${taskId}/score`),
+  qualitySkeleton: (kind) => rawJson(`/api/quality/skeletons/${kind}`),
   qualityProject: (projectId) => rawJson(`/api/quality/projects/${projectId}`),
   qualityItem: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}`),
   qualityBrief: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}/brief`, { method: 'POST' }),

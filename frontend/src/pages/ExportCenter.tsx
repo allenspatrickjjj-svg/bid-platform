@@ -34,6 +34,7 @@ export default function ExportCenter() {
   const [filename, setFilename] = useState('')
   const [pv, setPv] = useState<Preview | null>(null)
   const [ack, setAck] = useState(false)
+  const [withQuality, setWithQuality] = useState(true)
   const [busy, setBusy] = useState('')
 
   useEffect(() => {
@@ -55,7 +56,7 @@ export default function ExportCenter() {
     setBusy('生成预览…')
     setPv(null); setAck(false)
     try {
-      const body: Record<string, unknown> = { format, scope, filename }
+      const body: Record<string, unknown> = { format, scope, filename, include_quality: withQuality }
       if (scope === 'items') body.item_ids = pickedItems
       if (scope === 'chapters') body.chapter_ids = pickedChapters
       setPv(await api.exportPreview(pid, body) as unknown as Preview)
@@ -68,7 +69,7 @@ export default function ExportCenter() {
     setBusy('生成文件中…')
     try {
       const blob = await api.exportGenerate(pid, {
-        format, scope, filename, token: pv.token, acknowledged: ack,
+        format, scope, filename, token: pv.token, acknowledged: ack, include_quality: withQuality,
         item_ids: scope === 'items' ? pickedItems : undefined,
         chapter_ids: scope === 'chapters' ? pickedChapters : undefined,
       }) as Blob
@@ -161,6 +162,10 @@ export default function ExportCenter() {
           <label className="field full"><span>文件命名</span>
             <input data-testid="exp-name" value={filename} onChange={(e) => setFilename(e.target.value)} /></label>
 
+          <label className="sw-note" style={{ display: 'block', margin: '8px 0' }}>
+            <input type="checkbox" checked={withQuality} data-testid="exp-quality"
+                   onChange={(e) => { setWithQuality(e.target.checked); setPv(null) }} /> 附带质量附录（覆盖分析 + 承诺核验）
+          </label>
           <div className="sw-tools">
             <button className="btn ghost" onClick={doPreview} disabled={!!busy} data-testid="exp-preview">
               {busy || '生成预览'}

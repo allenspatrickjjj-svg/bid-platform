@@ -50,6 +50,7 @@ export default function ScoringWorkbench() {
   const [draft, setDraft] = useState('')
   const [detail, setDetail] = useState<Item | null>(null)
   const [selChapter, setSelChapter] = useState<Chapter | null>(null)
+  const [quality, setQuality] = useState<{ score: number; grade: string; dimensions: Array<{ key: string; name: string; score: number; max: number; detail: string }>; issues: Array<{ type: string; text: string }>; title: string } | null>(null)
   const [claims, setClaims] = useState<{ task_id: number; title: string; claims: Array<{ claim_hash: string; category: string; level: string; text: string; status: string; note?: string }>; summary: Record<string, number>; high_risk: number } | null>(null)
   const [cov, setCov] = useState<{ items: Array<{ item_id: number; title: string; status: string; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[] }>; max_score?: number }> } | null>(null)
   const [covDetail, setCovDetail] = useState<{ item: { id?: number; name: string; max_score: number }; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[]; evidence: string }> } | null>(null)
@@ -301,6 +302,36 @@ export default function ScoringWorkbench() {
         </Panel>
       )}
 
+      {quality && (
+        <Panel title={`草稿质量 · ${quality.title}`}>
+          <p data-testid="wb-quality-score">
+            <strong>{quality.score} 分</strong>（{quality.grade} 级）
+          </p>
+          <div className="sw-scroll">
+            <table>
+              <thead><tr><th>维度</th><th>得分</th><th>满分</th><th>说明</th></tr></thead>
+              <tbody>
+                {quality.dimensions.map((d) => (
+                  <tr key={d.key}>
+                    <td>{d.name}</td><td>{d.score}</td><td>{d.max}</td>
+                    <td className="sw-muted-clip">{d.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {quality.issues.length > 0 && (
+            <>
+              <p><strong>需改进</strong></p>
+              <ul className="diff-del">
+                {quality.issues.map((i, k) => <li key={k}>{i.text}</li>)}
+              </ul>
+            </>
+          )}
+          <button className="btn ghost" onClick={() => setQuality(null)}>关闭</button>
+        </Panel>
+      )}
+
       {claims && (
         <Panel title={`核验清单 · ${claims.title}`}>
           <p className="sw-note">
@@ -439,6 +470,11 @@ export default function ScoringWorkbench() {
                       <td>v{t.version}</td>
                       <td>
                         <button className="btn ghost sw-btn-xs" onClick={() => { setEditing(t.id); setDraft('') }}>编辑</button>
+                        <button className="btn ghost sw-btn-xs" data-testid={`wb-score-${t.id}`}
+                                onClick={async () => {
+                                  try { setQuality(await api.qualityScore(t.id) as unknown as typeof quality) }
+                                  catch (e) { notify((e as Error).message || '评分失败', 'err') }
+                                }}>质量分</button>
                         <button className="btn ghost sw-btn-xs" data-testid={`wb-claims-${t.id}`}
                                 onClick={async () => {
                                   try { setClaims(await api.claimTask(t.id) as unknown as typeof claims) }
@@ -465,6 +501,18 @@ export default function ScoringWorkbench() {
                         onChange={(e) => setDraft(e.target.value)}
                         placeholder="在此编写方案正文（保存后生成新版本）" />
               <div>
+                <button className="btn ghost" data-testid="wb-insert-skeleton"
+                        onClick={async () => {
+                          try {
+                            const kind = /售后/.test((ov?.tasks || []).find((x) => x.id === editing)?.title || '') ? 'after_sales'
+                              : /进度|计划/.test((ov?.tasks || []).find((x) => x.id === editing)?.title || '') ? 'schedule'
+                              : /培训/.test((ov?.tasks || []).find((x) => x.id === editing)?.title || '') ? 'training'
+                              : 'technical'
+                            const r = await api.qualitySkeleton(kind) as { text: string }
+                            setDraft((draft ? draft + '\n\n' : '') + r.text)
+                            notify('已插入写作骨架，按此结构填写')
+                          } catch (e) { notify((e as Error).message || '插入失败', 'err') }
+                        }}>插入写作骨架</button>
                 <button className="btn" onClick={async () => {
                   await saveTask(editing, draft)
                   setEditing(null)

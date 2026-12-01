@@ -208,3 +208,164 @@ def missing_brief(result: Dict[str, Any]) -> str:
         if c["missing_terms"]:
             lines.append(f"    缺关键词：{'、'.join(c['missing_terms'][:6])}")
     return "\n".join(lines)
+
+
+FILLER = ("我们将", "我方将", "确保", "优质", "高效", "全方位", "一站式", "专业团队",
+          "丰富经验", "行业领先", "竭诚", "秉承", "致力于", "严格按", "切实")
+UNIT = re.compile(r"\d+(?:\.\d+)?\s*(?:小时|分钟|工作日|天|年|个月|个|台|套|人|次|%|万元|元|㎡|m2|mm|cm|m|Hz|K|cd|dpi|TB|GB|W)")
+
+
+def _structure_score(text: str) -> Dict[str, Any]:
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    heads = [ln for ln in lines if re.match(r"^#{1,4}\s|^[一二三四五六七八九十]+、|^\d{1,2}[\.、]", ln)]
+    paras = [ln for ln in lines if ln not in heads]
+    avg_len = sum(len(x) for x in paras) / max(len(paras), 1)
+    score = min(10, len(heads) * 2.5)
+    if 40 <= avg_len <= 220:
+        score += 5
+    elif avg_len > 0:
+        score += 2
+    return {"heads": len(heads), "avg_para_len": round(avg_len, 1),
+            "score": round(min(15, score), 1)}
+
+
+def _specificity_score(text: str) -> Dict[str, Any]:
+    body = text or ""
+    total = max(len(body), 1)
+    nums = len(UNIT.findall(body))
+    fillers = sum(body.count(w) for w in FILLER)
+    density = nums / total * 1000            # 每千字具体指标数
+    filler_rate = fillers / total * 100
+    score = min(15, density * 1.5)
+    score -= min(8, filler_rate * 2)
+    return {"numbers": nums, "density_per_1k": round(density, 2),
+            "filler_hits": fillers, "filler_rate_pct": round(filler_rate, 2),
+            "score": round(max(0, min(15, score)), 1)}
+
+
+def _conciseness_score(text: str) -> Dict[str, Any]:
+    sents = [s.strip() for s in re.split(r"[。！？；\n]", text or "") if len(s.strip()) > 2]
+    if not sents:
+        return {"dup_ratio": 0, "score": 0}
+    uniq = len(set(sents))
+    dup = 1 - uniq / len(sents)
+    return {"sentences": len(sents), "dup_ratio": round(dup, 3),
+            "score": round(max(0, 15 * (1 - dup * 2)), 1)}
+
+
+def score_task(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
+    """草稿质量评分卡（0-100）：覆盖 / 结构 / 具体度 / 承诺风险 / 简洁度。"""
+    from models import WorkbenchTask
+
+    task = (db.query(WorkbenchTask)
+            .filter(WorkbenchTask.id == task_id,
+                    WorkbenchTask.tenant_id == tenant_id).first())
+    if task is None:
+        raise LookupError("编写任务不存在或不属于当前租户")
+    text = (task.content or "").strip()
+    if not text:
+        return {"task_id": task_id, "title": task.title, "score": 0, "grade": "D",
+                "dimensions": [], "issues": [{"type": "empty", "text": "正文为空"}],
+                "note": "先写正文再评分"}
+
+    import claim_audit as ca
+
+    coverage = None
+    if task.score_item_id:
+        try:
+            coverage = analyze_item(db, tenant_id, task.biz_project_id or 0,
+                                    task.score_item_id)
+        except Exception:  # noqa: BLE001
+            coverage = None
+    cov_ratio = coverage["coverage_ratio"] if coverage else 0.0
+
+    structure = _structure_score(text)
+    specificity = _specificity_score(text)
+    concise = _conciseness_score(text)
+
+    claims = ca.analyze_task(db, tenant_id, task_id)
+    high_pending = sum(1 for c in claims["claims"]
+                       if c["level"] == "high" and c["status"] == "pending")
+    claim_score = max(0, 20 - 5 * high_pending)
+
+    dims = [
+        {"key": "coverage", "name": "评分要求覆盖", "score": round(cov_ratio * 35, 1),
+         "max": 35, "detail": f"条款覆盖率 {cov_ratio * 100:.1f}%"},
+        {"key": "structure", "name": "结构完整", "score": structure["score"], "max": 15,
+         "detail": f"小标题 {structure['heads']} 个，平均段长 {structure['avg_para_len']} 字"},
+        {"key": "specificity", "name": "内容具体度", "score": specificity["score"], "max": 15,
+         "detail": f"具体指标 {specificity['numbers']} 处，套话 {specificity['filler_hits']} 处"},
+        {"key": "claims", "name": "承诺风险", "score": claim_score, "max": 20,
+         "detail": f"未核实高风险承诺 {high_pending} 条"},
+        {"key": "conciseness", "name": "简洁度", "score": concise["score"], "max": 15,
+         "detail": f"重复句占比 {concise['dup_ratio'] * 100:.1f}%"},
+    ]
+    total = round(sum(d["score"] for d in dims), 1)
+    grade = "A" if total >= 85 else "B" if total >= 70 else "C" if total >= 55 else "D"
+
+    issues = []
+    if cov_ratio < 0.6:
+        issues.append({"type": "coverage",
+                       "text": f"评分要求覆盖仅 {cov_ratio * 100:.1f}%，先补齐未覆盖条款"})
+    if structure["heads"] < 3:
+        issues.append({"type": "structure", "text": "小标题偏少，建议按评分点分节"})
+    if specificity["density_per_1k"] < 3:
+        issues.append({"type": "specificity",
+                       "text": "缺少具体指标（数量/时限/单位），易被评为主观空泛"})
+    if high_pending:
+        issues.append({"type": "claims",
+                       "text": f"有 {high_pending} 条未核实的对外承诺（7×24/时限/质保），需先核实"})
+    if concise["dup_ratio"] > 0.15:
+        issues.append({"type": "conciseness", "text": "重复句偏多，建议合并"})
+
+    return {"task_id": task_id, "title": task.title, "score": total, "grade": grade,
+            "dimensions": dims, "issues": issues,
+            "note": "分值为相对参考：覆盖 35 + 结构 15 + 具体度 15 + 承诺 20 + 简洁 15。"}
+
+
+SKELETONS = {
+    "technical": [("需求理解与响应范围", ["逐条对应招标技术要求编号", "明确边界：不含哪些内容"]),
+                  ("总体技术方案", ["系统架构与组成", "关键技术路线与依据", "与招标指标的对应关系"]),
+                  ("设备与选型说明", ["型号、参数、数量", "参数来源（彩页/检测报告）"]),
+                  ("实施与调试", ["实施步骤与里程碑", "调试与试运行", "验收标准与方式"]),
+                  ("质量与风险", ["质量控制点", "风险与应对"])],
+    "after_sales": [("服务目标与范围", ["服务对象与边界", "服务级别定义"]),
+                    ("响应机制", ["报修渠道", "响应与到场时限（需核实）"]),
+                    ("备件保障", ["备件库位置与清单", "更换时限（需核实）"]),
+                    ("巡检与预防", ["巡检周期与内容", "记录与报告"]),
+                    ("培训与移交", ["培训对象、课时、内容", "交付文档清单"])],
+    "implementation": [("实施组织", ["项目组织与职责", "人员配置（需核实）"]),
+                       ("实施计划", ["阶段划分与工期", "关键路径"]),
+                       ("进度保障", ["资源投入", "延期应对"]),
+                       ("验收与移交", ["验收条件", "移交清单"])],
+    "schedule": [("总体进度安排", ["里程碑与时间点", "与招标工期对应"]),
+                 ("分阶段计划", ["准备/实施/调试/验收各阶段"]),
+                 ("进度控制", ["周报与例会", "偏差纠正"])],
+    "training": [("培训目标", ["对象与预期效果"]),
+                 ("培训内容与课时", ["课程大纲", "实操安排"]),
+                 ("培训师资与资料", ["讲师资质（需核实）", "教材与考核"])],
+    "quality": [("质量目标", ["质量指标"]),
+                ("质量控制体系", ["三级复核", "过程记录"]),
+                ("质量改进", ["问题闭环"])],
+    "emergency": [("风险识别", ["主要风险清单"]),
+                  ("应急响应", ["分级与响应时限（需核实）"]),
+                  ("恢复与演练", ["恢复流程", "演练计划"])],
+}
+
+
+def skeleton_for(kind: str) -> Dict[str, Any]:
+    secs = SKELETONS.get((kind or "").strip(), SKELETONS["technical"])
+    return {"kind": kind or "technical",
+            "sections": [{"title": t, "points": p} for t, p in secs],
+            "note": "骨架只给结构与关注点；具体承诺与参数需按招标原文核实后填写。"}
+
+
+def skeleton_text(kind: str) -> str:
+    sk = skeleton_for(kind)
+    lines = []
+    for i, s in enumerate(sk["sections"], start=1):
+        lines.append(f"{i}. {s['title']}")
+        for p in s["points"]:
+            lines.append(f"   - {p}")
+        lines.append("")
+    return "\n".join(lines).rstrip()

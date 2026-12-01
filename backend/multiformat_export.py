@@ -207,6 +207,34 @@ def _consume(token: str, tenant_id: int) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- DOCX
 
+def _quality_data(db: Session, tenant_id: int, pid: int) -> Dict[str, Any]:
+    """汇总各任务的质量：覆盖率 + 承诺核验。"""
+    import claim_audit as ca
+    import quality_analysis as qa
+
+    tasks = (db.query(WorkbenchTask)
+             .filter(WorkbenchTask.tenant_id == tenant_id,
+                     WorkbenchTask.biz_project_id == pid,
+                     WorkbenchTask.score_item_id.isnot(None)).all())
+    rows, claims = [], []
+    for t in tasks:
+        if not (t.content or "").strip():
+            continue
+        try:
+            cov = qa.analyze_item(db, tenant_id, pid, t.score_item_id)
+            rows.append({"title": cov["item"]["name"], "ratio": cov["coverage_ratio"],
+                         "summary": cov["summary"]})
+        except Exception:  # noqa: BLE001
+            pass
+        for c in ca.analyze_task(db, tenant_id, t.id)["claims"]:
+            if c["status"] == "removed":
+                continue
+            claims.append({"task": t.title, "level": c["level"],
+                           "category": c["category"], "text": c["text"],
+                           "status": c["status"]})
+    return {"coverage": rows, "claims": claims}
+
+
 def build_docx(db: Session, tenant_id: int, pid: int, payload: Dict[str, Any]) -> bytes:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -307,6 +335,40 @@ def build_docx(db: Session, tenant_id: int, pid: int, payload: Dict[str, Any]) -
             row[3].text = next((STATUS.get(c["task_status"] or "", "未开始")
                                 for c in chapters if c["name"] in linked), "未开始")
 
+    if payload.get("include_quality"):
+        qd = _quality_data(db, tenant_id, pid)
+        doc.add_page_break()
+        doc.add_heading("附录 A　评分要求覆盖情况", level=1)
+        if qd["coverage"]:
+            t1 = doc.add_table(rows=1, cols=4)
+            t1.style = "Table Grid"
+            for i, h in enumerate(("评分点", "覆盖率", "已覆盖", "未覆盖")):
+                t1.rows[0].cells[i].text = h
+            for r in qd["coverage"]:
+                cells = t1.add_row().cells
+                cells[0].text = r["title"]
+                cells[1].text = f"{r['ratio'] * 100:.1f}%"
+                cells[2].text = str(r["summary"].get("covered", 0))
+                cells[3].text = str(r["summary"].get("missing", 0))
+        else:
+            doc.add_paragraph("（尚无已编写章节，无法统计覆盖率）")
+
+        doc.add_heading("附录 B　承诺与事实核验清单", level=1)
+        if qd["claims"]:
+            t2 = doc.add_table(rows=1, cols=4)
+            t2.style = "Table Grid"
+            for i, h in enumerate(("章节", "风险", "类别", "原文")):
+                t2.rows[0].cells[i].text = h
+            for c in qd["claims"][:40]:
+                cells = t2.add_row().cells
+                cells[0].text = c["task"][:20]
+                cells[1].text = "高" if c["level"] == "high" else "中"
+                cells[2].text = c["category"]
+                cells[3].text = c["text"][:60]
+            doc.add_paragraph("说明：以上条目需人工核实后方可作为对外承诺；已删除项不列出。")
+        else:
+            doc.add_paragraph("（未发现承诺类表述）")
+
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -399,6 +461,20 @@ def build_xlsx(db: Session, tenant_id: int, pid: int, payload: Dict[str, Any]) -
         ws5.append([c["name"], "、".join(i["name"] for i in c["score_items"]) or "—",
                     Decimal(str(sum(i["max_score"] for i in c["score_items"]))),
                     STATUS.get(c["task_status"] or "", "未开始")])
+
+    if payload.get("include_quality"):
+        qd = _quality_data(db, tenant_id, pid)
+        ws6 = wb.create_sheet("覆盖分析")
+        setup(ws6, [("评分点", 28), ("覆盖率", 12), ("已覆盖", 10), ("部分", 10), ("未覆盖", 10)])
+        for r in qd["coverage"]:
+            ws6.append([r["title"], round(r["ratio"] * 100, 1),
+                        r["summary"].get("covered", 0), r["summary"].get("partial", 0),
+                        r["summary"].get("missing", 0)])
+        ws7 = wb.create_sheet("承诺核验")
+        setup(ws7, [("章节", 24), ("风险", 8), ("类别", 14), ("原文", 70), ("状态", 10)])
+        for c in qd["claims"][:200]:
+            ws7.append([c["task"][:24], "高" if c["level"] == "high" else "中",
+                        c["category"], c["text"], c["status"]])
 
     # 说明页（含"无报价不生成报价表"的声明）
     ws0 = wb.create_sheet("说明", 0)
