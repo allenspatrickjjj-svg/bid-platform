@@ -30,6 +30,7 @@ const TAB = [
   ['commercial', '商务评分'],
   ['outline', '标书框架'],
   ['progress', '编写进度与审核'],
+  ['coverage', '覆盖分析'],
 ] as const
 
 const STATUS_LABEL: Record<string, string> = {
@@ -49,6 +50,8 @@ export default function ScoringWorkbench() {
   const [draft, setDraft] = useState('')
   const [detail, setDetail] = useState<Item | null>(null)
   const [selChapter, setSelChapter] = useState<Chapter | null>(null)
+  const [cov, setCov] = useState<{ items: Array<{ item_id: number; title: string; status: string; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[] }>; max_score?: number }> } | null>(null)
+  const [covDetail, setCovDetail] = useState<{ item: { id?: number; name: string; max_score: number }; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[]; evidence: string }> } | null>(null)
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
   const exportWord = async () => {
@@ -308,6 +311,69 @@ export default function ScoringWorkbench() {
             ))}
           </pre>
           <button className="btn ghost" onClick={() => setDiff(null)}>关闭</button>
+        </Panel>
+      )}
+
+      {tab === 'coverage' && (
+        <Panel title="评分点逐一覆盖分析">
+          <div className="sw-tools">
+            <button className="btn ghost" data-testid="wb-cov-run"
+                    onClick={async () => {
+                      try { setCov(await api.qualityProject(pid) as unknown as typeof cov); setCovDetail(null) }
+                      catch (e) { notify((e as Error).message || '分析失败', 'err') }
+                    }}>重新分析</button>
+            <span className="sw-note">按条款与方案正文的重合度计算；未覆盖≠会被否决，但通常是丢分点。</span>
+          </div>
+          {!cov ? <EmptyBlock>点「重新分析」查看每个评分点的条款覆盖情况</EmptyBlock> : (
+            <div className="sw-scroll">
+              <table>
+                <thead><tr><th>评分点</th><th>分值</th><th>覆盖率</th><th>已覆盖/部分/未覆盖</th><th>操作</th></tr></thead>
+                <tbody>
+                  {cov.items.map((it) => (
+                    <tr key={it.item_id} data-testid={`wb-cov-${it.item_id}`}>
+                      <td>{it.title}</td>
+                      <td>{it.max_score ?? '—'}</td>
+                      <td>{it.status === 'empty' ? '无正文' : `${(it.coverage_ratio * 100).toFixed(1)}%`}</td>
+                      <td>{it.summary.covered} / {it.summary.partial} / {it.summary.missing}</td>
+                      <td>
+                        <button className="btn ghost sw-btn-xs"
+                                onClick={async () => {
+                                  try { setCovDetail(await api.qualityItem(pid, it.item_id) as unknown as typeof covDetail) }
+                                  catch (e) { notify((e as Error).message || '读取失败', 'err') }
+                                }}>看条款</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {covDetail && (
+            <div className="sw-detail" data-testid="wb-cov-detail">
+              <p><strong>{covDetail.item.name}</strong>（{covDetail.item.max_score} 分）　
+                覆盖率 {(covDetail.coverage_ratio * 100).toFixed(1)}%　
+                已覆盖 {covDetail.summary.covered} / 部分 {covDetail.summary.partial} / 未覆盖 {covDetail.summary.missing}</p>
+              <ul>
+                {covDetail.clauses.map((c, i) => (
+                  <li key={i} className={c.status === 'covered' ? 'diff-add' : c.status === 'missing' ? 'diff-del' : ''}>
+                    [{c.status}] {c.clause}
+                    {c.missing_terms.length > 0 && <span className="sw-note">　缺：{c.missing_terms.slice(0, 5).join('、')}</span>}
+                  </li>
+                ))}
+              </ul>
+              <div className="sw-tools">
+                <button className="btn ghost" data-testid="wb-cov-copy"
+                        onClick={async () => {
+                          try {
+                            const r = await api.qualityBrief(pid, covDetail.item.id ?? 0) as { text: string }
+                            await navigator.clipboard.writeText(r.text)
+                            notify('补写清单已复制')
+                          } catch (e) { notify((e as Error).message || '复制失败', 'err') }
+                        }}>复制补写清单</button>
+              </div>
+            </div>
+          )}
         </Panel>
       )}
 

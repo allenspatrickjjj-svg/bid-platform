@@ -144,6 +144,9 @@ export const api = {
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
+  qualityProject: (projectId) => rawJson(`/api/quality/projects/${projectId}`),
+  qualityItem: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}`),
+  qualityBrief: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}/brief`, { method: 'POST' }),
   exportOptions: (projectId) => rawJson(`/api/multiformat/projects/${projectId}/options`),
   exportPreview: (projectId, payload) => rawJson(`/api/multiformat/projects/${projectId}/preview`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
