@@ -148,6 +148,10 @@ export const api = {
   setClaimStatus: (taskId, payload) => rawJson(`/api/claims/tasks/${taskId}/status`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
   claimBrief: (taskId) => rawJson(`/api/claims/tasks/${taskId}/brief`, { method: 'POST' }),
+  qualitySubmitCheck: (taskId) => rawJson(`/api/quality/tasks/${taskId}/submit-check`),
+  qualityOverride: (taskId, reason) => rawJson(`/api/quality/tasks/${taskId}/override`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) }),
+  qualityHistory: (taskId) => rawJson(`/api/quality/tasks/${taskId}/history`),
   qualityScore: (taskId) => rawJson(`/api/quality/tasks/${taskId}/score`),
   qualitySkeleton: (kind) => rawJson(`/api/quality/skeletons/${kind}`),
   qualityProject: (projectId) => rawJson(`/api/quality/projects/${projectId}`),

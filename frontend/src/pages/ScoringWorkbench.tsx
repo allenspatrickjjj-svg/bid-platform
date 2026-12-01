@@ -50,7 +50,8 @@ export default function ScoringWorkbench() {
   const [draft, setDraft] = useState('')
   const [detail, setDetail] = useState<Item | null>(null)
   const [selChapter, setSelChapter] = useState<Chapter | null>(null)
-  const [quality, setQuality] = useState<{ score: number; grade: string; dimensions: Array<{ key: string; name: string; score: number; max: number; detail: string }>; issues: Array<{ type: string; text: string }>; title: string } | null>(null)
+  const [quality, setQuality] = useState<{ score: number; grade: string; rules_version?: string; threshold?: number; dimensions: Array<{ key: string; name: string; score: number; max: number; detail: string; reason?: string; suggestion?: string; kind?: string }>; issues: Array<{ kind?: string; dim?: string; text: string; suggestion?: string }>; title: string } | null>(null)
+  const [qhist, setQhist] = useState<{ snapshots: Array<{ id: number; score: number; grade: string; task_version: number; rules_version: string; created_at: string; created_by: string }>; overrides: Array<{ id: number; score: number; reason: string; task_version: number; approved_by: string; approved_at: string }> } | null>(null)
   const [claims, setClaims] = useState<{ task_id: number; title: string; claims: Array<{ claim_hash: string; category: string; level: string; text: string; status: string; note?: string }>; summary: Record<string, number>; high_risk: number } | null>(null)
   const [cov, setCov] = useState<{ items: Array<{ item_id: number; title: string; status: string; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[] }>; max_score?: number }> } | null>(null)
   const [covDetail, setCovDetail] = useState<{ item: { id?: number; name: string; max_score: number }; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[]; evidence: string }> } | null>(null)
@@ -305,16 +306,19 @@ export default function ScoringWorkbench() {
       {quality && (
         <Panel title={`草稿质量 · ${quality.title}`}>
           <p data-testid="wb-quality-score">
-            <strong>{quality.score} 分</strong>（{quality.grade} 级）
+            <strong>{quality.score} 分</strong>（{quality.grade}）
+            {quality.threshold ? `　阈值 ${quality.threshold}` : ''}
+            {quality.rules_version ? `　规则 ${quality.rules_version}` : ''}
           </p>
           <div className="sw-scroll">
             <table>
-              <thead><tr><th>维度</th><th>得分</th><th>满分</th><th>说明</th></tr></thead>
+              <thead><tr><th>维度</th><th>得分</th><th>满分</th><th>扣分原因</th><th>修改建议</th></tr></thead>
               <tbody>
                 {quality.dimensions.map((d) => (
-                  <tr key={d.key}>
+                  <tr key={d.key} data-testid={`wb-dim-${d.key}`}>
                     <td>{d.name}</td><td>{d.score}</td><td>{d.max}</td>
-                    <td className="sw-muted-clip">{d.detail}</td>
+                    <td className="sw-muted-clip">{d.reason || d.detail}</td>
+                    <td className="sw-muted-clip">{d.suggestion || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -324,7 +328,12 @@ export default function ScoringWorkbench() {
             <>
               <p><strong>需改进</strong></p>
               <ul className="diff-del">
-                {quality.issues.map((i, k) => <li key={k}>{i.text}</li>)}
+                {quality.issues.map((i, k) => (
+                  <li key={k} data-testid={`wb-issue-${k}`}>
+                    [{i.kind || '问题'}]{i.dim ? `（${i.dim}）` : ''} {i.text}
+                    {i.suggestion ? `　→ ${i.suggestion}` : ''}
+                  </li>
+                ))}
               </ul>
             </>
           )}
@@ -376,6 +385,34 @@ export default function ScoringWorkbench() {
                       } catch (e) { notify((e as Error).message || '复制失败', 'err') }
                     }}>复制核验清单</button>
           </div>
+        </Panel>
+      )}
+
+      {qhist && (
+        <Panel title="质量历史">
+          <p className="sw-note">最近评分（同一版本重复评分会各留一条，便于解释）</p>
+          <div className="sw-scroll">
+            <table>
+              <thead><tr><th>分数</th><th>等级</th><th>任务版本</th><th>规则</th><th>时间</th><th>评分人</th></tr></thead>
+              <tbody>
+                {qhist.snapshots.map((s) => (
+                  <tr key={s.id}><td>{s.score}</td><td>{s.grade}</td><td>v{s.task_version}</td>
+                    <td>{s.rules_version}</td><td>{s.created_at}</td><td>{s.created_by}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {qhist.overrides.length > 0 && (
+            <>
+              <p className="sw-note">人工放行记录</p>
+              <ul>
+                {qhist.overrides.map((o) => (
+                  <li key={o.id}>v{o.task_version} · {o.score} 分 · {o.approved_by} · {o.approved_at} · 理由：{o.reason}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button className="btn ghost" onClick={() => setQhist(null)}>关闭</button>
         </Panel>
       )}
 
@@ -475,6 +512,20 @@ export default function ScoringWorkbench() {
                                   try { setQuality(await api.qualityScore(t.id) as unknown as typeof quality) }
                                   catch (e) { notify((e as Error).message || '评分失败', 'err') }
                                 }}>质量分</button>
+                        <button className="btn ghost sw-btn-xs" data-testid={`wb-override-${t.id}`}
+                                onClick={async () => {
+                                  const reason = window.prompt('质量分低于阈值时需人工放行，请填写理由（≥8 字）：')
+                                  if (!reason) return
+                                  try {
+                                    await api.qualityOverride(t.id, reason)
+                                    notify('已记录放行，可提交审核')
+                                  } catch (e) { notify((e as Error).message || '放行失败（需审核权限）', 'err') }
+                                }}>放行</button>
+                        <button className="btn ghost sw-btn-xs" data-testid={`wb-qhist-${t.id}`}
+                                onClick={async () => {
+                                  try { setQhist(await api.qualityHistory(t.id) as unknown as typeof qhist) }
+                                  catch (e) { notify((e as Error).message || '读取历史失败', 'err') }
+                                }}>质量历史</button>
                         <button className="btn ghost sw-btn-xs" data-testid={`wb-claims-${t.id}`}
                                 onClick={async () => {
                                   try { setClaims(await api.claimTask(t.id) as unknown as typeof claims) }

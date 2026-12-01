@@ -3368,3 +3368,37 @@ class ClaimAudit(Base):
     note = Column(String)
     decided_by = Column(String)
     decided_at = Column(String)
+
+
+class QualitySnapshot(Base):
+    """一次质量评分结果（可追溯：版本/规则/时间/问题清单）。"""
+
+    __tablename__ = "quality_snapshots"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, nullable=False)
+    task_id = Column(Integer, nullable=False)
+    task_version = Column(Integer, default=0)
+    content_hash = Column(String)
+    score = Column(Float, default=0.0)
+    grade = Column(String)
+    rules_version = Column(String)
+    dimensions_json = Column(Text)
+    issues_json = Column(Text)
+    created_by = Column(String)
+    created_at = Column(String)
+
+
+class QualityOverride(Base):
+    """低于阈值时的人工放行记录（必须带理由）。"""
+
+    __tablename__ = "quality_overrides"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, nullable=False)
+    task_id = Column(Integer, nullable=False)
+    task_version = Column(Integer, default=0)
+    score = Column(Float)
+    reason = Column(Text, nullable=False)
+    approved_by = Column(String)
+    approved_at = Column(String)

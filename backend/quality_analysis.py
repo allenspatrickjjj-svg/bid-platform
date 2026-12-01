@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from typing import Any, Dict, List, Set
@@ -20,6 +21,17 @@ from models import BizProject, BizScoreItem, Requirement, WorkbenchChapter, Work
 COVER = float(os.environ.get("QUALITY_COVER", "0.60"))
 PARTIAL = float(os.environ.get("QUALITY_PARTIAL", "0.30"))
 MIN_SCORE = float(os.environ.get("QUALITY_MIN_SCORE", "60"))
+RULES_VERSION = "q2.1"
+
+BANDS = [(85, "优秀"), (75, "良好"), (60, "待完善"), (0, "不合格")]
+KINDS = ("内容缺失", "证据缺失", "人工待确认", "确认不符合")
+
+
+def grade_of(score: float) -> str:
+    for floor, label in BANDS:
+        if score >= floor:
+            return label
+    return "不合格"
 
 STOP = set("的 了 和 与 及 或 应 需 必须 提供 满足 要求 相关 内容 进行 具备 具有 以及 并 且 等 中 上 下 为 是 有 无 可 能 按 照 对 于 该 其 此 一 二 三 四 五".split())
 CJK = re.compile(r"[\u4e00-\u9fa5]+")
@@ -254,9 +266,168 @@ def _conciseness_score(text: str) -> Dict[str, Any]:
             "score": round(max(0, 15 * (1 - dup * 2)), 1)}
 
 
-def score_task(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
-    """草稿质量评分卡（0-100）：覆盖 / 结构 / 具体度 / 承诺风险 / 简洁度。"""
-    from models import WorkbenchTask
+def score_task(db: Session, tenant_id: int, task_id: int, *, persist: bool = True,
+               user=None) -> Dict[str, Any]:
+    """兼容旧调用：内部走九维评分，并补齐旧字段（key/detail）。"""
+    r = evaluate_task(db, tenant_id, task_id, persist=persist, user=user)
+    dims = []
+    for d in r["dimensions"]:
+        dims.append({**d, "key": d["name"], "detail": d["reason"]})
+    return {**r, "dimensions": dims,
+            "note": f"规则版本 {RULES_VERSION}；阈值 {MIN_SCORE}；"
+                    f"覆盖/参数/承诺/结构/针对性/证据/未证实/残留/空泛 九维合计 100"}
+
+
+# ---------------------------------------------------------------- 九维评分（v2）
+
+LEGACY = re.compile(r"(合同编号|甲方[:：]|其他项目|上一项目|本项目之外的|原项目)")
+
+
+def _dim(name: str, score: float, max_score: float, reason: str,
+         suggestion: str = "", source: str = "", kind: str = "") -> Dict[str, Any]:
+    return {"name": name, "score": round(max(0.0, min(max_score, score)), 1),
+            "max": max_score, "reason": reason, "suggestion": suggestion,
+            "source": source, "kind": kind}
+
+
+def evaluate(text: str, requirement: str, *, claims: List[Dict[str, Any]] | None = None,
+             project_name: str = "") -> Dict[str, Any]:
+    """九维评分（纯函数），返回维度明细与问题清单。"""
+    text = text or ""
+    req = requirement or ""
+    claims = claims or []
+    req_tokens = tokens(req)
+    txt_tokens = tokens(text)
+    dims: List[Dict[str, Any]] = []
+    issues: List[Dict[str, Any]] = []
+
+    # 1 覆盖 25（无评分细则时按"待人工确认"给中性分，不冤判）
+    has_req = bool(req.strip())
+    cov = analyze_text(req, text) if has_req else {"coverage_ratio": 0.0, "clauses": []}
+    ratio = cov["coverage_ratio"]
+    if has_req:
+        dims.append(_dim("评分要求覆盖", ratio * 25, 25,
+                         f"条款覆盖率 {ratio * 100:.1f}%",
+                         "按未覆盖条款逐条补写" if ratio < 0.6 else "",
+                         kind="内容缺失" if ratio < 0.6 else ""))
+    else:
+        dims.append(_dim("评分要求覆盖", 15 if text else 0, 25,
+                         "未提取到评分细则，无法计算覆盖率（待人工确认）",
+                         "补充该评分点的招标原文后再评分",
+                         kind="人工待确认" if text else "内容缺失"))
+    for c in cov.get("clauses", []):
+        if c["status"] == "missing":
+            issues.append({"kind": "内容缺失", "dim": "评分要求覆盖",
+                           "text": c["clause"][:80],
+                           "suggestion": "补写该条款的响应内容"})
+
+    # 2 技术参数响应 12
+    req_nums = set(NUM.findall(SCORE_NUM.sub(" ", req)))
+    matched = req_nums & set(NUM.findall(SCORE_NUM.sub(" ", text)))
+    tp = (len(matched) / len(req_nums)) if req_nums else (1.0 if text else 0.0)
+    dims.append(_dim("技术参数响应完整性", tp * 12, 12,
+                     f"招标数值 {len(req_nums)} 个，方案覆盖 {len(matched)} 个",
+                     "逐项列出招标参数并给出响应值" if tp < 0.8 else "",
+                     kind="内容缺失" if tp < 0.8 else ""))
+    missed = sorted(req_nums - matched)[:5]
+    if missed:
+        issues.append({"kind": "内容缺失", "dim": "技术参数响应完整性",
+                       "text": f"未响应的招标数值：{'、'.join(missed)}",
+                       "suggestion": "在对应章节写明取值与依据"})
+
+    # 3 商务服务承诺 10
+    biz_words = ["售后", "响应", "进度", "培训", "质保", "应急", "备件"]
+    need = [w for w in biz_words if w in req] or biz_words[:4]
+    hit = [w for w in need if w in text]
+    bc = len(hit) / max(len(need), 1)
+    dims.append(_dim("商务服务承诺完整性", bc * 10, 10,
+                     f"需覆盖 {len(need)} 项，已见 {len(hit)} 项",
+                     "按服务类评分点补写承诺与执行方式" if bc < 1 else "",
+                     kind="内容缺失" if bc < 1 else ""))
+    if bc < 1:
+        issues.append({"kind": "内容缺失", "dim": "商务服务承诺完整性",
+                       "text": f"缺少：{'、'.join(w for w in need if w not in hit)}",
+                       "suggestion": "补充服务内容、时限与保障措施（时限需核实）"})
+
+    # 4 结构 10
+    structure = _structure_score(text)
+    dims.append(_dim("章节结构合理性", structure["score"] / 15 * 10, 10,
+                     f"小标题 {structure['heads']} 个，平均段长 {structure['avg_para_len']} 字",
+                     "按评分点分节，单段 40–220 字" if structure["score"] < 12 else ""))
+
+    # 5 针对性 10（无细则时给中性分）
+    tgt = (len(req_tokens & txt_tokens) / len(req_tokens)) if req_tokens else 0.0
+    if req_tokens:
+        dims.append(_dim("方案内容针对性", min(1.0, tgt * 3) * 10, 10,
+                         f"与招标要求的词重合 {tgt * 100:.1f}%",
+                         "直接回应招标措辞与项目特征" if tgt < 0.25 else ""))
+    else:
+        dims.append(_dim("方案内容针对性", 6 if text else 0, 10,
+                         "无评分细则，按中性计（待人工判断针对性）",
+                         "对照建设内容核对是否贴合本项目"))
+
+    # 6 证据一致 10
+    num_claims = [c for c in claims if NUM.search(c.get("text") or "")]
+    cited = [c for c in num_claims
+             if re.search(r"检测|报告|彩页|依据|招标文件|规格书|证书", c.get("text") or "")]
+    ev = (len(cited) / len(num_claims)) if num_claims else 1.0
+    dims.append(_dim("证据与原文一致性", ev * 10, 10,
+                     f"含数字的表述 {len(num_claims)} 条，附依据 {len(cited)} 条",
+                     "为参数与承诺标注出处（检测报告/彩页/招标原文）" if ev < 0.6 else "",
+                     kind="证据缺失" if ev < 0.6 else ""))
+    for c in num_claims:
+        if c not in cited:
+            issues.append({"kind": "证据缺失", "dim": "证据与原文一致性",
+                           "text": (c.get("text") or "")[:70],
+                           "suggestion": "补充参数出处，否则删除具体数值"})
+
+    # 7 未证实承诺 8
+    high_pending = [c for c in claims
+                    if c.get("level") == "high" and c.get("status", "pending") == "pending"]
+    up = max(0.0, 8 - 2 * len(high_pending))
+    dims.append(_dim("未经证实的承诺", up, 8,
+                     f"高风险未核实承诺 {len(high_pending)} 条",
+                     "逐条核实或改写为可兑现表述" if high_pending else "",
+                     kind="人工待确认" if high_pending else ""))
+    for c in high_pending[:5]:
+        issues.append({"kind": "人工待确认", "dim": "未经证实的承诺",
+                       "text": (c.get("text") or "")[:70],
+                       "suggestion": "到核验清单标记已核实，或删除该承诺"})
+
+    # 8 旧项目残留 8
+    legacy_hits = LEGACY.findall(text)
+    lg = max(0.0, 8 - 3 * len(legacy_hits))
+    dims.append(_dim("旧项目专有残留", lg, 8,
+                     f"疑似旧项目表述 {len(legacy_hits)} 处",
+                     "替换为本项目名称与编号" if legacy_hits else "",
+                     kind="确认不符合" if legacy_hits else ""))
+    if legacy_hits:
+        issues.append({"kind": "确认不符合", "dim": "旧项目专有残留",
+                       "text": "、".join(sorted(set(legacy_hits))),
+                       "suggestion": "删除或替换为当前项目信息"})
+
+    # 9 空泛/重复 7
+    spec = _specificity_score(text)
+    conc = _conciseness_score(text)
+    fluf = max(0.0, 7 - min(4, spec["filler_hits"]) - (3 if conc["dup_ratio"] > 0.15 else 0))
+    dims.append(_dim("空泛与重复内容", fluf, 7,
+                     f"套话 {spec['filler_hits']} 处，重复句 {conc['dup_ratio'] * 100:.1f}%",
+                     "删套话、合并重复表述" if fluf < 7 else ""))
+
+    total = round(sum(d["score"] for d in dims), 1)
+    return {"score": total, "grade": grade_of(total), "rules_version": RULES_VERSION,
+            "dimensions": dims, "issues": issues, "threshold": MIN_SCORE,
+            "needs_rewrite": total < MIN_SCORE}
+
+
+def evaluate_task(db: Session, tenant_id: int, task_id: int, *, persist: bool = True,
+                  user=None) -> Dict[str, Any]:
+    """读取任务并评分；persist=True 时写快照。"""
+    import hashlib
+    from datetime import datetime as _dt
+
+    import claim_audit as ca
+    from models import QualitySnapshot, WorkbenchTask
 
     task = (db.query(WorkbenchTask)
             .filter(WorkbenchTask.id == task_id,
@@ -264,122 +435,120 @@ def score_task(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
     if task is None:
         raise LookupError("编写任务不存在或不属于当前租户")
     text = (task.content or "").strip()
-    if not text:
-        return {"task_id": task_id, "title": task.title, "score": 0, "grade": "D",
-                "dimensions": [], "issues": [{"type": "empty", "text": "正文为空"}],
-                "note": "先写正文再评分"}
-
-    import claim_audit as ca
-
-    coverage = None
+    req = ""
+    project_name = ""
     if task.score_item_id:
-        try:
-            coverage = analyze_item(db, tenant_id, task.biz_project_id or 0,
-                                    task.score_item_id)
-        except Exception:  # noqa: BLE001
-            coverage = None
-    cov_ratio = coverage["coverage_ratio"] if coverage else 0.0
+        item = (db.query(BizScoreItem)
+                .filter(BizScoreItem.id == task.score_item_id,
+                        BizScoreItem.tenant_id == tenant_id).first())
+        if item is not None:
+            project_name = item.name
+            if item.requirement_id:
+                r = (db.query(Requirement)
+                     .filter(Requirement.id == item.requirement_id,
+                             Requirement.tenant_id == tenant_id).first())
+                req = (r.content if r else "") or ""
+    claims = ca.analyze_task(db, tenant_id, task_id)["claims"] if text else []
 
-    structure = _structure_score(text)
-    specificity = _specificity_score(text)
-    concise = _conciseness_score(text)
+    result = evaluate(text, req, claims=claims, project_name=project_name)
+    result.update({"task_id": task_id, "title": task.title,
+                   "task_version": int(task.version or 0),
+                   "task_status": task.status,
+                   "empty": not text})
+    if not text:
+        result["issues"] = [{"kind": "内容缺失", "dim": "正文", "text": "正文为空",
+                             "suggestion": "先写正文再评分"}]
 
-    claims = ca.analyze_task(db, tenant_id, task_id)
-    high_pending = sum(1 for c in claims["claims"]
-                       if c["level"] == "high" and c["status"] == "pending")
-    claim_score = max(0, 20 - 5 * high_pending)
-
-    dims = [
-        {"key": "coverage", "name": "评分要求覆盖", "score": round(cov_ratio * 35, 1),
-         "max": 35, "detail": f"条款覆盖率 {cov_ratio * 100:.1f}%"},
-        {"key": "structure", "name": "结构完整", "score": structure["score"], "max": 15,
-         "detail": f"小标题 {structure['heads']} 个，平均段长 {structure['avg_para_len']} 字"},
-        {"key": "specificity", "name": "内容具体度", "score": specificity["score"], "max": 15,
-         "detail": f"具体指标 {specificity['numbers']} 处，套话 {specificity['filler_hits']} 处"},
-        {"key": "claims", "name": "承诺风险", "score": claim_score, "max": 20,
-         "detail": f"未核实高风险承诺 {high_pending} 条"},
-        {"key": "conciseness", "name": "简洁度", "score": concise["score"], "max": 15,
-         "detail": f"重复句占比 {concise['dup_ratio'] * 100:.1f}%"},
-    ]
-    total = round(sum(d["score"] for d in dims), 1)
-    grade = "A" if total >= 85 else "B" if total >= 70 else "C" if total >= 55 else "D"
-
-    issues = []
-    if cov_ratio < 0.6:
-        issues.append({"type": "coverage",
-                       "text": f"评分要求覆盖仅 {cov_ratio * 100:.1f}%，先补齐未覆盖条款"})
-    if structure["heads"] < 3:
-        issues.append({"type": "structure", "text": "小标题偏少，建议按评分点分节"})
-    if specificity["density_per_1k"] < 3:
-        issues.append({"type": "specificity",
-                       "text": "缺少具体指标（数量/时限/单位），易被评为主观空泛"})
-    if high_pending:
-        issues.append({"type": "claims",
-                       "text": f"有 {high_pending} 条未核实的对外承诺（7×24/时限/质保），需先核实"})
-    if concise["dup_ratio"] > 0.15:
-        issues.append({"type": "conciseness", "text": "重复句偏多，建议合并"})
-
-    return {"task_id": task_id, "title": task.title, "score": total, "grade": grade,
-            "dimensions": dims, "issues": issues,
-            "note": "分值为相对参考：覆盖 35 + 结构 15 + 具体度 15 + 承诺 20 + 简洁 15。"}
+    if persist:
+        snap = QualitySnapshot(
+            tenant_id=tenant_id, project_id=task.biz_project_id or 0,
+            task_id=task_id, task_version=int(task.version or 0),
+            content_hash=hashlib.sha256(text.encode()).hexdigest()[:32],
+            score=result["score"], grade=result["grade"],
+            rules_version=RULES_VERSION,
+            dimensions_json=json.dumps(result["dimensions"], ensure_ascii=False),
+            issues_json=json.dumps(result["issues"], ensure_ascii=False),
+            created_by=getattr(user, "username", "") or "",
+            created_at=_dt.now().strftime("%Y-%m-%d %H:%M"))
+        db.add(snap)
+        db.commit()
+    return result
 
 
-SKELETONS = {
-    "technical": [("需求理解与响应范围", ["逐条对应招标技术要求编号", "明确边界：不含哪些内容"]),
-                  ("总体技术方案", ["系统架构与组成", "关键技术路线与依据", "与招标指标的对应关系"]),
-                  ("设备与选型说明", ["型号、参数、数量", "参数来源（彩页/检测报告）"]),
-                  ("实施与调试", ["实施步骤与里程碑", "调试与试运行", "验收标准与方式"]),
-                  ("质量与风险", ["质量控制点", "风险与应对"])],
-    "after_sales": [("服务目标与范围", ["服务对象与边界", "服务级别定义"]),
-                    ("响应机制", ["报修渠道", "响应与到场时限（需核实）"]),
-                    ("备件保障", ["备件库位置与清单", "更换时限（需核实）"]),
-                    ("巡检与预防", ["巡检周期与内容", "记录与报告"]),
-                    ("培训与移交", ["培训对象、课时、内容", "交付文档清单"])],
-    "implementation": [("实施组织", ["项目组织与职责", "人员配置（需核实）"]),
-                       ("实施计划", ["阶段划分与工期", "关键路径"]),
-                       ("进度保障", ["资源投入", "延期应对"]),
-                       ("验收与移交", ["验收条件", "移交清单"])],
-    "schedule": [("总体进度安排", ["里程碑与时间点", "与招标工期对应"]),
-                 ("分阶段计划", ["准备/实施/调试/验收各阶段"]),
-                 ("进度控制", ["周报与例会", "偏差纠正"])],
-    "training": [("培训目标", ["对象与预期效果"]),
-                 ("培训内容与课时", ["课程大纲", "实操安排"]),
-                 ("培训师资与资料", ["讲师资质（需核实）", "教材与考核"])],
-    "quality": [("质量目标", ["质量指标"]),
-                ("质量控制体系", ["三级复核", "过程记录"]),
-                ("质量改进", ["问题闭环"])],
-    "emergency": [("风险识别", ["主要风险清单"]),
-                  ("应急响应", ["分级与响应时限（需核实）"]),
-                  ("恢复与演练", ["恢复流程", "演练计划"])],
-}
+def latest_snapshot(db: Session, tenant_id: int, task_id: int):
+    from models import QualitySnapshot
+
+    return (db.query(QualitySnapshot)
+            .filter(QualitySnapshot.tenant_id == tenant_id,
+                    QualitySnapshot.task_id == task_id)
+            .order_by(QualitySnapshot.id.desc()).first())
 
 
-def skeleton_for(kind: str) -> Dict[str, Any]:
-    secs = SKELETONS.get((kind or "").strip(), SKELETONS["technical"])
-    return {"kind": kind or "technical",
-            "sections": [{"title": t, "points": p} for t, p in secs],
-            "note": "骨架只给结构与关注点；具体承诺与参数需按招标原文核实后填写。"}
+def submit_gate(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
+    """提交审核前的服务端判定：低分且无放行 → 拒绝。"""
+    from models import QualityOverride
 
-
-def skeleton_text(kind: str) -> str:
-    sk = skeleton_for(kind)
-    lines = []
-    for i, s in enumerate(sk["sections"], start=1):
-        lines.append(f"{i}. {s['title']}")
-        for p in s["points"]:
-            lines.append(f"   - {p}")
-        lines.append("")
-    return "\n".join(lines).rstrip()
-
-
-def gate(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
-    """AI 生成后的质量闸门：返回评分与是否需要重写。"""
-    result = score_task(db, tenant_id, task_id)
+    result = evaluate_task(db, tenant_id, task_id, persist=True)
     score = result["score"]
-    return {"quality": {"score": score, "grade": result["grade"],
-                        "dimensions": result["dimensions"],
-                        "issues": result["issues"][:4]},
-            "threshold": MIN_SCORE,
-            "needs_rewrite": score < MIN_SCORE,
-            "hint": (f"质量分 {score} 低于阈值 {MIN_SCORE}，建议按问题清单重写后再提交审核"
-                     if score < MIN_SCORE else f"质量分 {score}，达到阈值 {MIN_SCORE}")}
+    version = result["task_version"]
+    override = (db.query(QualityOverride)
+                .filter(QualityOverride.tenant_id == tenant_id,
+                        QualityOverride.task_id == task_id,
+                        QualityOverride.task_version == version)
+                .order_by(QualityOverride.id.desc()).first())
+    blocked = score < MIN_SCORE and override is None
+    return {"score": score, "grade": result["grade"], "threshold": MIN_SCORE,
+            "task_version": version, "blocked": blocked,
+            "override": bool(override),
+            "issues": result["issues"][:6],
+            "message": (f"质量分 {score} 低于阈值 {MIN_SCORE}，需先修改或由有权限人员放行"
+                        if blocked else "")}
+
+
+def create_override(db: Session, tenant_id: int, task_id: int, *,
+                    reason: str, user) -> Dict[str, Any]:
+    from datetime import datetime as _dt
+
+    from models import QualityOverride, WorkbenchTask
+
+    reason = (reason or "").strip()
+    if len(reason) < 8:
+        raise ValueError("放行理由至少 8 个字")
+    task = (db.query(WorkbenchTask)
+            .filter(WorkbenchTask.id == task_id,
+                    WorkbenchTask.tenant_id == tenant_id).first())
+    if task is None:
+        raise LookupError("编写任务不存在或不属于当前租户")
+    result = evaluate_task(db, tenant_id, task_id, persist=False)
+    row = QualityOverride(tenant_id=tenant_id, project_id=task.biz_project_id or 0,
+                          task_id=task_id, task_version=int(task.version or 0),
+                          score=result["score"], reason=reason,
+                          approved_by=getattr(user, "username", "") or "",
+                          approved_at=_dt.now().strftime("%Y-%m-%d %H:%M"))
+    db.add(row)
+    db.commit()
+    return {"task_id": task_id, "task_version": row.task_version,
+            "score": row.score, "reason": reason,
+            "approved_by": row.approved_by, "approved_at": row.approved_at}
+
+
+def history(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
+    from models import QualityOverride, QualitySnapshot
+
+    snaps = (db.query(QualitySnapshot)
+             .filter(QualitySnapshot.tenant_id == tenant_id,
+                     QualitySnapshot.task_id == task_id)
+             .order_by(QualitySnapshot.id.desc()).limit(20).all())
+    ovrs = (db.query(QualityOverride)
+            .filter(QualityOverride.tenant_id == tenant_id,
+                    QualityOverride.task_id == task_id)
+            .order_by(QualityOverride.id.desc()).limit(20).all())
+    return {"snapshots": [{"id": s.id, "score": s.score, "grade": s.grade,
+                           "task_version": s.task_version,
+                           "rules_version": s.rules_version,
+                           "created_at": s.created_at, "created_by": s.created_by}
+                          for s in snaps],
+            "overrides": [{"id": o.id, "score": o.score, "reason": o.reason,
+                           "task_version": o.task_version,
+                           "approved_by": o.approved_by, "approved_at": o.approved_at}
+                          for o in ovrs]}

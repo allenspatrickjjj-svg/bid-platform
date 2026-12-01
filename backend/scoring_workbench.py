@@ -450,6 +450,14 @@ def update_task(db: Session, tenant_id: int, task_id: int, *,
         t.content = content
         changed = True
     if status and status != t.status:
+        if status == "pending_review":
+            # 服务端质量闸门：低分且无放行则拒绝，前端无法绕过
+            import quality_analysis as qa
+
+            gate = qa.submit_gate(db, tenant_id, task_id)
+            if gate["blocked"]:
+                raise ValueError(gate["message"] +
+                                 "（放行需具备审核权限并填写理由）")
         t.status = status
         changed = True
     if changed:
@@ -467,6 +475,15 @@ def update_task(db: Session, tenant_id: int, task_id: int, *,
                                     saved_by=getattr(user, "username", ""),
                                     saved_at=_now()))
         db.commit()
+    if changed:
+        # 每次正文/状态变更都留一条质量快照：版本与分数绑定，不继承旧版本
+        try:
+            import quality_analysis as qa
+
+            qa.evaluate_task(db, tenant_id, task_id, persist=True, user=user)
+        except Exception:  # noqa: BLE001
+            pass
+
     return {"id": t.id, "status": t.status, "version": t.version,
             "updated_at": t.updated_at}
 

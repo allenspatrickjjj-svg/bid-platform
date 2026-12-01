@@ -65,6 +65,44 @@ def skeleton_api(kind: str,
     return {"skeleton": qa.skeleton_for(kind), "text": qa.skeleton_text(kind)}
 
 
+@router.get("/tasks/{task_id}/submit-check")
+def submit_check(task_id: int,
+                 tenant_id: int = Depends(require_legacy_tenant),
+                 db: Session = Depends(get_db),
+                 user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qa.submit_gate(db, tenant_id, task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.post("/tasks/{task_id}/override")
+def override_api(task_id: int, payload: dict = Body(default=None),
+                 tenant_id: int = Depends(require_legacy_tenant),
+                 db: Session = Depends(get_db),
+                 user=Depends(require_password_current)):
+    body = payload or {}
+    try:
+        _authz(db, tenant_id, user, "agent.review")
+        return qa.create_override(db, tenant_id, task_id,
+                                  reason=body.get("reason") or "", user=user)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.get("/tasks/{task_id}/history")
+def history_api(task_id: int,
+                tenant_id: int = Depends(require_legacy_tenant),
+                db: Session = Depends(get_db),
+                user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qa.history(db, tenant_id, task_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/tasks/{task_id}/score")
 def task_score(task_id: int,
                tenant_id: int = Depends(require_legacy_tenant),
