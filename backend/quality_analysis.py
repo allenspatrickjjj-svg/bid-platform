@@ -19,6 +19,7 @@ from models import BizProject, BizScoreItem, Requirement, WorkbenchChapter, Work
 
 COVER = float(os.environ.get("QUALITY_COVER", "0.60"))
 PARTIAL = float(os.environ.get("QUALITY_PARTIAL", "0.30"))
+MIN_SCORE = float(os.environ.get("QUALITY_MIN_SCORE", "60"))
 
 STOP = set("的 了 和 与 及 或 应 需 必须 提供 满足 要求 相关 内容 进行 具备 具有 以及 并 且 等 中 上 下 为 是 有 无 可 能 按 照 对 于 该 其 此 一 二 三 四 五".split())
 CJK = re.compile(r"[\u4e00-\u9fa5]+")
@@ -369,3 +370,16 @@ def skeleton_text(kind: str) -> str:
             lines.append(f"   - {p}")
         lines.append("")
     return "\n".join(lines).rstrip()
+
+
+def gate(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
+    """AI 生成后的质量闸门：返回评分与是否需要重写。"""
+    result = score_task(db, tenant_id, task_id)
+    score = result["score"]
+    return {"quality": {"score": score, "grade": result["grade"],
+                        "dimensions": result["dimensions"],
+                        "issues": result["issues"][:4]},
+            "threshold": MIN_SCORE,
+            "needs_rewrite": score < MIN_SCORE,
+            "hint": (f"质量分 {score} 低于阈值 {MIN_SCORE}，建议按问题清单重写后再提交审核"
+                     if score < MIN_SCORE else f"质量分 {score}，达到阈值 {MIN_SCORE}")}

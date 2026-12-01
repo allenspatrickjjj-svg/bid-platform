@@ -631,8 +631,20 @@ def import_external(db: Session, tenant_id: int, task_id: int, *,
                                 saved_by=getattr(user, "username", ""),
                                 saved_at=_now()))
     db.commit()
+
+    gate = {}
+    try:
+        import quality_analysis as qa
+
+        gate = qa.gate(db, tenant_id, task.id)
+    except Exception:  # noqa: BLE001
+        gate = {}
+
     return {"id": task.id, "version": task.version, "status": task.status,
-            "note": note, "overwrote_approved": False}
+            "note": note, "overwrote_approved": False,
+            "quality": gate.get("quality"),
+            "needs_rewrite": gate.get("needs_rewrite", False),
+            "quality_hint": gate.get("hint", "")}
 
 
 def create_batch(db: Session, tenant_id: int, files: List[Tuple[str, bytes]],

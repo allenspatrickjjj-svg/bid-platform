@@ -328,7 +328,18 @@ def run_request(db: Session, tenant_id: int, *, request_id: str, confirmed: bool
     row.status = "sent"
     row.result_chars = len(text)
     db.commit()
+
+    gate = {}
+    try:
+        import quality_analysis as qa
+
+        gate = qa.gate(db, tenant_id, task.id)
+    except Exception:  # noqa: BLE001
+        gate = {}
+
     return {"status": "sent", "task_id": task.id, "version": task.version,
             "content": text, "chars": len(text),
             "provider": provider.name, "model": row.model,
+            "quality": gate.get("quality"), "needs_rewrite": gate.get("needs_rewrite", False),
+            "quality_hint": gate.get("hint", ""),
             "note": "AI 结果为新草稿，需人工核对后提交审核"}

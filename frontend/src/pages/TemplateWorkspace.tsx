@@ -42,6 +42,7 @@ export default function TemplateWorkspace() {
   const [aiModel, setAiModel] = useState('')
   const [aiPayload, setAiPayload] = useState('')
   const [aiError, setAiError] = useState('')
+  const [aiQuality, setAiQuality] = useState<{ score: number; grade: string; issues: Array<{ type: string; text: string }>; needsRewrite: boolean; hint: string } | null>(null)
   const [queue, setQueue] = useState<Array<{ filename: string; ok: boolean; id?: number; sections?: number; kinds?: Record<string, number>; duplicate?: boolean; error?: string }>>([])
   const [struct, setStruct] = useState<Section | null>(null)
   const [conts, setConts] = useState<Array<{ id: number; status: string; mode: string; evidence: string; prev: { section_id: number; title: string; page?: number; rows?: number; cols?: number; header?: string[]; preview: string[][] }; next: { section_id: number; title: string; page?: number; rows?: number; cols?: number; header?: string[]; preview: string[][] } }>>([])
@@ -159,7 +160,11 @@ export default function TemplateWorkspace() {
     try {
       const id = await ensureTask()
       const r = await api.importExternalDraft(id, paste, '外部 AI 回传')
-      notify(`已保存为 v${(r as { version: number }).version}（${(r as { status: string }).status}），需人工审核`)
+      const anyR = r as unknown as { version: number; status: string; quality?: { score: number; grade: string; issues: Array<{ type: string; text: string }> }; needs_rewrite?: boolean; quality_hint?: string }
+      notify(`已保存为 v${anyR.version}（${anyR.status}），需人工审核`)
+      setAiQuality(anyR.quality ? { score: anyR.quality.score, grade: anyR.quality.grade,
+        issues: anyR.quality.issues || [], needsRewrite: !!anyR.needs_rewrite,
+        hint: anyR.quality_hint || '' } : null)
       setPaste('')
     } catch (e) { notify((e as Error).message || '回传失败', 'err') }
   }
@@ -466,6 +471,10 @@ export default function TemplateWorkspace() {
                                 payload_text: aiPayload,
                               }) as unknown as { content: string; version: number; task_id: number }
                               setAiOut(r.content); setAiVer(r.version); setAiTaskId(r.task_id); setDiff(null)
+                              const anyR = r as unknown as { quality?: { score: number; grade: string; issues: Array<{ type: string; text: string }> }; needs_rewrite?: boolean; quality_hint?: string }
+                              setAiQuality(anyR.quality ? { score: anyR.quality.score, grade: anyR.quality.grade,
+                                issues: anyR.quality.issues || [], needsRewrite: !!anyR.needs_rewrite,
+                                hint: anyR.quality_hint || '' } : null)
                               notify(`已生成草稿 v${r.version}，请人工核对后提交审核`)
                             } catch (e) { const m = (e as Error).message || '发送失败'; setAiError(m); notify(m, 'err') }
                           }}>确认发送</button>
@@ -477,6 +486,39 @@ export default function TemplateWorkspace() {
                           }}>取消发送</button>
                 </div>
                 {aiError && <p className="diff-del" data-testid="ai-error">发送失败：{aiError}</p>}
+              </div>
+            )}
+
+            {aiQuality && (
+              <div className={`sw-detail ${aiQuality.needsRewrite ? 'diff-del' : ''}`} data-testid="ai-quality">
+                <p>
+                  草稿质量 <strong>{aiQuality.score}</strong> 分（{aiQuality.grade}）　
+                  {aiQuality.needsRewrite ? '低于阈值，建议重写' : '达到阈值'}
+                </p>
+                {aiQuality.issues.length > 0 && (
+                  <ul>
+                    {aiQuality.issues.map((i, k) => <li key={k}>{i.text}</li>)}
+                  </ul>
+                )}
+                {aiQuality.needsRewrite && (
+                  <div className="sw-tools">
+                    <button className="btn ghost" data-testid="ai-insert-skeleton"
+                            onClick={async () => {
+                              try {
+                                const kind = /售后/.test(selItem?.name || '') ? 'after_sales'
+                                  : /进度|计划/.test(selItem?.name || '') ? 'schedule'
+                                  : /培训/.test(selItem?.name || '') ? 'training' : 'technical'
+                                const r = await api.qualitySkeleton(kind) as { text: string }
+                                setAiOut(r.text + '\n\n' + aiOut)
+                                notify('已插入骨架，按结构补写后保存')
+                              } catch (e) { notify((e as Error).message || '插入失败', 'err') }
+                            }}>插入骨架重写</button>
+                    <button className="btn ghost" data-testid="ai-retry"
+                            onClick={() => { setAiOut(''); setPv(null); setAiQuality(null); notify('已清空，可重新预览并生成') }}>
+                      重新生成
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
