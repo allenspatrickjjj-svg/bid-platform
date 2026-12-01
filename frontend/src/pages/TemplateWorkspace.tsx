@@ -7,7 +7,11 @@ type Tpl = {
   id: number; name: string; kind: string; kind_label: string; scenario?: string
   original_project?: string; sha256: string; status: string; confirmed: boolean; uploaded_at?: string
 }
-type Section = { id: number; level: number; order_no: number; title: string; body: string; generic: boolean; kind?: string; flat?: { rows: number; cols: number; matrix: string[][] } | null }
+type Section = {
+  id: number; level: number; order_no: number; title: string; body: string
+  generic: boolean; kind?: string
+  meta?: { page?: number; table_index?: number; rows?: number; cols?: number; header?: string[]; matrix?: string[][]; sheet?: string; merged?: string[] } | null
+}
 type Detail = Tpl & { sections: Section[] }
 type Item = { item_id: number; name: string; max_score: number; requirement?: string }
 type Match = { template_id: number; name: string; kind: string; score: number; matched_keywords: string[]; usable_sections: Array<{ order_no: number; title: string }>; specific_sections: Array<{ order_no: number; title: string }> }
@@ -39,6 +43,7 @@ export default function TemplateWorkspace() {
   const [aiPayload, setAiPayload] = useState('')
   const [aiError, setAiError] = useState('')
   const [queue, setQueue] = useState<Array<{ filename: string; ok: boolean; id?: number; sections?: number; kinds?: Record<string, number>; duplicate?: boolean; error?: string }>>([])
+  const [struct, setStruct] = useState<Section | null>(null)
   const [reuse, setReuse] = useState<{ usable_sections: Array<{ order_no: number; title: string; kind: string; preview: string }>; specific_sections: Array<{ title: string; reason: string }>; requirement_gaps: string[]; proposed_outline: string[]; key_points: Array<{ chapter: string; points: string[] }>; confirm_items: Array<{ where: string; label: string; evidence: string }> } | null>(null)
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
@@ -229,14 +234,21 @@ export default function TemplateWorkspace() {
               </p>
               <div className="sw-scroll">
                 <table>
-                  <thead><tr><th>#</th><th>章节</th><th>类型</th><th>可参考</th></tr></thead>
+                  <thead><tr><th>#</th><th>章节</th><th>类型</th><th>可参考</th><th>结构</th></tr></thead>
                   <tbody>
                     {cur.sections.map((s) => (
                       <tr key={s.id} data-testid={`tpl-sec-${s.id}`}>
                         <td>{s.order_no}</td>
                         <td title={s.body?.slice(0, 120)}>{s.title}</td>
-                        <td>{s.flat || s.kind === 'table' || s.kind === 'sheet' ? `${s.kind}${s.flat ? ` ${s.flat.rows}×${s.flat.cols}` : ''}` : s.level}</td>
+                        <td>{s.kind === 'table'
+                          ? `表格 p${s.meta?.page ?? '?'} ${s.meta?.rows ?? '?'}×${s.meta?.cols ?? '?'}`
+                          : s.kind === 'sheet' ? `工作表 ${s.meta?.rows ?? '?'}×${s.meta?.cols ?? '?'}`
+                          : s.kind === 'ocr_required' ? '需 OCR' : `标题 ${s.level}`}</td>
                         <td>{s.generic ? '✔ 框架' : '✘ 旧项目专有'}</td>
+                        <td>{(s.kind === 'table' || s.kind === 'sheet')
+                          ? <button className="btn ghost sw-btn-xs" data-testid={`tpl-struct-${s.id}`}
+                                    onClick={() => setStruct(s)}>查看</button>
+                          : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -245,6 +257,30 @@ export default function TemplateWorkspace() {
             </>
           )}
         </Panel>
+
+        {struct && (
+          <Panel title={`结构预览 · ${struct.title}`}>
+            <p className="sw-note">
+              {struct.kind === 'sheet' ? '工作表' : `页码 p${struct.meta?.page ?? '?'} · 表格 #${struct.meta?.table_index ?? '?'}`}
+              　{struct.meta?.rows ?? '?'} 行 × {struct.meta?.cols ?? '?'} 列
+              {struct.meta?.merged?.length ? ` · 合并单元格 ${struct.meta.merged.length} 处` : ''}
+            </p>
+            <div className="sw-scroll" data-testid="tpl-struct-matrix">
+              <table>
+                <tbody>
+                  {(struct.meta?.matrix || []).map((row, ri) => (
+                    <tr key={ri}>
+                      {row.map((cell, ci) => (
+                        <td key={ci} style={{ whiteSpace: 'nowrap' }}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <button className="btn ghost" onClick={() => setStruct(null)}>关闭</button>
+          </Panel>
+        )}
 
         <Panel title="4. 评分点与任务包">
           {!pid ? <EmptyBlock>从项目评分工作台进入可自动带入评分点</EmptyBlock> : (

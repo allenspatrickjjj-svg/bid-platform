@@ -107,6 +107,7 @@ def split_sections(text: str) -> List[Dict[str, Any]]:
         out.append({
             "level": sec["level"], "order_no": i, "title": sec["title"],
             "body": body[:8000],
+            "kind": "heading" if sec["title"] != "（正文）" else "body",
             "generic": 0 if _SPECIFIC.search(body) else 1,
         })
     return out
@@ -189,6 +190,79 @@ def _xlsx_blocks(data: bytes) -> List[Dict[str, Any]]:
     return out
 
 
+def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
+    """PDF：文字段落 + 表格结构化；表格区域内的文字不再计入正文（避免重复）。"""
+    import io
+
+    import pdfplumber
+
+    out: List[Dict[str, Any]] = []
+    order = 0
+    seen: set = set()
+    with pdfplumber.open(io.BytesIO(data)) as pdf:
+        for pno, page in enumerate(pdf.pages, start=1):
+            tables = page.find_tables() or []
+            boxes = [t.bbox for t in tables]
+
+            def _inside(x, y):
+                return any(bx0 <= x <= bx1 and by0 <= y <= by1
+                           for bx0, by0, bx1, by1 in boxes)
+
+            words = page.extract_words() or []
+            lines: Dict[int, List[str]] = {}
+            for w in words:
+                cx = (w["x0"] + w["x1"]) / 2
+                cy = (w["top"] + w["bottom"]) / 2
+                if _inside(cx, cy):
+                    continue
+                key = int(round(w["top"]))
+                lines.setdefault(key, []).append(w["text"])
+            text = "\n".join(" ".join(v) for _, v in sorted(lines.items()))
+
+            for sec in split_sections(text):
+                order += 1
+                sec = dict(sec)
+                sec["order_no"] = order
+                sec.setdefault("kind", "heading")
+                sec["meta_json"] = json.dumps({"page": pno}, ensure_ascii=False)
+                out.append(sec)
+
+            extracted = page.extract_tables() or []
+            for ti, table in enumerate(extracted, start=1):
+                matrix = [[(c or "").strip() for c in row] for row in table if row]
+                if not matrix:
+                    continue
+                key = json.dumps(matrix, ensure_ascii=False)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows = len(matrix)
+                cols = max(len(r) for r in matrix)
+                header = matrix[0]
+                flat = " ".join(" ".join(r) for r in matrix)
+                order += 1
+                out.append({
+                    "kind": "table", "level": 2, "order_no": order,
+                    "title": f"表格 p{pno}-{ti}（{rows}行×{cols}列）",
+                    "body": " | ".join(header),
+                    "generic": 0 if _SPECIFIC.search(flat) else 1,
+                    "meta_json": json.dumps({
+                        "page": pno, "table_index": ti, "rows": rows, "cols": cols,
+                        "header": header, "matrix": matrix[:30],
+                    }, ensure_ascii=False),
+                })
+
+            if not text.strip() and not extracted:
+                order += 1
+                out.append({
+                    "kind": "ocr_required", "level": 1, "order_no": order,
+                    "title": f"第 {pno} 页无可提取文本（可能为扫描件，需 OCR）",
+                    "body": "", "generic": 1,
+                    "meta_json": json.dumps({"page": pno}, ensure_ascii=False),
+                })
+    return out
+
+
 def sections_for(filename: str, data: bytes, text: str) -> List[Dict[str, Any]]:
     name = (filename or "").lower()
     try:
@@ -200,6 +274,10 @@ def sections_for(filename: str, data: bytes, text: str) -> List[Dict[str, Any]]:
             blocks = _xlsx_blocks(data)
             if blocks:
                 return blocks[:100]
+        if name.endswith(".pdf"):
+            blocks = _pdf_blocks(data)
+            if blocks:
+                return blocks[:300]
     except Exception:  # noqa: BLE001
         pass
     return split_sections(text)[:300]
@@ -275,6 +353,8 @@ def template_detail(db: Session, tenant_id: int, template_id: int) -> Dict[str, 
         "status": row.status, "confirmed": bool(row.confirmed),
         "sections": [{"id": s.id, "level": s.level, "order_no": s.order_no,
                       "title": s.title, "body": s.body,
+                      "kind": s.kind or "heading",
+                      "meta": json.loads(s.meta_json) if s.meta_json else None,
                       "generic": bool(s.generic)} for s in secs],
     }
 
