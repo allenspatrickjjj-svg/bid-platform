@@ -130,6 +130,18 @@ const MODULES: Module[] = [
     limits: '只做 DOCX 与 ZIP；XLSX/PPTX 未开发。',
   },
   {
+    key: 'quality_dash', name: '跨项目质量看板', status: 'partial',
+    purpose: '横向看各项目方案质量：平均分、等级分布、低于阈值任务、薄弱评分点与趋势。',
+    entry: '左侧菜单 → 跨项目质量看板（/quality-dashboard）',
+    steps: ['打开看板，看总览（项目/任务/平均分/低于阈值数）',
+            '看按项目汇总表，找最低分项目',
+            '看「薄弱评分点」定位具体任务与首要问题',
+            '看趋势图判断近期质量走向（红线为阈值）'],
+    needs: '已有方案任务且至少评过一次分',
+    result: '跨项目质量对比 + 薄弱项清单',
+    limits: '只按每个任务最新一次评分统计；无方案或未评分的任务不计入平均分。',
+  },
+  {
     key: 'multi', name: '多格式文件导出', status: 'partial',
     purpose: '把项目内容导出为 Word / Excel / PPT，各格式用各自版式。',
     entry: '左侧菜单 → 多格式成果生成（/export?project=项目ID）',

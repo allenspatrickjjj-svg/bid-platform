@@ -65,6 +65,17 @@ def skeleton_api(kind: str,
     return {"skeleton": qa.skeleton_for(kind), "text": qa.skeleton_text(kind)}
 
 
+@router.get("/dashboard")
+def dashboard_api(tenant_id: int = Depends(require_legacy_tenant),
+                  db: Session = Depends(get_db),
+                  user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qa.dashboard(db, tenant_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/tasks/{task_id}/submit-check")
 def submit_check(task_id: int,
                  tenant_id: int = Depends(require_legacy_tenant),

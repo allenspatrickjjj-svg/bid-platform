@@ -552,3 +552,90 @@ def history(db: Session, tenant_id: int, task_id: int) -> Dict[str, Any]:
                            "task_version": o.task_version,
                            "approved_by": o.approved_by, "approved_at": o.approved_at}
                           for o in ovrs]}
+
+
+def dashboard(db: Session, tenant_id: int) -> Dict[str, Any]:
+    """跨项目质量看板：按项目聚合 + 薄弱评分点 + 时间趋势。"""
+    from models import BizProject, QualitySnapshot, WorkbenchTask
+
+    tasks = (db.query(WorkbenchTask)
+             .filter(WorkbenchTask.tenant_id == tenant_id).all())
+    task_ids = [t.id for t in tasks]
+    snaps = []
+    if task_ids:
+        snaps = (db.query(QualitySnapshot)
+                 .filter(QualitySnapshot.tenant_id == tenant_id,
+                         QualitySnapshot.task_id.in_(task_ids))
+                 .order_by(QualitySnapshot.id).all())
+
+    latest: Dict[int, Any] = {}
+    for s_ in snaps:
+        latest[s_.task_id] = s_          # 后写覆盖 → 取最新
+
+    projects: Dict[int, Dict[str, Any]] = {}
+    grades = {"优秀": 0, "良好": 0, "待完善": 0, "不合格": 0}
+    blocked = 0
+    for t in tasks:
+        pid = t.biz_project_id or 0
+        row = projects.setdefault(pid, {"project_id": pid, "tasks": 0, "scores": [],
+                                        "unverified_high": 0, "last_scored_at": "",
+                                        "grades": {k: 0 for k in grades}})
+        row["tasks"] += 1
+        snap = latest.get(t.id)
+        if snap is None:
+            continue
+        row["scores"].append(snap.score)
+        row["grades"][snap.grade] = row["grades"].get(snap.grade, 0) + 1
+        row["last_scored_at"] = max(row["last_scored_at"] or "", snap.created_at or "")
+        grades[snap.grade] = grades.get(snap.grade, 0) + 1
+        if snap.score < MIN_SCORE:
+            blocked += 1
+
+    names = {p.id: p.name for p in
+             (db.query(BizProject)
+              .filter(BizProject.tenant_id == tenant_id).all())}
+    project_rows = []
+    for pid, row in projects.items():
+        scores = row["scores"]
+        project_rows.append({
+            "project_id": pid, "name": names.get(pid, f"项目#{pid}"),
+            "tasks": row["tasks"], "scored": len(scores),
+            "avg_score": round(sum(scores) / len(scores), 1) if scores else None,
+            "min_score": min(scores) if scores else None,
+            "grades": row["grades"],
+            "last_scored_at": row["last_scored_at"],
+        })
+    project_rows.sort(key=lambda x: (x["avg_score"] is None, x["avg_score"] or 0))
+
+    # 薄弱评分点：取每个任务最新快照最低的若干条
+    weak = []
+    for t in tasks:
+        snap = latest.get(t.id)
+        if snap is None:
+            continue
+        issues = json.loads(snap.issues_json or "[]")
+        weak.append({"task_id": t.id, "project_id": t.biz_project_id,
+                     "title": t.title, "score": snap.score, "grade": snap.grade,
+                     "task_version": snap.task_version,
+                     "top_issue": (issues[0]["text"][:60] if issues else "")})
+    weak.sort(key=lambda x: x["score"])
+
+    # 趋势：按日聚合平均分
+    trend: Dict[str, List[float]] = {}
+    for s_ in snaps:
+        day = (s_.created_at or "")[:10]
+        if day:
+            trend.setdefault(day, []).append(s_.score)
+    trend_rows = [{"date": d, "avg": round(sum(v) / len(v), 1), "count": len(v)}
+                  for d, v in sorted(trend.items())]
+
+    all_scores = [s_.score for s_ in latest.values()]
+    return {"projects": project_rows,
+            "weak": weak[:10],
+            "trend": trend_rows,
+            "totals": {"projects": len(project_rows), "tasks": len(tasks),
+                       "scored": len(all_scores),
+                       "avg_score": round(sum(all_scores) / len(all_scores), 1) if all_scores else None,
+                       "blocked": blocked, "threshold": MIN_SCORE,
+                       "grades": grades},
+            "note": "按每个任务的最新一次评分统计；趋势按评分日期聚合。"}
