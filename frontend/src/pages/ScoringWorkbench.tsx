@@ -50,6 +50,7 @@ export default function ScoringWorkbench() {
   const [draft, setDraft] = useState('')
   const [detail, setDetail] = useState<Item | null>(null)
   const [selChapter, setSelChapter] = useState<Chapter | null>(null)
+  const [claims, setClaims] = useState<{ task_id: number; title: string; claims: Array<{ claim_hash: string; category: string; level: string; text: string; status: string; note?: string }>; summary: Record<string, number>; high_risk: number } | null>(null)
   const [cov, setCov] = useState<{ items: Array<{ item_id: number; title: string; status: string; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[] }>; max_score?: number }> } | null>(null)
   const [covDetail, setCovDetail] = useState<{ item: { id?: number; name: string; max_score: number }; coverage_ratio: number; summary: Record<string, number>; clauses: Array<{ clause: string; status: string; ratio: number; missing_terms: string[]; evidence: string }> } | null>(null)
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
@@ -300,6 +301,53 @@ export default function ScoringWorkbench() {
         </Panel>
       )}
 
+      {claims && (
+        <Panel title={`核验清单 · ${claims.title}`}>
+          <p className="sw-note">
+            待核实 {claims.summary.pending} / 已核实 {claims.summary.verified} /
+            已删除 {claims.summary.removed}（高风险 {claims.high_risk} 条）
+          </p>
+          {claims.claims.length === 0 ? <EmptyBlock>未发现承诺类表述</EmptyBlock> : (
+            <div className="sw-scroll">
+              <table>
+                <thead><tr><th>风险</th><th>类别</th><th>原文</th><th>状态</th><th>操作</th></tr></thead>
+                <tbody>
+                  {claims.claims.map((c) => (
+                    <tr key={c.claim_hash} data-testid={`wb-claim-${c.claim_hash}`}>
+                      <td>{c.level === 'high' ? '高' : '中'}</td>
+                      <td>{c.category}</td>
+                      <td className="sw-muted-clip">{c.text}</td>
+                      <td>{c.status === 'verified' ? '已核实' : c.status === 'removed' ? '已删除' : '待核实'}</td>
+                      <td>
+                        {(['verified', 'removed', 'pending'] as const).map((st) => (
+                          <button key={st} className="btn ghost sw-btn-xs"
+                                  onClick={async () => {
+                                    try {
+                                      await api.setClaimStatus(claims.task_id, { claim_hash: c.claim_hash, status: st, claim_text: c.text, category: c.category })
+                                      setClaims(await api.claimTask(claims.task_id) as unknown as typeof claims)
+                                    } catch (e) { notify((e as Error).message || '保存失败', 'err') }
+                                  }}>{st === 'verified' ? '已核实' : st === 'removed' ? '已删除' : '重置'}</button>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="sw-tools">
+            <button className="btn ghost" data-testid="wb-claims-copy"
+                    onClick={async () => {
+                      try {
+                        const r = await api.claimBrief(claims.task_id) as { text: string }
+                        await navigator.clipboard.writeText(r.text)
+                        notify('核验清单已复制')
+                      } catch (e) { notify((e as Error).message || '复制失败', 'err') }
+                    }}>复制核验清单</button>
+          </div>
+        </Panel>
+      )}
+
       {diff && (
         <Panel title={`版本差异 v${diff.from} → v${diff.to}`}>
           <p className="sw-note"><span className="diff-add">+{diff.added}</span> / <span className="diff-del">-{diff.removed}</span></p>
@@ -391,6 +439,11 @@ export default function ScoringWorkbench() {
                       <td>v{t.version}</td>
                       <td>
                         <button className="btn ghost sw-btn-xs" onClick={() => { setEditing(t.id); setDraft('') }}>编辑</button>
+                        <button className="btn ghost sw-btn-xs" data-testid={`wb-claims-${t.id}`}
+                                onClick={async () => {
+                                  try { setClaims(await api.claimTask(t.id) as unknown as typeof claims) }
+                                  catch (e) { notify((e as Error).message || '核验失败', 'err') }
+                                }}>核验</button>
                         <button className="btn ghost sw-btn-xs" data-testid={`wb-diff-${t.id}`}
                                 onClick={async () => {
                                   try { setDiff(await api.workbenchTaskDiff(t.id) as unknown as typeof diff) }

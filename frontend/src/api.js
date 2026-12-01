@@ -144,6 +144,10 @@ export const api = {
   workbenchTaskVersions: (taskId) => rawJson(`/api/workbench/tasks/${taskId}/versions`),
   workbenchProgress: (projectId) => rawJson(`/api/workbench/projects/${projectId}/progress`),
   platformInfo: () => rawJson('/api/platform/info'),
+  claimTask: (taskId) => rawJson(`/api/claims/tasks/${taskId}`),
+  setClaimStatus: (taskId, payload) => rawJson(`/api/claims/tasks/${taskId}/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  claimBrief: (taskId) => rawJson(`/api/claims/tasks/${taskId}/brief`, { method: 'POST' }),
   qualityProject: (projectId) => rawJson(`/api/quality/projects/${projectId}`),
   qualityItem: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}`),
   qualityBrief: (projectId, itemId) => rawJson(`/api/quality/projects/${projectId}/items/${itemId}/brief`, { method: 'POST' }),

@@ -3349,3 +3349,22 @@ class DocTemplateMerge(Base):
     decided_by = Column(String)
     decided_at = Column(String)
     note = Column(String)
+
+
+class ClaimAudit(Base):
+    """方案中的事实/承诺逐条核验状态（AI_AUTHORING_QUALITY_01 · 第 2 项）。"""
+
+    __tablename__ = "claim_audits"
+    __table_args__ = (UniqueConstraint("tenant_id", "task_id", "claim_hash",
+                                       name="uq_claim_audit"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, nullable=False)
+    task_id = Column(Integer, nullable=False)
+    claim_hash = Column(String, nullable=False)
+    claim_text = Column(Text)
+    category = Column(String)
+    status = Column(String, default="pending")   # pending/verified/removed
+    note = Column(String)
+    decided_by = Column(String)
+    decided_at = Column(String)

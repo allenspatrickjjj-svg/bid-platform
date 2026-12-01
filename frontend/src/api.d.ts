@@ -497,6 +497,9 @@ export interface ApiClient {
   workbenchTaskDiff(taskId: Id, fromVersion?: number, toVersion?: number): Promise<UnknownRecord>
   workbenchTaskVersions(taskId: Id): Promise<UnknownRecord>
   workbenchProgress(projectId: Id): Promise<UnknownRecord>
+  claimTask(taskId: Id): Promise<UnknownRecord>
+  setClaimStatus(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  claimBrief(taskId: Id): Promise<{ text: string }>
   qualityProject(projectId: Id): Promise<UnknownRecord>
   qualityItem(projectId: Id, itemId: Id): Promise<UnknownRecord>
   qualityBrief(projectId: Id, itemId: Id): Promise<{ text: string }>
