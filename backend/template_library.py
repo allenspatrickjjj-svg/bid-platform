@@ -191,22 +191,27 @@ def _xlsx_blocks(data: bytes) -> List[Dict[str, Any]]:
 
 
 def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
-    """PDF：文字段落 + 表格结构化；表格区域内的文字不再计入正文（避免重复）。"""
+    """PDF：文字段落 + 表格结构化，并合并跨页续表。
+
+    合并判定（满足任一即认为续表）：
+    * 相邻页、列数一致；
+    * 下一页首行与上一页表头相同（重复表头）→ 该行丢弃；
+    * 或上一页表格底边落在页面下部 25% 且下一页首行首格不是表头样式。
+    """
     import io
 
     import pdfplumber
 
-    out: List[Dict[str, Any]] = []
-    order = 0
-    seen: set = set()
+    texts: List[Dict[str, Any]] = []
+    tables: List[Dict[str, Any]] = []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for pno, page in enumerate(pdf.pages, start=1):
-            tables = page.find_tables() or []
-            boxes = [t.bbox for t in tables]
+            found = page.find_tables() or []
+            boxes = [t.bbox for t in found]
 
-            def _inside(x, y):
+            def _inside(x, y, _boxes=boxes):
                 return any(bx0 <= x <= bx1 and by0 <= y <= by1
-                           for bx0, by0, bx1, by1 in boxes)
+                           for bx0, by0, bx1, by1 in _boxes)
 
             words = page.extract_words() or []
             lines: Dict[int, List[str]] = {}
@@ -215,51 +220,92 @@ def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
                 cy = (w["top"] + w["bottom"]) / 2
                 if _inside(cx, cy):
                     continue
-                key = int(round(w["top"]))
-                lines.setdefault(key, []).append(w["text"])
+                lines.setdefault(int(round(w["top"])), []).append(w["text"])
             text = "\n".join(" ".join(v) for _, v in sorted(lines.items()))
 
             for sec in split_sections(text):
-                order += 1
-                sec = dict(sec)
-                sec["order_no"] = order
-                sec.setdefault("kind", "heading")
-                sec["meta_json"] = json.dumps({"page": pno}, ensure_ascii=False)
-                out.append(sec)
+                texts.append({"page": pno, **dict(sec)})
 
             extracted = page.extract_tables() or []
             for ti, table in enumerate(extracted, start=1):
                 matrix = [[(c or "").strip() for c in row] for row in table if row]
                 if not matrix:
                     continue
-                key = json.dumps(matrix, ensure_ascii=False)
-                if key in seen:
-                    continue
-                seen.add(key)
-                rows = len(matrix)
-                cols = max(len(r) for r in matrix)
-                header = matrix[0]
-                flat = " ".join(" ".join(r) for r in matrix)
-                order += 1
-                out.append({
-                    "kind": "table", "level": 2, "order_no": order,
-                    "title": f"表格 p{pno}-{ti}（{rows}行×{cols}列）",
-                    "body": " | ".join(header),
-                    "generic": 0 if _SPECIFIC.search(flat) else 1,
-                    "meta_json": json.dumps({
-                        "page": pno, "table_index": ti, "rows": rows, "cols": cols,
-                        "header": header, "matrix": matrix[:30],
-                    }, ensure_ascii=False),
-                })
+                bbox = found[ti - 1].bbox if ti - 1 < len(found) else (0, 0, 0, 0)
+                tables.append({"page": pno, "index": ti, "matrix": matrix,
+                               "bbox": bbox, "page_height": float(page.height or 0),
+                               "pages": [pno]})
 
             if not text.strip() and not extracted:
-                order += 1
-                out.append({
-                    "kind": "ocr_required", "level": 1, "order_no": order,
-                    "title": f"第 {pno} 页无可提取文本（可能为扫描件，需 OCR）",
-                    "body": "", "generic": 1,
-                    "meta_json": json.dumps({"page": pno}, ensure_ascii=False),
-                })
+                texts.append({"page": pno, "kind": "ocr_required", "level": 1,
+                              "order_no": 0,
+                              "title": f"第 {pno} 页无可提取文本（可能为扫描件，需 OCR）",
+                              "body": "", "generic": 1})
+
+    # ---- 跨页合并 ----
+    merged: List[Dict[str, Any]] = []
+    for cur in tables:
+        if merged:
+            prev = merged[-1]
+            same_cols = len(prev["matrix"][0]) == len(cur["matrix"][0])
+            adjacent = cur["page"] == prev["pages"][-1] + 1
+            header_repeat = same_cols and cur["matrix"][0] == prev["matrix"][0]
+            prev_bottom = prev["bbox"][3] if len(prev["bbox"]) == 4 else 0
+            near_bottom = prev["page_height"] and prev_bottom >= prev["page_height"] * 0.75
+            if same_cols and adjacent and (header_repeat or near_bottom):
+                rows = cur["matrix"][1:] if header_repeat else cur["matrix"]
+                prev["matrix"].extend(rows)
+                prev["pages"].append(cur["page"])
+                prev["continued"] = True
+                continue
+        merged.append(cur)
+
+    # ---- 输出：按页序排列文字与（合并后的）表格 ----
+    out: List[Dict[str, Any]] = []
+    order = 0
+    by_page: Dict[int, List[Dict[str, Any]]] = {}
+    for t in texts:
+        by_page.setdefault(t["page"], []).append({"type": "text", "payload": t})
+    for t in merged:
+        by_page.setdefault(t["pages"][0], []).append({"type": "table", "payload": t})
+
+    seen_tables: set = set()
+    for pno in sorted(by_page):
+        for item in by_page[pno]:
+            order += 1
+            if item["type"] == "text":
+                sec = dict(item["payload"])
+                sec["order_no"] = order
+                sec.setdefault("kind", "heading")
+                sec["meta_json"] = json.dumps({"page": sec.pop("page")}, ensure_ascii=False)
+                out.append(sec)
+                continue
+            t = item["payload"]
+            key = json.dumps(t["matrix"], ensure_ascii=False)
+            if key in seen_tables:
+                continue
+            seen_tables.add(key)
+            matrix = t["matrix"]
+            rows = len(matrix)
+            cols = max(len(r) for r in matrix)
+            header = matrix[0]
+            flat = " ".join(" ".join(r) for r in matrix)
+            pages = t["pages"]
+            title = (f"表格 p{pages[0]}-{pages[-1]}（{rows}行×{cols}列，跨 {len(pages)} 页）"
+                     if len(pages) > 1 else
+                     f"表格 p{pages[0]}-{t['index']}（{rows}行×{cols}列）")
+            out.append({
+                "kind": "table", "level": 2, "order_no": order,
+                "title": title, "body": " | ".join(header),
+                "generic": 0 if _SPECIFIC.search(flat) else 1,
+                "meta_json": json.dumps({
+                    "page": pages[0], "pages": pages, "table_index": t["index"],
+                    "rows": rows, "cols": cols, "header": header,
+                    "continued": bool(t.get("continued")),
+                    "truncated": len(matrix) > 200,
+                    "matrix": matrix[:200],
+                }, ensure_ascii=False),
+            })
     return out
 
 

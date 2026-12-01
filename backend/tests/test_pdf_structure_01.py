@@ -89,3 +89,24 @@ def test_incomplete_header_still_parsed():
     meta = json.loads([s for s in secs if s["kind"] == "table"][0]["meta_json"])
     assert meta["cols"] >= 3
     assert meta["matrix"][0][0] == "No."
+
+
+def test_cross_page_table_merged_into_one_node():
+    secs = _secs("cross_page_table.pdf")
+    tables = [s for s in secs if s["kind"] == "table"]
+    assert len(tables) == 1, "跨页续表应合并为一个节点"
+    meta = json.loads(tables[0]["meta_json"])
+    assert meta["pages"] == [1, 2]
+    assert meta["continued"] is True
+    assert meta["rows"] == 61           # 1 表头 + 60 数据行
+    assert meta["matrix"][0] == ["No.", "Item", "Score", "Category"]
+    assert meta["matrix"][1][0] == "1"
+    assert meta["matrix"][-1][0] == "60"   # 末行不能丢
+    assert "跨 2 页" in tables[0]["title"]
+
+
+def test_repeated_header_dropped_on_merge():
+    meta = json.loads([s for s in _secs("cross_page_table.pdf")
+                       if s["kind"] == "table"][0]["meta_json"])
+    headers = [r for r in meta["matrix"] if r[:2] == ["No.", "Item"]]
+    assert len(headers) == 1, "重复表头应只保留一份"

@@ -10,7 +10,7 @@ type Tpl = {
 type Section = {
   id: number; level: number; order_no: number; title: string; body: string
   generic: boolean; kind?: string
-  meta?: { page?: number; table_index?: number; rows?: number; cols?: number; header?: string[]; matrix?: string[][]; sheet?: string; merged?: string[] } | null
+  meta?: { page?: number; pages?: number[]; table_index?: number; rows?: number; cols?: number; header?: string[]; matrix?: string[][]; sheet?: string; merged?: string[]; continued?: boolean; truncated?: boolean } | null
 }
 type Detail = Tpl & { sections: Section[] }
 type Item = { item_id: number; name: string; max_score: number; requirement?: string }
@@ -241,7 +241,10 @@ export default function TemplateWorkspace() {
                         <td>{s.order_no}</td>
                         <td title={s.body?.slice(0, 120)}>{s.title}</td>
                         <td>{s.kind === 'table'
-                          ? `表格 p${s.meta?.page ?? '?'} ${s.meta?.rows ?? '?'}×${s.meta?.cols ?? '?'}`
+                          ? `表格 p${(s.meta?.pages && s.meta.pages.length > 1)
+                              ? `${s.meta.pages[0]}-${s.meta.pages[s.meta.pages.length - 1]}`
+                              : (s.meta?.page ?? '?')} ${s.meta?.rows ?? '?'}×${s.meta?.cols ?? '?'}`
+                          + (s.meta?.continued ? '（跨页）' : '')
                           : s.kind === 'sheet' ? `工作表 ${s.meta?.rows ?? '?'}×${s.meta?.cols ?? '?'}`
                           : s.kind === 'ocr_required' ? '需 OCR' : `标题 ${s.level}`}</td>
                         <td>{s.generic ? '✔ 框架' : '✘ 旧项目专有'}</td>
@@ -261,8 +264,10 @@ export default function TemplateWorkspace() {
         {struct && (
           <Panel title={`结构预览 · ${struct.title}`}>
             <p className="sw-note">
-              {struct.kind === 'sheet' ? '工作表' : `页码 p${struct.meta?.page ?? '?'} · 表格 #${struct.meta?.table_index ?? '?'}`}
+              {struct.kind === 'sheet' ? '工作表' : `页码 p${(struct.meta?.pages || []).join('、p') || struct.meta?.page || '?'} · 表格 #${struct.meta?.table_index ?? '?'}`}
               　{struct.meta?.rows ?? '?'} 行 × {struct.meta?.cols ?? '?'} 列
+              {struct.meta?.continued ? ' · 已跨页合并' : ''}
+              {struct.meta?.truncated ? ' · 矩阵仅显示前 200 行' : ''}
               {struct.meta?.merged?.length ? ` · 合并单元格 ${struct.meta.merged.length} 处` : ''}
             </p>
             <div className="sw-scroll" data-testid="tpl-struct-matrix">
