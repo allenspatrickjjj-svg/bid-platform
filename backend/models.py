@@ -3329,3 +3329,23 @@ class AiAuthoringRequest(Base):
     created_at = Column(String)
     expires_at = Column(String)
     result_chars = Column(Integer, default=0)
+
+
+class DocTemplateMerge(Base):
+    """跨页表格合并候选与人工决定（PDF_TABLE_CONTINUATION_02）。"""
+
+    __tablename__ = "doc_template_merges"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    template_id = Column(Integer, ForeignKey("doc_templates.id", ondelete="CASCADE"),
+                         nullable=False)
+    prev_section_id = Column(Integer, nullable=False)
+    next_section_id = Column(Integer, nullable=False)
+    prev_page = Column(Integer)
+    next_page = Column(Integer)
+    status = Column(String, default="pending")   # pending/merged/kept
+    mode = Column(String, default="possible")    # auto/possible/manual
+    evidence = Column(Text)                      # 判定依据（表头/列数/位置）
+    decided_by = Column(String)
+    decided_at = Column(String)
+    note = Column(String)

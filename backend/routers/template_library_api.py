@@ -86,6 +86,34 @@ async def batch_api(files: List[UploadFile] = File(...),
         raise _err(exc)
 
 
+@router.get("/api/templates/{template_id}/continuations")
+def continuations_api(template_id: int,
+                      tenant_id: int = Depends(require_legacy_tenant),
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return lib.list_continuations(db, tenant_id, template_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.post("/api/templates/{template_id}/continuations/{merge_id}/decide")
+def decide_continuation_api(template_id: int, merge_id: int,
+                            payload: dict = Body(default=None),
+                            tenant_id: int = Depends(require_legacy_tenant),
+                            db: Session = Depends(get_db),
+                            user=Depends(require_password_current)):
+    body = payload or {}
+    try:
+        _authz(db, tenant_id, user, "project.write")
+        return lib.decide_continuation(db, tenant_id, merge_id,
+                                       action=body.get("action") or "",
+                                       note=body.get("note") or "", user=user)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/api/templates/{template_id}/reuse")
 def reuse_api(template_id: int, project_id: int, score_item_id: int,
               tenant_id: int = Depends(require_legacy_tenant),

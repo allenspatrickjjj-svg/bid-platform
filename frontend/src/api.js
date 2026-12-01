@@ -183,6 +183,9 @@ export const api = {
     if (!res.ok) throw new Error(`批量上传失败：${res.status}`)
     return res.json()
   },
+  templateContinuations: (id) => rawJson(`/api/templates/${id}/continuations`),
+  decideContinuation: (id, mergeId, action, note) => rawJson(`/api/templates/${id}/continuations/${mergeId}/decide`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, note }) }),
   templateReuse: (id, projectId, scoreItemId) => rawJson(`/api/templates/${id}/reuse?project_id=${projectId}&score_item_id=${scoreItemId}`),
   templateDetail: (id) => rawJson(`/api/templates/${id}`),
   templateConfirm: (id) => rawJson(`/api/templates/${id}/confirm`, { method: 'POST' }),

@@ -10,7 +10,7 @@ type Tpl = {
 type Section = {
   id: number; level: number; order_no: number; title: string; body: string
   generic: boolean; kind?: string
-  meta?: { page?: number; pages?: number[]; table_index?: number; rows?: number; cols?: number; header?: string[]; matrix?: string[][]; sheet?: string; merged?: string[]; continued?: boolean; truncated?: boolean } | null
+  meta?: { page?: number; pages?: number[]; table_index?: number; rows?: number; cols?: number; header?: string[]; matrix?: string[][]; preview_matrix?: string[][]; total_rows?: number; sheet?: string; merged?: string[]; continued?: boolean; truncated?: boolean; mode?: string; evidence?: string } | null
 }
 type Detail = Tpl & { sections: Section[] }
 type Item = { item_id: number; name: string; max_score: number; requirement?: string }
@@ -44,6 +44,7 @@ export default function TemplateWorkspace() {
   const [aiError, setAiError] = useState('')
   const [queue, setQueue] = useState<Array<{ filename: string; ok: boolean; id?: number; sections?: number; kinds?: Record<string, number>; duplicate?: boolean; error?: string }>>([])
   const [struct, setStruct] = useState<Section | null>(null)
+  const [conts, setConts] = useState<Array<{ id: number; status: string; mode: string; evidence: string; prev: { section_id: number; title: string; page?: number; rows?: number; cols?: number; header?: string[]; preview: string[][] }; next: { section_id: number; title: string; page?: number; rows?: number; cols?: number; header?: string[]; preview: string[][] } }>>([])
   const [reuse, setReuse] = useState<{ usable_sections: Array<{ order_no: number; title: string; kind: string; preview: string }>; specific_sections: Array<{ title: string; reason: string }>; requirement_gaps: string[]; proposed_outline: string[]; key_points: Array<{ chapter: string; points: string[] }>; confirm_items: Array<{ where: string; label: string; evidence: string }> } | null>(null)
   const [diff, setDiff] = useState<{ from: number; to: number; added: number; removed: number; lines: Array<{ type: string; text: string }> } | null>(null)
 
@@ -82,6 +83,10 @@ export default function TemplateWorkspace() {
   const openDetail = async (id: number) => {
     try {
       setCur(await api.templateDetail(id) as unknown as Detail)
+      try {
+        const c = await api.templateContinuations(id) as unknown as { candidates: typeof conts }
+        setConts(c.candidates || [])
+      } catch { setConts([]) }
       setPack(''); setTaskId(null)
     } catch (e) { notify((e as Error).message || '读取模板失败', 'err') }
   }
@@ -224,6 +229,53 @@ export default function TemplateWorkspace() {
           )}
         </Panel>
 
+        <Panel title="3. 疑似跨页续表">
+          {conts.length === 0 ? <EmptyBlock>未检测到疑似续表</EmptyBlock> : (
+            <div data-testid="tpl-conts">
+              {conts.map((c) => (
+                <div key={c.id} className="sw-detail" style={{ marginBottom: 10 }}>
+                  <p>
+                    <strong>可能是续表</strong>　前表 p{c.prev.page}（{c.prev.rows}行）→ 后表 p{c.next.page}（{c.next.rows}行）
+                    {c.status !== 'pending' && <span className="sw-note">　已处理：{c.status === 'merged' ? '已合并' : '保持独立'}</span>}
+                  </p>
+                  <p className="sw-note">依据：{c.evidence || '相邻页同列数'}</p>
+                  <p className="sw-note">表头对比：{JSON.stringify(c.prev.header)} ↔ {JSON.stringify(c.next.header)}</p>
+                  <div className="sw-scroll">
+                    <table>
+                      <tbody>
+                        {[...c.prev.preview.map((r) => ['前', ...r]),
+                          ...c.next.preview.map((r) => ['后', ...r])].map((r, i) => (
+                          <tr key={i}>{r.map((cell, ci) => <td key={ci}>{cell}</td>)}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {c.status === 'pending' && (
+                    <div className="sw-tools">
+                      <button className="btn" data-testid={`cont-merge-${c.id}`}
+                              onClick={async () => {
+                                try {
+                                  await api.decideContinuation(cur!.id, c.id, 'merge', '人工确认合并')
+                                  notify('已合并为一张表')
+                                  await openDetail(cur!.id)
+                                } catch (e) { notify((e as Error).message || '合并失败', 'err') }
+                              }}>确认合并</button>
+                      <button className="btn ghost" data-testid={`cont-keep-${c.id}`}
+                              onClick={async () => {
+                                try {
+                                  await api.decideContinuation(cur!.id, c.id, 'keep', '人工判定为独立表')
+                                  notify('已保持两表独立')
+                                  await openDetail(cur!.id)
+                                } catch (e) { notify((e as Error).message || '操作失败', 'err') }
+                              }}>保持独立</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
         <Panel title="3. 章节结构">
           {!cur ? <EmptyBlock>选择左侧模板查看章节</EmptyBlock> : (
             <>
@@ -267,13 +319,13 @@ export default function TemplateWorkspace() {
               {struct.kind === 'sheet' ? '工作表' : `页码 p${(struct.meta?.pages || []).join('、p') || struct.meta?.page || '?'} · 表格 #${struct.meta?.table_index ?? '?'}`}
               　{struct.meta?.rows ?? '?'} 行 × {struct.meta?.cols ?? '?'} 列
               {struct.meta?.continued ? ' · 已跨页合并' : ''}
-              {struct.meta?.truncated ? ' · 矩阵仅显示前 200 行' : ''}
+              {struct.meta?.truncated ? ` · 仅显示前 200 行，共 ${struct.meta?.total_rows ?? '?'} 行（完整数据已保存）` : ''}
               {struct.meta?.merged?.length ? ` · 合并单元格 ${struct.meta.merged.length} 处` : ''}
             </p>
             <div className="sw-scroll" data-testid="tpl-struct-matrix">
               <table>
                 <tbody>
-                  {(struct.meta?.matrix || []).map((row, ri) => (
+                  {(struct.meta?.preview_matrix || struct.meta?.matrix || []).map((row, ri) => (
                     <tr key={ri}>
                       {row.map((cell, ci) => (
                         <td key={ci} style={{ whiteSpace: 'nowrap' }}>{cell}</td>

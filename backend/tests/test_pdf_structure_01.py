@@ -97,12 +97,12 @@ def test_cross_page_table_merged_into_one_node():
     assert len(tables) == 1, "跨页续表应合并为一个节点"
     meta = json.loads(tables[0]["meta_json"])
     assert meta["pages"] == [1, 2]
-    assert meta["continued"] is True
+    assert meta["mode"] == "auto"       # 重复表头 + 对齐 → 自动合并
     assert meta["rows"] == 61           # 1 表头 + 60 数据行
     assert meta["matrix"][0] == ["No.", "Item", "Score", "Category"]
     assert meta["matrix"][1][0] == "1"
     assert meta["matrix"][-1][0] == "60"   # 末行不能丢
-    assert "跨 2 页" in tables[0]["title"]
+    assert ("自动合并" in tables[0]["title"]) or ("p1-2" in tables[0]["title"])
 
 
 def test_repeated_header_dropped_on_merge():
@@ -110,3 +110,49 @@ def test_repeated_header_dropped_on_merge():
                        if s["kind"] == "table"][0]["meta_json"])
     headers = [r for r in meta["matrix"] if r[:2] == ["No.", "Item"]]
     assert len(headers) == 1, "重复表头应只保留一份"
+
+
+def test_three_page_table_merged_no_row_loss():
+    secs = _secs("three_page_table.pdf")
+    tables = [s for s in secs if s["kind"] == "table"]
+    assert len(tables) == 1
+    meta = json.loads(tables[0]["meta_json"])
+    assert meta["mode"] == "auto"
+    assert len(meta["pages"]) >= 3
+    nums = [r[0] for r in meta["matrix"][1:]]
+    assert len(nums) == 140 and nums[-1] == "140"
+    assert meta["matrix"][0] == ["No.", "Item", "Score", "Category"]
+    assert meta["matrix"].count(meta["matrix"][0]) == 1
+
+
+def test_large_table_kept_full_in_meta():
+    secs = _secs("big_table_250.pdf")
+    meta = json.loads([s for s in secs if s["kind"] == "table"][0]["meta_json"])
+    assert meta["rows"] == 251
+    assert len(meta["matrix"]) == 251
+    assert meta["matrix"][-1][0] == "250"
+
+
+def test_meta_for_ui_truncates_preview_not_data():
+    big = {"rows": 250, "matrix": [["a"] * 3 for _ in range(250)]}
+    ui = lib._meta_for_ui(json.dumps(big))
+    assert ui["truncated"] is True
+    assert ui["total_rows"] == 250
+    assert len(ui["preview_matrix"]) == 200
+    assert "matrix" not in ui
+
+
+def test_possible_continuation_not_auto_merged():
+    secs = _secs("possible_continuation.pdf")
+    tables = [json.loads(s["meta_json"]) for s in secs if s["kind"] == "table"]
+    assert len(tables) == 2, "仅凭列数相同+靠页底不得自动合并"
+    assert tables[0]["mode"] == "independent"
+    assert tables[0]["possible_next"] is True
+    assert tables[1]["possible_prev"] is True
+
+
+def test_independent_same_cols_no_candidate():
+    secs = _secs("independent_same_cols.pdf")
+    tables = [json.loads(s["meta_json"]) for s in secs if s["kind"] == "table"]
+    assert len(tables) == 2
+    assert not any(t["possible_next"] or t["possible_prev"] for t in tables)

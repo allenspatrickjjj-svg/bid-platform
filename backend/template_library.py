@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from docparse import extract_text
-from models import (BizProject, BizScoreItem, DocTemplate, DocTemplateSection,
+from models import (BizProject, BizScoreItem, DocTemplate, DocTemplateMerge,
+                    DocTemplateSection,
                     Requirement, ScoreCard, Tender, WorkbenchTask,
                     WorkbenchTaskVersion)
 
@@ -234,7 +235,10 @@ def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
                 bbox = found[ti - 1].bbox if ti - 1 < len(found) else (0, 0, 0, 0)
                 tables.append({"page": pno, "index": ti, "matrix": matrix,
                                "bbox": bbox, "page_height": float(page.height or 0),
-                               "pages": [pno]})
+                               "pages": [pno],
+                               "row_pages": [pno] * len(matrix),
+                               "sources": [{"page": pno, "table": ti,
+                                            "rows": len(matrix)}]})
 
             if not text.strip() and not extracted:
                 texts.append({"page": pno, "kind": "ocr_required", "level": 1,
@@ -242,25 +246,48 @@ def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
                               "title": f"第 {pno} 页无可提取文本（可能为扫描件，需 OCR）",
                               "body": "", "generic": 1})
 
-    # ---- 跨页合并 ----
+    # ---- 跨页判定：AUTO / POSSIBLE / INDEPENDENT ----
+    def _same_cols(a, b):
+        wa = {len(r) for r in a}
+        wb = {len(r) for r in b}
+        return wa == wb or (max(wa) == max(wb) and max(wa) == len(a[0]))
+
+    def _aligned(pa, pb):
+        try:
+            return abs(pa["bbox"][0] - pb["bbox"][0]) <= 6 and \
+                   abs(pa["bbox"][2] - pb["bbox"][2]) <= 6
+        except Exception:  # noqa: BLE001
+            return False
+
     merged: List[Dict[str, Any]] = []
     for cur in tables:
         if merged:
             prev = merged[-1]
-            same_cols = len(prev["matrix"][0]) == len(cur["matrix"][0])
             adjacent = cur["page"] == prev["pages"][-1] + 1
-            header_repeat = same_cols and cur["matrix"][0] == prev["matrix"][0]
+            same = _same_cols(prev["matrix"], cur["matrix"])
+            header_repeat = same and cur["matrix"][0] == prev["matrix"][0]
             prev_bottom = prev["bbox"][3] if len(prev["bbox"]) == 4 else 0
-            near_bottom = prev["page_height"] and prev_bottom >= prev["page_height"] * 0.75
-            if same_cols and adjacent and (header_repeat or near_bottom):
-                rows = cur["matrix"][1:] if header_repeat else cur["matrix"]
+            near_bottom = bool(prev["page_height"]) and prev_bottom >= prev["page_height"] * 0.80
+            if adjacent and same and _aligned(prev, cur) and header_repeat:
+                # AUTO：重复表头 + 列结构 + 横向对齐 三者齐全
+                rows = cur["matrix"][1:]
+                prev["row_pages"].extend([cur["page"]] * len(rows))
                 prev["matrix"].extend(rows)
                 prev["pages"].append(cur["page"])
-                prev["continued"] = True
+                prev["sources"].append({"page": cur["page"], "table": cur["index"],
+                                        "rows": len(rows)})
+                prev["mode"] = "auto"
                 continue
+            if adjacent and same and near_bottom and not header_repeat:
+                # POSSIBLE：仅"列数相同 + 靠近页底"，不足以自动合并
+                prev["possible_next"] = True
+                cur["possible_prev"] = prev
+                cur["evidence"] = (f"列数 {len(cur['matrix'][0])} 相同、"
+                                   f"前表底边位于页面 {prev_bottom / prev['page_height'] * 100:.0f}% 处，"
+                                   f"但下一页未重复表头")
         merged.append(cur)
 
-    # ---- 输出：按页序排列文字与（合并后的）表格 ----
+    # ---- 输出 ----
     out: List[Dict[str, Any]] = []
     order = 0
     by_page: Dict[int, List[Dict[str, Any]]] = {}
@@ -291,9 +318,10 @@ def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
             header = matrix[0]
             flat = " ".join(" ".join(r) for r in matrix)
             pages = t["pages"]
-            title = (f"表格 p{pages[0]}-{pages[-1]}（{rows}行×{cols}列，跨 {len(pages)} 页）"
-                     if len(pages) > 1 else
-                     f"表格 p{pages[0]}-{t['index']}（{rows}行×{cols}列）")
+            multi = len(pages) > 1
+            title = (f"表格 p{pages[0]}-{pages[-1]}（{rows}行×{cols}列，"
+                     f"{'自动合并' if t.get('mode') == 'auto' else '跨页'}）"
+                     if multi else f"表格 p{pages[0]}-{t['index']}（{rows}行×{cols}列）")
             out.append({
                 "kind": "table", "level": 2, "order_no": order,
                 "title": title, "body": " | ".join(header),
@@ -301,9 +329,14 @@ def _pdf_blocks(data: bytes) -> List[Dict[str, Any]]:
                 "meta_json": json.dumps({
                     "page": pages[0], "pages": pages, "table_index": t["index"],
                     "rows": rows, "cols": cols, "header": header,
-                    "continued": bool(t.get("continued")),
-                    "truncated": len(matrix) > 200,
-                    "matrix": matrix[:200],
+                    "mode": t.get("mode", "independent"),
+                    "row_pages": t.get("row_pages") or [pages[0]] * rows,
+                    "sources": t.get("sources") or [{"page": pages[0],
+                                                     "table": t["index"], "rows": rows}],
+                    "possible_next": bool(t.get("possible_next")),
+                    "possible_prev": bool(t.get("possible_prev")),
+                    "evidence": t.get("evidence") or "",
+                    "matrix": matrix,
                 }, ensure_ascii=False),
             })
     return out
@@ -358,8 +391,26 @@ def create_template(db: Session, tenant_id: int, *, filename: str, data: bytes,
     db.add(row)
     db.flush()
 
+    made = []
     for sec in sections_for(filename, data, text):
-        db.add(DocTemplateSection(tenant_id=tenant_id, template_id=row.id, **sec))
+        obj = DocTemplateSection(tenant_id=tenant_id, template_id=row.id, **sec)
+        db.add(obj)
+        made.append((sec, obj))
+    db.flush()
+    # 疑似续表：落库为待人工确认，不自动合并
+    for i in range(len(made) - 1):
+        a_meta = json.loads(made[i][0].get("meta_json") or "{}")
+        b_meta = json.loads(made[i + 1][0].get("meta_json") or "{}")
+        if a_meta.get("kind") == "table" or b_meta.get("kind") == "table":
+            if not (a_meta.get("possible_next") and b_meta.get("possible_prev")):
+                continue
+        if a_meta.get("possible_next") and b_meta.get("possible_prev"):
+            db.add(DocTemplateMerge(
+                tenant_id=tenant_id, template_id=row.id,
+                prev_section_id=made[i][1].id, next_section_id=made[i + 1][1].id,
+                prev_page=a_meta.get("page"), next_page=b_meta.get("page"),
+                status="pending", mode="possible",
+                evidence=b_meta.get("evidence") or ""))
     db.commit()
     return {"id": row.id, "existing": False, "sha256": sha,
             "sections": db.query(DocTemplateSection)
@@ -400,7 +451,7 @@ def template_detail(db: Session, tenant_id: int, template_id: int) -> Dict[str, 
         "sections": [{"id": s.id, "level": s.level, "order_no": s.order_no,
                       "title": s.title, "body": s.body,
                       "kind": s.kind or "heading",
-                      "meta": json.loads(s.meta_json) if s.meta_json else None,
+                      "meta": _meta_for_ui(s.meta_json),
                       "generic": bool(s.generic)} for s in secs],
     }
 
@@ -713,3 +764,116 @@ def reuse_analysis(db: Session, tenant_id: int, template_id: int, *,
             "key_points": points,
             "confirm_items": confirm[:10],
             "note": "以上为参考建议，旧项目专有信息与未确认承诺不得直接写入新方案。"}
+
+
+def _meta_for_ui(raw: Optional[str]) -> Optional[dict]:
+    """DB 存完整矩阵；仅预览截断到 200 行，并明确告知被截断。"""
+    if not raw:
+        return None
+    meta = json.loads(raw)
+    mat = meta.get("matrix")
+    if isinstance(mat, list) and len(mat) > 200:
+        meta = dict(meta)
+        meta["preview_matrix"] = mat[:200]
+        meta["truncated"] = True
+        meta["total_rows"] = len(mat)
+        meta.pop("matrix", None)
+    else:
+        meta.setdefault("truncated", False)
+    return meta
+
+
+def list_continuations(db: Session, tenant_id: int, template_id: int) -> Dict[str, Any]:
+    rows = (db.query(DocTemplateMerge)
+            .filter(DocTemplateMerge.tenant_id == tenant_id,
+                    DocTemplateMerge.template_id == template_id)
+            .order_by(DocTemplateMerge.id).all())
+    out = []
+    for m in rows:
+        prev = (db.query(DocTemplateSection)
+                .filter(DocTemplateSection.id == m.prev_section_id).first())
+        nxt = (db.query(DocTemplateSection)
+               .filter(DocTemplateSection.id == m.next_section_id).first())
+        if prev is None or nxt is None:
+            continue
+        pa = json.loads(prev.meta_json or "{}")
+        na = json.loads(nxt.meta_json or "{}")
+        out.append({
+            "id": m.id, "status": m.status, "mode": m.mode,
+            "evidence": m.evidence or "",
+            "prev": {"section_id": prev.id, "title": prev.title,
+                     "page": pa.get("page"), "rows": pa.get("rows"),
+                     "cols": pa.get("cols"), "header": pa.get("header"),
+                     "preview": (pa.get("matrix") or [])[:3]},
+            "next": {"section_id": nxt.id, "title": nxt.title,
+                     "page": na.get("page"), "rows": na.get("rows"),
+                     "cols": na.get("cols"), "header": na.get("header"),
+                     "preview": (na.get("matrix") or [])[:3]},
+            "decided_by": m.decided_by, "decided_at": m.decided_at, "note": m.note,
+        })
+    return {"candidates": out,
+            "pending": sum(1 for x in out if x["status"] == "pending")}
+
+
+def decide_continuation(db: Session, tenant_id: int, merge_id: int, *,
+                        action: str, note: str = "", user=None) -> Dict[str, Any]:
+    if action not in ("merge", "keep"):
+        raise ValueError("action 只能是 merge 或 keep")
+    m = (db.query(DocTemplateMerge)
+         .filter(DocTemplateMerge.id == merge_id,
+                 DocTemplateMerge.tenant_id == tenant_id).first())
+    if m is None:
+        raise LookupError("合并候选不存在或不属于当前租户")
+    if m.status != "pending":
+        raise ValueError(f"该候选已处理（{m.status}）")
+    prev = (db.query(DocTemplateSection)
+            .filter(DocTemplateSection.id == m.prev_section_id,
+                    DocTemplateSection.tenant_id == tenant_id).first())
+    nxt = (db.query(DocTemplateSection)
+           .filter(DocTemplateSection.id == m.next_section_id,
+                   DocTemplateSection.tenant_id == tenant_id).first())
+    if prev is None or nxt is None:
+        raise LookupError("来源表格已被删除")
+
+    who = getattr(user, "username", "") or "unknown"
+    now = _now()
+    if action == "merge":
+        pa = json.loads(prev.meta_json or "{}")
+        na = json.loads(nxt.meta_json or "{}")
+        pmat = pa.get("matrix") or []
+        nmat = na.get("matrix") or []
+        drop_header = bool(pmat and nmat and pmat[0] == nmat[0])
+        rows = nmat[1:] if drop_header else nmat
+        merged = pmat + rows
+        row_pages = (pa.get("row_pages") or [pa.get("page")] * len(pmat)) + \
+                    [na.get("page")] * len(rows)
+        sources = (pa.get("sources") or []) + [{
+            "section_id": nxt.id, "page": na.get("page"),
+            "table": na.get("table_index"), "rows": len(rows), "manual": True}]
+        pa.update({"matrix": merged, "rows": len(merged),
+                   "row_pages": row_pages, "sources": sources,
+                   "mode": "manual", "merged_from": [prev.id, nxt.id],
+                   "decided_by": who, "decided_at": now,
+                   "pages": sorted({pa.get("page"), na.get("page")})})
+        prev.meta_json = json.dumps(pa, ensure_ascii=False)
+        prev.title = f"表格 p{'-'.join(str(x) for x in pa['pages'])}（{len(merged)}行，人工确认合并）"
+        na["superseded_by"] = prev.id
+        nxt.meta_json = json.dumps(na, ensure_ascii=False)
+        nxt.generic = 1
+        nxt.title = f"{nxt.title}（已并入 #{prev.id}）"
+        m.status = "merged"
+    else:
+        na = json.loads(nxt.meta_json or "{}")
+        na["kept_separate"] = True
+        nxt.meta_json = json.dumps(na, ensure_ascii=False)
+        m.status = "kept"
+
+    m.decided_by = who
+    m.decided_at = now
+    m.note = note
+    db.commit()
+    return {"id": m.id, "status": m.status, "decided_by": who, "decided_at": now}
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M")

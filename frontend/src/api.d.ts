@@ -511,6 +511,8 @@ export interface ApiClient {
   templateKinds(): Promise<UnknownRecord>
   templateList(kind?: string, q?: string): Promise<UnknownRecord>
   templateBatch(files: File[], meta: UnknownRecord): Promise<UnknownRecord>
+  templateContinuations(id: Id): Promise<UnknownRecord>
+  decideContinuation(id: Id, mergeId: Id, action: 'merge' | 'keep', note?: string): Promise<UnknownRecord>
   templateReuse(id: Id, projectId: Id, scoreItemId: Id): Promise<UnknownRecord>
   templateDetail(id: Id): Promise<UnknownRecord>
   templateConfirm(id: Id): Promise<UnknownRecord>
