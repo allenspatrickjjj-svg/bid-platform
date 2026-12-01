@@ -17,6 +17,7 @@ import TemplateWorkspace from './pages/TemplateWorkspace'
 import AiProviders from './pages/AiProviders'
 import ExportCenter from './pages/ExportCenter'
 import QualityDashboard from './pages/QualityDashboard'
+import QualityAlerts from './pages/QualityAlerts'
 import TenantSwitcher from './TenantSwitcher'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
@@ -118,6 +119,7 @@ const MODULES = [
     { icon: '🤖', label: 'AI Provider 配置', path: '/ai-providers' },
     { icon: '📤', label: '多格式成果生成', path: '/export' },
     { icon: '📊', label: '跨项目质量看板', path: '/quality-dashboard' },
+    { icon: '🚨', label: '质量预警与整改', path: '/quality-alerts' },
     { icon: '📑', label: '商务条款中心', path: '/commercial' },
     { icon: '🧾', label: '成本与报价中心', path: '/cost', legacy: true, domain: 'cost' },
     { icon: '🗂️', label: '投标文件中心', path: '/documents', legacy: true, domain: 'assembly_document' },
@@ -277,6 +279,7 @@ export default function App() {
             <Route path="/ai-providers" element={<AiProviders />} />
             <Route path="/export" element={<ExportCenter />} />
             <Route path="/quality-dashboard" element={<QualityDashboard />} />
+            <Route path="/quality-alerts" element={<QualityAlerts />} />
             <Route path="/projects/:projectId/commander" element={<CommanderWorkspace />} />
             <Route path="/projects" element={<ProjectCenter />} />
             <Route path="/enterprises" element={<EnterpriseCenter />} />

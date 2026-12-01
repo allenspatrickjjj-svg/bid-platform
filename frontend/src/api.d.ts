@@ -500,6 +500,10 @@ export interface ApiClient {
   claimTask(taskId: Id): Promise<UnknownRecord>
   setClaimStatus(taskId: Id, payload: UnknownRecord): Promise<UnknownRecord>
   claimBrief(taskId: Id): Promise<{ text: string }>
+  qualityAlerts(qs: string): Promise<UnknownRecord>
+  createRemediation(payload: UnknownRecord): Promise<UnknownRecord>
+  updateRemediation(id: Id, payload: UnknownRecord): Promise<UnknownRecord>
+  qualityCompare(taskId: Id, fromId?: Id, toId?: Id): Promise<UnknownRecord>
   qualityDashboard(): Promise<UnknownRecord>
   qualitySubmitCheck(taskId: Id): Promise<{ blocked: boolean; score: number; threshold: number; message: string; override: boolean }>
   qualityOverride(taskId: Id, reason: string): Promise<UnknownRecord>

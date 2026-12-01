@@ -148,6 +148,12 @@ export const api = {
   setClaimStatus: (taskId, payload) => rawJson(`/api/claims/tasks/${taskId}/status`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
   claimBrief: (taskId) => rawJson(`/api/claims/tasks/${taskId}/brief`, { method: 'POST' }),
+  qualityAlerts: (qs) => rawJson(`/api/quality/alerts?${qs}`),
+  createRemediation: (payload) => rawJson('/api/quality/remediations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  updateRemediation: (id, payload) => rawJson(`/api/quality/remediations/${id}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) }),
+  qualityCompare: (taskId, fromId, toId) => rawJson(`/api/quality/tasks/${taskId}/compare?${new URLSearchParams({ ...(fromId ? { from_id: String(fromId) } : {}), ...(toId ? { to_id: String(toId) } : {}) })}`),
   qualityDashboard: () => rawJson('/api/quality/dashboard'),
   qualitySubmitCheck: (taskId) => rawJson(`/api/quality/tasks/${taskId}/submit-check`),
   qualityOverride: (taskId, reason) => rawJson(`/api/quality/tasks/${taskId}/override`, {

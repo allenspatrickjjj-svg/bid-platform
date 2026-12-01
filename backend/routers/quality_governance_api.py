@@ -1,0 +1,124 @@
+"""质量预警与整改 API（AI_QUALITY_DASHBOARD_02）。"""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+import quality_governance as qg
+import rbac as rbac_service
+from auth import require_password_current
+from database import get_db
+from identity_bridge import resolve_principal
+from legacy_tenant_http import require_legacy_tenant
+
+router = APIRouter(prefix="/api/quality", tags=["quality-governance"])
+
+
+def _authz(db: Session, tenant_id: int, user, permission: str) -> None:
+    principal = resolve_principal(db, user.id, tenant_id)
+    if principal is None:
+        raise HTTPException(403, "未绑定身份主体")
+    if not rbac_service.has_permission(db, tenant_id, principal.id, permission):
+        raise HTTPException(403, f"缺少 {permission} 权限")
+
+
+def _err(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, LookupError):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(400, str(exc))
+    return HTTPException(500, str(exc))
+
+
+@router.get("/alerts")
+def alerts_api(project_id: Optional[int] = None, category: Optional[str] = None,
+               grade: Optional[str] = None, status: Optional[str] = None,
+               tenant_id: int = Depends(require_legacy_tenant),
+               db: Session = Depends(get_db),
+               user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qg.build_alerts(db, tenant_id, project_id=project_id,
+                               category=category, grade=grade, status=status)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.get("/remediations")
+def remediations_api(status: Optional[str] = None, project_id: Optional[int] = None,
+                     tenant_id: int = Depends(require_legacy_tenant),
+                     db: Session = Depends(get_db),
+                     user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qg.remediation_list(db, tenant_id, status=status, project_id=project_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.post("/remediations")
+def create_remediation_api(payload: dict = Body(default=None),
+                           tenant_id: int = Depends(require_legacy_tenant),
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    body = payload or {}
+    try:
+        _authz(db, tenant_id, user, "project.write")
+        if not body.get("task_id") or not body.get("alert_key"):
+            raise ValueError("task_id 与 alert_key 必填")
+        return qg.upsert_remediation(db, tenant_id,
+                                     task_id=int(body["task_id"]),
+                                     alert_key=body["alert_key"],
+                                     title=body.get("title") or "",
+                                     detail=body.get("detail") or "",
+                                     suggestion=body.get("suggestion") or "",
+                                     category=body.get("category") or "",
+                                     level=body.get("level") or "medium",
+                                     status=body.get("status") or "pending",
+                                     note=body.get("note") or "",
+                                     assignee=body.get("assignee") or "",
+                                     user=user)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.patch("/remediations/{remediation_id}")
+def update_remediation_api(remediation_id: int, payload: dict = Body(default=None),
+                           tenant_id: int = Depends(require_legacy_tenant),
+                           db: Session = Depends(get_db),
+                           user=Depends(require_password_current)):
+    body = payload or {}
+    try:
+        _authz(db, tenant_id, user, "project.write")
+        from models import RemediationTask
+
+        row = (db.query(RemediationTask)
+               .filter(RemediationTask.id == remediation_id,
+                       RemediationTask.tenant_id == tenant_id).first())
+        if row is None:
+            raise LookupError("整改任务不存在或不属于当前租户")
+        return qg.upsert_remediation(db, tenant_id, task_id=row.task_id,
+                                     alert_key=row.alert_key,
+                                     status=body.get("status") or row.status,
+                                     note=body.get("note") or "",
+                                     assignee=body.get("assignee") or "",
+                                     user=user)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
+@router.get("/tasks/{task_id}/compare")
+def compare_api(task_id: int, from_id: Optional[int] = None,
+                to_id: Optional[int] = None,
+                tenant_id: int = Depends(require_legacy_tenant),
+                db: Session = Depends(get_db),
+                user=Depends(require_password_current)):
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        return qg.compare(db, tenant_id, task_id, from_id=from_id, to_id=to_id)
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)

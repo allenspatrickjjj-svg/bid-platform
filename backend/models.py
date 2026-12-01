@@ -3402,3 +3402,30 @@ class QualityOverride(Base):
     reason = Column(Text, nullable=False)
     approved_by = Column(String)
     approved_at = Column(String)
+
+
+class RemediationTask(Base):
+    """质量整改任务（AI_QUALITY_DASHBOARD_02）。
+
+    alert_key = 任务 + 维度 + 问题文本 的稳定哈希，用于跨次评分把同一问题关联起来。
+    """
+
+    __tablename__ = "remediation_tasks"
+    __table_args__ = (UniqueConstraint("tenant_id", "task_id", "alert_key",
+                                       name="uq_remediation_alert"),)
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    project_id = Column(Integer, nullable=False)
+    task_id = Column(Integer, nullable=False)
+    alert_key = Column(String, nullable=False)
+    category = Column(String)          # 质量等级/技术风险/商务风险/真实性风险
+    level = Column(String)             # high/medium
+    title = Column(String)
+    detail = Column(Text)
+    suggestion = Column(Text)
+    status = Column(String, default="pending")   # pending/in_progress/done
+    note = Column(Text)
+    assignee = Column(String)
+    created_by = Column(String)
+    created_at = Column(String)
+    updated_at = Column(String)

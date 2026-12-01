@@ -130,6 +130,18 @@ const MODULES: Module[] = [
     limits: '只做 DOCX 与 ZIP；XLSX/PPTX 未开发。',
   },
   {
+    key: 'quality_alerts', name: '质量预警与整改', status: 'partial',
+    purpose: '把质量分低的问题列成预警，逐条建整改任务并追踪整改前后变化。',
+    entry: '左侧菜单 → 质量预警与整改（/quality-alerts）',
+    steps: ['按项目/类别/整改状态筛选预警',
+            '看每条的问题、当前分数与修改建议',
+            '点「处理中 / 已完成」记录整改状态',
+            '点「对比」看整改前后的分数、维度与问题变化'],
+    needs: '已有方案任务且评过分',
+    result: '预警清单 + 整改状态 + 前后对比',
+    limits: '预警来自每个任务最新一次评分；整改不会自动改正文，也不会自动提交审核。',
+  },
+  {
     key: 'quality_dash', name: '跨项目质量看板', status: 'partial',
     purpose: '横向看各项目方案质量：平均分、等级分布、低于阈值任务、薄弱评分点与趋势。',
     entry: '左侧菜单 → 跨项目质量看板（/quality-dashboard）',
