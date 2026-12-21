@@ -119,6 +119,16 @@ class Settings(BaseSettings):
     bid_artifact_root: str = Field(
         default=str(_BACKEND_DIR / "data" / "bid-artifacts"),
         alias="BID_ARTIFACT_ROOT")
+    # 业务文件根（模板原件 / 招标资料导入原件）。
+    # 【为什么必须与 BID_ARTIFACT_ROOT 分开】两者语义不同：
+    #   * BID_ARTIFACT_ROOT 是「制品目录」——artifact_store 会再拼 tenant-<id>/；
+    #   * BID_DATA_ROOT 是「数据根」——template_library / import_intel_service
+    #     会在其下拼 templates/<tenant>/、imports/<tenant>/。
+    # 历史上二者共用 BID_ARTIFACT_ROOT：制品树要求 /data/bid-artifacts，
+    # 模板树要求 /data。2026-11-30 的发布覆盖把该值改成 /data，模板恢复正常，
+    # 但制品读取路径变成 /data/tenant-N/…（实际文件在 /data/bid-artifacts/tenant-N/…），
+    # 导致所有制品下载 409。拆成两个变量后两边各自稳定，且既有落盘文件零迁移。
+    bid_data_root: str = Field(default="/data", alias="BID_DATA_ROOT")
     observability_enabled: str = Field(default="true", alias="OBSERVABILITY_ENABLED")
 
     @model_validator(mode="after")
@@ -137,6 +147,35 @@ class Settings(BaseSettings):
                     "APP_ENV=prod 必须设置 BID_SYSTEM_BOOTSTRAP_TOKEN（≥32 位强随机，"
                     "由部署层注入，不得提交/记录/写库）。"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_storage_roots(self) -> "Settings":
+        """制品目录与业务数据根必须分离（C3-ARTIFACT-ROOT-01）。
+
+        两类路径的层级约定不同：
+        * ``artifact_store`` 会在 ``BID_ARTIFACT_ROOT`` 下再拼 ``tenant-<id>/``；
+        * ``template_library`` / ``import_intel_service`` 会在 ``BID_DATA_ROOT``
+          下再拼 ``templates/<tenant>/``、``imports/<tenant>/``。
+
+        两者取值相同即意味着制品被写到 ``<root>/tenant-<id>/…``，而历史落盘在
+        ``<root>/bid-artifacts/tenant-<id>/…``，下载端点必然以
+        409「制品完整性验证失败」fail closed。2026-11-30 的发布覆盖正是把
+        ``BID_ARTIFACT_ROOT`` 写成 ``"/data"`` 才导致全量下载 409。
+
+        在配置层直接拒绝该形态：宁可启动失败，也不要静默错位后在运行期
+        表现为「文件明明存在却找不到」。
+        """
+        artifact = Path(self.bid_artifact_root).expanduser().resolve()
+        data = Path(self.bid_data_root).expanduser().resolve()
+        if artifact == data:
+            raise ValueError(
+                "BID_ARTIFACT_ROOT 与 BID_DATA_ROOT 不能相同：artifact_store 会在 "
+                f"BID_ARTIFACT_ROOT 下拼 tenant-<id>/，当前两者都是 {artifact}，"
+                "制品将落到 <root>/tenant-<id>/ 而历史文件在 "
+                "<root>/bid-artifacts/tenant-<id>/，下载会返回 409。"
+                "请设置 BID_ARTIFACT_ROOT=/data/bid-artifacts、BID_DATA_ROOT=/data。"
+            )
         return self
 
     @property

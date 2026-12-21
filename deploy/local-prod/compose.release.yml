@@ -4,5 +4,9 @@ services:
     environment:
       BID_BUILD_COMMIT: "6cd2756"
       BID_BUILD_VERSION: "1.6.3"
-      BID_ARTIFACT_ROOT: "/data"
+      # 【2026-12-01 修复】此前误写为 "/data"：artifact_store 会再拼 tenant-<id>/，
+      # 实际文件在 /data/bid-artifacts/tenant-<id>/… → 所有制品下载 409。
+      # 制品目录与业务文件目录必须分开（见 BID_DATA_ROOT 注释）。
+      BID_ARTIFACT_ROOT: "/data/bid-artifacts"
+      BID_DATA_ROOT: "/data"
       BID_AUTO_MIGRATE: "0"

@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
+from config import get_settings
 from docparse import extract_text
 from models import (BizProject, BizScoreItem, DocTemplate, DocTemplateMerge,
                     DocTemplateSection,
@@ -55,7 +56,16 @@ def _sha(data: bytes) -> str:
 
 
 def _root() -> str:
-    return os.environ.get("BID_ARTIFACT_ROOT", "/data")
+    """业务文件根：模板原件落在 <root>/templates/<tenant>/。
+
+    与制品目录 BID_ARTIFACT_ROOT 分离（见 config.bid_data_root 注释）：
+    模板树与制品树的层级约定不同，共用一个变量会导致其中一侧错位。
+
+    解析统一走 `config.get_settings()`（OS env > backend/.env > 字段默认），
+    不再各自读裸环境变量：否则 `.env` 只对一半模块生效，部署形态一变
+    就会出现「配置里是 A、实际写到 B」的静默错位。
+    """
+    return get_settings().bid_data_root
 
 
 def _store(tenant_id: int, sha: str, filename: str, data: bytes) -> str:

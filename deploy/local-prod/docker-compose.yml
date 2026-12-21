@@ -45,6 +45,11 @@ services:
       CORS_ORIGINS: ""
       OBSERVABILITY_ENABLED: "1"
       BID_ARTIFACT_ROOT: /data/bid-artifacts
+      # 业务文件根（templates/ imports/）。与制品目录分开：
+      # artifact_store 会在 BID_ARTIFACT_ROOT 下拼 tenant-<id>/，
+      # template_library / import_intel_service 会在 BID_DATA_ROOT 下拼
+      # templates/<tenant>/、imports/<tenant>/。共用一个变量会导致其中一侧错位。
+      BID_DATA_ROOT: /data
       # AI Provider 密钥透传（packages/config 的 api_key_ref=env:STARSEA_API_KEY；
       # 空值时 Provider 装配 fail-closed，内部路径诚实失败，不伪造生成）
       STARSEA_API_KEY: ${STARSEA_API_KEY:-}

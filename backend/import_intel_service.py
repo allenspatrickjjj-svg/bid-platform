@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
+from config import get_settings
 from docparse import extract_text
 from models import (BizProject, BizScoreItem, CanonicalEntityLink, ImportField,
                     ImportSession, ImportSource, Project, Requirement, ScoreCard,
@@ -59,8 +60,13 @@ CATEGORY_KEYWORDS = {
 
 
 def artifact_root() -> str:
-    """持久化根目录：容器里由 BID_ARTIFACT_ROOT 指向挂载卷。"""
-    return os.environ.get("BID_ARTIFACT_ROOT", "/data")
+    """业务文件根：导入原件落在 <root>/imports/<tenant>/。
+
+    与制品目录 BID_ARTIFACT_ROOT 分离（见 config.bid_data_root 注释）。
+    解析统一走 `config.get_settings()`（OS env > backend/.env > 字段默认），
+    与 template_library 保持同一条权威解析链。
+    """
+    return get_settings().bid_data_root
 
 
 def _now() -> str:
