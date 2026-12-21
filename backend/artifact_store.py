@@ -24,8 +24,9 @@ class ArtifactStore(ABC):
 
 class LocalArtifactStore(ArtifactStore):
     def __init__(self, root: str | Path | None = None):
+        # 构造只解析根路径，不创建目录：读取/删除路径与纯路径组合必须零副作用。
+        # 目录只在真正写入时由 put_once() 按需创建（path.parent.mkdir(parents=True)）。
         self.root = Path(root or get_settings().bid_artifact_root).resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
 
     def _path(self, tenant_id: int, key: str) -> Path:
         if tenant_id <= 0 or Path(key).is_absolute() or ".." in Path(key).parts:

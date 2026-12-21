@@ -61,8 +61,9 @@ def _digest(data: bytes) -> str:
 
 
 # 绝对路径形态的部署根（`/data`、`/data/bid-artifacts`）在 Windows 上会被解析成
-# `<当前 cwd 盘符>:\data\…`。任何把这些值喂给 `LocalArtifactStore(root)` 的测试都会
-# 在仓库与 `tmp_path` 之外真实 mkdir（`__init__` 里 `self.root.mkdir(parents=True)`），
+# `<当前 cwd 盘符>:\data\…`。任何把这些值喂给 `LocalArtifactStore(root)` 的测试都可能
+# 在仓库与 `tmp_path` 之外建目录（C3-ARTIFACT-ROOT-06 之前 `__init__` 会 mkdir；
+# 现在构造器已改为零副作用，但测试仍不得把部署真值传给构造器，以防构造器行为回退），
 # 进而在盘符根留下 `\data\bid-artifacts`，并改变同环境下
 # `llm.is_containerized()` 的判定（它只看 `<盘符>:\data` 是否存在）。
 # 因此凡是「只用配置真值做路径组合验证」的地方，一律用本函数装配实例，不落盘。
@@ -70,10 +71,10 @@ FORBIDDEN_STORE_ARGS = ("/data", "bid_artifact_root", "get_settings", "settings"
 
 
 def _store_no_create(root: str | Path) -> LocalArtifactStore:
-    """构造**不创建目录**的 `LocalArtifactStore`，仅用于纯路径组合验证。
+    """装配**不触碰文件系统**的 `LocalArtifactStore`，仅用于纯路径组合验证。
 
-    与直接调用构造器的唯一差别：跳过 `__init__` 里的 `mkdir`。
-    `root` 仍按构造器的语义 `resolve()`，`_path()` 的组合与逃逸检查完全不变。
+    不经过构造器（防构造器未来恢复 mkdir 等副作用）；`root` 仍按构造器的语义
+    `resolve()`，`_path()` 的组合与逃逸检查完全不变。
     """
     store = object.__new__(LocalArtifactStore)
     store.root = Path(root).resolve()
@@ -411,12 +412,78 @@ def test_store_construction_stays_inside_tmp_path(tmp_path):
     assert store.read_verified(1, "assembly-1/v1/isolated.docx", digest) == b"isolated"
 
 
+def test_constructor_is_side_effect_free(tmp_path):
+    """构造器只解析路径，不创建目录；读/删缺失路径也不得建目录。"""
+    root = tmp_path / "bid-artifacts"
+    store = LocalArtifactStore(root)
+    assert store.root == root.resolve()
+    assert not root.exists()
+    with pytest.raises(ArtifactStoreError) as exc:
+        store.read_verified(1, "assembly-1/v1/nope.docx", _digest(b"x"))
+    assert "missing" in str(exc.value)
+    store.delete_if_exists(1, "assembly-1/v1/nope.docx")
+    assert not root.exists()
+
+
+def test_write_is_the_only_operation_that_creates_directories(tmp_path):
+    """目录只在写入时创建（put_once → path.parent.mkdir），读/删不落盘。"""
+    root = tmp_path / "bid-artifacts"
+    store = LocalArtifactStore(root)
+    assert not root.exists()
+    digest, _ = store.put_once(1, "assembly-1/v1/a.docx", b"write")
+    assert root.is_dir()
+    assert (root / "tenant-1" / "assembly-1" / "v1" / "a.docx").is_file()
+    assert store.read_verified(1, "assembly-1/v1/a.docx", digest) == b"write"
+
+
+def test_explicit_roots_on_separate_drives_are_accepted_and_scoped(tmp_path):
+    """显式双根分处不同盘符（POSIX 为不同目录树）时：合法、互不等、制品路径不串根。"""
+    import os
+
+    art = tmp_path / "bid-artifacts"
+    if os.name == "nt":
+        other_drive = "D:" if tmp_path.drive.upper() != "D:" else "E:"
+        data = Path(other_drive + "/data")
+    else:
+        data = Path("/var/tmp/bid-data-root-test")
+    s = Settings(_env_file=None, BID_ARTIFACT_ROOT=str(art), BID_DATA_ROOT=str(data))
+    assert Path(s.bid_artifact_root).resolve() == art.resolve()
+    assert Path(s.bid_data_root).resolve() == data.resolve()
+    assert art.resolve() != data.resolve()
+    store = _store_no_create(s.bid_artifact_root)
+    resolved = store._path(1, "assembly-1/v1/x.docx")
+    assert art.resolve() in resolved.parents
+    assert data.resolve() not in resolved.parents
+    if os.name == "nt":
+        assert resolved.drive == art.resolve().drive
+    assert not art.exists()
+
+
+def test_legacy_artifact_root_only_env_still_accepted(monkeypatch, tmp_path):
+    """旧式配置（只设 BID_ARTIFACT_ROOT、未设 BID_DATA_ROOT）仍合法：业务根默认 /data。"""
+    monkeypatch.delenv("BID_DATA_ROOT", raising=False)
+    art = tmp_path / "bid-artifacts"
+    s = Settings(_env_file=None, BID_ARTIFACT_ROOT=str(art))
+    assert Path(s.bid_artifact_root).resolve() == art.resolve()
+    assert s.bid_data_root == "/data"
+    assert Path(s.bid_data_root).resolve() != art.resolve()
+
+
+def test_equal_roots_with_equivalent_spelling_are_rejected(tmp_path):
+    """同一根的不同写法（`/x` vs `/x/.`）必须在 resolve 后判等并拒绝。"""
+    root = tmp_path / "data"
+    with pytest.raises(Exception) as exc:
+        Settings(_env_file=None, BID_ARTIFACT_ROOT=str(root), BID_DATA_ROOT=str(root / "."))
+    assert "不能相同" in str(exc.value)
+
+
 def test_no_store_call_uses_real_deploy_root():
     """静态契约：本文件任何 `LocalArtifactStore(...)` 调用都不得传入部署真值。
 
     `/data`、`/data/bid-artifacts` 在 Windows 上是「当前盘符根下的绝对路径」，
-    喂给构造器会真实创建 `<盘符>:\\data\\bid-artifacts`（仓库与 tmp_path 之外），
-    并让同环境的 `llm.is_containerized()` 判定翻转。此断言把该形态钉死为失败。
+    即便构造器当前不创建目录（C3-ARTIFACT-ROOT-06），也不得把部署真值传入——
+    避免构造器行为回退或读操作触发创建时在仓库与 tmp_path 之外落盘，并让同环境的
+    `llm.is_containerized()` 判定翻转。此断言把该形态钉死为失败。
     """
     import ast
 
