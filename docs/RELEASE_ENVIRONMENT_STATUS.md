@@ -564,3 +564,5 @@ UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
 - §16.3 三条禁令继续有效：不得据离线全绿宣称可发布；不得擅自启动 Docker Desktop/WSL；不得在未同步 `BID_DATA_ROOT` 的旧环境直接升级。
 - R1：已提供只读核对脚本（退出码 0/2/2/1）与 runbook；**实际生产卷核对仍待运维在授权下执行**，仓库代码不做任何迁移。
 - 遗留：`WIP-APPLY-01`（他会话 WIP，`routers/ai.py` apply 端点 / 审计映射，本会话不代改）；`NEXT-03`～`NEXT-07`（Docker 处置、PG16 14 项、版本/镜像口径、浏览器 E2E、CI 真实 runner）均需单独授权。
+
+> 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。

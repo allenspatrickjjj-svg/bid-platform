@@ -192,3 +192,5 @@ pytest -o addopts="" -q --basetemp=C:/.../c3_t2 tests/test_artifact_root_resolut
 
 - §9 各项（容器内 200、部署镜像 digest / DB revision、PG16 迁移幂等、浏览器 E2E）状态不变；制品维度仍 **`UNVERIFIED`**。
 - R1 脚本只读承诺：仅 `os.scandir` 统计与判定，不写盘、不迁移；实际生产卷核对需运维另行授权执行，执行前须按 runbook §2 确认 `restart` / `BID_AUTO_MIGRATE=1` 不会触发自动迁移。
+
+> 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。
