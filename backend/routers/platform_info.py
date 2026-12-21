@@ -13,6 +13,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from auth import require_password_current
+from config import get_settings
 from database import get_db
 from legacy_tenant_http import require_legacy_tenant
 
@@ -72,6 +73,9 @@ def info_api(tenant_id: int = Depends(require_legacy_tenant),
         except Exception:  # noqa: BLE001
             rev = None
         deployed = {k: (t in tables) for k, t in FEATURE_TABLES.items()}
+        # 与 artifact_store / template_library 走同一条权威解析链（OS env > .env > 默认），
+        # 不再裸读 env，避免展示值与实际读写根不一致。
+        settings = get_settings()
         return {
             "version": _version(),
             "commit": _commit(),
@@ -79,7 +83,10 @@ def info_api(tenant_id: int = Depends(require_legacy_tenant),
             "env": os.environ.get("APP_ENV", "dev"),
             "mode": "docker" if Path("/app").exists() else "local",
             "deployed": deployed,
-            "artifact_root": os.environ.get("BID_ARTIFACT_ROOT", "/data"),
+            "artifact_root": settings.bid_artifact_root,
+            # 业务文件根（templates/ imports/）；与制品目录分离后单独暴露，
+            # 便于运维一眼看出两类挂载是否错位。
+            "data_root": settings.bid_data_root,
             "table_count": len(tables),
         }
     except Exception as exc:  # noqa: BLE001

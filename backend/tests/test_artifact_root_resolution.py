@@ -500,3 +500,53 @@ def test_no_store_call_uses_real_deploy_root():
                 offenders.append((segment, hit))
 
     assert not offenders, f"测试不得把真实部署根传给 store 构造/写入路径: {offenders}"
+
+
+def test_platform_info_reports_settings_roots(monkeypatch, tmp_path):
+    """诊断端点必须回报 Settings 解析出的双根（不再裸读 OS env）。"""
+    from routers import platform_info
+
+    class _Result:
+        def scalar(self):
+            return "rev"
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, *args, **kwargs):
+            return _Result()
+
+    class _Inspector:
+        def get_table_names(self):
+            return set(platform_info.FEATURE_TABLES.values()) | {"alembic_version"}
+
+    class _Bind:
+        def connect(self):
+            return _Conn()
+
+    class _DB:
+        def get_bind(self):
+            return _Bind()
+
+    monkeypatch.setattr(platform_info, "inspect", lambda bind: _Inspector())
+
+    art = tmp_path / "bid-artifacts"
+    biz = tmp_path / "business-data"
+    monkeypatch.setenv("BID_ARTIFACT_ROOT", str(art))
+    monkeypatch.setenv("BID_DATA_ROOT", str(biz))
+    config.reload_settings()
+    payload = platform_info.info_api(tenant_id=1, db=_DB(), user=object())
+    assert payload["artifact_root"] == str(art)
+    assert payload["data_root"] == str(biz)
+
+    for key in ("BID_ARTIFACT_ROOT", "BID_DATA_ROOT"):
+        monkeypatch.delenv(key, raising=False)
+    config.reload_settings()
+    default_payload = platform_info.info_api(tenant_id=1, db=_DB(), user=object())
+    assert Path(default_payload["artifact_root"]).name == "bid-artifacts"
+    assert Path(default_payload["artifact_root"]).resolve().is_relative_to(BACKEND_DIR.resolve())
+    assert default_payload["data_root"] == "/data"
