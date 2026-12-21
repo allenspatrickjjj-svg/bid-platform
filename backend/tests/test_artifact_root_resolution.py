@@ -550,3 +550,47 @@ def test_platform_info_reports_settings_roots(monkeypatch, tmp_path):
     assert Path(default_payload["artifact_root"]).name == "bid-artifacts"
     assert Path(default_payload["artifact_root"]).resolve().is_relative_to(BACKEND_DIR.resolve())
     assert default_payload["data_root"] == "/data"
+
+
+def _load_layout_checker():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "check_c3_business_data_layout.py"
+    assert path.is_file(), f"兼容核对脚本缺失: {path}"
+    spec = importlib.util.spec_from_file_location("c3_layout_checker", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_layout_checker_detects_legacy_data_read_only(tmp_path):
+    checker = _load_layout_checker()
+    art = tmp_path / "bid-artifacts"
+    data = tmp_path / "data"
+    legacy = art / "templates" / "tenant-3" / "old.docx"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"legacy-bytes")
+    snapshot = lambda: sorted(
+        (str(p.relative_to(tmp_path)), p.stat().st_mtime_ns, p.stat().st_size)
+        for p in tmp_path.rglob("*"))
+    before = snapshot()
+    report = checker.evaluate_layout(art, data)
+    assert report["verdict"] == "LEGACY_DATA_PRESENT"
+    assert report["exit_code"] == 2
+    assert report["summary"] == {"legacy_file_count": 1, "current_file_count": 0}
+    assert checker.main(["--artifact-root", str(art), "--data-root", str(data), "--json"]) == 2
+    assert snapshot() == before
+
+
+def test_layout_checker_clean_and_equal_roots(tmp_path):
+    checker = _load_layout_checker()
+    art = tmp_path / "bid-artifacts"
+    data = tmp_path / "data"
+    (data / "templates" / "tenant-1").mkdir(parents=True)
+    (data / "templates" / "tenant-1" / "new.docx").write_bytes(b"new")
+    report = checker.evaluate_layout(art, data)
+    assert report["verdict"] == "OK_NO_MIGRATION"
+    assert report["exit_code"] == 0
+    same = checker.evaluate_layout(data, data)
+    assert same["verdict"] == "ROOTS_IDENTICAL"
+    assert same["exit_code"] == 2
