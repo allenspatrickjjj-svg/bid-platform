@@ -393,12 +393,12 @@ def test_business_roots_follow_settings_single_authority(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 附加：测试自身的路径隔离（防回归 —— 不得再把真实部署根交给会 mkdir 的构造器）
+# 附加：测试自身的路径隔离（防回归 —— 不得把真实部署根交给 store 构造/写入路径）
 # ---------------------------------------------------------------------------
 
 
 def test_store_construction_stays_inside_tmp_path(tmp_path):
-    """真实构造器（会 mkdir）只允许出现在 `tmp_path` 内，写入路径必须在其中。"""
+    """真实构造器/写入只允许落在 `tmp_path` 内，写入路径必须在其中。"""
     root = tmp_path / "bid-artifacts"
     store = LocalArtifactStore(root)
 
@@ -499,4 +499,4 @@ def test_no_store_call_uses_real_deploy_root():
             if hit:
                 offenders.append((segment, hit))
 
-    assert not offenders, f"测试不得用真实部署根构造会 mkdir 的 store: {offenders}"
+    assert not offenders, f"测试不得把真实部署根传给 store 构造/写入路径: {offenders}"

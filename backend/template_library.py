@@ -1,6 +1,6 @@
 """历史方案模板库与 AI 编写任务包（AI_TEMPLATE_WORKSPACE_01）。
 
-复用：docparse 提取文本、`wb_tasks` 承载草稿与版本、BID_ARTIFACT_ROOT 存原件。
+复用：docparse 提取文本、`wb_tasks` 承载草稿与版本、BID_DATA_ROOT 存原件（templates/<tenant>/）。
 不新建方案编辑器，也不新建 AI Provider 配置。
 """
 from __future__ import annotations
