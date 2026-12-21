@@ -1,0 +1,566 @@
+# RELEASE_ENVIRONMENT_STATUS
+
+> 环境事实快照。**每次采集以实测为准**，不沿用上一份报告。
+> 采集时间：2026-12-04 13:40–14:00 GMT+8 · HEAD `f41e77c`
+> **最近一次采集尝试：2026-12-13 09:20–09:35 GMT+8 · Docker Desktop 未运行，生产/隔离环境均未采集（见 §8）**
+> **最近更新：2026-12-21 · HEAD `1c702b8`**（C3 双根修复及 4 项后续已提交，见 §17；§16.4「未提交」状态已被取代）。发布准入矩阵口径不变（制品 = `UNVERIFIED`）。
+
+## 1. 四类环境
+
+| 环境 | 入口 | 代码/镜像 | 数据库 | 状态 |
+|---|---|---|---|---|
+| 开发（本机进程） | `127.0.0.1:18095`（审计期临时启动） | 当前工作树（含 M1C） | `m1a2-pg/bid` @55445 · `144028` · 160 表 | 可用 |
+| 隔离测试（B′） | 脚本按需启动 | 当前工作树 | `m1c_t_b` @55445 · `144028` · 159 表 | 可用 |
+| 隔离测试（历史 144026） | 脚本按需启动 | 当前工作树 | `m1c_t_a` @55445 · `144028` · 160 表 | 可用 |
+| 正式生产 | `bid-platform-local-prod-*` | API `90a23129ce51` / Web `65645c7b…` | `144025` · 159 表 | healthy |
+| 候选构建 | 无 | — | — | 未建立 |
+
+## 2. 生产容器实测
+
+| 容器 | 镜像 | 启动时间 | 健康 |
+|---|---|---|---|
+| `bid-platform-local-prod-api-1` | `sha256:90a23129ce516a6f08debaa74ca650f856a561325b47f549e85af2c59590169f` | 2026-12-04T05:04:49Z | healthy |
+| `bid-platform-local-prod-web-1` | `sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10` | 2026-12-04T05:04:54Z | healthy |
+| `bid-platform-local-prod-postgres-1` | `sha256:1a6ab3f5345eb6dbe04a1349529caabdb0ab09293a09590fad07b2246bfa4b54` | 2026-12-04T05:04:53Z | healthy |
+
+> 启动时间变化来自用户重启 Docker Desktop，**不是一次发布**；镜像未变、未执行迁移。
+
+## 3. 生产数据库（只读采集）
+
+- PostgreSQL `16.15 (Debian 16.15-1.pgdg13+2)`
+- `alembic_version = 144025`
+- 业务表 `159`
+- 未执行任何迁移；M1C（144028）未上线
+
+## 4. 隔离数据库清单（m1a2-pg @55445）
+
+| 库 | revision | 表数 | remediation_tasks | 用途 |
+|---|---|---|---|---|
+| `bid` | 144028 | 160 | 有 | 开发主库 |
+| `m1c_arch` | 144028 | 159 | 无 | COMPAT-02 B′ 验证 |
+| `m1c_fresh` | 144028 | 159 | 无 | 空库初始化验证 |
+| `m1c_opta` | 144028 | 160 | 有 | 方案 A 对照 |
+| `m1c_rel` | 144028 | 160 | 有 | 发布基线模拟 |
+| `m1c_t_a` | 144028 | 160 | 有（1 条记录） | COMPAT-03 场景 A |
+| `m1c_t_b` | 144028 | 159 | 无 | COMPAT-03 场景 B |
+
+`m1a-pg` @55444 保留，`bid` @144027、159 表、无 remediation_tasks（只读样本）。
+
+## 5. 环境差异与风险
+
+| 差异 | 影响 | 状态 |
+|---|---|---|
+| 生产 144025 vs 开发 144028 | M1C 未上线，功能不可用 | 已知，待发布决策 |
+| 生产镜像构建自 `6cd2756`，不含 M1C/质量整改代码 | 与开发行为不一致 | 已知 |
+| 发布链仍未落地 B′（`144026` 原位） | 直接上 M1C 会引入整改表 | 待授权调整 |
+| 无候选构建环境 | 发布前无法做镜像级验证 | OPEN |
+
+## 6. 发布前必须完成
+
+1. 迁移链调整（144026 移出主链） + 历史库兼容脚本
+2. 候选镜像构建与隔离验收
+3. 生产预检：`version=144025`、备份、回滚镜像标签
+4. 发布后：`nginx -s reload`、健康检查、`/api/ready`
+
+## 7. 回滚能力
+
+- 镜像：`bid-platform:pre-upgrade-*` 标签保留（`upgrade.sh` 自动打）
+- 数据库：`alembic downgrade 144025` 已验证可行，追溯列数据会丢（列被删），业务数据保留
+- 回滚前须扫重复项目编号（降级会删唯一索引）
+
+## 8. 2026-12-13 采集尝试：**未采集（Docker 不可用）**
+
+| 项 | 实测 | 结论 |
+|---|---|---|
+| `docker info --format "{{.ServerVersion}}"` | `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine ... The system cannot find the file specified.` | daemon 不可用 |
+| Docker 进程 | `tasklist` 匹配 `docker` = **0** | Docker Desktop 未启动 |
+| 端口 | 55445 / 5432 均无监听 | `m1a2-pg` 不可达 |
+| `m1a2-pg` | `exited`（无法 `docker inspect`，daemon 不可达） | 隔离 PG 不可用 |
+| `local-prod` 三容器 | **未采集**（需 daemon） | 沿用 2026-12-11 22:50 的历史读数（healthy / restarts=0），**本轮未复核** |
+| 生产数据库 revision / 表数 | **未采集** | 历史读数 `144025` / 159 表（12-04），**本轮未复核** |
+
+> 因此本轮 PG16 联合验收（47A-38/39）与发布架构镜像核查**未执行**，状态为
+> `UNVERIFIED`，不以 12-04 / 12-11 的历史读数替代。
+> 恢复条件：启动 Docker Desktop 后重跑 `D:/tmp_r47a3839_pg.py`（独立 schema
+> `r47a3839_*`，public 零污染）。
+
+## 9. 发布基线盘点（2026-12-13 · 只读，未构建 / 未提交 / 未改生产）
+
+> 方法：`git status --porcelain` + 按区域分类脚本 + 逐文件核对。
+> **不使用整棵 dirty 工作树作为发布源码**；下列清单为纳入 / 排除判据。
+
+### 9.1 工作树分类（366 项，HEAD `f41e77c`）
+
+| 区域 | 修改 | 删除 | 未跟踪 | 发布语义 |
+|---|---|---|---|---|
+| 后端代码（`backend/` 非测试） | 68 | — | 13 | 纳入（逐文件审） |
+| 前端代码（`frontend/src/`） | 28 | 2 | 58 | 纳入（逐文件审） |
+| 测试（`backend/tests/`、前端测试） | 9 | — | 55 | 纳入（须全绿） |
+| 迁移（`backend/alembic/versions/`） | — | — | 8 | **条件纳入**（见 9.3） |
+| 部署（`deploy/`） | 5 | — | 4 | **待决策**（见 9.2 冲突） |
+| 文档（`docs/`） | — | — | 51 | 纳入（不参与镜像） |
+| CI（`.github/`） | — | — | 2 | 纳入 |
+| 工具脚本（`tools/`） | — | — | 3 | 纳入 |
+| 根目录/其它 | 1 | — | 59 | **大部分排除**（见 9.1.2） |
+
+### 9.1.1 纳入清单
+
+1. `backend/`：36 个修改 router + `services/` 修改 + 新增 `routers/project_context.py`、`routers/retrospective.py`（两者均已在 `main.py` 注册，`project_context` 在 `PROTECTED` 列表内）。
+2. `frontend/src/`：37 项（含 `BidAICenter.tsx` 替换 `BidAICenter.jsx`、`PricingCenter.tsx` 替换 `PricingCenter.jsx`，两个 `.jsx` 已删除）。
+3. `backend/alembic/versions/144027`–`144034`：8 个**未跟踪**迁移，链为线性 `144026 → 144027 → … → 144034`，单 head `144034`。
+4. `backend/tests/`（59 项）与前端测试目录。
+5. `docs/`（51 项，含本轮 6 份文档更新）。
+6. `.github/workflows/`（2 项）。
+
+### 9.1.2 排除清单（临时产物 / 构建缓存 / 一次性脚本）
+
+| 类别 | 具体项 | 依据 |
+|---|---|---|
+| 前端构建缓存 | `frontend/dist.bak*`（**44 个**，37 MB）、`.dist-check/`、`.dist-m1b/` | 历史 `build` 备份，可再生产 |
+| 后端临时目录 | `backend/.tmp_c57_full/`、`.tmp_c57_service_final/`、`.tmp_c57_service_full/`、`.tmp_p57console/`、`.tmp_p57full/` | 会话临时 |
+| 仓库根临时 | `.tmp/`、`test-results/`、`rc-head.tar`（4.9 MB）、`shard_nodes/`、`shard_nodes_fixed/` | 证据缓存 / 打包残留 |
+| 畸形/散件 | `{{.Destination}}`、`temp.jsx`、`all_test_nodes_fixed.txt`、`canonical_node_count.txt`、`test_nodes*.txt`、`final_governance_report.txt` | 非源码 |
+| 一次性验证脚本（根目录） | `e2e_18080_part1/2.py`、`live_gateway_e2e*.py`、`s01`–`s05*.py`、`journey.py`、`run_shards.py`、`test_login.py`、`validate_*.py`、`verify_ancestry.py`、`verify_version_change.py` | 一次性 E2E / 校验 |
+| 前端临时测试目录 | `frontend/tests-gate/`、`tests-tpl/`、`tests-tpl2/`、`tests-ui7/` | 会话临时 |
+
+### 9.1.3 需 REVIEW（不擅自纳入，也不排除）
+
+`docs/tasks/`（41 项任务档案）、`ops/`、`reports/`、`tools/`、`scripts/project-cleaner/`、
+12 份 `NAS_*.md|json`、`TASK-M1C-RELEASE-COMPAT-*-FINAL.md`、`PROJECT-COMPLETION-TRACKER.md`。
+理由：可能是有效交付资产（任务证据 / NAS 基线），但不确定是否属发布源码面 → 交由发布决策逐项确认。
+
+### 9.2 发布架构核查（只读可完成部分）
+
+**已确认事实**
+
+- HEAD overlay（`deploy/local-prod/compose.release.yml`）声明 `BID_BUILD_COMMIT=6cd2756`、`BID_BUILD_VERSION=1.6.3`、`BID_AUTO_MIGRATE=0`；`6cd2756` 是 HEAD 的**祖先**（2026-12-01 `feat(quality): cross-project quality dashboard`）。
+- `6cd2756..HEAD` 仅 **4 个提交 / 13 文件 / +730 −4**：`0a5e320`(pin 6cd2756/1.6.3)、`dada661`(质量预警中心)、`062616f`(pin dada661/1.6.4)、`f41e77c`(回退到 1.6.3)。
+- 镜像定义：`deploy/local-prod/docker-compose.yml` 固定 `image: bid-platform:local-prod` + `build: context ../..`；NAS 模板声明 `BID_IMAGE=bid-platform:rel-tenantfix`。
+
+**发现的 4 个一致性缺陷（均未修复，仅记录）**
+
+| # | 缺陷 | 实测证据 | 发布影响 |
+|---|---|---|---|
+| C1 | 版本号三处不一致 | `VERSION`=**1.4.0**、HEAD overlay=`1.6.3`、工作树 overlay=`1.6.3-tenantfix` | `/api/platform/info` 与运维台账对不上，无法判定"部署的是哪版" |
+| C2 | 镜像标签两套 | `bid-platform:local-prod`（PC）/ `bid-platform:rel-tenantfix`（NAS） | 同一提交可产出两个不同 tag 的镜像，NAS 与 PC 无法用 ID 对齐 |
+| C3 | **制品目录 409 缺陷修复未提交** | HEAD 的 `BID_ARTIFACT_ROOT: "/data"`；工作树改为 `/data/bid-artifacts` 并新增 `BID_DATA_ROOT`；`artifact_store._path()` = `root / f"tenant-{tenant_id}" / key` | **按 HEAD 构建的镜像，制品读取路径变成 `/data/tenant-N/…`（实际文件在 `/data/bid-artifacts/tenant-N/…`）→ 所有制品下载 409** |
+| C4 | 排除 144026 的闸门「仅隐式生效」 | HEAD 无 `BID_RELEASE_MODE` / `BID_FEATURE_QUALITY_REMEDIATION`；但 `docker-compose.yml:26` 有 `APP_ENV: prod` → `is_release_mode` 为真 → `schema_create_all_enabled`=False；且 `quality_remediation_enabled` 默认关闭 | **非阻塞**：当前配置下 create_all 已被禁用、整改 API 已关闭。工作树两变量属防御性显式化 |
+
+> **自我更正（2026-12-13 09:58）**：C4 初判为"阻塞级"，依据是 `compose.release.yml` 注释。
+> 逐层核到代码与配置后推翻：`backend/config/__init__.py` 的 `is_release_mode = is_production or BID_RELEASE_MODE`，
+> 而 `docker-compose.yml:26` 已是 `APP_ENV: prod`，故 create_all 本就不执行；
+> `quality_remediation_enabled` 默认 `""` 亦为关闭。**记录此误判，避免后续据此做出错误发布决策。**
+
+> 结论：**当前 HEAD 不是可发布状态**。发布候选必须是「HEAD + 工作树 deploy/代码修复 + 显式迁移集」，
+> 且 C1/C2 需在候选构建前给出唯一版本号与唯一镜像 tag。**C3 为唯一阻塞级缺陷**（按 HEAD 构建即全 409）。
+
+**未采集（Docker 不可用）**：PC 已部署镜像 ID / 已部署 DB `alembic_version` / `local-prod` 容器健康 /
+M1C 发布链实测状态 —— 见 §8，状态 `UNVERIFIED`。
+
+### 9.3 待发布迁移集与授权归属（**已全部取证**）
+
+| 迁移 | 内容（docstring 自证） | 授权归属 | 纳入候选 |
+|---|---|---|---|
+| `144027` | `project_code` 唯一 + 导入追溯 | ADR-005 发布链目标 `144025 → 144027 → 144028` | **可**（但见下方阻塞） |
+| `144028` | 导入字段原文摘录块 | ADR-005 同上 | **可** |
+| `144029` | `retrospectives` 复盘表 | REPAIR-47A-37（COMPLETED） | **可** |
+| `144030` | 案例溯源关联（本轮修复幂等） | REPAIR-47A-39（VERIFYING） | **条件可**（PG 未验） |
+| `144031` | `ai_jobs` 项目关联（本轮修复幂等） | REPAIR-47A-38（VERIFYING） | **条件可**（PG 未验） |
+| `144032` | 知识库编码收敛到租户内（`uq_knowledge_base_tenant_code`） | **REPAIR-47A-08**（BACKLOG 记 `FIXED`） | **可** |
+| `144033` | 分析版本状态补 `REJECTED`（`ck_analysis_version_status`） | **REPAIR-47A-11** | **可** |
+| `144034` | 执行检查点表 | REPAIR-47A-35（COMPLETED） | **可** |
+
+> **取证方式**：读各迁移 docstring 首行（自证任务号）+ `ARCHITECTURE_DECISION_LOG` ADR-005 + BACKLOG 台账交叉核对。
+> 上一版本写「`144027/144028/144032/144033` 授权归属未取证」**已被本轮取证推翻**。
+
+**发现两处台账问题（未擅自修改台账结论，仅登记）**
+
+| 问题 | 证据 | 影响 |
+|---|---|---|
+| P1 排除 144026 无法直接实施 | ADR-005 明记「`144027.down_revision` 当前仍为 `144026`（待正式调整）」 | 要排除 144026 必须先把 `144027.down_revision` 改为 `144025`；本轮**未做**（修改迁移历史需单独授权） |
+| P2 台账冲突 | BACKLOG 同时存在 `47A-08 \| FIXED \| …迁移 144032` 与 `TASK-REPAIR-34B \| NEEDS_APPROVAL \| 未授权：不得建 144032 迁移/建表` | 34B 若实施需另择号段；当前 `144032` 归属 47A-08 无歧义，但**台账需人工清理** |
+
+### 9.4 模块交付差距（复核 `PLATFORM_CAPABILITY_MATRIX` 12-04 缺口，不做全仓审计）
+
+对 12-04 矩阵 7 项已知缺口逐一实测，**3 项已过期**：
+
+| 模块 | 12-04 记录 | 本轮实测（2026-12-13） | 判定 |
+|---|---|---|---|
+| #15 投标结果 `ResultsCenter` | 静态页、0 取数 | `api.getResults()` 真实取数 + 错误态 | **已修复** |
+| #17 `BidAICenter` | 仍 `loadMockData` | mock 常量全删；改接 `/api/bid-knowledge/cases|failures`；"AI 推荐" tab 显式 `not-implemented` | **已修复**（诚实未接入） |
+| #12 `SelectionCenter` | 82 行、0 state/0 取数 | 146 行、`useState`×2、1 处取数 | **部分改善**（仍薄） |
+
+全局重算（跨行感知统计，修正单行正则假阴性）：
+
+- 真实页面 **63** 个（排除 2 个 test），**零取数页面 = 0**（12-04 记录 6 个）。
+- 含真实 mock 数据的页面 = **0**（12-04 记录 5 个；`BidAICenter.tsx` 仅存一行说明注释）。
+- `api.js` 方法 **402** 个，全前端无调用 **50** 个（约 12.4% 接口面未被消费）。
+- 仍存缺口：`SelectionCenter` 薄、`ProjectWorkspace` 分区占位、`BidDashboard` 中标指标无数据源。
+- **`BROWSER_VERIFIED` 维度全平台仍为 `NOT_RUN`**（除 REPAIR-02 成本报价单点闭环），这是当前最大实际交付差距。
+
+### 9.4.1 18 模块逐项判定
+
+> 依据：`6cd2756..HEAD` 仅 4 提交 / 13 文件（`quality*` + `ops` pin），故**除质量预警外的模块代码均在已发布基线 6cd2756 内**。
+> 判定只用四类：**已实现未发布 / 已发布但缺浏览器闭环 / 明确缺口 / 设计边界**。
+
+| # | 模块 | 判定 | 依据 |
+|---|---|---|---|
+| 1 | AI 总览 | 已发布，缺浏览器闭环 | 页面 + API 已闭合；`BROWSER_VERIFIED` 未做 |
+| 2 | 项目中心 | **明确缺口** | 工作台 13 分区仍有占位区（12-04 记录 2 区） |
+| 3 | 数据驾驶舱 | **明确缺口** | 中标指标无数据源，显示「—」 |
+| 4 | 决策中枢 | 已发布，缺浏览器闭环 | Commander 定位只读投影（**设计边界**，非缺陷） |
+| 5 | 智能投标 | 已发布，缺浏览器闭环 | 写工具需人工确认（设计边界） |
+| 6 | 招标文件分析 | 已发布，缺浏览器闭环 | 分析页按招标而非项目维度（**产品取舍**） |
+| 7 | 评分策略 | 已发布，缺浏览器闭环 | — |
+| 8 | 方案编制 | 已发布，缺浏览器闭环 | 无计划数据时为空态（真实空态，非 mock） |
+| 9 | 审查与质控 | **已实现未发布**（质量预警中心）+ 已发布（其余） | `dada661` 提交 + 工作树 `QualityAlerts.tsx`，在 6cd2756 之后 |
+| 10 | 成本报价 | 已发布，**单点浏览器闭环已验证** | REPAIR-02 写入/算价/刷新恢复 |
+| 11 | 产品主数据 | 已发布，缺浏览器闭环 | — |
+| 12 | 产品寻源 | **明确缺口** | `SelectionCenter` 146 行 / 1 处取数，仍薄 |
+| 13 | 知识库 | 已发布，缺浏览器闭环 | — |
+| 14 | 模板库 | 已发布，缺浏览器闭环 | `/templates` 与 `/templates/builtin` 已拆为两条独立路由 |
+| 15 | 投标结果 | 已发布，缺浏览器闭环 | `api.getResults()` 已接真实接口（12-04 缺口已修） |
+| 16 | 工作台 | 已发布，缺浏览器闭环 | — |
+| 17 | AI 执行中心 | 已发布，缺浏览器闭环 | `BidAICenter` 已接 `/api/bid-knowledge/*`；"AI 推荐" tab 显式未接入 |
+| 18 | 系统管理 | 已发布，缺浏览器闭环 | — |
+
+**汇总**：已实现未发布 **1**（质量预警中心）；明确缺口 **4**（#2 #3 #12，及 #17 的推荐维度）；
+设计边界 **3**（#4 #5 #6）；其余 **10** 为"已发布但缺浏览器闭环"。
+**没有**任何模块处于"只有后端接口、无页面"状态（页面/路由/API 三者 63:63:63 闭合）。
+
+### 9.5 下一阶段任务（已通过引擎登记）
+
+| ID | 任务 | 优先级 | 依赖 | 授权边界 |
+|---|---|---|---|---|
+| `REL-01` | 干净发布候选构建（按 9.1 清单派生干净树 + 本地构建，不 push） | 1 | — | 构建需单独确认 |
+| `REL-02` | 发布候选完整前后端回归（全量 pytest + vitest + build） | 1 | — | 只读执行 |
+| `REL-03` | 隔离 Docker 镜像验收（`m1a2-pg` 独立库 + 健康 + 迁移 dry-run） | 1 | `REL-01` | 需 Docker |
+| `REL-04` | 真实浏览器跨模块闭环（18 模块提交/持久化/刷新恢复） | 2 | `REL-03` | 需 Docker + 浏览器 |
+
+> 生产迁移、镜像切换、`git commit/push` **不在上述任务内**，仍须单独授权。
+
+## 10. REPAIR-47A-38 / 47A-39 对发布候选的影响（2026-12-13）
+
+- 两个迁移已改为幂等 + 结构核验：`144031` 的 `ix_ai_jobs_project`、`144030` 的 `uq_<table>_source_retro`。
+- **SQLite 20/20 PASS**，联合回归 75/75（572 s，exit 0），`git diff --check` 干净。
+- **PG16 UNVERIFIED**（Docker 不可用，0 进程）→ 引擎状态 `VERIFYING`，**未冒充 COMPLETED**。
+- 因此候选构建若包含 `144030`/`144031`，其 PG 侧重复执行行为**尚未取证**；
+  建议 `REL-01` 产出镜像后先跑 `REL-03`（PG16 隔离库），再决定是否进入生产预检。
+
+## 11. REL-02 回归取证（2026-12-13）—— **PARTIAL（全量未完成）**
+
+### 11.1 全量回归：终止于 76%
+
+| 项 | 实测 |
+|---|---|
+| 用例总数 | **4773**（`pytest tests --co -q -o addopts=""`，收集 40.31 s） |
+| 执行方式 | `pytest tests -q --basetemp=D:/tmp_rel02_bt` + CI 同款 `-W error` 三条 ignore |
+| 进度 | 推进至 **76%**，历时 **2 h 16 m** 后人工终止 |
+| 已观察 | **41 F + 1 E**（无最终计数、无 JUnit —— 中途终止不产出汇总） |
+| 速度异常 | 后段 20 分钟仅推进约 20 例（约 0.66%/分钟），按此速率无法在本轮窗口完成 |
+| 判定 | **NOT PASS（未完成）**，不得记为通过，也不得据此判定发布就绪 |
+
+> 说明：`pytest.ini` 有 `addopts = -q`，与命令行 `-q` 叠加成 `-qq`，导致
+> `--co` 不输出 nodeid —— 需 `-o addopts=""` 才能取得用例清单。这是本轮的实际踩坑。
+
+### 11.2 定向取证：失败归属已查明
+
+按 4773 例的顺序定位 11.5%–16% 区间（第 549–763 例），覆盖 12 个文件，
+逐个排除后确认失败**全部集中在 3 个文件**，且**与本轮 REPAIR-47A-38/39 无关**。
+
+| 批次 | basetemp | 结果 | 归属 |
+|---|---|---|---|
+| 11 文件定向（含 `test_apply_01a/01b/01c`） | `D:/tmp_rel02_seg` | **81 FAILED/ERROR** | ❌ 大部分为环境假失败（见 11.3） |
+| 同上，仅换 basetemp | `C:/.../Temp/rel02_seg2` | **32 FAILED / 0 ERROR** | ✅ 真实失败 |
+| `tests/test_alembic_migration.py`（22 例） | `C:/.../Temp/rel02_mig` | **22/22 PASS，EXIT=0** | ✅ 本轮迁移门禁通过 |
+
+**32 个真实失败的文件分布**
+
+| 文件 | 失败数 | 根因 |
+|---|---|---|
+| `test_apply_01b_frame.py` | 12 | `TypeError: HumanGateService.mark_for_review() got an unexpected keyword argument 'content_json'. Did you mean 'content_hash'?` |
+| `test_apply_01c_strategy_handler.py` | 11 | 同上（同一签名不匹配的下游断链） |
+| `test_apply_01a_content_persistence.py` | 9 | 同上 |
+
+→ 归属：**他会话 WIP（REPAIR-APPLY-01A/01B/01C）未完成**：测试已按 `content_json` 写入，
+服务方法签名未同步。**不是本轮引入**，也不由本轮修复（红线：不改他会话 WIP）。
+
+### 11.3 环境陷阱：`--basetemp` 放在 `D://` 根会制造大量假失败
+
+```
+OSError: [Errno 53] 找不到网络路径。: '\\?\D://tmp_rel02_seg'
+[safe-delete][SAFE_DELETE_FAIL_CLOSED] {"target":"\\?\D://tmp_rel02_seg","reason":"trash-failed"}
+[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":66,"threshold":50,...}
+E   SystemExit: 1
+```
+
+- **现象**：fixture setup 阶段 `OSError` / `SystemExit: 1`，81 个 ERROR/FAILED，看起来像大面积回归崩溃。
+- **真因**：safe-delete 守卫对 `D://` 根下的 basetemp 走 trash 时失败（Errno 53），
+  守卫 fail-closed → `SystemExit: 1` 向上冒泡成 fixture 错误。
+- **对照**：同一批文件、同一参数，仅把 basetemp 换成 `C://Users//<user>//AppData//Local//Temp//…`，
+  错误从 81 降到 0，只剩 32 个真实失败。
+- **结论**：`--basetemp` **不得使用 `D://` 根或网络盘路径**；这也是用户记忆里
+  「safe-delete 守卫可吞 pytest 汇总、伪报 exit=1」的同一机制。
+- **对本轮结论的影响**：全量回归的 41 F **可能含同类假失败**，未逐例复核 → 全量结果只能记 `NOT PASS`，
+  不得写成「41 个代码缺陷」。
+
+### 11.4 结论
+
+| 维度 | 状态 | 证据 |
+|---|---|---|
+| 本轮两迁移的迁移回归 | **PASS** | `test_alembic_migration.py` 22/22，EXIT=0（C 盘 basetemp） |
+| 本轮两迁移的 SQLite 联合验收 | **PASS** | 20/20（前一轮） |
+| 本轮两迁移的 PostgreSQL 验收 | **UNVERIFIED** | Docker 不可用 |
+| 全平台全量回归 | **NOT PASS / 未完成** | 76% 终止，无汇总 |
+| 已知真实失败归属 | **他会话 WIP** | `apply_01a/01b/01c` 签名不匹配，32 例 |
+
+## 12. 磁盘与环境治理（2026-12-13）
+
+> 分类口径：**SAFE**（本轮产生、无引用、无进程占用）/ **REVIEW** / **HOLD** / **PROTECTED**。
+> 纪律：不 `git clean`、不做 Docker 全局 prune、不清理他会话 WIP、不删回滚镜像、不绕过 safe-delete 守卫。
+
+| 项 | 路径 | 体积 | 处置 | 实际释放 |
+|---|---|---|---|---|
+| 本轮 pytest basetemp（47A-38/39） | `D:/tmp_r47a3839_bt` | 31.1 MB | **已删** | 31.1 MB |
+| 定向批次 basetemp（对照实验 A） | `C:/.../Temp/rel02_seg2` | 1.5 MB | **已删** | 1.5 MB |
+| 迁移回归 basetemp | `C:/.../Temp/rel02_mig` | 32 MB | **已删** | 32 MB |
+| 定向批次 basetemp（守卫失败批次） | `D:/tmp_rel02_seg` | 32 MB | **已删** | 32 MB |
+| 全量回归 basetemp | `D:/tmp_rel02_bt` | **215 MB / 587 文件** | **HOLD（未删）** | 0 |
+
+**合计实际释放 ≈ 96.6 MB**；**HOLD 215 MB**。
+
+**HOLD 原因（如实记录，不绕过守卫）**
+
+```
+[safe-delete][SAFE_DELETE_BULK_GUARD_ERROR] bulk guard timed out
+```
+
+`shutil.rmtree('D:/tmp_rel02_bt')` 被 safe-delete 守卫的 bulk 守卫超时拦下（该目录 587 文件、
+多层嵌套），单目录反复重试均被拦截。按纪律**不得绕过 safe-delete 守卫**，
+故保留为 HOLD，需后续以合规方式（守卫允许的分批/白名单）清理。
+
+**逻辑清理量 vs 实际磁盘释放量**
+
+- 逻辑清理：**4 个目录**
+- 实际释放：**≈ 96.6 MB**（不等于逻辑清理量的原因：HOLD 项 215 MB 未释放）
+
+**REVIEW（本轮不处置）**：`frontend/dist.bak*`（44 个 / 37 MB）、`backend/.tmp_c57_*`（5 个）、
+`.tmp/`、`test-results/`、`rc-head.tar`、根目录 20+ 一次性脚本 —— 均为历史会话或构建残留，
+是否可删需人工确认，见 §9.1.2。
+
+**PROTECTED**：`D:/tmp_r47a3839_pg.py`（PG16 验收脚本，待 Docker 恢复执行）、
+`D:/tmp_rel02_backend.log`、`D:/tmp_rel02_seg*.log`、`D:/tmp_rel02_mig.xml`（本轮回归证据）。
+
+
+---
+
+## 13. RELEASE_READINESS_MATRIX（2026-12-13 · 发布候选准入矩阵）
+
+> 本章是 RELEASE-READINESS-02 第七章要求的准入清单，**每一项均标注本轮实测证据**，
+> 不使用历史结论代替实测。命令统一为 `pytest -o addopts="" -q`，
+> `--basetemp` 一律落在 `C:/Users/louka/AppData/Local/Temp/...`（规避 safe-delete 假失败，见 §11.3）。
+
+### 13.1 状态判定纪律（先定口径，后填表）
+
+| 状态 | 判定标准 | 禁止行为 |
+|---|---|---|
+| `PASS` | 本轮有可复现命令 + 真实计数 + 退出码 0，且覆盖面与本项验收目标一致 | 不得以历史 PASS 顶替；不得以部分文件推断全量 |
+| `FAIL` | 本轮实测存在失败用例或实测缺陷 | 不得删除测试/改断言/加豁免换取绿 |
+| `BLOCKED` | 验收所必需的执行环境不可用（Docker / 部署实例 / 凭据） | 不得用「等同验证」替代；不得无限重试 |
+| `UNVERIFIED` | 环境可用但本轮未取得该项决定性证据 | **不得自动升级为 PASS** |
+| `NOT_APPLICABLE` | 该项不适用于当前候选 | 不得用于回避可验证项 |
+
+**统一限定**：本轮所有结论的适用范围是**当前工作树（HEAD `f41e77c` + 366 处未提交变更）**，
+不是某个已冻结的发布候选 commit。凡工作树与 HEAD 结论不同的项，表中并列记录，不合并成一个状态。
+
+### 13.2 矩阵
+
+| # | 维度 | 状态 | 本轮实测证据 | 归属 / 阻塞原因 | 解除条件 |
+|---|---|---|---|---|---|
+| 1 | 迁移 | `UNVERIFIED` | SQLite：`test_alembic_migration.py` **22/22 PASS, EXIT=0**；47A-38/39 单测 **20/20**；联合回归 **75/75** | PostgreSQL 侧 **未验** —— Docker daemon 不可用，`PG16-VERIFY-38-39`=BLOCKED；SQLite 不证明 PG 行锁/schema 行为 | 独立 schema 跑 14 项 PG16 验收（脚本已就绪） |
+| 2 | 审计 | `FAIL` | 审计家族 13 文件 **217 passed / 1 failed**；失败为 `test_phase42_audit_coverage::test_service_layer_audit_chain[ai.py]`（`apply_review` 路由已不存在） | **他会话未提交 WIP**：`routers/ai.py` 删除 `POST /reviews/{execution_id}/apply`（`git diff HEAD`：+6/−64）。`git archive` 导出 HEAD 快照单跑该文件 **56/56 PASS** → 非 HEAD 缺陷 | WIP 作者补 `SERVICE_LAYER_AUDIT` 映射或恢复端点 |
+| 3 | 制品 | `FAIL` | C3 根因闭环：路径实验 **9/10 PASS**，场景 9 复现 409、场景 10 反证正确根可读；单测 4 例 PASS 属盲区（全 monkeypatch 正确根） | HEAD overlay `BID_ARTIFACT_ROOT=/data` → 读取 `/data/tenant-N/…`，实际落盘 `/data/bid-artifacts/tenant-N/…` → `FileNotFoundError` → **全部下载 409** | 部署双根 + 代码双根（工作树已改、**未提交**），需授权后提交并补 overlay 一致性测试 |
+| 4 | AI | `UNVERIFIED` | 本轮**未发起**真实 provider 调用；容器内验证受 Docker 阻塞 | 真实调用消耗外部额度、涉及凭据使用，未获本轮授权；mock 测试不能证明线上 provider 可用 | 授权后做 1 次真实 provider 调用 + 审计落库核对 |
+| 5 | 人工审批 | `FAIL` | 契约层：`test_human_gate_batch_contract` + `test_approval_audit_atomicity_contract` **56/56 PASS, EXIT=0**；应用层：APPLY 链路 **32 FAILED / 0 ERROR** | `TypeError: HumanGateService.mark_for_review() got an unexpected keyword argument 'content_json'`（应为 `content_hash`）→ 属 **WIP-APPLY-01**（他会话未提交） | WIP 作者适配新签名；契约层已绿，不需重做 |
+| 6 | 前端 | `PASS` | `vite build --outDir <temp>` **EXIT=0 / 19.00s**；产物 `index-*.js` 887.11 kB + `index-*.css` 78.89 kB（仅 chunk>500 kB 警告）；静态一致性 63 页面 / 63 Route / 唯一 path 63 / 孤儿 0 | 限「可构建 + 路由自洽」；**不含浏览器行为**（见第 10 项） | — |
+| 7 | API | `FAIL` | 运行时装配 **485 paths / 559 operations**，重复方法 **0**；`test_openapi_route_uniqueness` PASS；`/api/health`、`/api/bid-artifacts/{id}/download`、`/api/ai/reviews/{id}/approve` 均 PRESENT；**`/api/ai/reviews/{id}/apply` MISSING** | 与第 2、5 项**同一根因**（WIP 删除 apply 端点）；559 vs 静态 558 的差异属 `APP_ENV` 门控（质量整改族 15 路径），非缺陷 | 同上（WIP 收敛后复测 OpenAPI） |
+| 8 | 镜像 | `BLOCKED` | 无镜像 digest 可采集（daemon 不可用）；C2：`bid-platform:local-prod` vs `bid-platform:rel-tenantfix` 两套 tag；C1：`VERSION`=1.4.0 / HEAD overlay=1.6.3 / 工作树=1.6.3-tenantfix | Docker；且 `restart: unless-stopped` + `BID_AUTO_MIGRATE=1`，daemon 恢复即自动 `alembic upgrade head` | 先定 tag/版本口径 → 隔离环境构建 → 采集 digest |
+| 9 | 数据库 | `BLOCKED` | 部署实例 revision **无法采集**（`docker exec` 不可用）；仅取得 SQLite head 迁移链 22/22 | `local-prod` 只读红线，禁连库/禁重启 | Docker 恢复后只读采集 `alembic_version` 与业务表快照 |
+| 10 | 浏览器 | `FAIL` | `BROWSER_VERIFIED` 全平台 **NOT_RUN**（除 REPAIR-02 成本报价单点）；本轮未执行 Playwright E2E | E2E 依赖后端 + `frontend/dist`；本轮未构建 dist（避免覆盖共享产物）、后端受 Docker 阻塞 | 隔离后端 + 独立 SQLite 跑关键路径 E2E |
+| 11 | 回归 | `FAIL` | 全量回归在 **76% 处终止**（2h16m，无汇总）；定点取证 **32 FAILED / 0 ERROR**，全部落在 `test_apply_01a(9)/01b(12)/01c(11)`；对照实验证明 D 盘 basetemp 会额外制造 49 例**环境假失败** | 32 例全部归 **WIP-APPLY-01**；本轮未重跑全量（遵守「不重复启动约两小时回归」） | WIP 收敛后，以 CI 真实 runner 为最终门禁重跑 |
+| 12 | 安全 | `PASS` | 安全家族 10 文件 **134/134 PASS, EXIT=0**（`test_security*` 全家族，含租户隔离、IDOR、越权写、扫描规则）；审计守卫覆盖见第 2 项 | 限安全家族定向批次；全量回归未完成（第 11 项） | — |
+
+### 13.3 汇总
+
+| 状态 | 计数 | 项 |
+|---|---|---|
+| `PASS` | **2** | 前端（构建）、安全 |
+| `FAIL` | **6** | 审计、制品、人工审批、API、浏览器、回归 |
+| `BLOCKED` | **2** | 镜像、数据库 |
+| `UNVERIFIED` | **2** | 迁移、AI |
+| `NOT_APPLICABLE` | 0 | — |
+
+### 13.4 结论：**当前不满足发布候选准入**
+
+- **6 项 FAIL**，其中 **3 项（审计 / API / 人工审批）同源于一个他会话未提交的 APPLY WIP**，
+  属「一处根因、三处表现」，**不是三个独立缺陷**；汇总时不得重复计数为三个修复工单。
+- **1 项 FAIL 为真实产品缺陷**：制品（C3）——HEAD 配置下**所有租户、所有制品下载 409**，
+  与 WIP 无关，且工作树的修复**尚未提交**。
+- **2 项 BLOCKED 全部指向 Docker**；`2 项 UNVERIFIED` 一项缺 PG 环境、一项缺真实调用授权。
+- **2 项 PASS 均为局部 PASS**（前端构建、安全家族），**不得表述为「前端可交付」或「安全验收通过」**。
+
+### 13.5 若要求最短路径达到可发布（不作为承诺，仅列依赖顺序）
+
+1. `WIP-APPLY-01` 由原作者收敛 → 第 2/5/7 项同时转绿（一次性解 3 项）。
+2. 授权提交 C3 双根修复（代码 + overlay）并补 overlay 一致性测试 → 第 3 项转绿。
+3. Docker 环境处置（先定 overlay 组合或改 `restart` 策略）→ 解第 8/9 项，并放行第 1 项 PG16 验收。
+4. PG16 14 项验收通过 → 第 1 项转 PASS，`REPAIR-47A-38/39` 才可升 COMPLETED。
+5. 隔离后端 + 独立 SQLite 跑关键路径 E2E → 第 10 项。
+6. CI 真实 runner 全量回归 → 第 11 项；真实 provider 调用 → 第 4 项。
+
+---
+
+## 14. 下一轮明确执行目标（NEXT-*）
+
+> 仅列**可执行且未被红线阻断**的目标；每项标注依赖与所需授权。
+> `NEEDS_APPROVAL` 项在获得授权前不得实施（第八章红线）。
+
+| ID | 目标 | 依赖 | 所需授权 | 判定完成的证据 |
+|---|---|---|---|---|
+| `NEXT-01` | 请 APPLY WIP 作者收敛 `mark_for_review(content_json)` 签名不匹配 + 恢复/改写 `apply` 端点与审计映射 | 他会话 | **他人动作**，本会话不代改 | 32 例转绿 + 审计家族 218/218 + OpenAPI 出现 apply 端点 |
+| `NEXT-02` | 提交 C3 双根修复（`config.bid_data_root` + 两模块 `_root()` + `compose.release.yml` 双值）并补 overlay 一致性回归测试 | 授权 | **需要**（`C3-ARTIFACT-ROOT`=NEEDS_APPROVAL） | 新增测试覆盖 overlay 取值；下载端点 200 且 digest 校验通过 |
+| `NEXT-03` | Docker 环境处置：确认启动前 overlay 组合（`compose.release.yml` 才有 `BID_AUTO_MIGRATE=0`）或改 `restart` 策略 | 用户决策 | **需要**（`DOCKER-DEV-ENV`=BLOCKED） | daemon 可用且 `local-prod` 库 revision **未变化** |
+| `NEXT-04` | 执行 PG16 14 项验收（`D:/tmp_r47a3839_pg.py`，独立 schema，public 前后快照） | `NEXT-03` | 沿用既有授权范围 | 14/14 且 public 零污染 |
+| `NEXT-05` | 统一版本与镜像口径：`VERSION` / 两个 compose / tag / digest 一条链 | `NEXT-03` | **需要**（C1/C2 涉部署配置） | `源码 commit → 镜像 digest → 实例 → DB revision` 可追溯 |
+| `NEXT-06` | 隔离后端 + 独立 SQLite 跑关键路径 Playwright E2E | 无（不依赖 Docker） | 不需要（本地隔离） | spec 级通过并留存截图/视频 |
+| `NEXT-07` | CI 真实 runner 全量回归，作为发布最终门禁 | `NEXT-01` | 推送需授权 | CI jobs 实际结论（**不以本地通过代替**） |
+
+> **2026-12-21 更新**：`NEXT-02` **已完成**（代码/测试/overlay 修复提交为 `528c5ec`～`1c702b8`，HEAD `1c702b8`，见 §17）；其证据列中「下载端点 200 且 digest 校验通过」属部署侧验证，仍随 `NEXT-03` 待做。`NEXT-01`、`NEXT-03`～`NEXT-07` 状态不变。
+
+**本轮不再重试**：Docker 启动、PG16 验收、`D:/tmp_rel02_bt`（215 MB，HOLD 中）。
+
+---
+
+## 15. 附：C3 实施方案 v1（**待授权 · 未实施**）
+
+> 依据第四章「先登记独立任务并提交实施方案等待授权」。本方案**不含代码改动**，仅为可评审文本。
+> 引擎任务：`C3-ARTIFACT-ROOT`（`NEEDS_APPROVAL`）。
+
+### 15.1 改动清单（工作树已有实现，需授权后提交）
+
+| # | 文件 | 行 | 改动 | 状态 |
+|---|---|---|---|---|
+| 1 | `backend/config/__init__.py` | 140 | 新增 `bid_data_root: str = Field(default="/data", alias="BID_DATA_ROOT")` | 工作树已改 |
+| 2 | `backend/template_library.py` | `_root()` | 由 `BID_ARTIFACT_ROOT` 改读 `BID_DATA_ROOT or "/data"` | 工作树已改 |
+| 3 | `backend/import_intel_service.py` | `artifact_root()` | 同上 | 工作树已改 |
+| 4 | `deploy/local-prod/compose.release.yml` | 12–13 | `BID_ARTIFACT_ROOT=/data/bid-artifacts` + 新增 `BID_DATA_ROOT=/data` | 工作树已改 |
+| 5 | `deploy/local-prod/docker-compose.yml` | 47–52 | 同上（含解释注释） | 工作树已改 |
+
+**HEAD 侧缺陷**：`compose.release.yml` 只有 `BID_ARTIFACT_ROOT: "/data"`，无 `BID_DATA_ROOT`
+→ 制品读取路径与落盘路径错位 → 全量下载 409。
+
+### 15.2 提交前必须补的测试（当前盲区）
+
+新增 `backend/tests/test_deploy_overlay_artifact_root.py`，断言：
+
+1. 解析 `deploy/local-prod/compose.release.yml` 与 `docker-compose.yml` 的 `environment`；
+2. `BID_ARTIFACT_ROOT` **必须**以 `/bid-artifacts` 结尾；
+3. `BID_DATA_ROOT` **必须**存在且 **≠** `BID_ARTIFACT_ROOT`；
+4. `BID_DATA_ROOT` 下的 `templates/`、`imports/` 不与制品树同名冲突；
+5. 反例校验：把 `BID_ARTIFACT_ROOT` 改回 `/data` 时，断言必须失败关闭（防回归）。
+
+理由：现有 4 个制品测试（9 处引用）全部 `monkeypatch` 到 `tmp_path` 正确根，
+**从不校验部署取值** —— 这正是「测试全绿、生产 409」的成因。
+
+### 15.3 验收与回滚
+
+| 阶段 | 动作 | 通过标准 |
+|---|---|---|
+| 静态 | 新增 overlay 测试 + 现有 4 个制品测试 | 全绿且反例失败关闭 |
+| 单点 | 隔离环境启动 → 上传 1 个制品 → 下载 | HTTP 200 且 `sha256` 一致 |
+| 回归 | `tests/test_artifact_download_tenant_access.py` 等 4 文件 | 全绿 |
+| 回滚 | 仅回退 overlay 两行与 `config` 一字段 | 恢复原状，**落盘文件零迁移** |
+
+**零迁移性质**：双根拆分**不改动任何既有文件位置**（历史文件本就在
+`/data/bid-artifacts/tenant-N/…` 与 `/data/templates/…`），只修正读取侧取值。
+
+### 15.4 风险
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 仅改代码未改 overlay（或反之） | 一侧继续错位，409 复现 | 用 §15.2 测试强制两者同时成立 |
+| 忽略 HEAD 仍为错误配置 | 按 HEAD 构建的镜像仍 409 | 提交后再构建，构建前不得宣称可发布 |
+| 既有资产被误迁移 | 数据风险 | 明确「零迁移」，禁止任何 `mv`/`rsync` |
+
+---
+
+## 16. C3 修复实施记录（2026-12-13 · C3-ARTIFACT-ROOT-01）
+
+> 完整实施报告：`docs/C3_ARTIFACT_ROOT_IMPLEMENTATION_REPORT.md`（含 10 项验收输出）。
+> 本节只记对**发布准入矩阵**的影响与仍需守住的未验证项。
+
+### 16.1 做了什么
+
+| 层 | 改动 | 状态 |
+|---|---|---|
+| 部署 | `compose.release.yml` / `docker-compose.yml`：`BID_ARTIFACT_ROOT=/data/bid-artifacts` + `BID_DATA_ROOT=/data` | 已改（未提交） |
+| 配置 | `config.Settings` 新增 `bid_data_root` 与 **`_validate_storage_roots` 不变量**（两值相等即拒绝启动） | 已改（未提交） |
+| 解析 | `template_library._root()`、`import_intel_service.artifact_root()` 统一走 `get_settings()`（OS env > `.env` > 默认） | 已改（未提交） |
+| 测试 | 新增 `backend/tests/test_artifact_root_resolution.py`（24 例，含真实 compose 加载与双向控制） | 新增（未提交） |
+
+### 16.2 矩阵更新
+
+| 维度 | 原状态 | 新状态 | 理由 |
+|---|---|---|---|
+| 制品 | `FAIL` | **`UNVERIFIED`** | 缺陷已从代码/配置层消除（24 例 PASS、32/32 历史制品可读），但**容器内真实 200 未验**（Docker 不可用）。按口径「不能把 UNVERIFIED 升级为 PASS」，此处只前进一格。 |
+
+矩阵计数：PASS **2** / FAIL **5**（审计、人工审批、API、浏览器、回归）/ BLOCKED **2**（镜像、数据库）/
+UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
+
+### 16.3 仍然禁止的动作
+
+- 不得因离线测试全绿而宣称「C3 已解决、可发布」——容器内 409 是否真正消失，必须等 Docker 恢复后验证。
+- 不得启动 Docker Desktop / WSL 以「顺手验证」：`restart: unless-stopped` + `BID_AUTO_MIGRATE=1` 会在
+  daemon 恢复瞬间自动 `alembic upgrade head`，触碰 local-prod 只读红线。
+- 不得在未设置 `BID_DATA_ROOT` 的旧环境直接升级：新不变量会让其**启动即失败**（这是预期行为，
+  部署前须同步更新 env）。
+
+### 16.4 待授权事项
+
+代码与配置改动**未提交**（staged 0 / stash 0 / HEAD 未变）。提交、构建镜像、部署验证
+均需下一阶段授权；`C3-ARTIFACT-ROOT` 任务状态为 `VERIFYING`（离线 PASS，部署待验）。
+
+> **状态更新（2026-12-21）**：上述「未提交」表述已被取代——§16.1 表中「已改（未提交）」/「新增（未提交）」对应改动已提交为 `528c5ec`、`b973e1a`、`b4844b3`、`a5e6294`、`1c702b8`（HEAD `1c702b8`），详见 §17。`C3-ARTIFACT-ROOT` 仍为 `VERIFYING`（离线 PASS / 部署待验）；§16.2 矩阵与 §16.3 禁令不变。
+
+---
+
+## 17. C3 后续交付记录（2026-12-21 · HEAD `1c702b8`）
+
+> 承接 §16 与 `docs/C3_ARTIFACT_ROOT_IMPLEMENTATION_REPORT.md` §11。`C3-ARTIFACT-ROOT-05-DIFF-REVIEW-02`
+> 独立复审判定 `PASS` 后，经用户授权（「方案决策者 + 执行者」及「按 P0-a 到 P0-c 顺序执行」）提交。
+> 本节只记录已提交事实与口径变化；**不改变 §16.2 的矩阵结论**。
+
+### 17.1 提交链（`f41e77c` 之后，`master`）
+
+| 提交 | 标题 | 内容 |
+|---|---|---|
+| `528c5ec` | `fix(storage): separate artifact root from business data root (C3)` | 6 文件 +503/−4：`config` 双根 + `_validate_storage_roots` 不变量、`template_library`/`import_intel_service` 走 `get_settings()`、`artifact_store`、测试 26 例、`compose.release.yml` / `docker-compose.yml` 双根取值 |
+| `b973e1a` | `fix(storage): make LocalArtifactStore construction side-effect free` | 修复复审观察项 O2：构造器不再 `mkdir`，目录只在 `put_once()` 写入时创建；+5 例（31） |
+| `b4844b3` | `docs(storage): sync C3 docstrings and test comments to BID_DATA_ROOT` | 修复 O3：两模块 docstring 与测试注释与实现一致（+5/−5） |
+| `a5e6294` | `fix(platform-info): report storage roots from Settings instead of raw env` | 修复 O1：`/api/platform/info` 的 `artifact_root`/`data_root` 改走 `get_settings()`；+1 例（32） |
+| `1c702b8` | `feat(ops): add read-only legacy business data layout checker (R1)` | R1：`scripts/ops/check_c3_business_data_layout.py` + `docs/C3_BUSINESS_DATA_COMPAT_RUNBOOK.md` + 2 例（34） |
+
+最终 HEAD = `1c702b8`；staged 0。本会话**未 push、未构建镜像、未启动 Docker/WSL、未触碰 local-prod / 迁移 / NAS**；其余会话 WIP（含 `template_library`、`import_intel_service`、`platform_info` 工作树未提交改动）未被纳入提交。
+
+### 17.2 验证证据（均为离线证据）
+
+- `backend/tests/test_artifact_root_resolution.py`：**34 passed**（worktree、`G:/` 盘 cwd、`git archive HEAD` 隔离快照三种方式一致；G 盘运行后确认未产生 `G:\data`）。
+- 核心回归（`b973e1a` 时点，9 个文件）：**155 passed**；配置三项 48 passed。
+- 证据目录：`C:/Users/louka/c3_review_02/`（DIFF-REVIEW-02 复审）、`C:/Users/louka/c3_follow06/`（后续 5 提交），均附 `SHA256SUMS`。
+
+### 17.3 矩阵与未验证项（无变化）
+
+- 制品维度：仍为 **`UNVERIFIED`**——容器内真实下载 200 未验证（Docker 不可用，U1）。矩阵计数（PASS 2 / FAIL 5 / BLOCKED 2 / UNVERIFIED 3）不变。
+- §16.3 三条禁令继续有效：不得据离线全绿宣称可发布；不得擅自启动 Docker Desktop/WSL；不得在未同步 `BID_DATA_ROOT` 的旧环境直接升级。
+- R1：已提供只读核对脚本（退出码 0/2/2/1）与 runbook；**实际生产卷核对仍待运维在授权下执行**，仓库代码不做任何迁移。
+- 遗留：`WIP-APPLY-01`（他会话 WIP，`routers/ai.py` apply 端点 / 审计映射，本会话不代改）；`NEXT-03`～`NEXT-07`（Docker 处置、PG16 14 项、版本/镜像口径、浏览器 E2E、CI 真实 runner）均需单独授权。

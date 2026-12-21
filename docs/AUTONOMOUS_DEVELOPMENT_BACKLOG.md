@@ -1,0 +1,593 @@
+# AUTONOMOUS_DEVELOPMENT_BACKLOG
+
+> 长期任务队列。**每次完成一项就重排**：P0 → P1 → P2 → P3 → P4，同级别按"后端就绪度"优先。
+> 状态：`TODO` / `WIP` / `BLOCKED` / `DONE`
+> 更新：2026-12-04 17:20 · HEAD `f41e77c`
+
+---
+
+## 当前队列
+
+| 序 | 任务 | 级别 | 状态 | 后端就绪 | 依赖 |
+|---|---|---|---|---|---|
+| 1 | **TASK-REPAIR-02 PricingCenter 真实接入** | P0 | **DONE** | ✅ `/api/pricing/*` | — |
+| 2 | TASK-REPAIR-03 ProposalCenter 真实接入 | P1 | **DONE（复核）** | ✅ 已接 `/api/proposal-generation/plans` + `/quality` | 另一会话已完成，本轮实测 200 |
+| 3 | TASK-REPAIR-04 BidAgentCenter | P1 | **DONE** | ✅ 真接口 + 23 死按钮禁用并注明原因 | 6/6 通过 |
+| 4 | TASK-REPAIR-05 SelectionCenter 列表服务 + 前端 | P1 | **DONE** | ✅ 新增 `GET /api/selections`（租户+项目+分页），6 pytest + 6 浏览器 |
+| 5 | TASK-REPAIR-06 BidAICenter | P0 | **DONE** | ✅ `/api/bid-knowledge/cases|failures` | 推荐能力显式未接入 |
+| 6 | TASK-REPAIR-05 SelectionCenter（列表接口） | P1 | BLOCKED | ❌ 缺列表接口 | 需补后端 |
+| 7 | TASK-REPAIR-07 项目上下文统一 | P1 | **DONE** | ✅ 5 页接入，8/8 通过 | 剩余页面按需推进 |
+| 7b | TASK-REPAIR-08 DocumentsCenter | P1 | **DONE** | 5 个按钮为表单提交，实测 5 次写库 7/7 | 误判已纠正 |
+| 7c | TASK-REPAIR-13 14 模块深度闭环（第一轮） | P1 | **PARTIAL** | 交付/可观测/治理已闭环；其余 11 模块静态复核通过 | 写操作闭环待补 |
+| 8 | TASK-REPAIR-14 跨模块端到端串联 | P1 | **DONE** | 链路全通，Chromium 11/11，集成 6 passed | 修复导出不可复现 |
+| 8b | TASK-REPAIR-16 分析条目评审入口 | P1 | **DONE** | 前端加通过/驳回，Chromium 4/4，pytest 2 passed | confirm 由 409 → 200 |
+| 8c | TASK-REPAIR-17 报价绑定分析版本 | P1 | **DONE** | 前端绑定入口 + 后端约束复用；4 pytest + 5 浏览器 |
+| 9 | TASK-REPAIR-15 治理员引导流程设计 | P0 | **BLOCKED(需裁决)** | — | 首个 TenantGovernanceGrant 无创建入口 |
+| 10 | TASK-REPAIR-18 AI Provider 配置闭环 | P1 | **DONE** | 6/6 浏览器；SSRF/密钥约束实测 |
+| 10b | TASK-REPAIR-21 飞轮复盘回流 | P1 | **PARTIAL** | 回流链路真实 + 幂等已修；缺结构化复盘记录（需建模） |
+| 10c | TASK-REPAIR-22 三台指标同源 | P2 | **DONE** | ADR-B 实施：dashboard 改读 V2，项目12 0→18 条；source 标注 |
+| 10d | TASK-REPAIR-22A 评分契约 | P2 | **DONE** | `TASK-REPAIR-22A-SCORING-CONTRACT.md`；无迁移无双写 |
+| 10e | TASK-REPAIR-23 工作台 NotWired | P1 | **DONE** | 两分区接通真接口，Chromium 6/6 |
+| 10f | TASK-REPAIR-24 飞轮复盘数据模型 | P1 | **DONE** | 迁移 144029；6 pytest；Chromium 9/9；ADR-D |
+| 10g | TASK-REPAIR-25 三台指标统一 | P2 | **DONE** | tasks_open 同源 + `metrics` 块（完成度/预计得分）+ 指标字典；风险/时间窗显式 null+原因 |
+| 10i | TASK-REPAIR-24A 复盘案例联动 | P1 | **DONE** | 迁移 144030；6 pytest；Chromium 4/4 |
+| 10j | TASK-REPAIR-28 项目关联统一 | P1 | **DONE** | 迁移 144031（ai_jobs 归属）；5 pytest；jobs 过滤 20→2/12→5 |
+| 10k | TASK-REPAIR-25A 风险模型调查 | P2 | **DONE** | 9 类 risk_signals；3 类 null+原因；ADR-G 阈值待产品定 |
+| 10l | TASK-REPAIR-30 全平台总验收 | P0 | **PARTIAL PASS** | 链路 31 项/18 路由/54 回归全过；并发与断连 NOT_RUN |
+| 10m | TASK-REPAIR-31 AI 任务列表分页 | P2 | **DONE** | limit/offset，6 pytest，页面兼容 |
+| 10n | TASK-REPAIR-32 并发建项压测 | P0 | **DONE** | 修复 500→409；8×3 轮 1 成功+7×409；59 回归 |
+| 10o | TASK-REPAIR-33 断连恢复 | P2 | **DONE** | 终止 5 后端后 10 并发全 200，数据无损 |
+| 10p | TASK-REPAIR-34A 流程持久化设计 | P0 | **DONE (DESIGN_ONLY)** | 4 实体+状态机+API+迁移+测试矩阵；ADR-A=PROPOSED |
+| 10q | **TASK-REPAIR-34B 流程持久化实施** | P1 | **NEEDS_APPROVAL** | 未授权：不得建 144032 迁移/建表 |
+| 10r | TASK-REPAIR-35 治理员 CLI 安全设计 | P2 | **DONE (DESIGN_ONLY)** | 四参数+幂等+审计，禁止实施 |
+| 10s | TASK-REPAIR-36 风险规则设计 | P2 | **DONE (DESIGN_ONLY)** | 规则版本化，阈值仍缺产品定义 |
+| 10t | TASK-REPAIR-37 收敛实施计划 | P2 | **DONE (DESIGN_ONLY)** | S1–S5，不双写不 DROP |
+| 10h | **TASK-REPAIR-26 流程编排持久化** | P2 | **BLOCKED(等 ADR-A 审批)** | 需建 4 张表并破 Phase 10.4 gate |
+| 11 | TASK-REPAIR-19 流程编排工作台 | P1 | **BLOCKED(需决策)** | 校验/试运行真实（6/6）；无 workflow 表，持久化需新迁移 + Phase10.4 gate |
+| 11b | **TASK-REPAIR-20 AI 任务确收** | P1 | **DONE** | 5/5；accept→`ai_jobs.completed` |
+| 8 | TASK-REPAIR-11 导入页挂载 403（环境权限） | P2 | BLOCKED | — | 需生产口径的 import 权限或页面改为按需建会话 |
+| 9 | TASK-REPAIR-12 治理中心 /members 404 | P2 | BLOCKED | — | 本库无治理成员；需治理引导数据 |
+| 7 | TASK-REPAIR-08 60 控件处置闭环 | P2 | PARTIAL | — | 随页面接线推进 |
+| 8 | TASK-REPAIR-09 未使用 API 处置闭环 | P3 | PARTIAL | — | 需产品判定"内部接口 or 补入口" |
+| 9 | TASK-REPAIR-10 全平台业务链验收 | P3 | TODO | — | 依赖 2–8 |
+
+## 已完成
+
+| 任务 | 完成时间 | 证据 |
+|---|---|---|
+| REPAIR-01 路由 + QualityAlerts + BidDashboard | 2026-12-04 15:10 | Chromium 11/11；`docs/tasks/TASK-PLATFORM-INTEGRATION-REPAIR-01.md` |
+| **REPAIR-02 PricingCenter** | 2026-12-04 17:15 | Chromium 11/11；DB：`quote_versions` 1→2、新分项净额 3600.00、`calculation_digest` 非空 |
+
+## 已知阻塞与风险
+
+| 项 | 说明 | 处置 |
+|---|---|---|
+| SelectionCenter 无列表接口 | 只有 `GET /api/selections/{id}` | 需新增列表端点（含租户+项目过滤+测试），属"补服务"授权范围内 |
+| BidAICenter 无聚合接口 | 现有 `ai/*` 为执行侧，非"AI 中心"语义 | 需产品确认聚合口径，暂不造假 |
+| 租户默认值 | 前端 `tenantStore` 默认 3，本隔离库业务数据在 tenant 1 | 环境差异，不视为缺陷；验收时切换租户 |
+| B′ 迁移链未落地 | `144026` 仍在主链 | 单独立项，需授权 |
+
+## 排队中的技术债（非页面）
+
+1. `/quality-alerts` 之外的 503 页面（若有）统一错误态 → 扫码确认
+2. 分析版本确认链路（confirm/submit）无 UI 入口 → 补入口或标内部接口
+3. `applyAnalysis` / `batchTasks` 重复定义 → 合并
+4. 项目级端点未覆盖的租户级详情接口（getSolution 等）→ 明确去留
+
+## 验收口径
+
+每项完成必须附：命令、用例数、PASS/FAIL、浏览器截图或断言输出、DB 查询结果、文档更新清单。
+
+## 执行引擎（2026-12-05）
+
+| 项 | 值 |
+|---|---|
+| 引擎 | `tools/autonomous/engine.py` |
+| 状态 | READY/CLAIMED/EXECUTING/VERIFYING/COMPLETED/BLOCKED/NEEDS_AGENT/YIELDED |
+| 演练 | 自动推进 PASS · 阻塞跳过 PASS · 预算让出+恢复+去重 PASS |
+| 单元测试 | 8 passed |
+| 当前队列 | REPAIR-16 COMPLETED / REPAIR-17 READY / REPAIR-18 READY |
+| 跨会话续跑 | 需 automation 定时唤起（当前未创建，待授权） |
+
+## 2026-12-05 续跑（33A / 38）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-33A 连接池耗尽 | DONE | 修复 500→503；36 并发 35×503；无泄漏；40 回归 |
+| REPAIR-38 AI任务项目筛选 | DONE | Chromium all=11 / p20=2 / p12=5 |
+| 全平台 20 模块复核 | PASS (渲染级) | 20/20 路由无 5xx/JS 异常 |
+| 跨模块闭环重跑 | PASS | 31 断言 30 过 + 1 项复核为幂等设计 |
+| REPAIR-34B / 35 / 36 / 37 实施 | NEEDS_APPROVAL | 设计完成，未实施 |
+
+
+## 2026-12-05 REPAIR-39
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-39 SAFE_EXTRA_FIELDS 核验 | DONE | 修复 6 处 500 回显；7 pytest + 39 回归；浏览器 PASS |
+| REPAIR-40 AI任务-分析-方案-交付闭环 | NEXT | 需先检查队列（当前无重复项） |
+
+
+## 2026-12-05 REPAIR-40
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-40 AI 任务链路闭环 | DONE | `/api/jobs/{id}/chain` + UI 链路面板；3 pytest + 83 回归；Chromium PASS |
+| REPAIR-41 入口与后端能力一致性 | NEXT | 先查队列 |
+
+
+## 2026-12-06 REPAIR-41
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-41 入口一致性审计 | DONE（PARTIAL 范围已标注） | 20/20 模块真实 API；B 类 1 项已修；17 回归 |
+| REPAIR-42 API 契约与异常状态统一 | NEXT | 候选 |
+
+
+## 2026-12-06 REPAIR-42
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-42 API 契约统一 | DONE | 9 类错误码 + field_errors；7 pytest；20/20 路由；全量映射 NOT_RUN |
+| REPAIR-43 Provider-任务-飞轮协同 | NEEDS_AGENT | 已领取 |
+
+
+## 2026-12-06 REPAIR-43
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-43 Provider-任务-飞轮 | DONE | 修复停用绕过；5 pytest+24 回归；真实 HTTP 全链 |
+| REPAIR-44 项目上下文一致性 | NEEDS_AGENT | 已领取 |
+
+
+## 2026-12-06 REPAIR-44
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-44 项目上下文一致性 | DONE | 修复顶栏切换失效；7/7 Chromium；5 vitest |
+| REPAIR-45 权限与租户隔离 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-45
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-45 权限与租户隔离 | DONE | 9 pytest + 跨租户 Chromium PASS |
+| REPAIR-46 流程持久化 | NEEDS_APPROVAL | ADR-A 未批，不建表 |
+| REPAIR-47 平台综合验收 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-47A API 反向映射 | COMPLETED（范围 PARTIAL） | 559 条全表含证据列；A52/C50/F1/U456 |
+| REPAIR-48 数据完整性治理 | NEXT | 已领取 |
+
+
+## 2026-12-06 REPAIR-47A-02
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-02 第一批人工核验 | COMPLETED（60 条） | A22/U38；429 更正；无 P0/P1 |
+| 47A-03 第二批（写/审批） | NEXT | — |
+| REPAIR-48 数据完整性 | NEEDS_AGENT | 已恢复 |
+
+
+## 2026-12-06 REPAIR-48
+| ID | 状态 | 证据 |
+|---|---|---|
+| REPAIR-48 数据完整性 | COMPLETED（只读审计） | 162 表；0 悬空/0 跨租户；3 条归属缺失保留 |
+| REPAIR-47A-03 写/审批接口 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A-03
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-03 写/审批接口 | COMPLETED（范围 PARTIAL） | 118 条 A17/U101；三类写入实测+DB |
+| 47A-04 项目/招标/分析/报价/方案/选型 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A-04
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-04 写入闭环 | COMPLETED（部分） | 6 类写入落库；审批 accept/重复 400；A 52→57 |
+| 47A-05 AI/Provider/交付/复盘 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A-05
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-05 AI/Provider/交付/复盘 | COMPLETED（交付已验，复盘 NOT_RUN） | 冻结/导出 SHA256/409 边界 |
+| 47A-06 六领域缺口补齐 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A-06
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-06 六域缺口 | COMPLETED（分析/报价/评分已验） | 状态机 409、跨招标 404、lock 403、合计校验 400 |
+| 47A-07 选型/方案/项目招标 | NEXT | — |
+
+
+## 2026-12-06 REPAIR-47A-07 / 47A-08
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-07 选型/方案/项目招标 | COMPLETED | 选型版本 id=1 DRAFT、方案章节 id=4、项目改名 200、跨租户 PATCH 404 |
+| 47A-08 复盘链路 | COMPLETED | won→bid_cases#5 / lost→failure_cases#3 / abandoned→failure_cases#4 / unknown→0 案例；沉淀幂等；溯源双向 |
+| 47A-08 越权修复 | FIXED | flywheel run/deposit 补成员校验：tenant5 404 且零写入（原 200 写入 ai_jobs#13） |
+| 47A-08 知识库编码 | FIXED | (tenant_id, code) 唯一 + 迁移 144032；跨租户同名库可共存 |
+| 47A-08 案例中心入口 | ADDED | listCases/getCase + CaseCenterPanel，浏览器 8/4/4 与详情实测 |
+| 47A-08 迁移断言 | FIXED | EXPECTED_HEAD_TABLES 159→161（REPAIR-24 未同步） |
+| 遗留：144029 幂等 | BLOCKED（他人未提交迁移） | test_legacy_db_stamped_without_data_loss：create_all 与 144029 建表冲突 |
+| 遗留：Provider/确收/calculate | NEXT | 独立待办，不继承历史 PASS |
+
+
+## 2026-12-06 REPAIR-47A-14 / 47A-15 / 47A-16 / 47A-17（连续推进，均未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-14 运行时验收 | **COMPLETED** | 独立实例 18113（独立 SQLite，`BID_AUTO_MIGRATE=0`）；13 项全 PASS（A1–A6/B1–B2/C1–C3 + A/B 对照）；A/B 对照：18097 旧码 `500 retryable:true` vs 18113 新码 `403`；每次 200 均查库确认落库，非法流转后确认 DB 未改写；18097 全程未动 |
+| 47A-15 缺口 1 | **FIXED** | `update_asset_status` 的 APPROVED 分支写 `asset.last_verified_at`，`BidCase` 无该列 → `approved_at` 恒 NULL。改写真实列 `approved_at`（零迁移）；实测 `approved_at=2026-12-06 13:55:41` 与 `approved_by=1` 成对落库 |
+| 47A-15 缺口 2 | **FIXED** | `asset_type` 能力判定前置：`FailureCase+不存在 id` 由 404 改为 400，与"存在 id"一致，四组合契约确定化；`_get_asset_query` 的 `KeyError` 改 `ValueError` |
+| 47A-16 `RETRYABLE` | **COMPLETED** | `{429,500,502,503,504}` → `{429,502,503,504}`；5xx/429 恒下发显式布尔（前端缺字段时按 `status>=500` 自判可重试，省略=允许）；`is_transient_exception()` 白名单刻意排除 `DBAPIError` 基类；`main.py` 4 个 handler 统一走 `error_body`；新增 35 例含 2 条静态守卫；宽回归 62 例全绿。局限：无自然可达 500，TCP 级凭证缺失 |
+| 47A-17 异常映射收口 | **COMPLETED（局限已标注）** | 新增 `backend/router_errors.py`（`domain_error` + `authorization_status` + 按模块精确解析）；7 个 `_err` 保留名称/签名改为委托；三条独立权限分支（rbac / identity_bridge / 内置 `PermissionError`）；500 回显异常串 AST 普查 29 处 → 余 1 处（`safe_errors` 常量，合规）；`quality_governance_api` 因须保留 503/500 业务码只插授权前置分支 |
+| 静态守卫 | **ADDED** | 2 条守卫 + 3 处自检：500 回显扫描（含自检）、三段式无授权分支扫描、手写三段式全集==allowlist（含僵尸条目检测）、合法修法不被误伤的反向自检 |
+| 守卫价值证明 | **有效** | 守卫真实抓红 1 次，发现第 8 处复制 `routers/quality_governance_api.py:_err`（非装饰性测试） |
+| 测试 | — | 异常映射 183 例 / 权限与租户隔离 135 例 / 全局相关 612 例（1 失败为他会话 WIP）—— 失败 0 除下述归属项 |
+| HTTP 验收 | **PASS 14/14** | 7 router×404、ValueError×3→400、零权限租户×4→403（HTTPException 原样透出）、quality_governance×3→403 未落 500 且正常语义不变、14 条 4xx 均不带 `retryable` |
+| 前端 | — | 本轮零前端改动；`tsc --noEmit` exit=0；`vite build` 首次失败为沙箱 safe-delete 清理 `dist` 超时（非代码），改仓外 `--outDir` 后 exit=0 |
+| 唯一红灯归属 | **他会话 WIP** | `test_phase42_audit_coverage[ai.py]`：工作树 `backend/routers/ai.py` 被其他会话未提交回退 APPLY-01C，`apply_review` 消失（HEAD 8 个写路由 / 工作树 7 个）。本轮未改该文件、未修他人 WIP |
+| 新发现缺口（未修，另立） | — | `routers/agent_execution.py:787` 未知异常 → `400 + str(e)` 回显（非 500，故不在本轮扫描范围） |
+| 工作树 | — | 未 stage / 未 commit / 未 push；`git diff --cached` = 0；HEAD `f41e77c` |
+
+
+## 2026-12-06 REPAIR-47A-18（承接 47A-17 发现的新缺口，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-18 兜底 4xx 降级与回显收口 | **COMPLETED（局限已标注）** | AST 普查 14 处「`except Exception` → 4xx + 回显异常串」；修 12 处，`ai.py` 2 处因他会话未提交回改 APPLY-01C 而豁免并登记理由 |
+| 修前实测 | — | `POST /api/price-eval/curve` 零权限租户 → `400 BAD_REQUEST` + `{"detail":"403: 缺少 project.read 权限"}`（授权拒绝降级 + `HTTPException.__str__` 回显） |
+| 修后实测 | — | 同一请求 → `403 FORBIDDEN`，detail 干净；区间非法仍 `400`「报价区间上界必须大于下界」 |
+| 修法 | — | 保留已声明域分支（`ValueError→404`/`PriceRuleError→400`/`ResultPipelineError→400`/`MCPError→400`），只把兜底改为 `internal_error()` / `domain_error()`；新增 `MCPScopeError→403` |
+| 新增测试 | — | `test_repair47a18_fallback_4xx.py` **19 例**（静态守卫 + 3 自检 + 真实 HTTP 契约：context 500/403/400、curve 500/400/403、xlsx 500、mcp 500/403/400） |
+| 回归 | — | 19 例全绿；相关域 19 套件 **347 例 0 失败 0 错误 0 skip**；47A-12/13/16/17/18 合并 **247 例 0 失败** |
+| 顺带修复 | — | `test_repair33a_pool_timeout.py` 移除 `from database import engine` + 恒真断言（收集期即绑真实库，违反隔离红线）→ `test_tests_do_not_import_engine` 转绿 |
+| 隔离守卫剩余红灯 | **PRE-EXISTING** | `test_no_test_binds_real_engine`：`test_repair43_provider_chain.py:29`、`test_repair45_permission_matrix.py:37` 仍 `Base.metadata.create_all(bind=engine)`（真实库建表）。两文件为他会话未跟踪 WIP，本轮未动 → 另立 47A-19 |
+| 新发现：孤儿 router | — | `routers/knowledge_flywheel.py`（`auth` 无 `require_permission`）与 `routers/knowledge_quality.py`（**无 `security` 模块**）**不可导入**、`main.py` 未挂载、全仓无导入方。兜底已同样脱敏，但**只能静态成立**；已用断言钉住"未挂载"，一旦挂载即变红 → 处置需裁决（47A-20） |
+| 工作树 | — | 未 stage / 未 commit / 未 push；`git diff --cached` = 0；HEAD `f41e77c` |
+
+
+## 2026-12-07 REPAIR-47A-19（隔离守卫余红清零）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-19 | **COMPLETED** | 真问题：`test_repair33a_pool_timeout.py` 模块级 `from database import engine` + 恒真断言 → 已删；假阳性：`test_repair43/45` 的内存库局部变量名为 `engine`（守卫纯文本匹配，连注释也命中）→ 按 `tmp_engine` 约定改名，行为零变化 |
+| 结果 | — | `test_test_isolation.py` + 43 + 45 **23 例 0 失败 0 错误 0 skip**（此前 2 红） |
+| 47A-20 孤儿 router 处置 | **NEEDS_APPROVAL** | `knowledge_flywheel.py`（auth 无 `require_permission`）/ `knowledge_quality.py`（无 `security` 模块）不可导入、未挂载；接线或删除需裁决 |
+
+## 2026-12-07 REPAIR-47A-21（审计失败静默吞异常，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-21 审计写入失败可观测性 | **COMPLETED（局限已标注）** | 普查 `def _audit` 31 个：28 个无 `try`（fail loud 可见）、**2 个 `except Exception: pass`**、1 个 `raise`。修 2 处：`routers/import_intel.py:_audit`、`routers/scoring_workbench.py:_audit` |
+| 缺陷性质 | — | ①`import_intel` 注释承诺「会在结构化日志里留下异常」，实际 `pass`（注释与实现不符）；②`test_phase42_audit_coverage` 全为 AST 静态断言，证明不了运行时写入，静默吞异常让守卫全绿而审计全丢；③调用点之前 service 已 commit，`audit_write(commit=True)` 是第二次 commit，失败时业务在库、审计行不在、响应仍 200 |
+| 修法 | — | 只加可观测性、不改控制流：保留不抛（改抛会让**已成功**的写返回 5xx → 客户端重试产生重复数据），补 `logger.error(extra={"event":"audit.write_failed","error_code":类名})`。`event`/`error_code` 已在 `SAFE_EXTRA_FIELDS` 白名单，无需放宽序列化；`detail`（sha/项目号）与异常原文（SQL/DSN/路径）不落日志 |
+| 新增测试 | — | `test_repair47a21_audit_swallow.py` **9 例**（静态守卫 + 4 自检 + 行为契约：不抛 / 必留 ERROR / 日志不含 `deadbeef`·`SELECT 1`·`audit_log`·`db is gone`） |
+| 决定性 A/B | — | 同一守卫跑 HEAD blob → `import_intel:30`、`scoring_workbench:39` 各抓红 1 处；跑工作树 → 0 命中 |
+| 回归 | — | **80 例 1 失败 0 错误 0 skip**，唯一红仍为 `test_phase42_audit_coverage::test_service_layer_audit_chain[ai.py]`（他会话未提交回退 APPLY-01C，`ai.py` diff 仍 6/64） |
+| 未处理（另立） | — | 「审计失败是否应阻断业务」策略未裁：`audit_write` 的 `commit=True` 是否应与业务同一事务；28 个「无 try」的 `_audit` 未动（风险方向相反） |
+
+## 2026-12-07 REPAIR-47A-22（状态迁移死常量，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-22 状态迁移常量 | **COMPLETED（局限已标注）** | `analysis_service.py:40` / `quote_service.py:40` 的 `_ALLOWED_TRANSITIONS` 全仓零引用，却像权威策略；且集合**内容与实际不符** |
+| 内容漂移 | — | `analysis` 漏登 `CONFIRMED→SUPERSEDED`（`confirm_version` 事务内原子 supersede，源码 `:349`）；`quote` 漏登 `LOCKED→SUPERSEDED`（`lock_version` 事务内 atomic supersede，源码 `:628`）。两处旧注释都写了该机制——**注释里有、集合里没有** |
+| 修法 | — | 改名 `_DOCUMENTED_TRANSITIONS`（名字即表明文档性，全仓零残留引用）+ 补全两条迁移 + 注释显式写「不参与任何运行时判定」。**运行时行为零变化** |
+| 新增测试 | — | `test_repair47a22_transition_contract.py` **14 例**：集合必须与逐条登记表**相等** + 每条迁移需源码取证（目标赋值 + 来源比较，含 `filter(status==)`）+ 目标状态合法 + **常量不得在函数体内被 Load**（接线即红）+ 4 条取证自检 |
+| 决定性 A/B | — | 对 HEAD blob 提取旧集合：各漏登 1 条，**空头承诺 0**（问题全在漏登，不在谎言） |
+| 回归 | — | **74 例 0 失败 0 错误 0 skip**（2m29s）：`phase33_analysis` / `phase34_quote` / `repair16` / `repair17` / `repair47a09` 全绿 |
+| 未处理（另立） | — | 未改为强制策略（集中到服务层统一校验属重构，会动确认/锁定事务路径）；取证依赖「赋值+比较」AST 模式 |
+
+## 2026-12-07 REPAIR-47A-23（审计写入与业务事务一致性，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-23 审计事务一致性 | **COMPLETED（代码 + SQLite + PostgreSQL 全部 PASS）** | 28 个无 try 的 `_audit`：27/28 不转发 `commit`；`record_audit` = `db.add+commit+refresh`，提交**整个 Session**，无独立连接；调用点 172；「先 commit 后审计」修复前 52 |
+| 核心判据 | — | 安全边界是「审计与业务是否同一次 commit」，不是「有没有 try/except」。业务只 flush → 一次提交（500 真失败）；业务先 commit → 两次提交（500 假失败，重试重复写入） |
+| 修法 | — | **19 处**只做位移：`_audit` 移到 `db.commit()` 之前并留在 `try` 内。未加 try/except、未吞异常、未改 `record_audit` 语义 |
+| 修法前提核实 | — | `milestone_service` 0 commit/5 flush；`submission_service` 0/3；`inquiry_service` 0/7 且无外部 I/O → 端点 `db.commit()` 是唯一业务提交 |
+| 新增测试 | — | `test_repair47a23_audit_transaction.py` **19 例**：5 类故障注入（成功 / 审计失败 / 提交失败 / 重试 / 连续写入）+ 8 条静态守卫（三模块专项 0 命中 + 余 26 站点带理由 allowlist） |
+| PG 真实数据 | — | PG 16.15 隔离库 `r47a23`，每例前 `DROP SCHEMA public CASCADE`；**19 例全绿 200.8s**（milestones 5 + inquiries 3 + logistics 3 个 DB 场景）；独立 psycopg2 连接直查结束态 `submission_logistics=1` / `audit_logs=1(entity_id=3)` 且集合相等 |
+| 回归 | — | **264 例 / 1 失败 / 0 错误 / 0 skip / 96s**；唯一红为已知 `test_phase42_audit_coverage::test_service_layer_audit_chain[ai.py]`（工作树缺 `apply_review`、HEAD 有、`ai.py` diff 6/64，他会话 WIP） |
+| 负面发现（重要） | — | `selection_service`(4 commit) / `quote_service`(10) / `canonical_bridge`(2)+`cutover`(1) **在服务内部提交**，路由层位移审计**完全无效**；必须先把服务改成「只 flush、端点提交」 |
+| 未处理（另立） | — | 余 33 站点：`commercial`(3)/`sourcing`(1) 属可修未修（业务口径待定）；`selection`(8)/`pricing`(3)/`canonical`(4)/`v11`(6) 需服务层或兼容层改造；`biddoc`(1)/`agent_confirmation`(4)/`platform_executor`(3) 有外部副作用，需 outbox/补偿 |
+| 门禁 | — | `47A-24`(D3)/`47A-25`(D4)/`47A-26`(D5) = NEEDS_APPROVAL；`47A-27` PG 复跑 = **COMPLETED**（22:47，Docker 恢复后 19/19 通过）；`47A-28` 守卫扩面 = **COMPLETED**（23:26，见下方台账） |
+
+## 2026-12-07 REPAIR-47A-28（审计事务守卫扩面，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-28 守卫扩面 | **COMPLETED** | 7 站点（`agent_confirmation` 4 + `platform_executor` 3）从「文档登记」升级为「自动守卫」；R1 范围内命中**恰好 7**；`tests/audit_guard.py` 328 行纯 AST（不连库、不 import 业务） |
+| 决定性事实 | — | **同形不同义**：`agent_confirmation._audit` 只 `db.add`（`helper_commits=False`）、`platform_executor._audit` 走 `audit_write` 默认 `commit=True`（`True`）。调用点一模一样，判断口径必须分模块 |
+| 四条规则 | — | R1 顺序（`_audit` 之前已有提交）、R2 静默吞（`except` 体只剩 `pass`/`...`）、R3 服务层内部提交（按 import 解析一层调用图）、R4 权限异常降级 500；另有 `audit_helper_commits` 语义探测与 `scan_tree`/`scan_file` 复用入口 |
+| 负向控制抓出的真问题 | — | ①R3 原用「函数内首个审计点」作基准 → `execute_dispatch_platform` L173/L178 整段漏检（0 命中却测试全绿）；②R4 原只查位置参数 → 真实写法 `HTTPException(status_code=500)` 全漏检（测试用的是位置参数形态）。两处均已修复并补用例 |
+| 新增测试 | — | `test_repair47a28_audit_guard_scope.py` **28 例**：范围覆盖 5 / 登记质量 8 / 守卫自检 14 / 与 47A-23 交叉验证 1 |
+| 计数 | — | 47A-28 28 + 47A-23 19 = **47 / 0 失败 / 0 错误 / 0 skip / 23.0s**；相关回归 **332 / 1 失败 / 0 错误 / 0 skip / 100.3s**（唯一红为已知 `ai.py::apply_review`，他会话 WIP） |
+| 风险分类 | — | 7 站点**全部 D 类**：外部副作用已发生、不可回滚 → 不能按 C 类失败关闭（会造假失败）；L173/L178 因 `job.set_job_result`/`transition_job` 内部提交，**路由层无法修** |
+| 未处理（另立） | — | 7 站点审计丢失风险仍在线 → `REPAIR-47A-25`（outbox/补偿）待批；服务层改「只 flush」→ `REPAIR-47A-24`（D3）待批。守卫局限：R3 只解析一层、嵌套函数重复计数、R2 不认「形式上有语句」的静默 |
+| 门禁 | — | `47A-24`/`47A-25`/`47A-26` 维持 **NEEDS_APPROVAL**（本任务未改任何审批状态）；未引入双写/补偿队列、未改人工确认机制、未开放 Phase 10.4 |
+
+## 2026-12-07 REPAIR-47A-29（`knowledge_traceability` 五处审计原子性，D1 实施，未提交）
+
+| ID | 状态 | 证据 |
+|---|---|---|
+| 47A-29 五处原子性 | **COMPLETED** | `backend/knowledge_traceability.py` 五处由「业务 `db.commit()` → 再 `record_audit`」改为「`db.flush()` 取 ID → `record_audit(..., commit=False)` → 末尾单次 `db.commit()`」；`git diff --numstat` = **36/19** |
+| 助手真实语义（决定性） | — | `observability.py::record_audit` 签名 `commit: bool = True`；`commit=True` → `db.commit(); db.refresh(log)`；`commit=False` → `db.flush()`。**提交的是入参 `db` 这个 Session 的全部待提交变更，无独立连接/Session/事务**。故「只把调用位置前移、不传 `commit=False`」不构成修复——那只是把提交边界反过来，仍是两次提交 |
+| 修改前后结构 | — | 修复前 5 处：业务提交已落库后才写审计，审计失败时调用方收到异常但业务已在库，重试产生重复业务数据。修复后 5 处：审计与业务同一次提交；审计失败 → 同事务回滚 → 业务不落库 → 失败是真失败，重试安全；提交失败 → 两者一起消失，无「有业务无审计」的部分成功 |
+| `create` 的 ID 来源 | — | `db.flush()`（L192）发 INSERT 取自增主键、**不结束事务**，随后审计 `entity_id=trace.id` 指向真实行。其余四处（`update`/`approve`/`reject`/`link`）操作已存在行，无需 flush |
+| 业务语义未变 | — | PENDING 才能 approve/reject、仅 ACCEPTED 可 link、version 递增等状态机全部原样；`reject` 的 `detail` 计算语句仅前移到审计之前，取值逻辑不变 |
+| 新增测试 | — | `test_repair47a29_knowledge_trace_atomicity.py` **31 例**（532 行）：正常 5 / 审计故障回滚 5 / 业务故障审计不落库 5 / commit 故障 5 / flush 取 ID 1 / 重复请求 1 / 审计失败后重试 1 / 守卫 3 / 负向控制 4 / 嵌套去重 1。**全部按独立连接读库核对最终状态，不看 HTTP 码** |
+| 计数（SQLite） | — | **31 / 0 失败 / 0 错误 / 0 skip / 44.4s** |
+| 计数（PostgreSQL 16.15） | — | **31 / 0 失败 / 0 错误 / 0 skip / 407.459s**（一次性库 `r47a29`，模块级重建 schema + 函数级 `TRUNCATE ... RESTART IDENTITY CASCADE`） |
+| PG 独立核对 | — | 用 psycopg2 另开连接读库：`knowledge_traces=1(id=2)`、`audit_logs=1(action=knowledge_trace.create, entity_id=2)`。**`id=2` 而非 1 是回滚真实发生的证据**——审计失败回滚后重试，业务行被回滚但 sequence 不回退 |
+| 守卫扩面 | — | `AUDIT_ENTRY_NAMES = ("_audit", "record_audit")`（R1 认两个入口）；新增 **R5** `self_committing_audit_entries`：`record_audit`/`audit_write` 未传 `commit=False` 且同函数另有 `db.commit()` 即命中。**刻意不含 `audit_write` 入 R1**：`routers/` 实测 2 处「先提交后 audit_write」未登记，纳入会让 47A-23 交叉验证立刻失配 |
+| 守卫有效性（HEAD 原版 vs 当前） | — | 同一份 HEAD 代码：R1=**5** / R5=**5** / `scan_tree`=**10**（命中 184/250/289/319/360，与历史行号完全一致）；修复后当前模块 R1=**0** / R5=**0** / `scan_tree`=**0**。**不是靠 allowlist 变绿**，是代码真的改了 |
+| 负向控制 | — | 三项真实注入全部抓红：①`db.commit()` 移回审计前 → R1 命中 `create_knowledge_trace`；②审计改独立提交（删 `commit=False`）→ R5 命中；③审计异常处静默吞错 → R2 命中。注入用**代码锚点 + `assert mutated != text`**，防止改到注释里的同名字符串造成「注入了但代码没变」的假测试 |
+| 被推翻的收紧（记录） | — | 曾把 `commit=False` 豁免收紧为「仅当后续无提交时豁免」→ 47A-28 交叉验证当场失配：`routers/external_dispatch.py::submit:380`/`retry:478` 是**合法两段式**（抢占先提交，业务+审计后统一 `_commit_operation`）。**AST 层无法区分「更早那句提交是抢占还是业务落库」**，故恢复原豁免；延迟提交的正确性由 R5 反向把关（没传 `commit=False` 就一定被抓） |
+| 相关回归 | — | **342 / 1 失败 / 0 错误 / 0 skip / 86.7s**；唯一红 = `test_phase42_audit_coverage::test_service_layer_audit_chain[ai.py]`（`ai.py::apply_review` 路由已不存在，他会话未提交回退：工作树 `grep`=0、HEAD=1、diff 6/64）。**本轮未触碰 `ai.py`，也未改测试消除该红灯** |
+| 退出码 artifact | — | PG 单跑 31 点全绿但 `exit=1`：`[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {"count":120,"threshold":50}` 拦下 pytest 临时目录批量清理。以 JUnit XML 复核 `failures=0 errors=0 skipped=0`；报告 §7 已显式标注，**不作为失败也不作为通过依据** |
+| 已知限制 | — | ①五处函数**当前无生产调用方**（全仓仅 tests 调用），故本轮证明的是服务层语义，不是 5 个写端点；②SQLite 不能证明 PG 行锁/schema 行为，故另跑 PG；③守卫是纯 AST，不覆盖运行时；④R3 只解析一层调用图；⑤`id=2` 依赖 PG sequence 语义，SQLite 下不可复现 |
+| 门禁 | — | `47A-24`(D3)/`47A-25`(D4)/`47A-26`(D5) 维持 **NEEDS_APPROVAL**，本轮未改任何审批状态；未引入双写/补偿队列/独立审计 Session，未改人工确认机制，未开放 Phase 10.4，未触碰 `ai.py` |
+
+### 47A-29 的 §十一 只读普查（同一轮完成，结果另立任务）
+
+纯 AST 分类全仓 **258 个**审计写入调用点（`_audit` / `record_audit` / `audit_write` / `_write_*audit`），
+不连库、不改文件。结论：
+
+| 分类 | 数量 | 处置 |
+|---|---|---|
+| 扩面守卫 R1（`_audit`+`record_audit`，提交后审计） | **33** | 与 47A-23 §2 的「余 33」**逐一对应**（`agent_confirmation` 4 / `platform_executor` 3 / `v11` 6 / `selection` 8 / `canonical` 4 / `pricing` 3 / `commercial` 3 / `sourcing` 1 / `biddoc` 1）；归 `47A-24/25/26`，不重复登记 |
+| 服务层 `record_audit` 形态提交后审计 | **0**（已清） | 47A-29 已修 5 处 |
+| R5（入口自提交 + 同函数另有 `db.commit()`） | **2** | `routers/projects.py::create_opening_record:543` / `delete_opening_record:579` → 登记 **`REPAIR-47A-30`（NEEDS_APPROVAL）** |
+| 误报（已排除，写进 47A-30 evidence） | 4 | `external_agent_gateway::dispatch_task:475`、`import_result_as_draft:790`、`proposal_generation_orchestrator::execute_section_internal:436`、`advance_section_external:735`：`_write_audit` 只 `db.add+db.flush` 不自提交，且审计之后另有 `db.commit()` |
+| 误报（已排除） | 51 | 粗分类把「审计在提交之前」一律算可疑；实际 `milestones`/`logistics`/`inquiries` 的 `_audit` 是「add→flush→审计即提交」的**一次提交**，原子成立，47A-23 的 19 处不是假修复 |
+
+**`REPAIR-47A-30` 处置**：只登记不实施 —— `projects.py` 不在本轮授权范围，**我对该文件的改动为 0**
+（mtime 仍是 `2026-12-05 20:00:27`）。但**必须订正一处我先写错的说法**：该文件并非「干净」，
+它**已有他会话未提交 WIP**（`git diff --numstat` = **164/13**，三个 hunk 全部落在
+`project_dashboard` 区域，**未触及开标结果两个函数**）。因此 47A-30 的行号需区分口径：
+
+| 口径 | `create_opening_record` | `delete_opening_record` |
+|---|---|---|
+| 工作树（当前代码，普查/守卫实际跑的就是它） | commit **540** → `audit_write` **543** | commit **576** → `audit_write` **579** |
+| `HEAD:backend/routers/projects.py` | commit **388** → `audit_write` **392** | commit **426** → `audit_write` **428** |
+
+两版**缺陷完全相同**（`db.commit()` → `audit_write`），WIP 只造成 +151/+152 的行号位移。
+按引擎 `pick_next` 规则，`NEEDS_APPROVAL` 不会被自动拾取，故未领取；获批后再 claim 并实施，
+且实施前必须先确认该文件 WIP 归属，避免覆盖他会话成果。
+
+---
+
+## 2026-12-08 REPAIR-47A-30B 台账（`projects.py` 开标结果审计跨平面 + 事务原子性）
+
+> 30A 只做审批材料（413 行，`DESIGN_COMPLETE / NEEDS_APPROVAL`）；30B 为获批后的实施与验收。
+> 授权范围：方案 A（审计与业务同一事务）+ 方案 B1（精确 canonical 映射优先，无映射降级写 detail）。
+
+| 项 | 值 | 证据 |
+|---|---|---|
+| 修改文件 | **仅** `backend/routers/projects.py` | `git status` 仅此 1 个 M |
+| numstat | 164/13 → **251/19** | `git diff --numstat` |
+| 新增符号 | `AuditProjectMappingError`(L512)、`_audit_project_ref`(L519–565) | 47 行助手 + 6 行异常类 |
+| 根因一 | `audit_logs.project_id` → `biz_projects.id`（canonical）；路由 id 属 `projects.id`（legacy） | `models.py:1478` / `models.py:2755` / 实际 DDL 三方一致 |
+| 实测数据形态 | `projects` 1~6 → tenant 3；`biz_projects` 1/2 → tenant 1 | `mode=ro` 只读直查 |
+| 根因二 | 业务 `db.commit()` 早于 `audit_write`（默认 `commit=True`） | `audit_ops.py:42` → `observability.py:196-198` |
+| 修复后语义 | 歧义/目标缺失/跨租户 → 500 + 零写入；无桥接 → `project_id=None` + detail 首位 legacy id | 19 例专项 + 端到端脚本 |
+| 守卫 | R1 **0** / R5 **0**（原 `create:543`、`delete:579`）/ R2 0 / R3 0 | `tests/audit_guard.py` 逐规则直调 |
+| routers 目录 | 112 处既有站点，**无新增** | 与 47A-29 §十一 普查逐条对应 |
+| `diff --check` | exit **0** | —— |
+| SQLite | **19/19**，0/0/0，341.582s，exit **0** | JUnit `r47a30_sqlite2.xml` |
+| PostgreSQL 16.15 | **19/19**，0/0/0，432.668s，exit **0** | 一次性库 `r47a30`，模块级 `DROP SCHEMA` + 函数级 `TRUNCATE ... RESTART IDENTITY CASCADE` |
+| 端到端独立连接 | 双后端一致：S1 200/1/1/`None`；S2 500 且零残留；S3 `project_id=2`（≠legacy 1≠他租户同号 1）；S4 delete 审计 entity_id 对上；**孤儿 0 / 跨租户 0** | 仓库外脚本 `D:/r47a30_verify.py` |
+| 回归 | **104 / 0 失败 / 0 错误 / 0 skip / exit 0 / 394.990s** | 9 个文件（47A-28 28 + 47A-29 31 + 其它 45） |
+| 已知红（非本轮） | `test_phase42_audit_coverage::[ai.py]` 1 例 | 工作树 `apply_review`=0 / HEAD=1 / `ai.py` numstat 6/64 未变 |
+| 边界 | 未改 models/迁移/外键；未动 `project_dashboard` WIP；未跑全量；并发未测；500 未细化业务码 | —— |
+| 计数口径 | R1 余量仍 **33**（本轮修的是 R5 形态，不进 R1 分母）；R5 由 2 → **0** | 与 ADR §8.2/§8.3 对应 |
+| 工作树 | `M backend/routers/projects.py`、`?? tests/test_repair47a30_...py`、`?? docs/API_BATCH7_REPAIR47A30.md`；HEAD `f41e77c` 未变、staged 0、未 commit/push | —— |
+
+### REPAIR-47A-31 全仓审计写入覆盖率与自动守卫盲区治理（2026-12-09）
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| 审计存储面 | **7 个写入位置**，其中 2 个不落库（`AgentAuditCenter` 内存、`_log_checkpoint_to_audit` 为 `pass`） | 源码直读 + R7 |
+| 审计入口 | **48 个**（原守卫只认 `_audit`/`record_audit`） | `D:/r47a31_scan2.json` |
+| 审计调用点 | **322**（裸名 256 / 属性 66） | 同上 |
+| R1 可见性 | 可见 **190**、**不可见 132**（13 个入口名 + 全部属性形式） | `D:/r47a31_r1.py` |
+| 分类 | **A 44 / B 14 / C 23 / D 32 / E 0 / U 209** | `D:/r47a31_matrix.json` |
+| 新规则命中 | R6 **14**（D 4 + C 10）、R7 **2** | `audit_guard.unregistered_entry_post_commit` / `audit_entry_without_write` |
+| 本轮修复 | `tests/audit_guard.py`：属性形式可见 + R2 扩面 + R6/R7；`AUDIT_ENTRY_NAMES` 不变 | 改动 2 个未跟踪文件 |
+| 新增测试 | `tests/test_repair47a31_audit_coverage_matrix.py` **32 例** | JUnit `r47a31_new.log` |
+| 负向控制 | **10 项**，副本 sha256 变化、仓库 sha256 不变；4 正控抓到 / 6 盲区确认漏检 | `D:/r47a31_negctl.py` |
+| 回归 | **128 / 0 / 0 / 0 / 80.961s / exit 0**；`diff --check` exit 0 | `D:/r47a31_reg.xml` |
+| 已知红（非本轮） | `test_phase42_audit_coverage::[ai.py]` 1/56 | 工作树 `apply_review` 0 / HEAD 1 / numstat 6/64 |
+| 新登记 | `REPAIR-47A-32` / `REPAIR-47A-33` / `REPAIR-47A-34` | `engine.py add` 2026-12-09T22:39 |
+| 未运行 | PG 实库、全量 pytest、U 类逐点定性、盲区⑩ 规则 | 按指令只用静态守卫验证 |
+| 工作树 | 未 stage / 未 commit / 未 push；HEAD `f41e77c` 未变 | `git status` |
+
+## REPAIR-47A-32 审计空实现持久化治理（2026-12-10）
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 缺陷 F-1 | `AgentAuditCenter.record_event` 只 append `_pending_records`，`AgentAuditCenter` 每请求新建 → 记录随请求丢弃 | `git show HEAD:backend/agent_governance/audit_center.py` |
+| 缺陷 F-2 | `_log_checkpoint_to_audit` 函数体为注释 + `pass` | 同上（checkpoint.py） |
+| 存储面选型 | 复用 `ai_execution_events` + `persist_audit_event`（零迁移、脱敏、sha256 哈希）；否决 `audit_logs` / `governance_events` / 新建表 | `docs/adr-phase-47a-32-audit-persistence.md` |
+| 本轮修复 | `audit_center.py` +185/−51（落库 + 读路径查库 + 哈希复算校验）；`checkpoint.py` +71/−6（`CHECKPOINT_SAVED` 事件，双向关联） | `git diff --numstat` |
+| 新增测试 | `tests/test_repair47a32_audit_persistence.py` **22 例** | JUnit `D:/tmp_r47a32_junit.xml` |
+| SQLite | **22/22**，0/0/0，exit 0 | 同上 |
+| PostgreSQL 16 | 隔离实例定向冒烟 **17/17 PASS**，事务内 ROLLBACK，无残留 | `D:/tmp_r47a32_pg.py` |
+| 合并回归 | **263 / 0 失败 / 0 错误 / 0 skip / exit 0 / 16m05s** | `D:/tmp_r47a32_junit.xml` |
+| 守卫 | 全仓 `audit_entry_noop` **2 → 0**；47A-31 `R7_LEDGER` 收缩为空 + `R7_FIXED` 防复活 | `test_repair47a31_audit_coverage_matrix.py` |
+| 已知红（非本轮） | `test_phase42_audit_coverage::[ai.py]` 1/56 | 工作树 `apply_review` 0 / HEAD 1 / numstat 6/64 |
+| 新登记 | `REPAIR-47A-35`（检查点本体持久化）、`REPAIR-47A-36`（agent 审计写入点） | `engine.py add` 2026-12-10T23:05 |
+| 未运行 | 全量 pytest；PG 侧 pytest 全套；47A-33/34 未动 | 按授权边界 |
+| 工作树 | 未 stage / 未 commit / 未 push；HEAD `f41e77c` 未变 | `git status` |
+
+## REPAIR-47A-35 检查点本体持久化（2026-12-11）
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 缺陷 | `ExecutionCheckpoint` 四方法全桩：保存在内存、加载返回伪检查点、列表恒空、删除恒 True | `git show HEAD:backend/execution_runtime/checkpoint.py` |
+| 无调用方取证 | 生产构造点仅 `performance_analyzer.py:149`，构造后不再使用；全仓无 checkpoint 表 | `grep -rn "ExecutionCheckpoint" backend/` |
+| 选型 | 新建 `execution_checkpoints` 表 + 迁移 `144034`（幂等探测） | ADR `docs/adr-phase-47a-35-checkpoint-persistence.md` |
+| 本轮改动 | `models.py` +151/−3（含他会话既有 WIP，本次仅追加 `ExecutionCheckpointRow`）；`checkpoint.py` +185/−104；迁移 `144034` 新建；`EXPECTED_HEAD_TABLES` 161 → 162 | `git diff --numstat` |
+| 契约 | 对外 dict 键集合不变；`save`/`delete` 增加末位 `commit` 参数 | 源码 docstring |
+| 新增测试 | `tests/test_repair47a35_checkpoint_persistence.py` **31 例** | JUnit `D:/tmp_r47a35_junit.xml` |
+| SQLite | **31/31**，0/0/0，exit 0 | 同上 |
+| PostgreSQL 16 | 隔离 schema 定向 **16/16 PASS**，结束 DROP SCHEMA，public 零污染 | `D:/tmp_r47a35_pg.py` |
+| 合并回归 | **163 / 162 passed / 1 failed / 0 error / 0 skip / exit 1 / 86.31s** | `D:/tmp_r47a35_junit.xml` |
+| 已知红（非本轮） | `test_legacy_db_stamped_without_data_loss`：`retrospectives` 已存在，错在 `144029`（他会话 `??` 文件、零幂等探测），执行顺序早于 `144034` | 迁移日志 + `git status` |
+| 未运行 | 全量 pytest；PG 侧 pytest 全套；47A-33/34/36 未动 | 按授权边界 |
+| 工作树 | 未 stage / 未 commit / 未 push；HEAD `f41e77c` 未变 | `git status` |
+## REPAIR-47A-37 迁移 144029 幂等性（2026-12-11）**COMPLETED**
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 授权 | MANUAL，用户明确批准修改 `144029` 的 `upgrade()`/`downgrade()` + docstring | 本轮指令 |
+| 修复 | 表/索引存在才操作；表存在则核验必要列，缺列 `RuntimeError` 明确失败；索引列不匹配同样失败；downgrade 存在才删 | `144029` 186 行 / 8295 B / sha256 `3b72a7ce…` |
+| 零变更 | 列定义 29=29 逐字同、约束 7=7 逐字同、被移除行中列/约束定义 **0**；`revision`/`down_revision` 未变 | `D:/tmp_r47a37_patch.diff` + 去缩进比对 |
+| A/B 因果 | A（原始）**FAIL `already exists` exit 1**；B（仓库）**PASS `144034` / 163 表 exit 0** | `D:/tmp_r47a37_ab2.log` |
+| init_db 全断言 | A **1/1 FAIL**；B **7/7 PASS**（`stamped`、`biz=162`、唯一约束、FK） | `D:/tmp_r47a37_initdb_ab2.log` |
+| SQLite 验收 | **10/10 PASS** exit 0（含缺索引补建、缺列明确失败、索引列不匹配失败） | `D:/tmp_r47a37_sqlite2.log`、`D:/tmp_r47a37_sqlite2_results.json` |
+| 回归 | **53 / 0 failures / 0 errors / 0 skipped / 100.112 s / exit 0**（修复前 53 / 1 / 0 / 0 / 236.251 s / exit 1） | `D:/tmp_r47a37_after.xml` |
+| 严格模式复跑 | **53 / 0 / 0 / 0 / 446.822 s / exit 0**（`-W error`，与 CI 一致） | `D:/tmp_r47a37f_after.xml` |
+| 审计 144030–144034 | 144032/33/34 幂等；**144031 upgrade 不幂等**；**144030/144031 downgrade 重复执行失败** | `D:/tmp_r47a37_audit.json` |
+| 新登记 | `REPAIR-47A-38`（144031 索引探测）、`REPAIR-47A-39`（144030/144031 downgrade 幂等）= **NEEDS_APPROVAL** | queue 74 |
+| PG16 | **PASS 13/13**（PostgreSQL 16.15、`55445`、独立 schema `r47a37f_*`）：旧库预建表 / 真实数据 / legacy stamp / head / `144034` / 重复 upgrade / 缺索引补建 / 缺列失败 / 索引列不匹配失败 / 数据零丢失 / 结构终态 / schema 清理 / public 零变化 | `D:/tmp_r47a37f_pg_final.log`、`D:/tmp_r47a37f_pg_results.json` |
+| public 零污染 | 表 **162→162**、名→OID 一致、revision **144033→144033**、`retrospectives` **11→11**、`findings` **19→19**（前后实时读取） | 同上 |
+| `local-prod` | **只读** PASS：三容器 `healthy`、`restarts=0`，未停止/重启/修改 | `docker inspect` |
+| 未完成 | 全量 pytest（~50 min）、47A-33/34/36 未动、Phase 10.4 未开放 | 按授权边界 |
+| Git | HEAD `f41e77c` 未变；`144029` 仍 `??`；**未 stage / 未 commit / 未 push**；CI 未触发 | `git status` |
+| 文档 | `docs/API_BATCH7_REPAIR47A37.md` + `docs/adr-phase-47a-37-migration-idempotency.md` | — |
+
+## REPAIR-47A-38 144031 upgrade 索引幂等（2026-12-13）**VERIFYING（PG16 待补）**
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 授权 | 本轮指令明确「不需要重复申请上述限定范围内的实施授权」 | — |
+| 缺陷 | 重复执行 `upgrade()` → `OperationalError: index ix_ai_jobs_project already exists`（`create_index` 无探测） | 上轮审计 `D:/tmp_r47a37_audit.json` |
+| 修复 | 新增 `_index_definition()` / `_assert_index_compatible()` / `_ensure_index()`：索引不存在才建；已存在则核验**列 + 顺序 + 唯一性**，不符抛 `RuntimeError`（不自动重建） | `144031` 1956B/54 行 → **5172B/128 行**，sha256 `5ae5ff36…`，全 LF |
+| 零变更 | `revision="144031"` / `down_revision="144030"` 未变；列定义、回填 SQL 逐字保留 | AST 校验 |
+| 回填语义 | 只填 `*_id IS NULL`；来源为 `input_json` 已有 `tender_id` 与 `tenders` 既有归属；不按 id 猜、不覆盖已有来源 | S38-9 / P11 |
+| SQLite 验收 | **10/10 PASS**：空库全链、重复 upgrade×3、缺索引补建、列不匹配失败、唯一索引不匹配失败、部分状态补齐、重复 downgrade、索引缺失降级、往返、数据不被覆盖 | `D:/tmp_r47a3839_sqlite_results.json` |
+| PG16 验收 | **UNVERIFIED**：Docker Desktop 未运行（`docker info` 无法连接、0 进程、pipe 不存在） | 本轮实测 |
+| 四维状态 | 代码已实现 ✅ / 本地 SQLite 已验证 ✅ / 隔离环境（PG）未验证 ⚠️ / 生产未部署 ✅（未部署） | — |
+| 引擎 | `REPAIR-47A-38` = **VERIFYING**（2026-12-13 09:30） | `engine.py mark` |
+
+## REPAIR-47A-39 144030/144031 downgrade 幂等与安全（2026-12-13）**VERIFYING（PG16 待补）**
+
+| 项 | 内容 | 证据 |
+|---|---|---|
+| 缺陷 | 144030 重复降级 `ValueError: No such constraint: uq_bid_cases_source_retro`；144031 重复降级 `no such index` | 上轮审计 |
+| 修复 144030 | `_constraint_columns()` + `_assert_constraint_compatible()`：约束缺失才建/才删；已存在则核验列；`downgrade()` 按表/约束/列逐个探测，对象缺失跳过 | 1827B/49 行 → **4982B/121 行**，sha256 `6020b6b2…` |
+| 修复 144031 | `downgrade()` 先探测索引（含定义核验）再删，列按存在性逐个删 | 同 47A-38 文件 |
+| 异常纪律 | 无 `except Exception: pass`；不吞非预期数据库异常 | 源码复核 |
+| 数据风险 | 两迁移 downgrade 均删除列，**列内数据永久丢失**；docstring 显式声明，仅隔离库/schema 验证，禁止对真实业务库降级 | 见各文件 docstring |
+| SQLite 验收 | **8/8 PASS**：重复 upgrade×3、缺约束补建、约束列不匹配失败、约束缺失降级、重复 downgrade、往返、部分状态、数据不被改写 | `D:/tmp_r47a3839_sqlite_results.json` |
+| PG16 验收 | **UNVERIFIED**（同上） | — |
+| 四维状态 | 代码已实现 ✅ / 本地 SQLite 已验证 ✅ / 隔离环境（PG）未验证 ⚠️ / 生产未部署 ✅ | — |
+| 引擎 | `REPAIR-47A-39` = **VERIFYING**（2026-12-13 09:30） | `engine.py mark` |
+
+## 联合回归（2026-12-13）
+
+| 项 | 结果 |
+|---|---|
+| 文件 | `test_alembic_migration.py`(22) + `test_repair47a35_checkpoint_persistence.py`(31) + `test_repair24a_case_link.py`(7) + `test_repair28_ai_job_project.py`(6) + `test_test_isolation.py`(9) |
+| JUnit | **75 tests / 0 failures / 0 errors / 0 skipped / 572.018 s / exit 0** |
+| 参数 | CI 同款：`-W error` + 三条精确 ignore（starlette / anyio 文案 / unraisable） |
+| 说明 | 首次直接 `-W error` 时两处第三方弃用告警被升级为收集错误（`httpx2` 缺失、`anyio.abc.BlockingPortal`），与本次改动无关；按 CI 既有过滤参数复跑后全绿 |
+| `git diff --check` | 干净（仅 CRLF 属性提示，无空白错误） |
+
+## RELEASE_READINESS 发布基线准备（2026-12-13 · 只读盘点）**PARTIAL**
+
+> 授权范围：只读盘点，**未构建镜像、未切换生产、未 commit/push**。
+> 详细清单见 `RELEASE_ENVIRONMENT_STATUS.md` §9 / §10。
+
+| 子项 | 状态 | 证据 |
+|---|---|---|
+| 8.1 工作树治理（366 项分类 + 纳入/排除清单） | **DONE** | 9 类区域统计；排除项含 44 个 `dist.bak*`（37 MB）、5 个 `backend/.tmp_*`、`.tmp/`、`test-results/`、`rc-head.tar`、根目录 20+ 一次性脚本 |
+| 8.2 发布架构核查（版本/镜像/迁移/Git 来源） | **PARTIAL** | 取得 4 个一致性缺陷 C1–C4；镜像与已部署 DB 版本**未采集**（Docker 不可用） |
+| 8.3 模块交付差距（复核 12-04 矩阵缺口） | **DONE** | 3 项缺口过期已修正（ResultsCenter / BidAICenter / SelectionCenter）；零取数页面 6→0、mock 页面 5→0；`BROWSER_VERIFIED` 仍 `NOT_RUN` |
+| 8.4 下一项任务登记 | **DONE** | `REL-01`（干净发布候选构建）、`REL-02`（完整回归）、`REL-03`（Docker 隔离验收，dep REL-01）、`REL-04`（浏览器闭环，dep REL-03）、`REL-05`（144027 down_revision 调整，**NEEDS_APPROVAL**） |
+| REL-02 执行结果 | **PARTIAL / NOT PASS** | 永远例 4773；全量推进至 76% 后终止（2 h 16 m，41F+1E，无汇总）；定向取证 32 例真实失败全属他会话 WIP（`apply_01a/01b/01c` 的 `mark_for_review(content_json=…)` 签名不匹配）；`test_alembic_migration.py` 22/22 PASS（C 盘 basetemp） |
+
+**发布架构 4 个缺陷（未修复，仅记录）**
+
+| # | 缺陷 | 证据 | 级别 |
+|---|---|---|---|
+| C1 | 版本号三处不一致 | `VERSION`=1.4.0 / HEAD overlay=1.6.3 / 工作树=1.6.3-tenantfix | 阻塞候选定版 |
+| C2 | 镜像标签两套 | `bid-platform:local-prod`（PC） vs `bid-platform:rel-tenantfix`（NAS） | 阻塞镜像对齐 |
+| C3 | 制品 409 修复未提交 → **2026-12-21 已解决（修复已提交 `528c5ec`～`1c702b8`，见文末「C3-ARTIFACT-ROOT-01 后续交付」；部署验证未做，发布判定不变）** | HEAD `BID_ARTIFACT_ROOT="/data"`，`artifact_store._path()` 拼 `tenant-N/`，修复仅在工作树 | **阻塞级**（按 HEAD 构建即全 409） |
+| C4 | 排除 144026 闸门仅隐式生效 | HEAD 无两变量，但 `docker-compose.yml:26` `APP_ENV: prod` 已使 `schema_create_all_enabled`=False；`quality_remediation_enabled` 默认关闭 | **非阻塞**（初判阻塞级→经代码核验推翻，详见 RELEASE 文档 §9.2 自我更正） |
+
+**结论**：HEAD `f41e77c` **不是可发布状态**；候选 =「HEAD + deploy 修复 + 显式迁移集」，
+**迁移授权归属已全部取证（2026-12-13 09:58 更正）**：`144027`/`144028` 属 ADR-005 发布链目标（`144025 → 144027 → 144028`）；`144032` = REPAIR-47A-08（docstring 自证）；`144033` = REPAIR-47A-11。**但** ADR-005 明记 `144027.down_revision` 仍为 `144026`（待正式调整）→ 排除 144026 需先改该指针，本轮未做（修改迁移历史需单独授权）。另发现台账冲突：`TASK-REPAIR-34B`（NEEDS_APPROVAL）注明「不得建 144032 迁移」，而 144032 已归 47A-08 → 34B 若实施须另择号段。
+
+**未完成项（阻塞）**：PG16 联合验收（47A-38/39）、`local-prod` 只读核查、已部署镜像/DB 版本采集 —— 全部等待 Docker Desktop 启动。
+
+## RELEASE-READINESS-02 发布准入矩阵（2026-12-13）**FAIL / 候选不可发布**
+
+矩阵本体与逐项证据见 `docs/RELEASE_ENVIRONMENT_STATUS.md` §13，下一轮目标见 §14。此处只记台账口径。
+
+**12 项判定**：PASS 2（前端构建、安全）/ FAIL 6（审计、制品、人工审批、API、浏览器、回归）/
+BLOCKED 2（镜像、数据库）/ UNVERIFIED 2（迁移、AI）/ NOT_APPLICABLE 0。
+
+**本轮新增实测**：迁移门禁 22/22；审计家族 217 passed + 1 failed；安全家族 134/134；
+人工审批契约 + 制品下载 56/56；前端 vite build EXIT=0（19.00s，js 887.11 kB）；
+运行时 OpenAPI 485 paths / 559 operations / 重复方法 0。
+
+**新增归属事实（影响三项判定）**：工作树 `routers/ai.py` 被他会话删除
+`POST /reviews/{execution_id}/apply`（`git diff HEAD`：+6/−64）。该 WIP 同时导致
+① 审计覆盖矩阵 `[ai.py]` 失败、② OpenAPI 缺 apply 端点、③ APPLY 链路 32 例签名不匹配。
+以 `git archive HEAD` 导出快照验证同一文件 **56/56 PASS**，确认非 HEAD 缺陷。
+→ 三项 FAIL **同一根因**，汇总按一处计，归 `WIP-APPLY-01`。
+
+**未升级项**：`REPAIR-47A-38/39` 保持 VERIFYING（PG16 缺证）；迁移记 UNVERIFIED（SQLite 不证明 PG）；
+AI 记 UNVERIFIED（未发起真实 provider 调用）；镜像/数据库 BLOCKED（Docker）。
+
+## C3-ARTIFACT-ROOT-01 制品存储根修复（2026-12-13）**VERIFYING（离线 PASS / 部署待验）**
+
+**授权**：用户指令 `C3-ARTIFACT-ROOT-01`（此前 `NEEDS_APPROVAL`）。
+
+**实施**：部署 overlay 双根（`/data/bid-artifacts` + `/data`）；`config.Settings` 新增
+`bid_data_root` 与 `_validate_storage_roots` 不变量；`template_library._root()` /
+`import_intel_service.artifact_root()` 统一走 `get_settings()`；新增
+`backend/tests/test_artifact_root_resolution.py`（24 例）。
+
+**证据**：新增 24/24 PASS；历史制品 32/32 只读回读成功（1,177,578 B，零迁移）；
+负向控制（HEAD 的 `/data`）`ValidationError` 失败关闭、错根读不到历史文件；正向控制通过；
+制品/模板/导入 149 passed、安全+租户 157 passed、审计 217 passed（唯一失败属 `WIP-APPLY-01`）、
+配置 104 passed（唯一失败为 D 盘 `/data` 盘符环境依赖，HEAD 快照同样复现）。
+
+**边界**：未 stage/commit/push；未启动 Docker/WSL；未触碰 local-prod；未改迁移与 APPLY WIP。
+制品维度在发布矩阵中 **FAIL → UNVERIFIED**（容器内真实 200 未验）。
+
+**运维注意**：新不变量会让「`BID_ARTIFACT_ROOT=/data` 且未设 `BID_DATA_ROOT`」的旧环境启动失败，
+部署前必须同步 env（这是预期的 fail closed）。
+
+---
+
+## C3-ARTIFACT-ROOT-01 后续交付（2026-12-21）**VERIFYING（离线 34/34 PASS · 已提交 · 部署待验）**
+
+> 承接上节（2026-12-13）。`C3-ARTIFACT-ROOT-05-DIFF-REVIEW-02` 独立复审 `PASS` 后经用户授权提交，本次按 P0-a（O1）/ P0-b（R1）/ P0-c（文档同步）顺序完成。
+
+**提交链（`f41e77c` → `1c702b8`，`master`）**：
+
+| 提交 | 内容 |
+|---|---|
+| `528c5ec` | `fix(storage): separate artifact root from business data root (C3)`（6 文件 +503/−4，测试 26 例） |
+| `b973e1a` | `LocalArtifactStore` 构造零副作用（O2），测试 31 例 |
+| `b4844b3` | docstring / 测试注释同步 `BID_DATA_ROOT`（O3） |
+| `a5e6294` | `/api/platform/info` 根目录改走 `get_settings()`（O1，P0-a），测试 32 例 |
+| `1c702b8` | R1（P0-b）：只读旧布局核对脚本 `scripts/ops/check_c3_business_data_layout.py` + runbook `docs/C3_BUSINESS_DATA_COMPAT_RUNBOOK.md` + 2 例，测试 34 例 |
+
+**证据**：`test_artifact_root_resolution.py` **34 passed**（worktree / `G:/` cwd / `git archive HEAD` 快照一致，G 盘未落 `G:\data`）；核心 9 文件 **155 passed**；配置 48 passed。证据目录 `C:/Users/louka/c3_review_02/`（复审）与 `C:/Users/louka/c3_follow06/`（后续）。
+
+**边界**：本会话未 push、未构建镜像、未启动 Docker/WSL、未触碰 local-prod / 迁移 / NAS；其余会话 WIP 未提交。
+
+**状态口径**：制品维度仍 **`UNVERIFIED`**（容器内真实 200 未验，U1）；发布矩阵计数不变。部署前必须按 runbook 用只读脚本核对旧卷布局（R1），且不得在未同步 `BID_DATA_ROOT` 的旧环境直接升级。
+
+**遗留**：`WIP-APPLY-01` 由他会话处理；Docker 处置 / PG16 14 项 / 版本镜像口径 / 浏览器 E2E / CI 真实 runner 需单独授权。
