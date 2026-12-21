@@ -5,6 +5,7 @@
 - **引擎任务**：`C3-ARTIFACT-ROOT`（本轮由 `NEEDS_APPROVAL` → `VERIFYING`）
 - **状态**：**代码与配置修复完成，离线验收 PASS；部署/PG/浏览器验收 UNVERIFIED（Docker 不可用）**
 - **2026-12-21 后续**：已提交（`528c5ec`～`1c702b8`，HEAD `1c702b8`，测试 24→34 例），见 §11；§8「未提交」状态已被取代，§9 未验证项与制品 `UNVERIFIED` 口径不变。
+- **2026-12-21 追加（P0-d，见 §12）**：隔离候选容器内真实下载 200 已验证（tenant 3 3/3 制品 200 + digest 一致，日志 0 错误），制品维度 `UNVERIFIED` → `PASS`（限定：覆盖式候选镜像，非干净全量重建）；§9 其余未验证项状态不变。
 - **红线遵守**：未 stage / 未 commit / 未 push；未启动 Docker / WSL；未触碰 local-prod；
   未修改迁移 144027–144034；未修改 `WIP-APPLY-01`；未移动或删改任何历史制品。
 
@@ -194,3 +195,49 @@ pytest -o addopts="" -q --basetemp=C:/.../c3_t2 tests/test_artifact_root_resolut
 - R1 脚本只读承诺：仅 `os.scandir` 统计与判定，不写盘、不迁移；实际生产卷核对需运维另行授权执行，执行前须按 runbook §2 确认 `restart` / `BID_AUTO_MIGRATE=1` 不会触发自动迁移。
 
 > 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。
+
+---
+
+## 12. 部署侧验证（2026-12-21 · P0-d · 制品维度 PASS）
+
+> 承接 §9「容器内实际下载 200 = UNVERIFIED」与 §11.3。经用户授权分两步执行，仓库代码树未改动；完整证据见 `C:/Users/louka/c3_follow07/`。
+
+### 12.1 两步
+
+| 步骤 | 环境 | 结果 | 结论效力 |
+|---|---|---|---|
+| 1 | 运行中 `local-prod`（镜像 2026-12-02 构建，早于 C3） | 4/4 制品 200，sha 与 DB 一致，日志无 ERROR/WARNING，卷/DB 只读核对未变 | 仅证明环境 + 卷布局不再 409；**不代表 HEAD 代码** |
+| 2 | 隔离栈：候选镜像 `bid-platform:c3-candidate-1c702b8`（`FROM bid-platform:local-prod` + `COPY backend/ /app/`，后端来自 `git archive HEAD 53960df`）+ PG16 副本 + appdata 卷副本 + `127.0.0.1:18082` | tenant 3 的 3/3 制品 200 且 sha 一致；`/api/platform/info` 200 回显 `/data/bid-artifacts` 与 `/data`；双根相等 fail closed（exit 1）；日志 0 ERROR/WARNING；`local-prod` 零改动 | **HEAD 后端部署侧决定性证据**（限定：非干净全量重建） |
+
+### 12.2 关键事实
+
+- 容器内 5 个关键文件（`artifact_store.py`、`config/__init__.py`、`template_library.py`、`import_intel_service.py`、`routers/platform_info.py`）
+  与 `git show HEAD` 逐字节一致（LF 归一比对）。
+- 全量 `docker build` 两次失败：`deb.debian.org` 502 Bad Gateway（`apt-get install postgresql-client-16` 退出 100）；
+  候选为覆盖式构建，前端 dist 与 pip 依赖继承基线镜像。
+- HEAD 下载端点契约：多租户用户须显式 `tenant_id`（无租户 → 403）；`TENANT_ARTIFACT_ACCESS_FIX_01` 资源锚定属他会话未提交 WIP。
+- 数据绑定现状：admin 在 `legacy_user_memberships` 对 tenant 1、2 的 `tenant_user_id IS NULL` → 这两租户制品在 HEAD 下 403；
+  tenant 2 文件本身 `read_verified` 可读（36770 B，sha 一致）。属既有数据问题，非 C3 缺陷。
+- 验证后已删除隔离容器/网络/卷与生产数据临时副本；未触碰 `local-prod` 容器、卷、数据库。
+
+### 12.3 §9 未验证项状态变化
+
+| §9 项 | 原状态 | 现状态 |
+|---|---|---|
+| 容器内实际下载 200（真实 409 消除） | `UNVERIFIED` | **`PASS`**（隔离候选容器，tenant 3 3/3 制品 200 + digest 一致） |
+| 部署镜像 digest / 部署 DB revision | `BLOCKED` | 不变（`local-prod` 仍旧镜像；干净全量重建待 `NEXT-05`） |
+| PG16 迁移幂等（47A-38/39） | `BLOCKED` | 不变（`NEXT-04`） |
+| 浏览器 E2E 下载链路 | `FAIL`（未运行） | 不变（`NEXT-06`） |
+
+### 12.4 矩阵口径
+
+制品维度：`UNVERIFIED` → **`PASS`**（限定：隔离派生候选容器 + HEAD 后端覆盖，非干净全量重建；tenant 2 制品 403 属数据未绑定）。
+矩阵计数变为 PASS **3** / FAIL **5** / BLOCKED **2** / UNVERIFIED **2**（迁移、AI）。§10 表与 §9 第一项以本节为准；其余状态不变。
+
+### 12.5 遗留
+
+- 干净全量镜像重建与版本/tag/digest 口径（`NEXT-05`）；运行中 `local-prod` 仍是 2026-12-02 旧镜像。
+- tenant 1/2 身份绑定或 `TENANT_ARTIFACT_ACCESS_FIX_01` 收敛（后者他会话）。
+- R1 生产卷只读核对（运维）；PG16 14 项；浏览器 E2E；CI 真实 runner。
+
+> 注：本节所写 `HEAD`=`53960df` / `1c702b8`：C3 代码链顶端为 `1c702b8`，`53960df` 为其上仅改 `docs/` 的文档提交，后端代码树与 `1c702b8` 相同。

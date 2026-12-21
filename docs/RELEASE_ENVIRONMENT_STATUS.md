@@ -4,6 +4,8 @@
 > 采集时间：2026-12-04 13:40–14:00 GMT+8 · HEAD `f41e77c`
 > **最近一次采集尝试：2026-12-13 09:20–09:35 GMT+8 · Docker Desktop 未运行，生产/隔离环境均未采集（见 §8）**
 > **最近更新：2026-12-21 · HEAD `1c702b8`**（C3 双根修复及 4 项后续已提交，见 §17；§16.4「未提交」状态已被取代）。发布准入矩阵口径不变（制品 = `UNVERIFIED`）。
+>
+> **2026-12-21 追加（P0-d，见 §18）**：隔离候选容器内真实下载 200 已验证，制品维度 **`UNVERIFIED` → `PASS`**（限定：隔离派生候选镜像 + HEAD 后端 overlay，非干净全量重建）；矩阵计数改为 PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2。上句「制品 = `UNVERIFIED`」为 §17 时点口径，已被 §18 取代。
 
 ## 1. 四类环境
 
@@ -436,6 +438,8 @@ E   SystemExit: 1
 | `NEXT-07` | CI 真实 runner 全量回归，作为发布最终门禁 | `NEXT-01` | 推送需授权 | CI jobs 实际结论（**不以本地通过代替**） |
 
 > **2026-12-21 更新**：`NEXT-02` **已完成**（代码/测试/overlay 修复提交为 `528c5ec`～`1c702b8`，HEAD `1c702b8`，见 §17）；其证据列中「下载端点 200 且 digest 校验通过」属部署侧验证，仍随 `NEXT-03` 待做。`NEXT-01`、`NEXT-03`～`NEXT-07` 状态不变。
+>
+> **2026-12-21 追加**：上述「下载端点 200 且 digest 校验通过」已在隔离候选容器上取得决定性证据（tenant 3 制品 200 + digest 一致，见 §18）；`NEXT-03`～`NEXT-07` 仍未做。
 
 **本轮不再重试**：Docker 启动、PG16 验收、`D:/tmp_rel02_bt`（215 MB，HOLD 中）。
 
@@ -565,4 +569,77 @@ UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
 - R1：已提供只读核对脚本（退出码 0/2/2/1）与 runbook；**实际生产卷核对仍待运维在授权下执行**，仓库代码不做任何迁移。
 - 遗留：`WIP-APPLY-01`（他会话 WIP，`routers/ai.py` apply 端点 / 审计映射，本会话不代改）；`NEXT-03`～`NEXT-07`（Docker 处置、PG16 14 项、版本/镜像口径、浏览器 E2E、CI 真实 runner）均需单独授权。
 
+> **2026-12-21 追加**：上条「制品维度仍 `UNVERIFIED`」已被 §18 取代（隔离候选容器真实 200）；矩阵其他维度、§16.3 禁令、R1 运维核对与遗留项不变。
+
 > 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。
+
+---
+
+## 18. P0-d 部署侧验证记录（2026-12-21 · 隔离候选容器 · 制品维度 PASS）
+
+> 承接 §17.3「容器内真实下载 200 未验证（Docker 不可用，U1）」。本轮在用户授权下（「继续 P0-d，先做容器内真实 200 的验证」→
+> 「继续，按你说的方案起隔离栈重跑验证」）分两步完成。本节记录**部署侧实测结果与矩阵口径变化**；仓库代码树未改动。
+
+### 18.1 两步验证
+
+| 步骤 | 对象 | 结果 | 能否作为 HEAD 结论 |
+|---|---|---|---|
+| 1 | 运行中的 `local-prod` 栈（web `127.0.0.1:18080` → `bid-platform-local-prod-api-1`） | 4/4 历史制品（含 tenant 2 的 id=1）HTTP **200**；sha256 / 字节数 / `X-Artifact-SHA256` 与 DB 一致；窗口内无 ERROR/WARNING；卷内文件 mtime 与 sha 未变；DB 仅新增 `auth.login` / `auth.logout` 两条审计 | **不能**：运行镜像 `90a23129…` 构建于 **2026-12-02**（早于 C3 提交链），容器内无 `_validate_storage_roots`、`template_library._root()` 仍读 env、构造器仍含 `mkdir`。只证明「环境 + 卷布局不再 409」 |
+| 2 | **隔离栈**：候选镜像（`git archive HEAD 53960df` 后端覆盖）+ 独立网络/卷 + `pg_dump` 恢复的 PG16 副本 + 独立端口 `127.0.0.1:18082` | tenant 3 的 3/3 制品（id=2/3/4）**200** 且 sha 一致；`/api/platform/info` 200 回显双根；双根相等反例 fail closed（exit 1）；日志 0 ERROR/WARNING；**local-prod 零改动** | **能**（限定见 18.4 / 18.5） |
+
+### 18.2 隔离栈与候选镜像
+
+- 候选镜像：`bid-platform:c3-candidate-1c702b8` = `sha256:3df2cf2b45e46e2c8ab52bb366463d33b42b5dab11a05ea30b8b8c153cb2a16e`
+  （`FROM bid-platform:local-prod` + `COPY backend/ /app/`，created `2026-12-21T14:20:35Z`）。
+- **全量构建失败 ×2**：`Dockerfile` 在 `apt-get install postgresql-client-16` 阶段因 `deb.debian.org` 返回 **502 Bad Gateway** 退出 100
+  （`image_build.log` / `image_build2.log`）；故采用派生覆盖式候选，**前端 dist 与 pip 依赖继承 2026-12-02 基线镜像**——不是干净全量重建。
+- 容器内 5 个关键后端文件（`artifact_store.py`、`config/__init__.py`、`template_library.py`、`import_intel_service.py`、`routers/platform_info.py`）
+  与 `git show HEAD:backend/…` 经 LF 归一后**逐字节一致**（`iso/code_equivalence.txt`）。
+- 隔离资源：`c3-iso-api`（`f69e0e32…`，4s 内 `/api/ready` 200 / healthy）、`c3-iso-pg`（postgres:16）、`c3-iso-net`、`c3-iso-appdata`
+  （local-prod appdata 卷只读复制）、`c3-iso-pgdata`；`pg_dump --no-owner --no-privileges`（1,233,690 B）恢复后计数与 local-prod 一致
+  （`artifacts=4 sessions=0 users=4 governance_events=171 alembic=144025`）；`BID_AUTO_MIGRATE=0`、`BID_RELEASE_MODE=1`、双根 env 与 release overlay 一致。
+- 验证后已删除全部 `c3-iso-*` 容器/网络/卷与含生产数据的临时文件；候选镜像保留供复核。
+
+### 18.3 隔离栈真实 HTTP 结果（`p0d_iso_result.json`）
+
+| 请求 | 结果 |
+|---|---|
+| `POST /api/auth/login`（admin） | 200，token 64 字符 |
+| `GET /api/bid-artifacts/2/download?tenant_id=3` | **200**，37502 B，sha256 `4c062734…`，与 DB / `X-Artifact-SHA256` 一致 |
+| `GET /api/bid-artifacts/3/download?tenant_id=3` | **200**，37066 B，sha256 `6be4762a…`，一致 |
+| `GET /api/bid-artifacts/4/download?tenant_id=3` | **200**，37066 B，sha256 `6334b400…`，一致 |
+| `GET /api/bid-artifacts/1/download?tenant_id=2` | **403** `缺少 bid_assembly.read 权限或未绑定身份主体`（数据绑定问题，见 18.4；`read_verified(2, …)` 直读 36770 B，sha `411b7eaa…` 一致） |
+| `GET /api/bid-artifacts/2/download`（不带租户） | **403** `缺少唯一有效的租户成员关系，请指定已授权租户`（HEAD 契约对照） |
+| `GET /api/bid-artifacts/99999/download?tenant_id=3` | **404** |
+| `GET /api/platform/info` + `X-Tenant-ID: 3` | **200**，`artifact_root="/data/bid-artifacts"`、`data_root="/data"`（O1 修复在容器内生效） |
+| `POST /api/auth/logout` | 200 |
+| 镜像内 `config.get_settings()`（`BID_ARTIFACT_ROOT=/data`、`BID_DATA_ROOT=/data`） | `ValidationError` fail closed，退出码 1 |
+| 隔离容器日志 | 37 个 HTTP 请求（含 8 个健康检查），`ERROR_OR_WARNING=0`，无 Traceback / 5xx |
+
+### 18.4 两条既有事实（均非 C3 缺陷，部署前须处理）
+
+1. **HEAD 下载端点契约**：HEAD `_actor()` 要求多租户用户显式指定 `tenant_id`（或 `X-Tenant-ID`），否则 403；把租户锚定到
+   资源上的 `TENANT_ARTIFACT_ACCESS_FIX_01` 属他会话**未提交 WIP**、不在 HEAD。§18.3 的 200 均按 HEAD 契约携带 `tenant_id` 取得。
+2. **tenant 1/2 身份未绑定**：local-prod DB 中 admin 在 `legacy_user_memberships` 对 tenant 1、2 的 `tenant_user_id IS NULL`，
+   HEAD `_actor` 无 legacy 回退 → 这两个租户的制品在 HEAD 代码下 HTTP 403（id=1 即此例；文件本身完整可读）。
+   属数据/绑定问题，需在授权范围内补齐绑定，或待上述 WIP 收敛提交。
+
+### 18.5 矩阵更新
+
+| 维度 | 原状态 | 新状态 | 依据 / 限定 |
+|---|---|---|---|
+| 制品 | `UNVERIFIED`（§16.2） | **`PASS`** | 隔离候选容器（HEAD 后端覆盖 + 双根 env + 真实数据副本）下 tenant 3 全部制品真实 200 且 digest 校验一致；O1 诊断回显双根；反例 fail closed；日志 0 错误。**限定**：候选为覆盖式构建（非干净全量重建）；tenant 2 制品 HTTP 403 属数据未绑定；`local-prod` 运行镜像仍为 2026-12-02 旧镜像，部署替换未做。干净重建与版本/digest 口径归「镜像」维度（仍 `BLOCKED`） |
+
+矩阵计数：PASS **3**（前端构建、安全、制品）/ FAIL **5**（审计、人工审批、API、浏览器、回归）/ BLOCKED **2**（镜像、数据库）/
+UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
+
+**不因本节改变的口径**：§16.3 三条禁令继续有效（不得据离线/隔离验证宣称可发布；不得擅自启动 Docker Desktop/WSL；不得在未同步
+`BID_DATA_ROOT` 的旧环境直接升级，否则启动即 fail closed）；镜像/数据库仍 `BLOCKED`，迁移/AI 仍 `UNVERIFIED`，
+`RELEASE-READINESS-02` 结论仍为「当前不满足发布候选准入」。
+
+### 18.6 遗留（本会话未做，均需单独授权）
+
+- 干净全量镜像重建（`deb.debian.org` 502 阻断）与 `VERSION`/tag/digest 口径统一（`NEXT-05`）；运行中 `local-prod` 仍是旧镜像，C3 尚未进入任何运行容器。
+- 候选镜像保留后如需删除：`docker rmi bid-platform:c3-candidate-1c702b8`；隔离栈重建方法见 `C:/Users/louka/c3_follow07/P0D_STEP2_REPORT.md`。
+- R1 生产卷只读核对（运维）；PG16 14 项（`NEXT-04`）；浏览器 E2E（`NEXT-06`）；CI 真实 runner（`NEXT-07`）；`WIP-APPLY-01`（他会话）。
+- 证据：`C:/Users/louka/c3_follow07/`（`P0D_STEP1_REPORT.md`、`P0D_STEP2_REPORT.md`、`p0d_result.json`、`p0d_iso_result.json`、`iso/*`、`SHA256SUMS` 23/23 OK）。

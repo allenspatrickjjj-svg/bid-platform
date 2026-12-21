@@ -520,7 +520,7 @@
 |---|---|---|---|
 | C1 | 版本号三处不一致 | `VERSION`=1.4.0 / HEAD overlay=1.6.3 / 工作树=1.6.3-tenantfix | 阻塞候选定版 |
 | C2 | 镜像标签两套 | `bid-platform:local-prod`（PC） vs `bid-platform:rel-tenantfix`（NAS） | 阻塞镜像对齐 |
-| C3 | 制品 409 修复未提交 → **2026-12-21 已解决（修复已提交 `528c5ec`～`1c702b8`，见文末「C3-ARTIFACT-ROOT-01 后续交付」；部署验证未做，发布判定不变）** | HEAD `BID_ARTIFACT_ROOT="/data"`，`artifact_store._path()` 拼 `tenant-N/`，修复仅在工作树 | **阻塞级**（按 HEAD 构建即全 409） |
+| C3 | 制品 409 修复未提交 → **2026-12-21 已解决（修复已提交 `528c5ec`～`1c702b8`，部署侧已在隔离候选容器验证真实 200，见文末「C3-ARTIFACT-ROOT-01 后续交付」与「部署侧验证」；发布判定不变）** | HEAD `BID_ARTIFACT_ROOT="/data"`，`artifact_store._path()` 拼 `tenant-N/`，修复仅在工作树 | **阻塞级**（按 HEAD 构建即全 409） |
 | C4 | 排除 144026 闸门仅隐式生效 | HEAD 无两变量，但 `docker-compose.yml:26` `APP_ENV: prod` 已使 `schema_create_all_enabled`=False；`quality_remediation_enabled` 默认关闭 | **非阻塞**（初判阻塞级→经代码核验推翻，详见 RELEASE 文档 §9.2 自我更正） |
 
 **结论**：HEAD `f41e77c` **不是可发布状态**；候选 =「HEAD + deploy 修复 + 显式迁移集」，
@@ -593,3 +593,42 @@ AI 记 UNVERIFIED（未发起真实 provider 调用）；镜像/数据库 BLOCKE
 **遗留**：`WIP-APPLY-01` 由他会话处理；Docker 处置 / PG16 14 项 / 版本镜像口径 / 浏览器 E2E / CI 真实 runner 需单独授权。
 
 > 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。
+
+---
+
+## C3-ARTIFACT-ROOT-01 部署侧验证（2026-12-21 · P0-d）**制品维度 PASS（隔离候选容器限定）**
+
+> 承接上节「状态口径：制品维度仍 `UNVERIFIED`（容器内真实 200 未验）」。经用户授权先对运行中 `local-prod` 验证，
+> 再构建候选镜像在隔离栈重跑；仓库代码树未改动。
+
+**两步结果**：
+
+1. **运行中 `local-prod`（镜像 2026-12-02，早于 C3）**：4/4 历史制品 HTTP 200、sha 与 DB 一致、日志无 ERROR/WARNING、
+   卷与 DB 只读核对未变；但镜像早于 C3 提交链（无 `_validate_storage_roots`、`_root()` 仍读 env），
+   只证明环境/卷布局不再 409，**不代表 HEAD**。
+2. **隔离候选容器（`bid-platform:c3-candidate-1c702b8` = `sha256:3df2cf2b…`，`FROM bid-platform:local-prod` + `COPY backend/ /app/`，
+   后端来自 `git archive HEAD 53960df`）**：tenant 3 的 3/3 制品（id=2/3/4）真实 **200**，字节数 / sha256 / `X-Artifact-SHA256`
+   与 DB 三向一致；`/api/platform/info`（`X-Tenant-ID: 3`）200 回显 `artifact_root=/data/bid-artifacts`、`data_root=/data`；
+   双根相等反例 `ValidationError` fail closed（exit 1）；隔离容器日志 37 请求 / 0 ERROR/WARNING；`local-prod` 容器、卷、DB 零改动。
+   容器内 5 个关键文件与 HEAD 逐字节一致。
+
+**已知限制与两条非 C3 事实**：
+
+- 全量 `docker build` 两次因 `deb.debian.org` **502 Bad Gateway** 失败（`apt-get install postgresql-client-16` 退出 100）；
+  候选为**覆盖式构建**，前端 dist 与 pip 依赖继承 2026-12-02 基线镜像 → 干净重建与版本/digest 口径归「镜像」维度（仍 `BLOCKED`，`NEXT-05`）。
+- HEAD 下载端点要求多租户用户显式 `tenant_id`（不带 → 403 属契约）；资源锚定回退 `TENANT_ARTIFACT_ACCESS_FIX_01` 是他会话未提交 WIP。
+- local-prod DB 中 admin 对 tenant 1、2 的 `legacy_user_memberships.tenant_user_id IS NULL` → 这两租户制品在 HEAD 下 403
+  （id=1 即此例，属数据绑定问题；`read_verified` 直读 36770 B 一致）。
+
+**状态口径**：制品维度 `UNVERIFIED` → **`PASS`**（限定：隔离派生候选容器 + HEAD 后端覆盖）；矩阵计数
+PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2。`local-prod` 运行镜像仍为 2026-12-02 旧镜像，C3 尚未进入任何运行容器；
+发布判定仍「不满足准入」（其余 5 FAIL / 2 BLOCKED 未解）。
+
+**证据**：`C:/Users/louka/c3_follow07/`（`P0D_STEP1_REPORT.md`、`P0D_STEP2_REPORT.md`、`p0d_result.json`、`p0d_iso_result.json`、
+`iso/api_logs_full.txt`、`iso/code_equivalence.txt`、`iso/failclosed_check.txt`、`iso/final_state_check.txt`、`SHA256SUMS` 23/23 OK）。
+验证后隔离容器/网络/卷与生产数据临时副本已清理，候选镜像保留。
+
+**遗留**：干净全量镜像重建 + 版本/digest 口径；tenant 1/2 身份绑定或 `TENANT_ARTIFACT_ACCESS_FIX_01`；R1 运维核对；
+PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
+
+> 注：本节所写 `HEAD`=`53960df` / `1c702b8`：C3 代码链顶端为 `1c702b8`，`53960df` 为其上仅改 `docs/` 的文档提交，后端代码树与 `1c702b8` 相同。
