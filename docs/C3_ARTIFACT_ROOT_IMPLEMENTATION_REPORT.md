@@ -241,3 +241,19 @@ pytest -o addopts="" -q --basetemp=C:/.../c3_t2 tests/test_artifact_root_resolut
 - R1 生产卷只读核对（运维）；PG16 14 项；浏览器 E2E；CI 真实 runner。
 
 > 注：本节所写 `HEAD`=`53960df` / `1c702b8`：C3 代码链顶端为 `1c702b8`，`53960df` 为其上仅改 `docs/` 的文档提交，后端代码树与 `1c702b8` 相同。
+
+---
+
+## 13. 干净全量重建与复验（2026-12-21 · P0-e）
+
+> 承接 §12：§12.1 的候选镜像为覆盖式 overlay（当时 `deb.debian.org` 502 阻断全量构建）。本轮全量构建成功并复验。
+
+- 构建：官方源两次 `BUILD_EXIT=1`（`deb.debian.org` `trixie/main Packages` 连接失败 / 404）；改用仅将 apt 源替换为
+  `mirrors.tuna.tsinghua.edu.cn` 的构建用 Dockerfile（仓库 `Dockerfile` 未改）→ `BUILD_EXIT=0`（20m21s）。
+  镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（548,006,623 B），源码 `git archive HEAD 5d6c787`。
+- 核验：镜像内 5 个关键文件与 HEAD 逐字节一致；`_validate_storage_roots` 存在、构造器零副作用、默认双根正确、`/frontend/dist/index.html` 存在；
+  后端依赖按 `requirements.lock` 安装。
+- 第二套隔离栈（`127.0.0.1:18083`，PG16 副本 + appdata 只读复制）：tenant 3 的 3/3 制品 200 且 digest 一致；`/api/platform/info` 200 回显双根；
+  双根相等 fail closed；日志 12 请求 / 0 ERROR/WARNING；`local-prod` 零改动（StartedAt / restarts / DB / 卷文件均未变）。
+- 口径：§12.4 制品 `PASS` 依据升级为干净全量重建镜像，「覆盖式候选、非干净全量重建」限定解除；
+  其余限定（tenant 2 数据绑定、`local-prod` 仍旧镜像）不变；矩阵计数不变。证据 `C:/Users/louka/c3_follow08/`（`SHA256SUMS` 21/21 OK）。

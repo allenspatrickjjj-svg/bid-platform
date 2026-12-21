@@ -632,3 +632,19 @@ PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2。`local-prod` 运行镜像仍为 202
 PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 
 > 注：本节所写 `HEAD`=`53960df` / `1c702b8`：C3 代码链顶端为 `1c702b8`，`53960df` 为其上仅改 `docs/` 的文档提交，后端代码树与 `1c702b8` 相同。
+
+---
+
+## C3-ARTIFACT-ROOT-01 干净全量镜像复验（2026-12-21 · P0-e）**制品 PASS 依据升级为干净镜像**
+
+- 上节候选镜像为覆盖式（`FROM bid-platform:local-prod` + `COPY backend/ /app/`）。本轮重试全量 `Dockerfile` 构建：
+  官方 `deb.debian.org` 在构建网络两次失败（连接失败 / 404）；仅将 apt 源临时替换为镜像站后**全量构建成功**（`BUILD_EXIT=0`，20m21s），
+  仓库 `Dockerfile` 未改。镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（`git archive HEAD 5d6c787`，548 MB）。
+- 镜像内容：5 个关键后端文件与 HEAD 逐字节一致；校验器存在、构造器零副作用、前端 `dist` 与后端依赖由该次构建产出。
+- 第二套隔离栈（`127.0.0.1:18083`）：tenant 3 3/3 制品 200 + digest 一致；`platform_info` 200 双根；fail closed exit 1；
+  日志 12 请求 / 0 ERROR/WARNING；`local-prod` 零改动（容器、DB 171、卷 sha 未变）。
+- 口径：制品 `PASS` 依据升级为干净全量镜像；矩阵计数不变（PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2）。
+  供决策：「Docker 不可用」阻塞已解除（已采集 `alembic_version=144025`、已隔离构建取 image ID），但 C1/C2 版本 / tag 未统一；
+  是否改判镜像 / 数据库维度待用户确认。
+- 证据：`C:/Users/louka/c3_follow08/`（`P0E_CLEAN_BUILD_REPORT.md`、`p0d_clean_result.json`、`iso/*`、`SHA256SUMS` 21/21 OK）；
+  隔离资源与临时敏感文件已清理，两张镜像保留。

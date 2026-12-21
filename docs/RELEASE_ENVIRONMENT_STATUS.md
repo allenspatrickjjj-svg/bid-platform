@@ -6,6 +6,8 @@
 > **最近更新：2026-12-21 · HEAD `1c702b8`**（C3 双根修复及 4 项后续已提交，见 §17；§16.4「未提交」状态已被取代）。发布准入矩阵口径不变（制品 = `UNVERIFIED`）。
 >
 > **2026-12-21 追加（P0-d，见 §18）**：隔离候选容器内真实下载 200 已验证，制品维度 **`UNVERIFIED` → `PASS`**（限定：隔离派生候选镜像 + HEAD 后端 overlay，非干净全量重建）；矩阵计数改为 PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2。上句「制品 = `UNVERIFIED`」为 §17 时点口径，已被 §18 取代。
+>
+> **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
 
@@ -572,6 +574,52 @@ UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
 > **2026-12-21 追加**：上条「制品维度仍 `UNVERIFIED`」已被 §18 取代（隔离候选容器真实 200）；矩阵其他维度、§16.3 禁令、R1 运维核对与遗留项不变。
 
 > 注：本节所写 `HEAD`=`1c702b8` 均指 C3 代码提交链顶端；同步本节的文档提交位于其之上（仅改 `docs/`，不改代码树）。
+
+---
+
+## 19. P0-e 干净全量镜像重建与复验（2026-12-21 · 制品 PASS 依据升级）
+
+> 承接 §18.2/§18.6：§18 的候选镜像是「覆盖式 overlay」（`FROM bid-platform:local-prod` + `COPY backend/ /app/`），
+> 原因 `deb.debian.org` 502 阻断全量重建。本轮重试全量构建成功，并在第二套隔离栈复验同一组下载。
+
+### 19.1 构建
+
+| 尝试 | 命令 | 结果 |
+|---|---|---|
+| 1 | `docker build -f src/Dockerfile`（源码 = `git archive HEAD 5d6c787`） | `BUILD_EXIT=1`：apt 阶段 `deb.debian.org` `trixie/main Packages` 连接失败 / 404 |
+| 2 | 同上重试 | `BUILD_EXIT=1`：同一位置失败 |
+| 3 | `docker build -f Dockerfile.clean-mirror src/` | **`BUILD_EXIT=0`**（20m21s） |
+
+- `Dockerfile.clean-mirror` 与仓库 `Dockerfile` 唯一差别：apt 阶段用 `sed` 将 `deb.debian.org` 替换为 `mirrors.tuna.tsinghua.edu.cn`
+  （仅下载源；仓库 `Dockerfile` 未改；该文件存于 `C:/Users/louka/c3_follow08/`）。
+- 干净镜像：`bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f6edc9494340e64c50b7735904157f9a16b93b1e4f4f019c2aece`
+  （created `2026-12-21T15:18:19Z`，548,006,623 B）；前端 `dist` 由构建内 node 阶段产出（`/frontend/dist/index.html` 存在），
+  后端依赖按 `requirements.lock` 安装。
+- 镜像内 5 个关键后端文件与 `git show HEAD` LF 归一后逐字节一致；`_validate_storage_roots=True`、构造器无 `mkdir`、
+  默认 `artifact_root=/app/data/bid-artifacts`、`data_root=/data`。
+- **局限**：apt 源被替换（仅下载源不同）；镜像仅本地构建、未 push，无 registry digest（使用本地 image ID）；
+  前端阶段命中同一源码上下文前两次构建的缓存层（该缓存本身由 HEAD 源码的 `npm ci` + `vite build` 生成）。
+
+### 19.2 第二套隔离栈复验（端口 `127.0.0.1:18083`）
+
+- 资源：`c3iso2-net`、`c3iso2-pg`（postgres:16；`pg_dump` 1,233,690 B 恢复 rc=0，计数与 local-prod 一致
+  `artifacts=4 sessions=0 users=4 governance_events=171 alembic=144025`）、`c3iso2-appdata`（local-prod appdata 只读复制 2.2 MB）、
+  `c3iso2-api`（`bfea024b5e09…`，4s 内 `/api/ready` 200 / healthy）；env 由 local-prod 容器 env 派生（仅替换隔离库口令、强制 `BID_AUTO_MIGRATE=0`）。
+- 结果：tenant 3 的 id=2/3/4 **200**（37502 / 37066 / 37066 B，sha `4c062734…` / `6be4762a…` / `6334b400…` 与 DB、`X-Artifact-SHA256` 一致）；
+  id=1（tenant 2）**403**（既有数据绑定问题，容器内 `read_verified` 直读 36770 B 成功）；不带租户 **403**（HEAD 契约）；99999 → **404**；
+  `/api/platform/info` + `X-Tenant-ID: 3` → **200** 回显 `/data/bid-artifacts` 与 `/data`；双根相等反例 fail closed（exit 1）；
+  日志 12 个 HTTP 请求（含 3 个健康检查）/ `ERROR_OR_WARNING=0`。
+- `local-prod` 零改动：api 容器 STARTED `12:05:35Z`、restarts=0、DB `governance_events=171`、卷内 4 个制品大小 / mtime / sha 全部未变。
+- 复验后已删除全部 `c3iso2-*` 容器 / 网络 / 卷与临时敏感文件。
+
+### 19.3 口径影响
+
+- 制品维度 `PASS` 依据升级为**干净全量重建镜像（HEAD `5d6c787`）**，§18.5 的「覆盖式候选、非干净全量重建」限定解除；
+  tenant 2 数据绑定、`local-prod` 仍运行 2026-12-02 旧镜像两条限定不变。矩阵计数不变（PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2）。
+- 供用户决策（本轮不改判）：「Docker daemon 不可用」已解除——已只读采集 `alembic_version=144025` 与业务表计数（第 9 项「数据库」解除条件），
+  也能在隔离环境构建并取得 image ID（第 8 项「镜像」）；但 C1/C2（`VERSION`=1.4.0 vs 应用 1.6.3、两套 tag）未统一，镜像维度仍不能 PASS。
+  是否改判「镜像」= `FAIL`、「数据库」= `PASS` 待用户确认。
+- 证据：`C:/Users/louka/c3_follow08/`（`P0E_CLEAN_BUILD_REPORT.md`、`p0d_clean_result.json`、`iso/*`、`SHA256SUMS` 21/21 OK）。
 
 ---
 
