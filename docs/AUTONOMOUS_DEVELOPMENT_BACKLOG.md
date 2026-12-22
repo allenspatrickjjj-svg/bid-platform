@@ -635,6 +635,21 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 
 ---
 
+## 矩阵维度重判（2026-12-22）**镜像 FAIL · 数据库 PASS（只读快照）**
+
+> 用户指令（2026-12-22）：「D 和 D 的决策你按最稳妥的来，先定」。
+
+- 「镜像」`BLOCKED` → **`FAIL`**：Docker 阻塞解除、可从 HEAD 干净构建（`bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`），
+  但 C1（`VERSION`=1.4.0 vs overlay `BID_BUILD_VERSION=1.6.3-tenantfix`）与 C2（`bid-platform:local-prod` vs NAS `BID_IMAGE`）未统一，
+  运行镜像仍为 2026-12-02 旧镜像（`90a23129ce51…`），镜像未 push 无 registry digest → 实测缺陷，不判 PASS。
+- 「数据库」`BLOCKED` → **`PASS`（限定：只读部署快照）**：`alembic_version=144025`、`public` 表 159、
+  `bid_artifacts=4` / `users=4` / `session_tokens=0` / `governance_events=171`（只读查询，未写入），满足原解除条件；
+  不含 PG16 迁移幂等（迁移维度仍 `UNVERIFIED`）。
+- 矩阵计数：PASS 4（前端、安全、制品、数据库）/ FAIL 6（审计、人工审批、API、镜像、浏览器、回归）/ BLOCKED 0 / UNVERIFIED 2（迁移、AI）。
+  发布判定仍「不满足准入」；`WIP-APPLY-01`、`NEXT-04`～`NEXT-07` 待授权项不变。
+
+---
+
 ## C3-ARTIFACT-ROOT-01 干净全量镜像复验（2026-12-21 · P0-e）**制品 PASS 依据升级为干净镜像**
 
 - 上节候选镜像为覆盖式（`FROM bid-platform:local-prod` + `COPY backend/ /app/`）。本轮重试全量 `Dockerfile` 构建：

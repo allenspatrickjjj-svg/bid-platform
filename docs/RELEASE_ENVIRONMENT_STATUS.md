@@ -7,6 +7,8 @@
 >
 > **2026-12-21 追加（P0-d，见 §18）**：隔离候选容器内真实下载 200 已验证，制品维度 **`UNVERIFIED` → `PASS`**（限定：隔离派生候选镜像 + HEAD 后端 overlay，非干净全量重建）；矩阵计数改为 PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2。上句「制品 = `UNVERIFIED`」为 §17 时点口径，已被 §18 取代。
 >
+> **2026-12-22 追加（见 §20）**：按用户授权对两项 `BLOCKED` 维度重判——镜像 `BLOCKED`→`FAIL`（可从 HEAD 构建，但 C1/C2 版本 / tag 未统一）、数据库 `BLOCKED`→`PASS`（只读快照 `alembic_version=144025` / 159 表）。矩阵计数：PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2；发布判定仍「不满足准入」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -577,6 +579,33 @@ UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
 
 ---
 
+## 20. 矩阵维度重判（2026-12-22 · 镜像 `BLOCKED`→`FAIL`，数据库 `BLOCKED`→`PASS`）
+
+> 用户指令（2026-12-22）：「D 和 D 的决策你按最稳妥的来，先定」——指 §19.3 遗留的两项维度改判（镜像 / 数据库）。
+> 判定按 §13.1 口径：`PASS` 需可复现命令 + 真实计数 + 覆盖面一致；`FAIL` 以实测缺陷为准；两项原 `BLOCKED`
+> 的唯一前提「Docker daemon 不可用」已解除，故按实测事实重判，不再保留 `BLOCKED`。
+
+### 20.1 判定
+
+| 维度 | 原状态 | 新状态 | 依据（本轮实测） | 限定 / 未做 |
+|---|---|---|---|---|
+| 8 镜像 | `BLOCKED` | **`FAIL`** | Docker 可用；已隔离干净构建 HEAD 镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（§19）；但**版本 / tag 口径实测不一致**：`VERSION`=1.4.0，release overlay `BID_BUILD_VERSION=1.6.3-tenantfix`，运行镜像 `bid-platform:local-prod`=`90a23129ce51…`（2026-12-02 构建），NAS 用 `BID_IMAGE` 变量（C1/C2 未收敛）；镜像仅本地未 push，无 registry digest | 仅证明「可从 HEAD 构建」；不等于版本定版 / 推送 / 部署替换 |
+| 9 数据库 | `BLOCKED` | **`PASS`**（限定） | 只读采集（`psql -A -t`，未写入）：`alembic_version=144025`、`public` 表 **159**、`bid_artifacts=4`、`users=4`、`session_tokens=0`、`governance_events=171`，与 §1/§2 历史记录一致 | **仅限只读部署快照**；不含迁移幂等 / PG16 行为（第 1 项迁移仍 `UNVERIFIED`）、不含数据修复 |
+
+### 20.2 汇总（2026-12-22）
+
+| 状态 | 计数 | 项 |
+|---|---|---|
+| `PASS` | **4** | 前端（构建）、安全、制品（干净全量镜像隔离复验）、数据库（只读快照） |
+| `FAIL` | **6** | 审计、人工审批、API、镜像（C1/C2）、浏览器、回归 |
+| `BLOCKED` | **0** | — |
+| `UNVERIFIED` | **2** | 迁移、AI |
+
+**结论不变**：`RELEASE-READINESS-02` 仍为「当前不满足发布候选准入」。审计 / 人工审批 / API 仍同源于 `WIP-APPLY-01`；
+镜像 `FAIL` 的 C1/C2 属部署配置与版本口径，需授权处理（`NEXT-05`）；§16.3 禁令不变。
+
+---
+
 ## 19. P0-e 干净全量镜像重建与复验（2026-12-21 · 制品 PASS 依据升级）
 
 > 承接 §18.2/§18.6：§18 的候选镜像是「覆盖式 overlay」（`FROM bid-platform:local-prod` + `COPY backend/ /app/`），
@@ -618,7 +647,7 @@ UNVERIFIED **3**（迁移、AI、制品）/ NOT_APPLICABLE 0。
   tenant 2 数据绑定、`local-prod` 仍运行 2026-12-02 旧镜像两条限定不变。矩阵计数不变（PASS 3 / FAIL 5 / BLOCKED 2 / UNVERIFIED 2）。
 - 供用户决策（本轮不改判）：「Docker daemon 不可用」已解除——已只读采集 `alembic_version=144025` 与业务表计数（第 9 项「数据库」解除条件），
   也能在隔离环境构建并取得 image ID（第 8 项「镜像」）；但 C1/C2（`VERSION`=1.4.0 vs 应用 1.6.3、两套 tag）未统一，镜像维度仍不能 PASS。
-  是否改判「镜像」= `FAIL`、「数据库」= `PASS` 待用户确认。
+  是否改判「镜像」= `FAIL`、「数据库」= `PASS` 待用户确认（2026-12-22 已决定并落地：见 §20）。
 - 证据：`C:/Users/louka/c3_follow08/`（`P0E_CLEAN_BUILD_REPORT.md`、`p0d_clean_result.json`、`iso/*`、`SHA256SUMS` 21/21 OK）。
 
 ---
