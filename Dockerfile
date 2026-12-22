@@ -68,6 +68,18 @@ COPY backend/ /app/
 # 单端口（8000）同时提供 API（/api/*）与 SPA 前端（/ 及静态资源）。
 COPY --from=frontend /build/dist /frontend/dist
 
+# 镜像来源元数据（NEXT-05 统一版本/镜像口径）：
+# 构建时注入，写入 OCI labels，使「源码 commit → 镜像 digest → 实例 → DB revision」可追溯。
+# 均带默认值 unknown，保证裸 `docker build` 仍可用；不要用 VERSION 文件 / OpenAPI version
+# 反推部署版本（二者锁定在已封印的产品基线 1.4.0）。
+ARG BID_BUILD_VERSION=unknown
+ARG BID_BUILD_COMMIT=unknown
+ARG BID_BUILD_CREATED=unknown
+LABEL org.opencontainers.image.title="bid-platform" \
+      org.opencontainers.image.version="${BID_BUILD_VERSION}" \
+      org.opencontainers.image.revision="${BID_BUILD_COMMIT}" \
+      org.opencontainers.image.created="${BID_BUILD_CREATED}"
+
 EXPOSE 8000
 
 # 健康检查（DB 连通性 + 应用装配）

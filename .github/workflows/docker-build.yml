@@ -98,6 +98,10 @@ jobs:
           # load:true 让构建产物进入本地 docker 镜像库，供下一步 docker run 冒烟。
           load: true
           tags: bid-platform-api:ci
+          # 镜像来源元数据（NEXT-05）：写入 OCI labels（CI 冒烟镜像版本固定为 ci）。
+          build-args: |
+            BID_BUILD_VERSION=ci
+            BID_BUILD_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
