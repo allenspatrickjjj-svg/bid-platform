@@ -15,6 +15,8 @@
 >
 > **2026-12-23 追加（NEXT-06，见 §23）**：干净 HEAD 导出（`83e7e66`）上跑 12 个关键路径 Playwright spec / 40 用例 → **40/40 PASS**（`E2E_KEY_RC=0`，4.3m，retries=0），留存 40 视频 + 40 截图 + 80 trace；每 spec 独立后端 + 独立临时 SQLite。浏览器维度 **`FAIL` → `PASS`（关键路径限定）**；矩阵计数：**PASS 6 / FAIL 5 / BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
 >
+> **2026-12-23 追加（真实 CI，见 §24）**：已 push 到 `origin/master`（remote = `a0a0d8f`）。首轮 CI 暴露 `biddoc` 示例解析回归（42e3d31 引入）→ 修复并加回归测试（`a0a0d8f`）；FULL gate 真实 CI run `51265745033` **6/6 job 全绿**：`test` 4071 passed / 1 skipped（Full + Strict `-W error`）、`browser-e2e` 103 passed、`frontend-test` 455 passed、`test-postgres` PG-SMOKE ALL PASSED、`docker-build`+`security-scan` success。矩阵：审计/人工审批/API/回归 → `PASS`（冻结候选 `a0a0d8f` 真实 CI；不含工作树 WIP），浏览器升为全量 CI PASS；计数 **PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」（镜像部署侧 + AI 真实调用未闭环）。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -861,3 +863,62 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - 矩阵计数：**PASS 6**（前端、安全、制品、数据库、迁移、浏览器）/ **FAIL 5**（审计、人工审批、API、镜像、回归）/
   **BLOCKED 0** / **UNVERIFIED 1**（AI）；发布判定仍「当前不满足发布候选准入」。
 - 未跑全量浏览器套件、未触发 CI（未 push）。
+
+---
+
+## 24. 真实 CI 首跑与 biddoc 示例解析修复（2026-12-23 · 冻结候选 `a0a0d8f`）
+
+> 用户指令：「先 push 到 origin/master，触发真实 CI」。证据：`C:/Users/louka/c3_follow12/ci/PUSH_CI_REPORT.md`。
+
+### 24.1 推送与首轮 CI
+
+- push `dada661..0ef6d8c`（16 提交）→ remote master `0ef6d8c`；git 代理改用本机 `127.0.0.1:7897`（仓库配置的 `:7892` 无监听）。
+- Run `51260581237`（push `0ef6d8c`，FULL gate）：`classify`/`docs-gate`/`frontend-test`/`test-postgres` success，
+  `docker-build` `51260581183`、`security-scan` `51260581217` success；
+  **`browser-e2e` failure**：`biddoc-score-closed-loop.spec.ts:48` 步骤 1（`1 failed / 3 did not run / 99 passed / 4.4m`）。
+- 根因：`42e3d31` 把无大模型回退改为 `_unparsed_analysis`，仅 `raw_text == SAMPLE_DOC` 才 `_simulate_analysis`；
+  但前端「使用示例一键解析」只提交 `filename`（无 file/text），后端 `raw_text=""` → 落入 unparsed（引擎 `none`、项目空、0 评分项）。
+  本地干净 HEAD 导出单 spec **确定性复现**（非 flake）。
+
+### 24.2 修复（提交 `a0a0d8f`）
+
+- `backend/routers/biddoc.py`：新增 `is_sample_request`——仅「无 file 且无 text」的裸 `filename` 请求装载 `SAMPLE_DOC`
+  并跳过 LLM（示例保持确定性 simulated）；回退分支 `is_sample_request or raw_text == SAMPLE_DOC` → `_simulate_analysis`；
+  真实上传（含空文件）/粘贴仍走 `_unparsed_analysis`（42e3d31「绝不返回虚构项目」语义不变）。
+- `backend/tests/test_biddoc_example_parse.py`（新增 3 例）：示例请求 → simulated 9 项/100 分且不调 LLM；
+  真实文本无 Provider → `none` 且项目为空；上传空文件 → `none` 且不返回演示数据。
+- 本地验证：定向 pytest（CI 同款 `-W error`）**12 passed（8.29s）**；隔离 E2E `biddoc-score-closed-loop.spec.ts` **4/4 passed（52.6s）**。
+
+### 24.3 FULL gate 真实 CI（run `51265745033`，headSha `a0a0d8f`，conclusion `success`）
+
+| job | 结果 | 实测 |
+|---|---|---|
+| `test` — Full regression | success | **4071 passed, 1 skipped (799.51s)** |
+| `test` — Strict test（`-W error`） | success | **4071 passed, 1 skipped (789.50s)** |
+| `test` — Compile | success | compileall 通过 |
+| `browser-e2e` | success | **103 passed (2.9m)**（全量 38 spec，含 biddoc 修复复验） |
+| `frontend-test` | success | tsc 通过；vitest **39 files / 455 passed**；vite build `built in 372ms` |
+| `test-postgres` | success | `PG-SMOKE ALL PASSED`（表集合零漂移 159 表；upgrade/降级/re-upgrade/seed 幂等） |
+| `docs-gate` / `classify` | success | — |
+| `docker-build`（`51264011102`）/ `security-scan`（`51264010902`） | success | 构建+容器冒烟；安全扫描 |
+
+> push `a0a0d8f` 的 run `51264010959` 被分类为 FAST（仅 `test`+`docs-gate`，其余 skipped），
+> 故对同 commit 触发 `workflow_dispatch gate=FULL`；受 `cancel-in-progress` 影响该 push run 被取代（`cancelled`），
+> FULL run `51265745033` 为最终结论。真实 CI 证据以本 run 为准。
+
+### 24.4 矩阵重判（判定对象：已推送冻结候选 `a0a0d8f`）
+
+| 维度 | 原状态 | 新状态 | 依据 / 限定 |
+|---|---|---|---|
+| 审计 | FAIL | **PASS** | CI `test` 4071 passed / 0 failed（含审计家族）；原 FAIL 仅源自未提交工作树 WIP-APPLY |
+| 人工审批 | FAIL | **PASS** | 同上（APPLY 链路在提交态 HEAD 全绿） |
+| API | FAIL | **PASS** | 同上（OpenAPI 路由唯一性等测试全绿） |
+| 回归 | FAIL | **PASS** | 真实 CI：Full + Strict 各 4071 passed / 1 skipped / 0 failed |
+| 浏览器 | PASS（本地关键路径） | **PASS（全量 CI）** | CI `browser-e2e` 103 passed；本地 40/40 关键路径为补充 |
+| 镜像 | FAIL | **FAIL** | 运行 `local-prod` 仍旧镜像 `90a23129…`；镜像仅本地未 push 无 digest；overlay commit 未指向实际构建；CI `docker-build` 只构建冒烟（push:false） |
+| AI | UNVERIFIED | UNVERIFIED | 未发起真实 provider 调用 |
+| 其余 | PASS | PASS | 不变 |
+
+矩阵计数：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**。
+**发布判定**：仍「当前不满足发布候选准入」（镜像部署侧 + AI 真实调用两项未闭环）。
+口径：判定对象从「工作树含 366 项 WIP」改为**已推送远程的冻结候选 `a0a0d8f`**；共享工作树的 `WIP-APPLY-01` 未提交、不纳入候选。

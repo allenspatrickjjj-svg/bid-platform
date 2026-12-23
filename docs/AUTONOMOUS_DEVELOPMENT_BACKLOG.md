@@ -717,3 +717,25 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 矩阵：浏览器 `FAIL`→**`PASS`（关键路径限定）**；计数 **PASS 6 / FAIL 5 / BLOCKED 0 / UNVERIFIED 1（AI）**；
   发布判定仍「不满足准入」。全量 38 spec 以 CI browser-e2e 为最终门禁（NEXT-07）。
 - 未修改仓库文件（staged=0、porcelain=364）；未触碰 local-prod；未 push。
+
+---
+
+## 真实 CI 首跑 + biddoc 示例解析修复（2026-12-23）**FULL CI 6/6 全绿 · 矩阵 PASS 10 / FAIL 1 / UNVERIFIED 1**
+
+- 授权：用户「先 push 到 origin/master，触发真实 CI」；已 push `dada661..0ef6d8c` 与修复提交 `a0a0d8f`，remote master = `a0a0d8f`。
+  （git 网络：仓库配置 `http.proxy=127.0.0.1:7892` 无监听，命令级改用本机 `127.0.0.1:7897`。）
+- 首轮 CI（run `51260581237`，`0ef6d8c`）：`browser-e2e` 失败 1 例 —— `biddoc-score-closed-loop.spec.ts` 步骤 1，
+  根因 `42e3d31` 使示例请求（仅 filename）落入 `_unparsed_analysis`；本地干净 HEAD 确定性复现。
+- 修复 `a0a0d8f`：`backend/routers/biddoc.py` 增加 `is_sample_request`（仅无 file/text 的示例请求装载 `SAMPLE_DOC` 并跳过 LLM）；
+  新增 `backend/tests/test_biddoc_example_parse.py`（3 例）。本地定向 pytest 12 passed（`-W error`）；biddoc E2E 4/4 passed。
+- FULL gate run `51265745033`（`a0a0d8f`）**success**：`test` Full 4071 passed/1 skipped（799.51s）、Strict 4071 passed/1 skipped（789.50s）、
+  `browser-e2e` **103 passed（2.9m）**、`frontend-test` tsc+vitest **39 files/455 passed**+build 372ms、
+  `test-postgres` PG-SMOKE ALL PASSED（159 表零漂移）、`docs-gate` success；
+  `docker-build`（`51264011102`）与 `security-scan`（`51264010902`）success。push run `51264010959` 分类 FAST 被 FULL dispatch 按并发策略取代。
+- 矩阵重判（冻结候选 `a0a0d8f`）：审计、人工审批、API、回归 → PASS；浏览器 → PASS（全量 CI）；镜像仍 FAIL；AI 仍 UNVERIFIED。
+  计数 **PASS 10 / FAIL 1 / BLOCKED 0 / UNVERIFIED 1**；发布判定仍「不满足准入」。
+- 证据：`C:/Users/louka/c3_follow12/ci/`（`PUSH_CI_REPORT.md`、`full_ci_run.log`、`run_51265745033.json`、
+  `run_51260581237.json`、`browser_e2e_job_raw.log`、`SHA256SUMS`）；未改 local-prod/业务库；工作树 WIP 未提交。
+- 发布链接：
+  - FULL CI: https://github.com/allenspatrickjjj-svg/bid-platform/actions/runs/51265745033
+  - 首轮 CI: https://github.com/allenspatrickjjj-svg/bid-platform/actions/runs/51260581237
