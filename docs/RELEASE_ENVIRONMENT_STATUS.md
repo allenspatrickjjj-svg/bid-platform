@@ -17,6 +17,8 @@
 >
 > **2026-12-23 追加（真实 CI，见 §24）**：已 push 到 `origin/master`（remote = `a0a0d8f`）。首轮 CI 暴露 `biddoc` 示例解析回归（42e3d31 引入）→ 修复并加回归测试（`a0a0d8f`）；FULL gate 真实 CI run `51265745033` **6/6 job 全绿**：`test` 4071 passed / 1 skipped（Full + Strict `-W error`）、`browser-e2e` 103 passed、`frontend-test` 455 passed、`test-postgres` PG-SMOKE ALL PASSED、`docker-build`+`security-scan` success。矩阵：审计/人工审批/API/回归 → `PASS`（冻结候选 `a0a0d8f` 真实 CI；不含工作树 WIP），浏览器升为全量 CI PASS；计数 **PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」（镜像部署侧 + AI 真实调用未闭环）。
 >
+> **2026-12-23 追加（镜像候选，见 §25）**：从 HEAD `fb3e8fb` 重建带 OCI 标签的镜像 `bid-platform:rel-1.6.3-tenantfix-fb3e8fb` = `sha256:2284fcff0551…`（labels/revision/运行时探测一致）；GHCR push 因 gh token 缺 `write:packages` 被拒（`permission_denied`）。镜像维度仍 `FAIL`（待提供带 `write:packages` 的凭据或授权 CI 发布 workflow，以及部署替换授权）。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -925,3 +927,34 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 > **远端同步注**：记录本文档的提交 `ec266ac` 已随后 push 到 `origin/master`（仅 `docs/` 两文件变更，代码树与 `a0a0d8f` 相同）；
 > 该 docs-only push 的 CI（run `51270980223`）`docs-gate` success、`test`/`browser-e2e`/`test-postgres`/`frontend-test` 按分类 skipped；`docker-build`（`51270980273`）success。
 > 因此最终 remote master = `ec266ac`，冻结代码候选仍为 `a0a0d8f`。
+
+---
+
+## 25. 镜像候选构建与 registry 推送阻塞（2026-12-23 · 镜像仍 `FAIL`）
+
+> 报告：`C:/Users/louka/c3_follow13/next07/IMAGE_CANDIDATE_REPORT.md`。
+
+### 25.1 候选镜像（`BUILD_EXIT=0`）
+
+- 源码 HEAD `fb3e8fb`（代码树同冻结候选 `a0a0d8f`）；build-args：`BID_BUILD_VERSION=1.6.3-tenantfix`、
+  `BID_BUILD_COMMIT=fb3e8fbcea42944e0b2478dc3173a24a1b8d85ad`、`BID_BUILD_CREATED=2026-12-23T08:16:55Z`；
+  Dockerfile 仍为构建用 `Dockerfile.clean-mirror`（仅 apt 源临时 TUNA）。
+- 本地 tag `bid-platform:rel-1.6.3-tenantfix-fb3e8fb` = `sha256:2284fcff055188e245dee077415bb4ea98faae712d368c1cde311a0e656fabec`
+  （created `2026-12-23T08:17:48Z`，548,126,729 B）；labels 实测 `version=1.6.3-tenantfix` / `revision=fb3e8fb…`；
+  `routers/biddoc.py`、`tests/test_biddoc_example_parse.py`、`artifact_store.py`、`routers/platform_info.py` 与 `git show HEAD` 全部一致；
+  带 env 探测 `version=1.6.3-tenantfix`、`commit=fb3e8fbcea42`。
+
+### 25.2 推送阻塞（USER ACTION REQUIRED）
+
+- `gh auth` token scopes = `gist, read:org, repo, workflow`（**无 `write:packages`**）；`docker login ghcr.io` 可成功，
+  但 `docker push ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-fb3e8fb` 返回
+  `permission_denied: The token provided does not match expected scopes.`（`PUSH_EXIT=1`）；未产生 registry digest。
+- 仓库为 **public**；已 `docker logout ghcr.io` 清理本机凭据。
+- 解除路径：① 提供带 `write:packages` 的 PAT；或 ② 授权 CI 发布 workflow（`packages: write` + `GITHUB_TOKEN`）推 GHCR；
+  或 ③ 指定其他 registry 与凭据。
+
+### 25.3 状态与未做
+
+- 镜像维度仍 **`FAIL`**：registry 推送被权限阻塞 + 运行 `local-prod` 仍为旧镜像 `90a23129…`（healthy、restarts=0、未触碰）。
+- 未更新 `deploy/local-prod/compose.release.yml`（他会话未提交 WIP）；未部署替换 `local-prod`；未 push 代码/文档提交（本轮无仓库改动）。
+- 矩阵计数不变：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。

@@ -741,3 +741,15 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   - 首轮 CI: https://github.com/allenspatrickjjj-svg/bid-platform/actions/runs/51260581237
 - 远端同步：记录本文档的 docs-only 提交 `ec266ac` 已 push（代码树同 `a0a0d8f`）；其 CI `51270980223` docs-gate success
   （测试类按分类 skipped），`docker-build` `51270980273` success；最终 remote master = `ec266ac`。
+
+---
+
+## 镜像候选构建与 registry 推送阻塞（2026-12-23）**候选镜像已重建 · GHCR 权限不足**
+
+- 从 HEAD `fb3e8fb` 重建带 OCI 标签候选镜像 `bid-platform:rel-1.6.3-tenantfix-fb3e8fb` =
+  `sha256:2284fcff055188e245dee077415bb4ea98faae712d368c1cde311a0e656fabec`
+  （labels version=1.6.3-tenantfix / revision=fb3e8fb…；biddoc/测试/存储/平台信息关键文件与 HEAD 一致；探测 version/commit 正确）。
+- GHCR push：`docker login ghcr.io` 成功，但 push 返回 `permission_denied`（gh token 无 `write:packages`）；
+  未取得 registry digest；已 logout 清理凭据。解除需提供带 `write:packages` 的 PAT 或授权 CI 发布 workflow。
+- `local-prod` 仍 running/healthy、旧镜像 `90a23129…`、restarts=0；未触碰、未部署、未改 `deploy/` 他会话 WIP。
+- 矩阵不变：PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）。证据：`C:/Users/louka/c3_follow13/next07/`。
