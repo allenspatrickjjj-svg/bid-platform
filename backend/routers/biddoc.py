@@ -281,6 +281,7 @@ async def analyze(
     """上传招标文件并解析。支持：文件上传、直接粘贴原文、示例一键解析。"""
     name = file.filename if file else (filename or "招标文件")
     raw_text = ""
+    is_sample_request = False
 
     if file is not None:
         data = await file.read()
@@ -291,6 +292,12 @@ async def analyze(
             raise HTTPException(400, f"不支持的文件类型或文件已损坏：{exc}") from exc
     elif text:
         raw_text = text
+    elif file is None:
+        # 「示例一键解析」：前端仅提交 filename（无文件、无原文）。
+        # 只有显式的无内容请求才装载内置示例；真实上传/粘贴（含空文件）不得落入演示数据
+        # （42e3d31 的诚实回退语义保持：示例走 _simulate_analysis，其余走 _unparsed_analysis）。
+        raw_text = SAMPLE_DOC
+        is_sample_request = True
 
     engine = "simulated"
     note = "规则化模拟解析结果（未配置大模型）。在页面右上角「AI 引擎设置」中填入 API Key 即可切换为真实大模型解析。"
@@ -306,7 +313,8 @@ async def analyze(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     llm_err: Exception | None = None
-    if raw_text.strip():
+    # 示例一键解析是确定性演示数据：不调用大模型（避免配置真实 Provider 后示例结果漂移）。
+    if raw_text.strip() and not is_sample_request:
         try:
             payload = truncate(raw_text)
             # 平台优先 → legacy 其次（AI 引擎设置仍生效）→ 均不可用时回退 simulated
@@ -326,7 +334,7 @@ async def analyze(
 
     if result is None:
         # 只有「示例文档」才使用内置演示数据；真实文件不允许被塞入虚构项目信息
-        if raw_text.strip() == SAMPLE_DOC.strip():
+        if is_sample_request or raw_text.strip() == SAMPLE_DOC.strip():
             result = _normalize(_simulate_analysis(name), name)
             note = "内置示例文档解析（演示数据，非真实招标文件）"
         else:
