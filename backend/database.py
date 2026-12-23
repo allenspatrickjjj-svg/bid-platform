@@ -133,8 +133,11 @@ def init_db(target_engine=None) -> str:
       增量迁移，**不重建、不删除任何业务数据**；
     - 受管库（已有 alembic_version）：``alembic upgrade head`` 升到最新。
 
-    环境变量 ``BID_AUTO_MIGRATE=0``（或 false/no）关闭自动迁移，退回原始
-    ``Base.metadata.create_all`` 行为（运维选择手动 ``alembic upgrade`` 时使用）。
+    环境变量 ``BID_AUTO_MIGRATE=0``（或 false/no）关闭自动迁移：
+    - 非发布模式：退回 ``Base.metadata.create_all``（dev/测试的既有能力）；
+    - 发布模式（``APP_ENV=prod`` 或 ``BID_RELEASE_MODE=1``）：**不建任何表**，
+      结构与内容完全交给运维执行的 ``alembic upgrade``。否则启动过程会隐式
+      创建迁移链已排除的表，让"排除某模块"在运行时失效。
 
     返回动作标记："created" / "stamped" / "upgraded" / "skipped"。
     """
@@ -142,7 +145,8 @@ def init_db(target_engine=None) -> str:
 
     # V1.0-37 — 从统一缓存读取；进程内环境改变需 reload_settings()
     if _get_settings().auto_migrate_disabled:
-        Base.metadata.create_all(bind=eng)
+        if _get_settings().schema_create_all_enabled:
+            Base.metadata.create_all(bind=eng)
         return "skipped"
 
     from alembic import command

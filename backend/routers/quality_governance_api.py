@@ -1,19 +1,42 @@
 """质量预警与整改 API（AI_QUALITY_DASHBOARD_02）。"""
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 import quality_governance as qg
 import rbac as rbac_service
 from auth import require_password_current
+from config import get_settings
 from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
 
-router = APIRouter(prefix="/api/quality", tags=["quality-governance"])
+logger = logging.getLogger(__name__)
+
+FEATURE_CODE_DISABLED = "QUALITY_REMEDIATION_NOT_INCLUDED"
+FEATURE_CODE_STORAGE = "QUALITY_REMEDIATION_STORAGE_UNAVAILABLE"
+
+
+def require_quality_remediation() -> None:
+    """质量整改功能闸门（144026 模块未纳入本次发布时一律 503）。
+
+    只看显式功能开关，不看数据库里是否残留 ``remediation_tasks``——
+    否则历史库会因为留着表而意外开放该功能。
+    """
+    if not get_settings().quality_remediation_enabled:
+        raise HTTPException(503, {
+            "code": FEATURE_CODE_DISABLED,
+            "message": "本次发布未包含质量整改功能",
+        })
+
+
+router = APIRouter(prefix="/api/quality", tags=["quality-governance"],
+                   dependencies=[Depends(require_quality_remediation)])
 
 
 def _authz(db: Session, tenant_id: int, user, permission: str) -> None:
@@ -31,7 +54,22 @@ def _err(exc: Exception) -> HTTPException:
         return HTTPException(404, str(exc))
     if isinstance(exc, ValueError):
         return HTTPException(400, str(exc))
-    return HTTPException(500, str(exc))
+    # 数据库异常不得回显 SQL/堆栈（表缺失时返回结构化 503，不泄漏 SQL）。
+    if isinstance(exc, SQLAlchemyError):
+        logger.exception("quality governance db error", extra={
+            "event": "quality_gov.db_error",
+            "error_code": type(exc).__name__})
+        return HTTPException(503, {
+            "code": FEATURE_CODE_STORAGE,
+            "message": "质量整改数据表不可用，请联系管理员",
+        })
+    logger.exception("quality governance unexpected error", extra={
+        "event": "quality_gov.error",
+        "error_code": type(exc).__name__})
+    return HTTPException(500, {
+        "code": "QUALITY_GOVERNANCE_ERROR",
+        "message": "服务内部错误",
+    })
 
 
 @router.get("/alerts")

@@ -70,6 +70,15 @@ class Settings(BaseSettings):
     # === 数据库迁移 / 种子 ===
     # 0 / false / no 跳过自动 Alembic upgrade
     bid_auto_migrate: str = Field(default="1", alias="BID_AUTO_MIGRATE")
+    # 发布模式（容器发布环境显式开启）：开启后禁止任何 create_all 建表，
+    # 数据库结构只能由 Alembic 迁移决定。与 APP_ENV=prod 取「或」关系。
+    bid_release_mode: str = Field(default="", alias="BID_RELEASE_MODE")
+    # 显式覆盖 create_all 开关（"0" 关闭；留空 = 按模式推断）
+    bid_schema_create_all: str = Field(default="", alias="BID_SCHEMA_CREATE_ALL")
+    # 质量整改功能开关（144026 模块）。默认关闭：本次发布未纳入该模块，
+    # 关闭时相关 API 一律 503，且不依赖数据库里是否残留 remediation_tasks。
+    bid_feature_quality_remediation: str = Field(
+        default="", alias="BID_FEATURE_QUALITY_REMEDIATION")
     # 1 / true / True 跳过 demo 数据导入（测试/CI 用）
     bid_skip_demo: str = Field(default="", alias="BID_SKIP_DEMO")
     # admin 种子口令（仅当 prod 首次启动且 admin 不存在时使用）
@@ -195,6 +204,29 @@ class Settings(BaseSettings):
     def auto_migrate_disabled(self) -> bool:
         """Alembic 自动迁移开关（V1.0-31+）。"""
         return self.bid_auto_migrate.lower() in ("0", "false", "no")
+
+    @property
+    def is_release_mode(self) -> bool:
+        """发布模式：生产环境或显式 BID_RELEASE_MODE=1。"""
+        return self.is_production or self.bid_release_mode.lower() in _TRUE_VALUES
+
+    @property
+    def schema_create_all_enabled(self) -> bool:
+        """是否允许用 ``Base.metadata.create_all`` 建表。
+
+        发布模式下一律禁止——否则 ``BID_AUTO_MIGRATE=0`` 会让启动过程
+        隐式建出迁移链已排除的表（例如 remediation_tasks），使"排除某模块"
+        在运行时失效。非发布模式保留原有 dev/测试能力，可用
+        ``BID_SCHEMA_CREATE_ALL=0`` 再显式关闭。
+        """
+        if self.is_release_mode:
+            return False
+        return self.bid_schema_create_all.lower() not in ("0", "false", "no")
+
+    @property
+    def quality_remediation_enabled(self) -> bool:
+        """质量整改（144026）功能开关。默认关闭，必须显式开启。"""
+        return self.bid_feature_quality_remediation.lower() in _TRUE_VALUES
 
 
 # 进程级单例（lru_cache(maxsize=1)）。tests/conftest.py 提供 autouse fixture

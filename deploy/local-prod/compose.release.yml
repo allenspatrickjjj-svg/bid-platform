@@ -2,11 +2,19 @@
 services:
   api:
     environment:
+      # 基线 6cd2756（1.6.3）+ TENANT_ARTIFACT_ACCESS_FIX_01 专项补丁集。
+      # 不含 dada661（质量预警/整改）与 144026 迁移 —— 见 ALIGN_TENANTFIX_RELEASE_01。
       BID_BUILD_COMMIT: "6cd2756"
-      BID_BUILD_VERSION: "1.6.3"
+      BID_BUILD_VERSION: "1.6.3-tenantfix"
       # 【2026-12-01 修复】此前误写为 "/data"：artifact_store 会再拼 tenant-<id>/，
       # 实际文件在 /data/bid-artifacts/tenant-<id>/… → 所有制品下载 409。
       # 制品目录与业务文件目录必须分开（见 BID_DATA_ROOT 注释）。
       BID_ARTIFACT_ROOT: "/data/bid-artifacts"
       BID_DATA_ROOT: "/data"
       BID_AUTO_MIGRATE: "0"
+      # 发布模式：禁止启动期 Base.metadata.create_all（否则会把迁移链
+      # 已排除的表隐式建出来，使"排除 144026"在运行时失效）。
+      BID_RELEASE_MODE: "1"
+      # 质量整改（144026）未纳入本次发布：显式关闭功能闸门，
+      # 相关 API 返回 503 QUALITY_REMEDIATION_NOT_INCLUDED。
+      BID_FEATURE_QUALITY_REMEDIATION: "0"
