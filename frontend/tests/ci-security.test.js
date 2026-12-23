@@ -27,7 +27,7 @@ describe('CI 最小权限守卫', () => {
       expect(source, `${name} 缺少顶层最小权限声明`).toMatch(
         /^permissions:\r?\n  contents: read\s*$/m
       )
-      if (name !== 'release.yml') {
+      if (name !== 'release.yml' && name !== 'publish-image.yml') {
         expect(source, `${name} 不得声明 write 权限`).not.toMatch(/^\s+[a-z-]+:\s*write\s*$/m)
       }
     }
@@ -43,6 +43,19 @@ describe('CI 最小权限守卫', () => {
     expect(source).toMatch(/permissions:[\s\S]*checks:\s*read/)
     expect((source.match(/^\s+[a-z-]+:\s*write\s*$/gm) || []).length).toBe(1)
     expect(source).not.toMatch(/packages:\s*write|id-token:\s*write|actions:\s*write/)
+  })
+
+  it('镜像发布写权限仅限手动触发的 publish-image job', () => {
+    const source = fs.readFileSync(path.join(WORKFLOW_DIR, 'publish-image.yml'), 'utf8')
+    // 仅手动触发：不得由 push / pull_request / tag 自动发布镜像
+    expect(source).toMatch(/^on:\r?\n  workflow_dispatch:/m)
+    expect(source).not.toMatch(/^\s{2}(push|pull_request|branches|tags):/m)
+    // 写权限只在 job 级、且唯一写权限为 packages: write（顶层 contents: read 由上个用例校验）
+    expect(source).toMatch(
+      /^\s{4}permissions:\r?\n\s{6}contents:\s*read\r?\n\s{6}packages:\s*write\s*$/m
+    )
+    expect((source.match(/^\s+[a-z-]+:\s*write\s*$/gm) || []).length).toBe(1)
+    expect(source).not.toMatch(/(contents|id-token|actions):\s*write/)
   })
 
   it('所有 checkout 步骤都禁用凭据持久化', () => {
