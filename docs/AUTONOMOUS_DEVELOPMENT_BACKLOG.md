@@ -683,3 +683,21 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   overlay 仍写基线 commit `6cd2756`）。C1/C2 规则与构建侧已落地，转 PASS 需授权 push + 部署替换 + digest 证据。
 - **未做**：未 push / 未部署 / 未重启 / 未改 `deploy/` 他会话 WIP / 未触碰业务库与卷。
 - **证据**：`C:/Users/louka/c3_follow09/next05/`（`NEXT05_PROVENANCE_REPORT.md`、`iso/*`、`SHA256SUMS`）。
+
+---
+
+## NEXT-04 PG16 14 项验收（2026-12-23）**14/14 PASS · 迁移维度 PASS**
+
+- 环境：隔离 `postgres:16` 容器 `r47a3839-pg`（PostgreSQL 16.15，`127.0.0.1:55447`），新建库 `bid_r47test`；
+  `public` = `local-prod` 只读 `pg_dump` 恢复副本（159 表 / `alembic=144025`）；独立 schema `r47a3839_pg`
+  用 `alembic upgrade 144029`（`search_path` 隔离，156.3s，162 表）准备基线。
+- 结果：**14/14 PASS**（`PG14_EXIT=0`）——144030/144031 首次/重复 upgrade、缺约束/缺索引补齐、
+  索引列不匹配/唯一索引不匹配/约束列不匹配失败关闭（且不误删列）、回填语义（不猜归属、不覆盖已有值）、
+  144030/144031 重复 downgrade 与部分状态降级、downgrade 结构不匹配失败关闭。
+- `public` 零污染：表 159→159、表名→OID 一致、revision 144025→144025、关键计数一致。
+- `local-prod` 只读未变（image `90a23129ce51…`、restarts=0、DB 计数同前）；已删除隔离容器与转储，无残留。
+- 矩阵：迁移 `UNVERIFIED`→**`PASS`**；计数 **PASS 5 / FAIL 6 / BLOCKED 0 / UNVERIFIED 1（AI）**；
+  发布判定仍「不满足准入」。`REPAIR-47A-38/39` → **`COMPLETED`**。
+- 限定：被测为工作树候选迁移集（`144027`～`144034` 仍未跟踪未提交）；非 local-prod 真实迁移；不含 144032～144034 PG16 专项。
+- 证据：`C:/Users/louka/c3_follow10/next04/`（`NEXT04_PG16_ACCEPTANCE_REPORT.md`、`pg_acceptance_14.py`、
+  `iso/pg14_results.json`、`iso/pg14_run.log`、`iso/stack_identity.txt`、`iso/cleanup.txt`、`SHA256SUMS`）。

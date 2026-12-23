@@ -11,6 +11,8 @@
 >
 > **2026-12-23 追加（NEXT-05，见 §21）**：版本 / 镜像口径已定并落地构建侧——`Dockerfile` 增加 build-arg + OCI labels（version / revision / created，`1a33621`），CI 注入 build-args；干净构建带标签候选镜像 `bid-platform:rel-1.6.3-tenantfix-1a33621`（`sha256:23d9976bea32…`）；canonical tag 规范与单一来源分层写入 §21。**镜像维度仍 `FAIL`**（运行中 `local-prod` 仍旧镜像、未 push / 无 digest、overlay 未指向新构建 commit），矩阵计数不变（PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2）。
 >
+> **2026-12-23 追加（NEXT-04，见 §22）**：PG16 14 项验收（144030/144031 = `REPAIR-47A-38/39`）在隔离 PG16 副本 + 独立 schema 上 **14/14 PASS**、`public` 零污染（159 表 / 144025 / 关键计数前后一致）、`local-prod` 零改动；迁移维度 **`UNVERIFIED` → `PASS`**，`REPAIR-47A-38/39` → `COMPLETED`。矩阵计数：**PASS 5 / FAIL 6 / BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -771,3 +773,54 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - 未触碰他会话部署 WIP（`deploy/` 未代改）；未 push、未部署、未重启、未触碰业务库与卷。
 - 证据：`C:/Users/louka/c3_follow09/next05/`（`NEXT05_PROVENANCE_REPORT.md`、`image_build.log`、`build_meta.txt`、
   `Dockerfile.clean-mirror`、`iso/*`、`SHA256SUMS`）。
+
+---
+
+## 22. NEXT-04 PG16 14 项验收（2026-12-23 · 迁移维度 `UNVERIFIED`→`PASS`）
+
+> 承接 §14 `NEXT-04` / §13.5 第 4 步：Docker 阻塞解除后补做 `REPAIR-47A-38/39`（144030/144031）的 PG16 证据。
+> 报告：`C:/Users/louka/c3_follow10/next04/NEXT04_PG16_ACCEPTANCE_REPORT.md`。
+
+### 22.1 环境
+
+- 隔离容器 `r47a3839-pg`（`postgres:16`，PostgreSQL **16.15**，`127.0.0.1:55447`）；新建库 `bid_r47test`，
+  `public` 为 `local-prod` 只读 `pg_dump`（1,233,690 B）恢复副本（**159 表 / 144025**；
+  `users=4 / governance_events=171 / bid_cases=0 / failure_cases=0 / ai_jobs=3 / tenders=5 / bid_artifacts=4`）。
+- 独立 schema `r47a3839_pg`：`alembic upgrade 144029`（`search_path` 隔离）全链成功（156.3s，162 表）；
+  144030/144031 的全部 upgrade/downgrade 仅作用于该 schema。
+- 被测对象为工作树候选迁移集（`144027`～`144034` 仍未跟踪，未 commit/push）。
+
+### 22.2 14 项结果（**14/14 PASS**，`PG14_EXIT=0`）
+
+| # | 项 | 结果 |
+|---|---|---|
+| 1 | 144029 基线（独立 schema） | PASS：162 表；144030/144031 对象不存在 |
+| 2 | 144030 首次 upgrade | PASS：6 列 + 2 唯一约束（列正确） |
+| 3 | 144030 重复 upgrade ×2 | PASS：幂等 |
+| 4 | 144030 缺约束补齐 | PASS：约束重建、列保留 |
+| 5 | 144030 约束列不匹配 | PASS：RuntimeError 失败关闭，不自动重建 |
+| 6 | 144031 首次 upgrade + 回填 | PASS：4 列 + 非唯一索引；回填正确、不猜归属 |
+| 7 | 144031 重复 upgrade ×2 | PASS：幂等、已有值不被覆盖 |
+| 8 | 144031 缺索引补齐 | PASS：索引重建、列与数据保留 |
+| 9 | 144031 索引列不匹配 | PASS：RuntimeError 失败关闭 |
+| 10 | 144031 唯一索引不匹配 | PASS：RuntimeError 失败关闭 |
+| 11 | 144031 重复 downgrade ×2 | PASS：幂等；索引 + 4 列删除 |
+| 12 | 144031 downgrade 错误索引 | PASS：失败关闭且列未删（数据保护） |
+| 13 | 144030 重复 / 部分降级 | PASS：幂等；部分状态可正常降级 |
+| 14 | 144030 downgrade 错误约束 | PASS：失败关闭且列/约束未删 |
+
+`public` 零污染：表 **159→159**、表名→OID 一致、`alembic_version` **144025→144025**、7 张关键表计数前后相同。
+
+### 22.3 只读与清理
+
+- `local-prod`（2026-12-23T02:19Z）：api `running/healthy`、image `90a23129ce51…`、restarts=0、`StartedAt` 未变；DB 计数未变。
+- 已删除 `r47a3839-pg` 容器与本地/容器内转储；容器列表确认无残留；未触碰 local-prod 容器、卷、业务库。
+
+### 22.4 口径
+
+- 迁移维度 `UNVERIFIED` → **`PASS`**（SQLite 22/22 + 47A-38/39 SQLite 20/20 + 本轮 PG16 14/14）。
+  限定：验证对象为本地恢复副本 + 独立 schema 的候选迁移集，非 local-prod 真实迁移；不含 `144032`～`144034` 的 PG16 专项。
+- 矩阵计数：**PASS 5**（前端、安全、制品、数据库、迁移）/ **FAIL 6**（审计、人工审批、API、镜像、浏览器、回归）/
+  **BLOCKED 0** / **UNVERIFIED 1**（AI）。发布判定仍「当前不满足发布候选准入」。
+- `REPAIR-47A-38`、`REPAIR-47A-39`：`VERIFYING` → **`COMPLETED`**（引擎状态已更新，evidence 记 14/14）。
+- 未跑全量 pytest / 未触发真实 CI（`NEXT-07` 需推送授权）；未 commit 迁移文件。
