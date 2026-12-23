@@ -823,3 +823,15 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 镜像维度仍 FAIL：候选镜像 `be16224` 不含此防护 → 需重建并发布 `9a3d35a` 镜像、隔离验证 159 表保持后再部署；
   local-prod 仍旧镜像 `90a23129…` healthy、DB 159/144025。
 - 证据：`C:/Users/louka/c3_follow18/release_guard/`（`clean_extract_pytest.log`、`test_job.log`、`ci_attempt2_run.log`、`SHA256SUMS`）。
+
+---
+
+## 防护镜像发布 + local-prod 部署成功（2026-12-24）**镜像 PASS · 矩阵 12/12 PASS**
+
+- 发布 `d6fad86` 镜像：`ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-d6fad86` = `sha256:57cae7ed…`
+  （publish run `51361995035` success）；镜像内 guard 代码已核（config_release=2 / database_guard=1 / router_gate=2）。
+- 隔离库副本验证（PG16 clone + overlay 等价 env）：healthy、`/api/ready` 200、DB 159 表 / 144025 / `remediation_tasks` 不建。
+- 部署 `local-prod`：overlay `BID_BUILD_COMMIT=d6fad86`；API healthy（`23:35:59Z`）、探测 `1.6.3-tenantfix / d6fad86`、`/api/ready` 与 `/` 200；
+  DB 159/144025/remediation=false/计数不变；appdata 23 文件 sha 不变；日志 0 ERROR；临时回滚 tag/备份 dump 已清理。
+- 矩阵：**PASS 12 / FAIL 0 / BLOCKED 0 / UNVERIFIED 0**；发布判定更新为「满足发布候选准入（local-prod 18080 已部署候选镜像）」（限定见 §31.3）。
+- 证据：`C:/Users/louka/c3_follow19/deploy2/`（`publish_run.log`、`imagetools_inspect.json`、`pull.log`、`iso_validation.txt`、`postdeploy2.txt`、`final_state.txt`、`SHA256SUMS`）。

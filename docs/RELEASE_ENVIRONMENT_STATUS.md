@@ -29,6 +29,8 @@
 >
 > **2026-12-23 追加（release-mode 防护逻辑提交，见 §30）**：按用户指令精确提交工作树中 release-mode 防护逻辑（`9a3d35a`：`config` 设置/属性、`database.init_db` 发布模式禁止 `create_all`、`quality_governance_api` 功能闸门+存储错误脱敏、`test_m1c_release_guard.py` 9 例、overlay 发布开关；未夹带同文件其它 WIP）。干净暂存版本定向测试 33 passed；FULL CI attempt 2 **6/6 success**（`test` 4080 passed/1 skipped Full+Strict；browser-e2e 103 passed；frontend 456 passed；PG smoke pass）；locker：首轮 test job 因慢 runner 在 Strict 61% 撞 30min 超时被取消（Full 18m），rerun 后通过。镜像维度仍 `FAIL`（候选镜像 `be16224` 不含此防护；需重建/重发镜像后再部署）。
 >
+> **2026-12-24 追加（防护镜像发布与部署成功，见 §31）**：按 `d6fad86` 发布 GHCR 镜像 `sha256:57cae7ed…`（含 `9a3d35a` release-mode 防护），先在隔离库副本验证「159 表保持、`remediation_tasks` 不建」；随后更新 overlay `BID_BUILD_COMMIT=d6fad86` 并将 `local-prod` 切至该镜像：healthy、`/api/ready` 200、探测 `1.6.3-tenantfix / d6fad86`、DB **159 表 / 144025 / 无 `remediation_tasks` / 计数不变**、appdata 23 文件 sha 不变、日志 0 ERROR。镜像维度 `FAIL`→**`PASS`**；矩阵 **PASS 12 / FAIL 0 / BLOCKED 0 / UNVERIFIED 0**；发布判定更新为「满足发布候选准入（local-prod 18080 已部署候选镜像，限定见 §31.3）」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -1147,3 +1149,41 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - remote master = `9a3d35a`；`local-prod` 仍为旧镜像 `90a23129…`（上一轮回滚后保持 healthy、DB 159 表 / 144025 基线）。
 - 镜像维度仍 `FAIL`：已发布候选镜像 `sha256:6121de85…`（commit `be16224`）**不包含本次提交的 release-mode 防护**；
   需按 `9a3d35a` 重新构建并发布镜像（`publish-image.yml`）→ 在隔离副本验证「159 表保持」→ 再执行部署替换。
+
+---
+
+## 31. release-mode 防护镜像发布与 `local-prod` 部署成功（2026-12-24）
+
+> 承接 §29 回滚与 §30 防护提交：重建/发布含防护的候选镜像，隔离验证后部署替换 `local-prod`。
+
+### 31.1 镜像与隔离验证
+
+- 发布：`publish-image.yml` run `51361995035`（`d6fad86`）success →
+  `ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-d6fad86` =
+  **`sha256:57cae7ed435582bcfc99f0d78830e55b6f4f16265238a0dc33e264f1cbaa5c1d`**；
+  labels 实查 `version=1.6.3-tenantfix / revision=d6fad86869462bad36645462c790529aa709a039 / created=2026-12-23T14:56:13Z`；
+  镜像内 `config_release=2 / database_guard=1 / router_gate=2`。
+- 隔离克隆验证：`pg_dump` local-prod（1,233,690 B）恢复进隔离 `postgres:16`（仅测试容器，`fsync=off`），
+  以该镜像 + overlay 等价 env（`APP_ENV=prod / BID_AUTO_MIGRATE=0 / BID_RELEASE_MODE=1 / BID_FEATURE_QUALITY_REMEDIATION=0`）运行：
+  healthy、`/api/ready` 200、探测 `version=1.6.3-tenantfix / commit=d6fad86`、DB 保持
+  **159 表 / `alembic=144025` / `remediation_exists=false` / 业务计数不变**、日志 0 ERROR；隔离容器/网络/env/dump 已清理。
+
+### 31.2 部署替换（成功）
+
+- overlay `deploy/local-prod/compose.release.yml`：`BID_BUILD_COMMIT` 6cd2756 → **`d6fad86`**（随本次提交；其余防护 env 已在 §30 提交）。
+- `bid-platform:local-prod` → `sha256:57cae7ed…`；`compose up -d --no-build api` rc=0；
+  API **healthy**（`StartedAt=2026-12-23T23:35:59Z`，restarts=0）；`web` / `postgres` healthy、restarts=0。
+- 验证：经 18080 的 `/api/ready`、`/api/health`、`/`、`/api/live` 均 **200**；容器内探测
+  `version=1.6.3-tenantfix / commit=d6fad86`；env `BID_RELEASE_MODE=1`、`BID_FEATURE_QUALITY_REMEDIATION=0`、
+  `BID_AUTO_MIGRATE=0`、`BID_ARTIFACT_ROOT=/data/bid-artifacts`、`BID_DATA_ROOT=/data`。
+- 数据：DB **159 表 / `alembic=144025` / `remediation_tasks=false` / `artifacts=4 / users=4 / session_tokens=0 / governance_events=171`**；
+  `/data` 23 文件 sha 与部署前完全一致；API 日志 11 行 0 ERROR/0 Traceback；临时回滚 tag 与备份 dump 已清理。
+
+### 31.3 矩阵与发布判定
+
+- 12 项全部 PASS：迁移 / 审计 / 制品 / AI / 人工审批 / 前端 / API / 镜像 / 数据库 / 浏览器 / 回归 / 安全。
+- 计数：**PASS 12 / FAIL 0 / BLOCKED 0 / UNVERIFIED 0**。
+- **发布判定**：`RELEASE-READINESS-02` 由「当前不满足发布候选准入」更新为
+  **「满足发布候选准入（local-prod 18080 已部署 `rel-1.6.3-tenantfix-d6fad86@sha256:57cae7ed…`）」**。
+- 限定：候选代码 `9a3d35a`（镜像树 `d6fad86`）+ `local-prod` 环境；CI 仅 1 skipped（既有）；
+  **不含 NAS / 远程生产上线**（需另行变更窗口）、不含共享工作树 WIP；AI 为 1 次真实 provider 调用（§27）。
