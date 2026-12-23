@@ -807,3 +807,19 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   序列 156 一致、appdata 23 文件 sha 不变；overlay 还原（6cd2756）；临时 tag 与备份 dump 已清理；旧 API 日志 0 ERROR/Traceback。
 - 仓库未提交；镜像维度 FAIL 阻塞更新为「release guard WIP 未提交 / 需重建候选镜像后再部署」；矩阵 PASS 11 / FAIL 1 / UNVERIFIED 0。
 - 证据：`C:/Users/louka/c3_follow17/deploy/`（`DEPLOY_ROLLBACK_REPORT.md`、`compose_up.log`、`rollback_up.log`、`drop_remediation.log`、`final_state.txt`、`SHA256SUMS`）。
+
+---
+
+## release-mode 防护逻辑提交（2026-12-23）**9a3d35a · FULL CI 6/6 success**
+
+- 按用户指令精确暂存提交 5 文件（+305/−6）：`config` 发布模式设置/属性；`database.init_db` 发布模式禁止 `create_all`；
+  `quality_governance_api` 功能闸门 503 + 存储错误 503 脱敏；`test_m1c_release_guard.py`（9 例）；`compose.release.yml`
+  发布开关（`BID_RELEASE_MODE=1` / `BID_FEATURE_QUALITY_REMEDIATION=0` / `1.6.3-tenantfix`）。
+  未夹带同文件其它 WIP（连接池参数、REPAIR-47A-17 其它改动及未跟踪 router_errors）。
+- 暂存索引干净导出测试：test_m1c_release_guard + quality_governance_01 + quality_analysis_01 **33 passed**（`-W error`，35.94s）。
+- 真实 CI run `51333272461`：attempt1 的 `test` 因慢 runner 在 Strict 61% 撞 30min 超时取消；rerun **success 6/6**：
+  Full **4080 passed/1 skipped（814.38s）**、Strict **4080 passed/1 skipped（801.89s）**、browser-e2e 103 passed、
+  frontend 456 passed、PG-SMOKE ALL PASSED、docs-gate；docker-build `51333272204` / security-scan `51333272257` success。
+- 镜像维度仍 FAIL：候选镜像 `be16224` 不含此防护 → 需重建并发布 `9a3d35a` 镜像、隔离验证 159 表保持后再部署；
+  local-prod 仍旧镜像 `90a23129…` healthy、DB 159/144025。
+- 证据：`C:/Users/louka/c3_follow18/release_guard/`（`clean_extract_pytest.log`、`test_job.log`、`ci_attempt2_run.log`、`SHA256SUMS`）。

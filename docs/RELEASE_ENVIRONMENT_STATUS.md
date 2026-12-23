@@ -27,6 +27,8 @@
 >
 > **2026-12-23 追加（部署替换尝试与回滚，见 §29）**：尝试将 `local-prod` 切到 GHCR 候选镜像 `sha256:6121de85…`（`be16224`）→ 启动 healthy 但**隐式创建被排除的 `remediation_tasks` 表（159→160）**，验收失败已完整回滚（API 回旧镜像 `90a23129…`、删空表恢复 159 表/144025/计数与序列一致、appdata 23 文件 sha 不变、overlay 还原、备份转储删除）。根因：`BID_RELEASE_MODE` 等发布守卫仅在未提交工作树 WIP，候选镜像不含该防护（`BID_AUTO_MIGRATE=0` 时 HEAD `init_db` 无条件 `create_all`）。镜像维度仍 `FAIL`；矩阵 **PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」。
 >
+> **2026-12-23 追加（release-mode 防护逻辑提交，见 §30）**：按用户指令精确提交工作树中 release-mode 防护逻辑（`9a3d35a`：`config` 设置/属性、`database.init_db` 发布模式禁止 `create_all`、`quality_governance_api` 功能闸门+存储错误脱敏、`test_m1c_release_guard.py` 9 例、overlay 发布开关；未夹带同文件其它 WIP）。干净暂存版本定向测试 33 passed；FULL CI attempt 2 **6/6 success**（`test` 4080 passed/1 skipped Full+Strict；browser-e2e 103 passed；frontend 456 passed；PG smoke pass）；locker：首轮 test job 因慢 runner 在 Strict 61% 撞 30min 超时被取消（Full 18m），rerun 后通过。镜像维度仍 `FAIL`（候选镜像 `be16224` 不含此防护；需重建/重发镜像后再部署）。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -1107,3 +1109,41 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - 仓库 HEAD `e1b77c4` 未变、`staged=0`、porcelain 365（既有 WIP 未改；本轮无代码/文档前无仓库提交）。
 - 镜像维度仍 **`FAIL`**（部署替换回滚失败，阻塞=候选缺少已提交 release guard/144026 排除实现）。
 - 矩阵：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「当前不满足发布候选准入」。
+
+---
+
+## 30. release-mode 防护逻辑提交（2026-12-23 · `9a3d35a`）
+
+> 用户指令：「先提交 work-tree 里的 release-mode 防护逻辑」。仅精确提交该组防护，未夹带同文件其它 WIP。
+
+### 30.1 提交内容（`9a3d35a9fa835a18d04168eb0aa72a32e2e22fe2`，5 files +305/−6）
+
+| 文件 | 仅提交内容 |
+|---|---|
+| `backend/config/__init__.py` | `bid_release_mode` / `bid_schema_create_all` / `bid_feature_quality_remediation` 设置字段 + `is_release_mode` / `schema_create_all_enabled` / `quality_remediation_enabled` 属性（工作树该文件 diff 全属防护） |
+| `backend/database.py` | `init_db()`：发布模式（`APP_ENV=prod` 或 `BID_RELEASE_MODE=1`）下 `BID_AUTO_MIGRATE=0` 不执行 `Base.metadata.create_all`（**排除后的工作树连接池 REPAIR-33A 改动未提交**） |
+| `backend/routers/quality_governance_api.py` | `require_quality_remediation` 功能闸门（关闭 → 503 `QUALITY_REMEDIATION_NOT_INCLUDED`）+ `SQLAlchemyError` → 503 `QUALITY_REMEDIATION_STORAGE_UNAVAILABLE` 脱敏（**未提交同文件 REPAIR-47A-17 其它改动/未跟踪 `router_errors.py` 依赖**） |
+| `backend/tests/test_m1c_release_guard.py` | 新增 9 例：发布模式/APP_ENV=prod 不建表、非发布保留 create_all、显式关闭、功能关 503、无 SQL/Traceback 泄漏、开启且表存在可用、表缺失 503、非质量端点不受影响 |
+| `deploy/local-prod/compose.release.yml` | `BID_RELEASE_MODE=1`、`BID_FEATURE_QUALITY_REMEDIATION=0`、`BID_BUILD_VERSION=1.6.3-tenantfix`（WIP 发布 overlay） |
+
+### 30.2 验证
+
+- 从暂存索引 `git checkout-index` 干净导出到 `D:/tmp_guard_verify`（不含任何未提交 WIP）→
+  `pytest tests/test_m1c_release_guard.py tests/test_quality_governance_01.py tests/test_quality_analysis_01.py -W error + CI 三忽略`：
+  **33 passed（35.94s）**，退出码 0。
+- 未提交的其它 WIP 保留在工作树（如 `database.py` 连接池参数、`quality_governance_api.py` 其它错误映射）→ 已核对 `git diff` 仅剩这些非防护改动。
+
+### 30.3 真实 CI（FULL gate，run `51333272461`，commit `9a3d35a`）
+
+- attempt 1：`classify`/`test-postgres`/`browser-e2e`（103 passed）/`frontend-test`（456 passed）/`docs-gate` 成功；
+  `test` 的 Full regression 通过（约 18m，慢 runner），Strict test 至 61% 时撞 **job 30 分钟超时**被取消（非测试失败）。
+- attempt 2（`gh run rerun --failed`）：**success 6/6**。
+  - `test`：Full **4080 passed / 1 skipped（814.38s）**；Strict `-W error` **4080 passed / 1 skipped（801.89s）**；compile 通过；
+  - `browser-e2e` **103 passed（4.2m）**；`frontend-test` 39 files / **456 passed**；`test-postgres` PG-SMOKE ALL PASSED；`docs-gate` success。
+- 同 push 触发的 `docker-build`（`51333272204`）、`security-scan`（`51333272257`）均 success。
+
+### 30.4 状态与下一步
+
+- remote master = `9a3d35a`；`local-prod` 仍为旧镜像 `90a23129…`（上一轮回滚后保持 healthy、DB 159 表 / 144025 基线）。
+- 镜像维度仍 `FAIL`：已发布候选镜像 `sha256:6121de85…`（commit `be16224`）**不包含本次提交的 release-mode 防护**；
+  需按 `9a3d35a` 重新构建并发布镜像（`publish-image.yml`）→ 在隔离副本验证「159 表保持」→ 再执行部署替换。
