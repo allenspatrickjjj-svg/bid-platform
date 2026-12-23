@@ -753,3 +753,17 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   未取得 registry digest；已 logout 清理凭据。解除需提供带 `write:packages` 的 PAT 或授权 CI 发布 workflow。
 - `local-prod` 仍 running/healthy、旧镜像 `90a23129…`、restarts=0；未触碰、未部署、未改 `deploy/` 他会话 WIP。
 - 矩阵不变：PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）。证据：`C:/Users/louka/c3_follow13/next07/`。
+
+---
+
+## CI 发布镜像 workflow + GHCR digest（2026-12-23）**digest 已取得 · 镜像仍待部署**
+
+- 新增 `.github/workflows/publish-image.yml`（手动 dispatch；`GITHUB_TOKEN`；job 级 `packages: write`，顶层 `contents: read`；tag `rel-<version>-<short7>`；输出 digest）。
+- 首跑 `62b6e5d` 成功（`sha256:06ff7574…`），但同提交 `ci-security.test.js` 守卫禁止非 release 写权限 → 修复 `be16224`：
+  workflow 权限下移到 job 级；守卫测试为手动发布 workflow 增加受约束例外（仅 workflow_dispatch、唯一写权限 packages: write）；本地 vitest **6 passed**。
+- 最终发布：`ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-be16224` = **`sha256:6121de85d25d2506b62bf6df4cb2234ddf5e56810bacc93a2e6abc769c1b7c9d`**
+  （publish run `51290666607`；imagetools 实查 digest + labels version/revision=be16224/created=2026-12-23T08:49:45Z）。
+- 最终 commit CI run `51290633226` success：test 4071 passed/1 skipped（Full+Strict）、frontend 39 files/456 passed、browser-e2e 103 passed（3.8m）、
+  test-postgres PG-SMOKE ALL PASSED、docs-gate；docker-build `51290633098`/security-scan `51290633186` success。
+- 镜像维度仍 FAIL：只剩部署替换（运行 `local-prod` 旧镜像 `90a23129…`、overlay 未更新）未授权/未做；矩阵不变 PASS 10 / FAIL 1 / BLOCKED 0 / UNVERIFIED 1。
+- 证据：`C:/Users/louka/c3_follow14/publish/`（`PUBLISH_REPORT.md`、`publish_*.log`、`imagetools_final.json`、`final_ci_run.log`、`SHA256SUMS`）。

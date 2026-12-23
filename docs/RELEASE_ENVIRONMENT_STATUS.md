@@ -19,6 +19,8 @@
 >
 > **2026-12-23 追加（镜像候选，见 §25）**：从 HEAD `fb3e8fb` 重建带 OCI 标签的镜像 `bid-platform:rel-1.6.3-tenantfix-fb3e8fb` = `sha256:2284fcff0551…`（labels/revision/运行时探测一致）；GHCR push 因 gh token 缺 `write:packages` 被拒（`permission_denied`）。镜像维度仍 `FAIL`（待提供带 `write:packages` 的凭据或授权 CI 发布 workflow，以及部署替换授权）。
 >
+> **2026-12-23 追加（CI 发布 workflow，见 §26）**：新增手动触发 `publish-image.yml`（`GITHUB_TOKEN` + `packages: write` 仅限 job 级），已成功推送 GHCR 并取得 digest：`ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-be16224` = `sha256:6121de85d25d…`（labels 实查一致）；修复 `ci-security.test.js` 最小权限守卫（手动发布 workflow 受约束例外 + 本地 6 passed）；最终 commit `be16224` 全部门禁成功（见 §26）。镜像维度仍 `FAIL`（仅剩部署替换未授权/未做）。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -958,3 +960,48 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - 镜像维度仍 **`FAIL`**：registry 推送被权限阻塞 + 运行 `local-prod` 仍为旧镜像 `90a23129…`（healthy、restarts=0、未触碰）。
 - 未更新 `deploy/local-prod/compose.release.yml`（他会话未提交 WIP）；未部署替换 `local-prod`；未 push 代码/文档提交（本轮无仓库改动）。
 - 矩阵计数不变：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
+
+---
+
+## 26. CI 发布镜像 workflow 与 GHCR digest（2026-12-23 · 镜像 commit→digest 已通）
+
+> 用户授权：「授权新增 CI 发布 workflow，先 push 取 digest」。报告：`C:/Users/louka/c3_follow14/publish/PUBLISH_REPORT.md`。
+
+### 26.1 workflow 与首跑
+
+- 新增 `.github/workflows/publish-image.yml`（提交 `62b6e5d`）：仅 `workflow_dispatch`（input `version`，默认 `1.6.3-tenantfix`）；
+  `GITHUB_TOKEN` 登录 GHCR；tag `ghcr.io/<repo>:rel-<version>-<short7>`；build-args 写 OCI labels；输出 `IMAGE_REF/IMAGE_ID/IMAGE_DIGEST`；
+  action 固定 SHA 与 `docker-build.yml` 一致；checkout `persist-credentials: false`；`timeout-minutes: 30`。
+- 首跑 publish（run `51289735028`，`62b6e5d`）success → `rel-1.6.3-tenantfix-62b6e5d` = `sha256:06ff757428e7…`。
+- 同提交 push CI（run `51289714619`）`frontend-test` 失败：`frontend/tests/ci-security.test.js` 最小权限守卫要求所有非 release 工作流顶层
+  精确 `permissions: contents: read` 且不得出现 write；本 workflow 顶层 `packages: write` 触发守卫失败（真正保护被触发，不是产品缺陷）。
+
+### 26.2 修复（提交 `be16224`）
+
+- `publish-image.yml`：顶层只保留 `contents: read`；`packages: write` 下移到 `publish` job 级 `permissions`（最小权限）。
+- `frontend/tests/ci-security.test.js`：为 `publish-image.yml` 增加**受约束例外**（仅 `workflow_dispatch` 触发、不得 push/PR/tag；
+  job 级唯一写权限 `packages: write`，禁止 contents/id-token/actions 写；顶层仍受所有工作流通用守卫约束），并新增守卫用例 1 例。
+- 本地验证：`npx vitest run tests/ci-security.test.js` **6 passed**（退出码 0）。
+
+### 26.3 最终发布镜像（registry 实查）
+
+- ref：`ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-be16224`
+- **digest：`sha256:6121de85d25d2506b62bf6df4cb2234ddf5e56810bacc93a2e6abc769c1b7c9d`**
+  （publish run `51290666607` success；`docker buildx imagetools inspect` 实查 manifest index digest 一致）。
+- labels 实查：`version=1.6.3-tenantfix`、`revision=be162246a3aea7faf54b53c56cf4450e56159a50`、`created=2026-12-23T08:49:45Z`、`title=bid-platform`。
+
+### 26.4 最终 commit CI（`be16224`）
+
+| workflow / job | 结果 |
+|---|---|
+| `CI` run `51290633226`（push，FULL gate） | **success**：`test` Full **4071 passed / 1 skipped（691.37s）**、Strict **4071 passed / 1 skipped（680.14s）**；`frontend-test` tsc + vitest **39 files / 456 passed** + build 307ms；`browser-e2e` **103 passed（3.8m）**；`test-postgres` **PG-SMOKE ALL PASSED**（159 表零漂移）；`docs-gate` success |
+| `publish-image` run `51290666607` | success（digest `sha256:6121de85…`） |
+| `docker-build` run `51290633098` | success |
+| `security-scan` run `51290633186` | success |
+
+### 26.5 口径
+
+- 镜像维度：**commit → registry digest 已打通并实查**（`be16224` → `sha256:6121de85…`）；仍 `FAIL`，仅剩「实例」环节：
+  运行 `local-prod` 仍旧镜像 `90a23129…`，`deploy/local-prod/compose.release.yml`（他会话 WIP）仍指基线 commit；部署替换未授权/未做。
+- 矩阵计数不变：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
+- 未触碰 `local-prod`、业务库、共享工作树 WIP。
