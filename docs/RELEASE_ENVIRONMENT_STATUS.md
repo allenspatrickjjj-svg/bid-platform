@@ -23,6 +23,8 @@
 >
 > **2026-12-23 追加（AI 复验，见 §27）**：经真实 HTTP 端点 `POST /api/ai/rewrite` 发起 1 次真实 provider 调用（`starsea/deepseek-v4.1-flash`，上游 200，16.07s）→ 业务 200 `engine=llm` / `review_state=WAITING_HUMAN`；隔离 SQLite 审计落库核对：`ai_executions` 1、`ai_execution_events` 2（EXECUTION_CREATED + HUMAN_REVIEW_REQUIRED，含 integrity_hash）、`ai_execution_reviews` 1；`/api/ai/audit/{id}` 200 total=2；无密钥泄露。AI 维度 **`UNVERIFIED` → `PASS`**（隔离临时库限定）；矩阵 **PASS 11 / FAIL 1（镜像，按用户指示本轮跳过部署替换）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」。
 >
+> **2026-12-23 追加（发布镜像实拉验收，见 §28）**：按用户「部署替换先跳过」的前提，从 GHCR 按 digest 实拉 `sha256:6121de85…`（`PULL_RC=0`，1m1s），隔离容器运行 **healthy**、`GET /api/ready` 200、`_version()=1.6.3-tenantfix` / `_commit()=be162246a3ae`，labels 与 commit 一致；容器已清理、已 logout，`local-prod` 未触碰。镜像维度仍 `FAIL`（唯一缺口=部署替换跳过）；矩阵 **PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0**。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -1046,3 +1048,27 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 
 - **AI**：`UNVERIFIED` → **`PASS`**（限定：1 次真实 provider 调用 + 隔离临时 SQLite 审计落库/API 核对；未调用 `local-prod`）。
 - 矩阵：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」（镜像部署替换按用户指示本轮跳过）。
+
+---
+
+## 28. 发布镜像 digest 实拉与隔离运行验收（2026-12-23）
+
+> 用户「部署替换那步先跳过，AI 维度再验证一次」后的下一步：验证已发布 digest 可拉取并运行（digest → 实例），不触碰 `local-prod`。
+> 报告：`C:/Users/louka/c3_follow16/final_image/FINAL_IMAGE_SMOKE_REPORT.md`。
+
+### 28.1 实拉与运行
+
+- 按 digest 拉取：`ghcr.io/allenspatrickjjj-svg/bid-platform@sha256:6121de85d25d2506b62bf6df4cb2234ddf5e56810bacc93a2e6abc769c1b7c9d`
+  → **成功**（`PULL_RC=0`，1m1s，逐层 Pull complete）；镜像 ID `sha256:6121de85…`，548,121,489 B。
+- 拉取后 labels 实查：`version=1.6.3-tenantfix`、`revision=be162246a3aea7faf54b53c56cf4450e56159a50`、`created=2026-12-23T08:49:45Z`、`title=bid-platform`。
+- 隔离容器 `c3-final-smoke`（`127.0.0.1:18085:8000`，容器内临时 SQLite，无业务卷/业务库，`BID_SKIP_DEMO=1`）：
+  - 容器 **healthy**；`GET /api/ready` → **200** `{"status":"ok","database":"ok",...}`；
+  - 容器内 `_version()=1.6.3-tenantfix`、`_commit()=be162246a3ae`（与 labels/commit 一致）；
+  - 启动日志：Alembic 迁移链执行至 `144025 → 144026`，`database initialized outcome=created`，uvicorn 启动完成。
+- 清理：`docker rm -f c3-final-smoke`、`docker logout ghcr.io`；无残留容器。
+
+### 28.2 只读确认与口径
+
+- `local-prod` 未触碰：api `running/healthy`、旧镜像 `90a23129ce51…`、StartedAt `2026-12-22T12:58:06Z`、restarts=0；未更新 overlay、未部署替换。
+- 镜像维度仍 **`FAIL`**（唯一缺口：`local-prod` 部署替换按用户指示跳过）；`源码 commit → registry digest → 隔离实例` 已实证通过。
+- 矩阵不变：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」（待部署替换授权）。

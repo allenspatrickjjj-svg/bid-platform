@@ -783,3 +783,14 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 矩阵：AI `UNVERIFIED`→**PASS**（隔离临时库限定）；计数 **PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；
   发布判定仍「不满足准入」（镜像部署替换按用户指示跳过）。
 - 未触碰 local-prod/业务库/工作树 WIP；证据：`C:/Users/louka/c3_follow15/ai_verify/`（`AI_VERIFY_REPORT.md`、`ai_live_result.json`、`run.log`、`SHA256SUMS`）。
+
+---
+
+## 发布镜像 digest 实拉与隔离运行验收（2026-12-23）
+
+- 按 digest 实拉 GHCR：`ghcr.io/allenspatrickjjj-svg/bid-platform@sha256:6121de85d25d2506b62bf6df4cb2234ddf5e56810bacc93a2e6abc769c1b7c9d` 成功（`PULL_RC=0`，1m1s）。
+- 拉取后 labels 实查 version=1.6.3-tenantfix / revision=be16224…；隔离容器 `c3-final-smoke`（临时 SQLite，`127.0.0.1:18085`）healthy、
+  `/api/ready` 200、`_version()=1.6.3-tenantfix` / `_commit()=be162246a3ae`；启动迁移执行至 `144026`；已清理容器并 logout ghcr。
+- `local-prod` 未触碰（healthy、旧镜像 90a23129…、restarts=0）；未部署。
+- 镜像维度仍 FAIL（唯一缺口=部署替换跳过）；矩阵 PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0。
+- 证据：`C:/Users/louka/c3_follow16/final_image/`（`FINAL_IMAGE_SMOKE_REPORT.md`、`pull.log`、`container.log`、`iso_state.txt`、`SHA256SUMS`）。
