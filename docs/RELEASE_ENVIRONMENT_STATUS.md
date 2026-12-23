@@ -922,3 +922,6 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 矩阵计数：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**。
 **发布判定**：仍「当前不满足发布候选准入」（镜像部署侧 + AI 真实调用两项未闭环）。
 口径：判定对象从「工作树含 366 项 WIP」改为**已推送远程的冻结候选 `a0a0d8f`**；共享工作树的 `WIP-APPLY-01` 未提交、不纳入候选。
+> **远端同步注**：记录本文档的提交 `ec266ac` 已随后 push 到 `origin/master`（仅 `docs/` 两文件变更，代码树与 `a0a0d8f` 相同）；
+> 该 docs-only push 的 CI（run `51270980223`）`docs-gate` success、`test`/`browser-e2e`/`test-postgres`/`frontend-test` 按分类 skipped；`docker-build`（`51270980273`）success。
+> 因此最终 remote master = `ec266ac`，冻结代码候选仍为 `a0a0d8f`。

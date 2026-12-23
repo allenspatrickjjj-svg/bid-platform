@@ -739,3 +739,5 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 发布链接：
   - FULL CI: https://github.com/allenspatrickjjj-svg/bid-platform/actions/runs/51265745033
   - 首轮 CI: https://github.com/allenspatrickjjj-svg/bid-platform/actions/runs/51260581237
+- 远端同步：记录本文档的 docs-only 提交 `ec266ac` 已 push（代码树同 `a0a0d8f`）；其 CI `51270980223` docs-gate success
+  （测试类按分类 skipped），`docker-build` `51270980273` success；最终 remote master = `ec266ac`。
