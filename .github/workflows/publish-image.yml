@@ -1,0 +1,104 @@
+# 投标作战管控大数据一张图平台 — 发布镜像到 GHCR（人工触发的显式发布）
+#
+# 触发：仅 workflow_dispatch（不随普通 push 自动发布）；
+# 权限：最小化 contents: read + packages: write（GITHUB_TOKEN 推 GHCR）；
+# 产物：ghcr.io/<owner>/<repo>:rel-<BID_BUILD_VERSION>-<short7>，并在日志/job summary 输出 digest。
+# 纪律：版本 / 源码 commit / 创建时间写入 OCI labels；tag 含版本与源码短 commit，不覆盖不可变身份。
+name: publish-image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "BID_BUILD_VERSION（部署候选版本，如 1.6.3-tenantfix）"
+        required: true
+        default: "1.6.3-tenantfix"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Compute build metadata
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_VERSION}"
+          if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::invalid version: ${VERSION}"
+            exit 1
+          fi
+          SHORT="$(git rev-parse --short HEAD)"
+          COMMIT="$(git rev-parse HEAD)"
+          CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          REPO="$(printf '%s' "${REPO_FULL}" | tr '[:upper:]' '[:lower:]')"
+          TAG="rel-${VERSION}-${SHORT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "short=${SHORT}" >> "${GITHUB_OUTPUT}"
+          echo "commit=${COMMIT}" >> "${GITHUB_OUTPUT}"
+          echo "created=${CREATED}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "image=ghcr.io/${REPO}:${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "IMAGE=ghcr.io/${REPO}:${TAG}"
+          echo "COMMIT=${COMMIT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.image }}
+          build-args: |
+            BID_BUILD_VERSION=${{ steps.meta.outputs.version }}
+            BID_BUILD_COMMIT=${{ steps.meta.outputs.commit }}
+            BID_BUILD_CREATED=${{ steps.meta.outputs.created }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Record digest
+        run: |
+          set -euo pipefail
+          echo "IMAGE_REF=${{ steps.meta.outputs.image }}"
+          echo "IMAGE_ID=${{ steps.build.outputs.imageid }}"
+          echo "IMAGE_DIGEST=${{ steps.build.outputs.digest }}"
+          {
+            echo "### Published image"
+            echo ""
+            echo "- ref: \`${{ steps.meta.outputs.image }}\`"
+            echo "- digest: \`${{ steps.build.outputs.digest }}\`"
+            echo "- version: \`${{ steps.meta.outputs.version }}\`"
+            echo "- commit: \`${{ steps.meta.outputs.commit }}\`"
+            echo "- created: \`${{ steps.meta.outputs.created }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Logout GHCR
+        if: always()
+        run: docker logout ghcr.io || true
