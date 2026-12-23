@@ -21,6 +21,8 @@
 >
 > **2026-12-23 追加（CI 发布 workflow，见 §26）**：新增手动触发 `publish-image.yml`（`GITHUB_TOKEN` + `packages: write` 仅限 job 级），已成功推送 GHCR 并取得 digest：`ghcr.io/allenspatrickjjj-svg/bid-platform:rel-1.6.3-tenantfix-be16224` = `sha256:6121de85d25d…`（labels 实查一致）；修复 `ci-security.test.js` 最小权限守卫（手动发布 workflow 受约束例外 + 本地 6 passed）；最终 commit `be16224` 全部门禁成功（见 §26）。镜像维度仍 `FAIL`（仅剩部署替换未授权/未做）。
 >
+> **2026-12-23 追加（AI 复验，见 §27）**：经真实 HTTP 端点 `POST /api/ai/rewrite` 发起 1 次真实 provider 调用（`starsea/deepseek-v4.1-flash`，上游 200，16.07s）→ 业务 200 `engine=llm` / `review_state=WAITING_HUMAN`；隔离 SQLite 审计落库核对：`ai_executions` 1、`ai_execution_events` 2（EXECUTION_CREATED + HUMAN_REVIEW_REQUIRED，含 integrity_hash）、`ai_execution_reviews` 1；`/api/ai/audit/{id}` 200 total=2；无密钥泄露。AI 维度 **`UNVERIFIED` → `PASS`**（隔离临时库限定）；矩阵 **PASS 11 / FAIL 1（镜像，按用户指示本轮跳过部署替换）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -1005,3 +1007,42 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
   运行 `local-prod` 仍旧镜像 `90a23129…`，`deploy/local-prod/compose.release.yml`（他会话 WIP）仍指基线 commit；部署替换未授权/未做。
 - 矩阵计数不变：**PASS 10 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
 - 未触碰 `local-prod`、业务库、共享工作树 WIP。
+
+---
+
+## 27. AI 维度复验（2026-12-23 · 真实 provider 调用 + 审计落库 · `UNVERIFIED`→`PASS`）
+
+> 用户指令：「部署替换那步先跳过，AI 维度再验证一次」。报告：`C:/Users/louka/c3_follow15/ai_verify/AI_VERIFY_REPORT.md`。
+
+### 27.1 方法与隔离
+
+- 干净 HEAD 导出的后端（`C:/Users/louka/c3_follow11/e2e/head/backend`，无共享工作树 WIP）+ 隔离临时 SQLite `tmp_ai.db`（合成租户/用户/项目）。
+- 通过**真实 HTTP 端点** `POST /api/ai/rewrite`（真实登录 + RBAC `ai.generate` + 生成门禁）；密钥由环境变量解析、仅内存注入 header。
+- 本机环境代理 `53763` 对 httpx 返回 502（`AI_TRANSPORT_ERROR`）→ 切本机 `7897` 代理后出网成功；未触碰 `local-prod`/业务库/工作树。
+
+### 27.2 真实调用结果
+
+- 路由：`module_rewrite` → `starsea/deepseek-v4.1-flash`；上游 `POST https://starseaapi.com/v1/chat/completions` → **HTTP 200**（adapter `duration_ms=16071.26`, `success=True`）。
+- 业务响应：`/api/ai/rewrite` **200**（`duration_ms=16272.7`）：`engine="llm"`、`review_state="WAITING_HUMAN"`、
+  `title="技术方案（技术类）"`、正文 1223 字符、outline 6 条、`execution_id=req_089453c207ce4316b6763c5aa8ea8528`。
+
+### 27.3 审计落库核对
+
+| 项 | 实测 |
+|---|---|
+| 表计数变化 | `ai_executions 0→1`、`ai_execution_events 0→2`、`ai_execution_reviews 0→1`、`governance_events 0→1`、`session_tokens 0→1` |
+| `ai_executions` | `task_type=module_rewrite`、`status=WAITING_HUMAN`、`tenant_id=2`、`output_digest=a2f3e0bc…` |
+| `ai_execution_events` | `EXECUTION_CREATED`（hash `58934761…`）+ `HUMAN_REVIEW_REQUIRED`（status=WAITING_HUMAN，hash `64298537…`） |
+| `ai_execution_reviews` | `state=WAITING_HUMAN`、`action=pending`、`content_hash=a2f3e0bc…`、`reviewer=null`、`applied=false` |
+| `GET /api/ai/audit/{id}` | 200，`total=2`，与 DB 一致 |
+| `GET /api/ai/reviews/{id}` | 200，`WAITING_HUMAN / pending` |
+| 密钥安全 | 结果 JSON / DB 均无 API Key（`KEY_IN_DB=False`、`KEY_IN_RESULT=False`） |
+
+> 前置尝试：首次因环境代理 502 失败，失败审计路径亦正确落库（`ai_executions FAILED` + 2 events）；属环境代理问题。
+> 观察（不阻塞）：`ai_executions.provider_id/model_id` 为 legacy 默认 `deepseek/deepseek-chat`，与平台实际路由
+> `starsea/deepseek-v4.1-flash` 不一致；token/duration 在 `WAITING_HUMAN` 阶段为 0（完成持久化待人工审批后）。
+
+### 27.4 口径
+
+- **AI**：`UNVERIFIED` → **`PASS`**（限定：1 次真实 provider 调用 + 隔离临时 SQLite 审计落库/API 核对；未调用 `local-prod`）。
+- 矩阵：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」（镜像部署替换按用户指示本轮跳过）。

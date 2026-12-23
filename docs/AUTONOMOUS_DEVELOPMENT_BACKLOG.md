@@ -767,3 +767,19 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   test-postgres PG-SMOKE ALL PASSED、docs-gate；docker-build `51290633098`/security-scan `51290633186` success。
 - 镜像维度仍 FAIL：只剩部署替换（运行 `local-prod` 旧镜像 `90a23129…`、overlay 未更新）未授权/未做；矩阵不变 PASS 10 / FAIL 1 / BLOCKED 0 / UNVERIFIED 1。
 - 证据：`C:/Users/louka/c3_follow14/publish/`（`PUBLISH_REPORT.md`、`publish_*.log`、`imagetools_final.json`、`final_ci_run.log`、`SHA256SUMS`）。
+
+---
+
+## AI 维度复验（2026-12-23）**真实 provider 调用成功 · 审计落库通过 · AI → PASS**
+
+- 用户指令「部署替换那步先跳过，AI 维度再验证一次」；隔离临时 SQLite + 干净 HEAD 后端，经真实 HTTP 端点 `POST /api/ai/rewrite`
+  发起 1 次真实 provider 调用：`starsea/deepseek-v4.1-flash` 上游 200（16.07s）→ 业务 200、`engine=llm`、`review_state=WAITING_HUMAN`
+  （`execution_id=req_089453c207ce4316b6763c5aa8ea8528`）。
+- 审计落库核对：`ai_executions` 1（WAITING_HUMAN）、`ai_execution_events` 2（EXECUTION_CREATED + HUMAN_REVIEW_REQUIRED，含 integrity_hash）、
+  `ai_execution_reviews` 1（pending/未应用）、`/api/ai/audit/{id}` 200 total=2、`/api/ai/reviews/{id}` 200；无 API Key 泄露（结果与 DB 均 False）。
+- 环境注：本机代理 53763 对 httpx 502（AI_TRANSPORT_ERROR），切 7897 后成功；首次失败亦验证失败审计落库。
+- 观察：`ai_executions.provider_id/model_id` 记为 legacy 默认 `deepseek/deepseek-chat`（与平台实际路由 starsea 不一致），
+  token/duration 在 WAITING_HUMAN 阶段为 0；记录备查，未改代码。
+- 矩阵：AI `UNVERIFIED`→**PASS**（隔离临时库限定）；计数 **PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；
+  发布判定仍「不满足准入」（镜像部署替换按用户指示跳过）。
+- 未触碰 local-prod/业务库/工作树 WIP；证据：`C:/Users/louka/c3_follow15/ai_verify/`（`AI_VERIFY_REPORT.md`、`ai_live_result.json`、`run.log`、`SHA256SUMS`）。
