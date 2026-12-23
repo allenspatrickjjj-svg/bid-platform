@@ -13,6 +13,8 @@
 >
 > **2026-12-23 追加（NEXT-04，见 §22）**：PG16 14 项验收（144030/144031 = `REPAIR-47A-38/39`）在隔离 PG16 副本 + 独立 schema 上 **14/14 PASS**、`public` 零污染（159 表 / 144025 / 关键计数前后一致）、`local-prod` 零改动；迁移维度 **`UNVERIFIED` → `PASS`**，`REPAIR-47A-38/39` → `COMPLETED`。矩阵计数：**PASS 5 / FAIL 6 / BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
 >
+> **2026-12-23 追加（NEXT-06，见 §23）**：干净 HEAD 导出（`83e7e66`）上跑 12 个关键路径 Playwright spec / 40 用例 → **40/40 PASS**（`E2E_KEY_RC=0`，4.3m，retries=0），留存 40 视频 + 40 截图 + 80 trace；每 spec 独立后端 + 独立临时 SQLite。浏览器维度 **`FAIL` → `PASS`（关键路径限定）**；矩阵计数：**PASS 6 / FAIL 5 / BLOCKED 0 / UNVERIFIED 1（AI）**；发布判定仍「不满足准入」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -824,3 +826,38 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
   **BLOCKED 0** / **UNVERIFIED 1**（AI）。发布判定仍「当前不满足发布候选准入」。
 - `REPAIR-47A-38`、`REPAIR-47A-39`：`VERIFYING` → **`COMPLETED`**（引擎状态已更新，evidence 记 14/14）。
 - 未跑全量 pytest / 未触发真实 CI（`NEXT-07` 需推送授权）；未 commit 迁移文件。
+
+---
+
+## 23. NEXT-06 浏览器 E2E（2026-12-23 · 浏览器维度 `FAIL`→`PASS`，关键路径限定）
+
+> 承接 §14 `NEXT-06` / §13.2 第 10 项解除条件「隔离后端 + 独立 SQLite 跑关键路径 E2E」。
+> 报告：`C:/Users/louka/c3_follow11/e2e/NEXT06_BROWSER_E2E_REPORT.md`。
+
+### 23.1 环境与隔离
+
+- 被测代码：`git archive HEAD 83e7e66` 干净导出（不含 364 项未提交 WIP）；`frontend` 在导出目录 `npm run build`
+  （Vite 8.3.0，EXIT=0，2.24s；`index-*.js` 838,510 B / `index-*.css` 78,496 B）。
+- 运行器：Node v22.23.4、`@playwright/test` 1.63.0、Chromium（本机缓存）；Python 3.13 托管环境；
+  `node_modules` 联接共享仓库（`package.json`/`package-lock.json` 无 WIP）。
+- 后端隔离：每 spec 独立 uvicorn（OS 分配端口 + 独立临时 SQLite + 真实 Alembic + dev 种子），
+  `E2E_BACKEND_START_CONCURRENCY=4`；不注入真实 AI 密钥（simulated）；测试后销毁。
+- 执行参数：`E2E_WORKERS=1 E2E_TRACE=on E2E_VIDEO=on E2E_RETRIES=0`（Windows 本地稳定；CI 为 workers=2）；retries=0。
+- 仓库与 local-prod：未修改仓库任何文件（`staged=0`、`porcelain=364` 不变）；未触碰 local-prod（running/healthy、restarts=0）。
+
+### 23.2 结果
+
+- 12 个关键路径 spec / **40 用例 → 40 passed（4.3m）**，`E2E_KEY_RC=0`，0 failed / 0 skipped / 0 flaky。
+- 覆盖：auth(5)、rbac(2)、projects(3)、tenders(7)、closedloop(6)、results-closed-loop(4)、retrospective(4)、
+  delivery-package(1)、phase36-bid-assembly(1)、clarification-letter(2)、governance(4)、phase35-selection(1)。
+- 预跑：auth + projects = 8 passed（1.2m，`TRIAL_RC=0`）。
+- 证据留存：`head/artifacts/test-results-key/` 下 40 `.webm` + 40 `.png` + 80 `.trace`（含 80 `.network`、4275 帧 jpeg，
+  4968 文件 / 196 MB）；`artifacts_manifest.tsv` 列 160 条路径与字节数。
+
+### 23.3 口径
+
+- 浏览器维度：`FAIL` → **`PASS`（关键路径限定）**。限定：非全量 38 spec / 98 例；Windows 本地 workers=1；
+  全量以 CI `browser-e2e` 真实 runner 为最终门禁（`NEXT-07`）。
+- 矩阵计数：**PASS 6**（前端、安全、制品、数据库、迁移、浏览器）/ **FAIL 5**（审计、人工审批、API、镜像、回归）/
+  **BLOCKED 0** / **UNVERIFIED 1**（AI）；发布判定仍「当前不满足发布候选准入」。
+- 未跑全量浏览器套件、未触发 CI（未 push）。

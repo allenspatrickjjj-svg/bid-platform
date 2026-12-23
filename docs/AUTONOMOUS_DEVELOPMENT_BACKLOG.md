@@ -701,3 +701,19 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 限定：被测为工作树候选迁移集（`144027`～`144034` 仍未跟踪未提交）；非 local-prod 真实迁移；不含 144032～144034 PG16 专项。
 - 证据：`C:/Users/louka/c3_follow10/next04/`（`NEXT04_PG16_ACCEPTANCE_REPORT.md`、`pg_acceptance_14.py`、
   `iso/pg14_results.json`、`iso/pg14_run.log`、`iso/stack_identity.txt`、`iso/cleanup.txt`、`SHA256SUMS`）。
+
+---
+
+## NEXT-06 关键路径浏览器 E2E（2026-12-23）**40/40 PASS · 浏览器维度 PASS（限定）**
+
+- 环境：干净 HEAD 导出 `83e7e66`（不含工作树 WIP）；导出目录内 `npm run build`（EXIT=0，2.24s）；
+  Node v22.23.4 + Playwright 1.63.0 + Chromium；每 spec 独立 uvicorn + 独立临时 SQLite + 真实 Alembic（并发 4）；
+  `E2E_WORKERS=1 E2E_TRACE=on E2E_VIDEO=on E2E_RETRIES=0`，不注入真实 AI 密钥。
+- 结果：12 个关键路径 spec（auth/rbac/projects/tenders/closedloop/results-closed-loop/retrospective/
+  delivery-package/phase36-bid-assembly/clarification-letter/governance/phase35-selection）共 **40 用例 40 passed**
+  （4.3m，`E2E_KEY_RC=0`，0 failed / 0 skipped / 0 flaky）；预跑 auth+projects 8 passed（1.2m）。
+- 证据：40 webm + 40 png + 80 trace（4968 文件 / 196 MB）保留在 `C:/Users/louka/c3_follow11/e2e/head/artifacts/test-results-key/`；
+  `artifacts_manifest.tsv`、`head/key_e2e.log`、`NEXT06_BROWSER_E2E_REPORT.md`、`SHA256SUMS`。
+- 矩阵：浏览器 `FAIL`→**`PASS`（关键路径限定）**；计数 **PASS 6 / FAIL 5 / BLOCKED 0 / UNVERIFIED 1（AI）**；
+  发布判定仍「不满足准入」。全量 38 spec 以 CI browser-e2e 为最终门禁（NEXT-07）。
+- 未修改仓库文件（staged=0、porcelain=364）；未触碰 local-prod；未 push。
