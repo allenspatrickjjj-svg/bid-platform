@@ -9,6 +9,8 @@
 >
 > **2026-12-22 追加（见 §20）**：按用户授权对两项 `BLOCKED` 维度重判——镜像 `BLOCKED`→`FAIL`（可从 HEAD 构建，但 C1/C2 版本 / tag 未统一）、数据库 `BLOCKED`→`PASS`（只读快照 `alembic_version=144025` / 159 表）。矩阵计数：PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2；发布判定仍「不满足准入」。
 >
+> **2026-12-23 追加（NEXT-05，见 §21）**：版本 / 镜像口径已定并落地构建侧——`Dockerfile` 增加 build-arg + OCI labels（version / revision / created，`1a33621`），CI 注入 build-args；干净构建带标签候选镜像 `bid-platform:rel-1.6.3-tenantfix-1a33621`（`sha256:23d9976bea32…`）；canonical tag 规范与单一来源分层写入 §21。**镜像维度仍 `FAIL`**（运行中 `local-prod` 仍旧镜像、未 push / 无 digest、overlay 未指向新构建 commit），矩阵计数不变（PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2）。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -720,3 +722,52 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - 候选镜像保留后如需删除：`docker rmi bid-platform:c3-candidate-1c702b8`；隔离栈重建方法见 `C:/Users/louka/c3_follow07/P0D_STEP2_REPORT.md`。
 - R1 生产卷只读核对（运维）；PG16 14 项（`NEXT-04`）；浏览器 E2E（`NEXT-06`）；CI 真实 runner（`NEXT-07`）；`WIP-APPLY-01`（他会话）。
 - 证据：`C:/Users/louka/c3_follow07/`（`P0D_STEP1_REPORT.md`、`P0D_STEP2_REPORT.md`、`p0d_result.json`、`p0d_iso_result.json`、`iso/*`、`SHA256SUMS` 23/23 OK）。
+
+---
+
+## 21. NEXT-05 版本 / 镜像口径统一（2026-12-23 · 构建侧落地，镜像仍 `FAIL`）
+
+> 承接 §20.1 镜像维度 `FAIL` 的 C1/C2 与用户「继续下一步」。详细证据见
+> `C:/Users/louka/c3_follow09/next05/NEXT05_PROVENANCE_REPORT.md`。
+
+### 21.1 口径决定（单一来源分层）
+
+| 层 | 唯一来源 | 当前值 | 约束 |
+|---|---|---|---|
+| 产品基线版本 | `VERSION`（+ `frontend/package.json`、`backend/main.py`、`CHANGELOG.md`） | `1.4.0` | 已封印 v1.4.0 契约（`scripts/verify_release.py`、`test_release_contract.py` 锁定）；**不得用于判定部署版本** |
+| 部署候选版本 | `BID_BUILD_VERSION` | `1.6.3-tenantfix`（工作树 overlay / NAS 模板） | 运行时单一版本来源；HEAD overlay 仍 `1.6.3`（他会话部署 WIP，未代改） |
+| 镜像源码身份 | OCI label `org.opencontainers.image.revision` | 构建源 commit 全 40 位（本次 `1a33621a3481…`） | 必须是实际构建源 commit，不再沿用基线 `6cd2756` 作为新镜像身份 |
+| 镜像版本 / 时间 | OCI `...version` / `...created` | `1.6.3-tenantfix` / RFC3339 | `--build-arg` 注入；默认 `unknown`，裸 `docker build` 可用 |
+| 实例版本 | 容器 env `BID_BUILD_VERSION` + `BID_BUILD_COMMIT` | 与镜像标签同值 | 镜像内无 `/app/VERSION`；`platform_info` 回落 env，env 缺失报 `unknown` 而非假报 `1.4.0` |
+| 数据库版本 | `alembic_version.version_num` | `144025` | 只读采集 |
+| 镜像 tag | canonical：`bid-platform:rel-<BID_BUILD_VERSION>-<short7>` | `bid-platform:rel-1.6.3-tenantfix-1a33621` | 环境别名（`bid-platform:local-prod` / NAS `BID_IMAGE`）只是指针，部署时必须指向同一 image ID |
+
+### 21.2 代码与测试（提交 `1a33621`）
+
+- `Dockerfile`：`ARG BID_BUILD_VERSION/BID_BUILD_COMMIT/BID_BUILD_CREATED` + 4 条 OCI labels（title / version / revision / created）。
+- `.github/workflows/docker-build.yml`：`build-args: BID_BUILD_VERSION=ci, BID_BUILD_COMMIT=${{ github.sha }}`。
+- `backend/tests/test_image_provenance_contract.py`：新增 4 例（labels/args；镜像不拷 `VERSION`；overlay 版本对格式；CI build-args）。
+- 定向测试（`-W error` + CI 三条 ignore）：`test_image_provenance_contract.py` + `test_release_contract.py` = **14 passed**，退出码 0。
+
+### 21.3 构建与实测证据
+
+- 源码 `git archive HEAD 1a33621`；构建用 `Dockerfile.clean-mirror`（仅 apt 源临时替换为 TUNA，仓库 `Dockerfile` 未改）；
+  build-args `BID_BUILD_VERSION=1.6.3-tenantfix` / `BID_BUILD_COMMIT=1a33621a34814d23a6600a61bfde9ae7013a9023` / `BID_BUILD_CREATED=2026-12-22T14:32:26Z`。
+- 镜像 `bid-platform:rel-1.6.3-tenantfix-1a33621` = `sha256:23d9976bea32df5f9c2dbdbd3d4109cdb0084ce00e0e70b4014fe77a1745fe97`
+  （created `2026-12-22T14:32:49Z`，548,023,125 B）；labels 实测与 build-args 一致。
+- 镜像内 5 个关键后端文件 + 新测试文件与 `git show 1a33621` LF 归一后 **7/7 逐字节一致**。
+- 容器内 `/app/VERSION`、`/VERSION` 均不存在；带 env 探测 `_version()=1.6.3-tenantfix`、`_commit()=1a33621a3481`；
+  无 env 时 `unknown` / `unknown`。追溯链：`commit 1a33621 → image 23d9976b… → env → platform_info → alembic 144025`。
+- `local-prod` 只读核对（2026-12-23T01:34Z）：api healthy、image 仍 `90a23129ce51…`、restarts=0；DB
+  `alembic=144025 / artifacts=4 / users=4 / governance_events=171`。注：容器 `StartedAt=2026-12-22T12:58:06Z`
+  （宿主机/Docker 重启拉起，`Created` 仍 2026-12-02，非本会话操作）。
+
+### 21.4 矩阵与遗留
+
+- 矩阵计数**不变**：PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2；镜像维度仍 `FAIL`，根因收敛为部署侧未完成：
+  运行中 `local-prod` 仍为 2026-12-02 旧镜像、候选镜像未 push 无 registry digest、overlay `BID_BUILD_COMMIT` 仍为基线 `6cd2756`。
+- 待授权：推送镜像并记录 digest；部署替换（须先把 overlay 的 `BID_BUILD_VERSION` / `BID_BUILD_COMMIT` 更新为本次实际版本与构建 commit，
+  且 alias 指向同一 image ID）；NEXT-04 / NEXT-06 / NEXT-07 不变。
+- 未触碰他会话部署 WIP（`deploy/` 未代改）；未 push、未部署、未重启、未触碰业务库与卷。
+- 证据：`C:/Users/louka/c3_follow09/next05/`（`NEXT05_PROVENANCE_REPORT.md`、`image_build.log`、`build_meta.txt`、
+  `Dockerfile.clean-mirror`、`iso/*`、`SHA256SUMS`）。

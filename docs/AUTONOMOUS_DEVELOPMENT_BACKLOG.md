@@ -663,3 +663,23 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   是否改判镜像 / 数据库维度待用户确认。
 - 证据：`C:/Users/louka/c3_follow08/`（`P0E_CLEAN_BUILD_REPORT.md`、`p0d_clean_result.json`、`iso/*`、`SHA256SUMS` 21/21 OK）；
   隔离资源与临时敏感文件已清理，两张镜像保留。
+
+---
+
+## NEXT-05 版本 / 镜像口径统一（2026-12-23）**构建侧落地 · 镜像仍 FAIL**
+
+- **决定（单一来源分层）**：`VERSION`=1.4.0 为已封印产品基线（不得判定部署版本）；
+  部署候选版本唯一来源 `BID_BUILD_VERSION`（`1.6.3-tenantfix`）；镜像身份由 OCI labels
+  `version` / `revision`（实际构建源 commit 全 40 位）/ `created` 承载；实例以 env 为准
+  （镜像内无 `/app/VERSION`，`platform_info` 回落 env）；DB 版本取 `alembic_version=144025`。
+  canonical tag `bid-platform:rel-<BID_BUILD_VERSION>-<short7>`；环境别名（`local-prod` / NAS `BID_IMAGE`）仅为指针，
+  部署时必须指向同一 image ID。
+- **提交 `1a33621`**：`Dockerfile` 增加 3 个 `ARG` + 4 条 OCI `LABEL`；`docker-build.yml` 注入 build-args；
+  新增 `backend/tests/test_image_provenance_contract.py`（4 例）。
+- **验证**：定向测试 14 passed（退出码 0）；`git archive 1a33621` 干净构建
+  `bid-platform:rel-1.6.3-tenantfix-1a33621` = `sha256:23d9976bea32…`（标签与 build-args 一致，7/7 关键文件逐字节一致）；
+  带 env 探测 `1.6.3-tenantfix` / `1a33621a3481`，无 env 报 `unknown`；`local-prod` 只读核对未变（image `90a23129…`、DB `144025`）。
+- **矩阵**：计数不变 PASS 4 / FAIL 6 / BLOCKED 0 / UNVERIFIED 2；镜像仍 `FAIL`（运行镜像旧、未 push 无 digest、
+  overlay 仍写基线 commit `6cd2756`）。C1/C2 规则与构建侧已落地，转 PASS 需授权 push + 部署替换 + digest 证据。
+- **未做**：未 push / 未部署 / 未重启 / 未改 `deploy/` 他会话 WIP / 未触碰业务库与卷。
+- **证据**：`C:/Users/louka/c3_follow09/next05/`（`NEXT05_PROVENANCE_REPORT.md`、`iso/*`、`SHA256SUMS`）。
