@@ -25,6 +25,8 @@
 >
 > **2026-12-23 追加（发布镜像实拉验收，见 §28）**：按用户「部署替换先跳过」的前提，从 GHCR 按 digest 实拉 `sha256:6121de85…`（`PULL_RC=0`，1m1s），隔离容器运行 **healthy**、`GET /api/ready` 200、`_version()=1.6.3-tenantfix` / `_commit()=be162246a3ae`，labels 与 commit 一致；容器已清理、已 logout，`local-prod` 未触碰。镜像维度仍 `FAIL`（唯一缺口=部署替换跳过）；矩阵 **PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0**。
 >
+> **2026-12-23 追加（部署替换尝试与回滚，见 §29）**：尝试将 `local-prod` 切到 GHCR 候选镜像 `sha256:6121de85…`（`be16224`）→ 启动 healthy 但**隐式创建被排除的 `remediation_tasks` 表（159→160）**，验收失败已完整回滚（API 回旧镜像 `90a23129…`、删空表恢复 159 表/144025/计数与序列一致、appdata 23 文件 sha 不变、overlay 还原、备份转储删除）。根因：`BID_RELEASE_MODE` 等发布守卫仅在未提交工作树 WIP，候选镜像不含该防护（`BID_AUTO_MIGRATE=0` 时 HEAD `init_db` 无条件 `create_all`）。镜像维度仍 `FAIL`；矩阵 **PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」。
+>
 > **2026-12-21 追加（P0-e，见 §19）**：干净全量重建镜像 `bid-platform:c3-clean-5d6c787` = `sha256:9a2ac410931f…`（唯一偏差：构建时 apt 源临时替换为镜像站，仓库 `Dockerfile` 未改）已在第二套隔离栈复验：tenant 3 3/3 制品 200 + digest 一致、日志 0 错误、`local-prod` 零改动；制品 `PASS` 依据升级为干净全量镜像，矩阵计数不变。
 
 ## 1. 四类环境
@@ -1072,3 +1074,36 @@ UNVERIFIED **2**（迁移、AI）/ NOT_APPLICABLE 0。
 - `local-prod` 未触碰：api `running/healthy`、旧镜像 `90a23129ce51…`、StartedAt `2026-12-22T12:58:06Z`、restarts=0；未更新 overlay、未部署替换。
 - 镜像维度仍 **`FAIL`**（唯一缺口：`local-prod` 部署替换按用户指示跳过）；`源码 commit → registry digest → 隔离实例` 已实证通过。
 - 矩阵不变：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「不满足准入」（待部署替换授权）。
+
+---
+
+## 29. 部署替换尝试与回滚（2026-12-23 · 镜像仍 `FAIL`，新增阻塞=release guard 未提交）
+
+> 用户「继续下一步」→ 尝试执行剩余唯一缺口（`local-prod` 替换为 GHCR 候选镜像）。报告：
+> `C:/Users/louka/c3_follow17/deploy/DEPLOY_ROLLBACK_REPORT.md`。
+
+### 29.1 结果：验收失败，已完整回滚
+
+| 项 | 实测 |
+|---|---|
+| 部署 | `bid-platform:local-prod` 临时指向 GHCR `sha256:6121de85…`（`be16224`）；`compose up -d --no-build api` → 新容器 healthy（`10:57:37Z`）、`/api/ready` 200、env `BID_BUILD_VERSION=1.6.3-tenantfix` / `BID_BUILD_COMMIT=be16224`、探测 version/commit 一致 |
+| **失败发现** | DB `public_tables` **159→160**：隐式新建 **`remediation_tasks`**（0 行）；违反「排除 144026 / 质量整改模块」红线 → 验收失败 |
+| 回滚 | 重打 `local-prod` → 旧 `sha256:90a23129…`，recreate api → healthy（`11:00:57Z`）、`/api/ready` 200；事务内断言 0 行后 `DROP TABLE public.remediation_tasks` → `public_tables` **160→159**、`remediation_exists=false`、`alembic=144025`、`artifacts=4/users=4/session_tokens=0/governance_events=171`、序列 156/156 一致、`/data` 23 文件 sha 与部署前一致 |
+| 清理 | overlay `BID_BUILD_COMMIT` 已还原 `6cd2756`（文件恢复部署前 WIP diff）；临时 rollback tag 移除；`pre_deploy_dump.sql`（1,233,690 B，sha `0f5cbf07…`）已删除；三容器 healthy、restarts=0；旧 API 日志 21 行 0 ERROR/0 Traceback |
+
+### 29.2 根因
+
+- 工作树 overlay 设置 `BID_RELEASE_MODE=1` / `BID_FEATURE_QUALITY_REMEDIATION=0`，但对应防护代码
+  （`backend/config/__init__.py`、`backend/database.py`、`backend/main.py`、`backend/models.py` 等）**仅在未提交工作树 WIP**，
+  **不在冻结候选 `be16224` / 已发布镜像内**。
+- 镜像内 HEAD `init_db()` 在 `BID_AUTO_MIGRATE=0` 时无条件 `Base.metadata.create_all`，HEAD `models.py` 含
+  `RemediationTask(remediation_tasks)` → 启动即创建排除表（若改用自动迁移则会执行 144026，同样违反排除）。
+- 即：**候选镜像当前无法安全替换 144025 库**；需先提交 release-mode guard 工作树 WIP（或完成 REL-05 迁移链调整），
+  重建发布镜像并在隔离副本验证「159 表保持」后再部署。
+
+### 29.3 状态
+
+- `local-prod`：旧镜像 `sha256:90a23129ce51…` healthy、restarts=0；DB 基线 159 表 / 144025 / 计数同前；appdata 未变。
+- 仓库 HEAD `e1b77c4` 未变、`staged=0`、porcelain 365（既有 WIP 未改；本轮无代码/文档前无仓库提交）。
+- 镜像维度仍 **`FAIL`**（部署替换回滚失败，阻塞=候选缺少已提交 release guard/144026 排除实现）。
+- 矩阵：**PASS 11 / FAIL 1（镜像）/ BLOCKED 0 / UNVERIFIED 0**；发布判定仍「当前不满足发布候选准入」。

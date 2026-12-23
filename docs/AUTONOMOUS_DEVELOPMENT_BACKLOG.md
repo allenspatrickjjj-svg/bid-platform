@@ -794,3 +794,16 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - `local-prod` 未触碰（healthy、旧镜像 90a23129…、restarts=0）；未部署。
 - 镜像维度仍 FAIL（唯一缺口=部署替换跳过）；矩阵 PASS 11 / FAIL 1 / BLOCKED 0 / UNVERIFIED 0。
 - 证据：`C:/Users/louka/c3_follow16/final_image/`（`FINAL_IMAGE_SMOKE_REPORT.md`、`pull.log`、`container.log`、`iso_state.txt`、`SHA256SUMS`）。
+
+---
+
+## 部署替换尝试与回滚（2026-12-23）**验收失败已回滚 · 镜像仍 FAIL**
+
+- 尝试 `local-prod` 切 GHCR 候选镜像 `sha256:6121de85…`（be16224）：启动 healthy/ready 200/版本探测一致，
+  但 DB `public_tables` 159→160，新增 0 行 **`remediation_tasks`**（排除 144026 红线被触发）。
+- 根因：`BID_RELEASE_MODE`/`BID_FEATURE_QUALITY_REMEDIATION` 守护仅在未提交工作树 WIP（config/database/main/models），
+  候选镜像 HEAD `init_db` 在 `BID_AUTO_MIGRATE=0` 时无条件 `create_all` 建出 `remediation_tasks`。
+- 回滚：`local-prod` 回旧镜像 `90a23129…` healthy；删除空表 → 159 表 / alembic 144025 / artifacts=4 users=4 sessions=0 governance=171、
+  序列 156 一致、appdata 23 文件 sha 不变；overlay 还原（6cd2756）；临时 tag 与备份 dump 已清理；旧 API 日志 0 ERROR/Traceback。
+- 仓库未提交；镜像维度 FAIL 阻塞更新为「release guard WIP 未提交 / 需重建候选镜像后再部署」；矩阵 PASS 11 / FAIL 1 / UNVERIFIED 0。
+- 证据：`C:/Users/louka/c3_follow17/deploy/`（`DEPLOY_ROLLBACK_REPORT.md`、`compose_up.log`、`rollback_up.log`、`drop_remediation.log`、`final_state.txt`、`SHA256SUMS`）。
