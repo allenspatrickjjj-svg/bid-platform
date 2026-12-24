@@ -892,3 +892,5 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 边界：manager 写方法当前无生产路由调用方；task 级生命周期仍由执行域审计表负责；get_policy 仍为模拟默认策略；
   未新建表/迁移；未在 PG 另测。
 - 文档：`docs/API_BATCH7_REPAIR47A36.md`；引擎 `REPAIR-47A-36` → COMPLETED。
+- 前置依赖：`audit_center.py` 持久化（47A-32 WIP）单独提交 `b300035`；CI `51573111925`（`b300035`）success，
+  Full / Strict 均 **4095 passed, 1 skipped**（FAST 分类，browser-e2e/test-postgres/frontend-test skipped）。

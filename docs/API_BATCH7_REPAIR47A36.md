@@ -22,3 +22,14 @@
   不声称已覆盖外部 Agent 运行时全部生命周期事件（如 task 级执行开始/完成仍由执行域审计表负责）。
 - `get_policy` 为当前阶段的模拟默认策略（未持久化 Policy 表）；`update_policy` 变更仍为内存对象，审计事件已真实落库。
 - 未在真实 PostgreSQL 另测；以 CI SQLite 全量回归为门禁。
+
+## 4. CI 门禁与前置依赖
+
+- 首次真实 CI（run `51570359852`，`81ee42f`）`test` job 失败 4 例：`test_repair47a36_agent_audit_writes.py`
+  期望审计行 1 实得 0。根因：`backend/agent_governance/audit_center.py` 的持久化实现（`REPAIR-47A-32` WIP，
+  `record_event → ExecutionPersistenceService.persist_audit_event`）在工作树未提交，HEAD 上仍是内存版。
+- 前置提交 `b300035`：仅 `backend/agent_governance/audit_center.py`（+185/−51），不夹带其它 WIP；
+  `test_repair47a32_audit_persistence.py` 22 passed。
+- 重跑 CI（run `51573111925`，`b300035`）：**conclusion=success**。`test` job Full regression
+  **4095 passed, 1 skipped**；Strict（`-W error`）**4095 passed, 1 skipped**；Compile 通过；
+  classify 判定 FAST（`browser-e2e` / `test-postgres` / `frontend-test` skipped，因改动仅 backend + tests + docs）。
