@@ -3429,3 +3429,38 @@ class RemediationTask(Base):
     created_by = Column(String)
     created_at = Column(String)
     updated_at = Column(String)
+
+
+# =====================================================================
+# REPAIR-47A-35 — 执行检查点持久化（execution_checkpoints）
+# =====================================================================
+class ExecutionCheckpointRow(Base):
+    """执行检查点（一次执行可保存多个）。
+
+    设计约束：
+    - ``checkpoint_id`` 全局唯一：业务主键，同时是审计事件 ``event_id`` 的前缀；
+    - 同一 ``execution_id`` 允许多条（崩溃恢复需要历史序列），「最新」按 ``id`` 倒序；
+    - ``tenant_id`` 非空且建索引，所有读写必须带租户过滤；
+    - 节点集合以 JSON **文本** 存储（``*_json``），不依赖方言 JSON 类型的差异；
+    - 物理删除：检查点是运行态数据，不是合规审计。审计留痕在
+      ``ai_execution_events`` 的 ``CHECKPOINT_SAVED`` 事件里，删行不会抹掉
+      「曾经保存过」的证据。
+    """
+
+    __tablename__ = "execution_checkpoints"
+    __table_args__ = (
+        Index("ix_execution_checkpoint_execution", "execution_id", "id"),
+        Index("ix_execution_checkpoint_tenant", "tenant_id", "id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    checkpoint_id = Column(String, nullable=False, unique=True)
+    execution_id = Column(String, nullable=False)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    graph_id = Column(String, nullable=False)
+    completed_nodes_json = Column(Text, nullable=False, default="[]")
+    pending_nodes_json = Column(Text, nullable=False, default="[]")
+    failed_nodes_json = Column(Text, nullable=False, default="{}")
+    context_snapshot_id = Column(String)
+    status = Column(String, nullable=False, default="saved")
+    created_at = Column(String, nullable=False)

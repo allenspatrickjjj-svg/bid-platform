@@ -603,17 +603,58 @@ class TestRetryPolicy:
 
 
 
+@pytest.fixture
+def checkpoint_db():
+    """真实内存 SQLite 会话。
+
+    REPAIR-47A-35 起检查点本体已落库（execution_checkpoints 表），
+    原来的 Mock() 会话无法完成 save -> load 往返，会让这两条用例
+    退化成「断言 Mock 自己」。改为真实会话后同时覆盖了持久化路径。
+    """
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    import models  # noqa: F401  确保 Base.metadata 完整注册
+    from database import Base
+    from models import Tenant
+
+    tmp_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    # 与 application 连接一致地强制外键，否则租户 FK 形同虚设。
+    @event.listens_for(tmp_engine, "connect")
+    def _fk_on(dbapi_connection, connection_record):
+        cur = dbapi_connection.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
+    Base.metadata.create_all(bind=tmp_engine)
+    db = sessionmaker(bind=tmp_engine, expire_on_commit=False)()
+    tenant = Tenant(code="ckpt-test", name="ckpt-test")
+    db.add(tenant)
+    db.commit()
+    db.info["tenant_id"] = tenant.id
+
+    yield db
+
+    db.close()
+    tmp_engine.dispose()
+
 class TestExecutionCheckpoint:
 
     """Tests for Execution Checkpoint functionality."""
 
 
 
-    def test_create_and_resume_checkpoint(self, mock_db, mock_tenant_id, test_graph):
+    def test_create_and_resume_checkpoint(self, checkpoint_db, test_graph):
 
         """Test creating and resuming from checkpoint."""
 
-        checkpoint = ExecutionCheckpoint(mock_db, tenant_id=mock_tenant_id)
+        checkpoint = ExecutionCheckpoint(checkpoint_db, tenant_id=checkpoint_db.info["tenant_id"])
 
 
 
@@ -667,11 +708,11 @@ class TestExecutionCheckpoint:
 
 
 
-    def test_crash_recovery(self, mock_db, mock_tenant_id, test_graph):
+    def test_crash_recovery(self, checkpoint_db, test_graph):
 
         """Test checkpoint-based crash recovery."""
 
-        checkpoint = ExecutionCheckpoint(mock_db, tenant_id=mock_tenant_id)
+        checkpoint = ExecutionCheckpoint(checkpoint_db, tenant_id=checkpoint_db.info["tenant_id"])
 
 
 
