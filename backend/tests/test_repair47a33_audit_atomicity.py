@@ -108,9 +108,9 @@ import pytest  # noqa: E402
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
     path = tmp_path / "r47a33.db"
-    engine = create_engine("sqlite:///" + str(path), connect_args={"check_same_thread": False})
-    Base.metadata.create_all(bind=engine)
-    S = sessionmaker(bind=engine, expire_on_commit=False)
+    tmp_engine = create_engine("sqlite:///" + str(path), connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=tmp_engine)
+    S = sessionmaker(bind=tmp_engine, expire_on_commit=False)
 
     def _get_db():
         s = S()
@@ -121,10 +121,10 @@ def env(monkeypatch, tmp_path):
 
     app_main.app.dependency_overrides[get_db] = _get_db
     try:
-        yield engine
+        yield tmp_engine
     finally:
         app_main.app.dependency_overrides.pop(get_db, None)
-        engine.dispose()
+        tmp_engine.dispose()
 
 
 def test_crud_create_update_delete_commit_with_audit(env):
