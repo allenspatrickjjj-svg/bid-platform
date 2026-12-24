@@ -13,6 +13,10 @@
 - 【租户隔离】所有实体绑定 tenant_id；跨租户默认拒绝（fail closed）。
 - 【审计集成】create / update / approve / reject / link 每次状态变迁
   都写 AuditLog（复用 observability.record_audit）。
+- 【审计原子性】REPAIR-47A-29：审计写入与业务写入**处于同一次提交**
+  （`record_audit(..., commit=False)` + 末尾单次 `db.commit()`）。
+  修复前的形态是「业务先 `db.commit()`、审计后写」——业务已落库而审计失败时，
+  调用方收到失败却无法回滚，重试会产生重复业务数据。
 - 【去重/幂等】同一租户内同一 source_execution_id 只许一条溯源记录。
 """
 from __future__ import annotations
@@ -178,14 +182,22 @@ def create_knowledge_trace(
         updated_at=stamp,
     )
     db.add(trace)
-    db.commit()
-    db.refresh(trace)
-
+    # REPAIR-47A-29（D1）：审计与业务必须落在**同一次**提交。
+    # `db.flush()` 只为取得数据库生成的 id（不提交）；`record_audit(..., commit=False)`
+    # 让审计参与当前事务；末尾 `db.commit()` 一次提交两者。
+    #   审计失败 → 同一事务回滚 → 业务不落库 → 失败是真失败，重试安全；
+    #   提交失败 → 业务与审计一起消失，不会出现「有业务、无审计」的部分成功。
+    # 显式 `commit=False` 是刻意为之：`record_audit` 默认 `commit=True` 会**自己提交**
+    # （observability.py:189/196-198），那会把提交边界推回审计之前 —— 正是本任务要消除的形态。
+    db.flush()
     record_audit(db, tenant_id, user_id=None,
                  entity_type="knowledge_trace", entity_id=trace.id,
                  action="knowledge_trace.create",
                  detail=f"source_execution_id={source_execution_id} "
-                        f"provider={provider} model={model} capability={capability}")
+                        f"provider={provider} model={model} capability={capability}",
+                 commit=False)
+    db.commit()
+    db.refresh(trace)
     return trace
 
 
@@ -244,13 +256,14 @@ def update_knowledge_trace(
         trace.capability = capability
 
     trace.updated_at = _now()
-    db.commit()
-    db.refresh(trace)
-
+    # 审计与业务同一次提交（理由见 create_knowledge_trace 内注释）。
     record_audit(db, tenant_id, user_id=None,
                  entity_type="knowledge_trace", entity_id=trace.id,
                  action="knowledge_trace.update",
-                 detail=f"updated_by={updated_by}")
+                 detail=f"updated_by={updated_by}",
+                 commit=False)
+    db.commit()
+    db.refresh(trace)
     return trace
 
 
@@ -283,13 +296,14 @@ def approve_knowledge_trace(
     trace.review_status = "APPROVED"
     trace.version = trace.version + 1
     trace.updated_at = _now()
-    db.commit()
-    db.refresh(trace)
-
+    # 审计与业务同一次提交（理由见 create_knowledge_trace 内注释）。
     record_audit(db, tenant_id, user_id=None,
                  entity_type="knowledge_trace", entity_id=trace.id,
                  action="knowledge_trace.approve",
-                 detail=f"reviewer={reviewer} review_id={trace.review_id}")
+                 detail=f"reviewer={reviewer} review_id={trace.review_id}",
+                 commit=False)
+    db.commit()
+    db.refresh(trace)
     return trace
 
 
@@ -310,16 +324,18 @@ def reject_knowledge_trace(
     trace.review_status = "REJECTED"
     trace.version = trace.version + 1
     trace.updated_at = _now()
-    db.commit()
-    db.refresh(trace)
 
     detail = f"reviewer={reviewer}"
     if reason:
         detail += f" reason={reason[:400]}"
+    # 审计与业务同一次提交（理由见 create_knowledge_trace 内注释）。
     record_audit(db, tenant_id, user_id=None,
                  entity_type="knowledge_trace", entity_id=trace.id,
                  action="knowledge_trace.reject",
-                 detail=detail)
+                 detail=detail,
+                 commit=False)
+    db.commit()
+    db.refresh(trace)
     return trace
 
 
@@ -354,14 +370,15 @@ def link_knowledge_document(
                        knowledge_document_id=knowledge_document_id)
     trace.knowledge_document_id = knowledge_document_id
     trace.updated_at = _now()
-    db.commit()
-    db.refresh(trace)
-
+    # 审计与业务同一次提交（理由见 create_knowledge_trace 内注释）。
     record_audit(db, tenant_id, user_id=None,
                  entity_type="knowledge_trace", entity_id=trace.id,
                  action="knowledge_trace.link",
                  detail=f"knowledge_document_id={knowledge_document_id} "
-                        f"operator={operator}")
+                        f"operator={operator}",
+                 commit=False)
+    db.commit()
+    db.refresh(trace)
     return trace
 
 
