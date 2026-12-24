@@ -855,3 +855,25 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 边界：`apply_analysis` canonical 分支内部服务仍各自 commit（服务层改造另议）；未另测 PG 并发/行锁。
 - 文档：`docs/API_BATCH7_REPAIR47A33.md`；引擎 `REPAIR-47A-33` → COMPLETED。
 - 证据：`C:/Users/louka/c3_follow20/repair47a33/`（`REPAIR47A33_REPORT.md`、`new_test2.log`、`affected_tests.log`、`ci2_run.log`、`SHA256SUMS`）。
+
+---
+
+## REPAIR-47A-34 路由审计助手与嵌套提交架构审计（2026-12-24）**AUDIT DONE + F-5 修复**
+
+- 只读 AST 全量审计（41 路由文件 / 32 审计助手 / 197 调用点）：post-commit 30 处（与 47A-23 台账一致）、
+  audit-before-commit 28 处、无本地 commit 118 处；29/32 助手未转发 `commit`（默认自提交），`import_intel`/`scoring_workbench`
+  两助手保留 except 但记 ERROR 日志。
+- **F-5 修复**：`ExternalAgentGateway.import_result_as_draft(..., commit: bool = True)` 增加可选 commit；
+  `proposal_generation_orchestrator.advance_section_external` 传 `commit=False`，由编排器在 `st` 状态推进 + `_write_audit`
+  后单次 `db.commit()`（消除网关内部 commit 将事务切两段）；Gate B 失效复位 commit（随后 409）保留。
+  新增 `test_repair47a34_nested_commit_guard.py`（2 例）；proposal/gateway 相关测试 56 passed。
+- 分类结论（ADR 口径）：canonical/pricing/selection（服务层 commit）→ 47A-24/26 NEEDS_APPROVAL；
+  v11 → 47A-26；biddoc/agent_confirmation/external_dispatch → 47A-25（outbox/补偿）；commercial/sourcing（A 可纯位移）与
+  auth 4 处 post-commit（路由直写）待 D3/安全评审；无业务服务 commit 的路由为单事务隐式提交（建议后续统一 commit=False）。
+- 文档：`docs/API_BATCH7_REPAIR47A34.md`（逐路由 41 行审计表 + 分类）；台账：30 处 post-commit = `ALLOWED_POST_COMMIT_AUDIT`。
+- 边界：工作树 `audit_guard.py` / `test_repair47a31_...` / `test_repair47a23_...` 为前序会话未跟踪文件，R6 台账未同步 47A-33 修复，未纳入本次提交。
+- 真实 CI（`148ce00`，FULL gate run `51553551228`）：attempt1/2 的 `test` 撞 30min job 超时（慢 runner，非用例失败），
+  attempt3 **success 6/6**：Full 4091 passed/1 skipped（811.35s）、Strict 4091 passed/1 skipped（800.86s）、
+  browser-e2e 103 passed、frontend 456 passed、PG-SMOKE ALL PASSED、docs-gate。
+- 证据：`C:/Users/louka/c3_follow21/repair47a34/`（`route_audit_inventory.json`、`table.md`、`audit_routes.py`、
+  `tests_orch.log`、`tests_boundary.log`、`ci_run.log`、`SHA256SUMS`）。
