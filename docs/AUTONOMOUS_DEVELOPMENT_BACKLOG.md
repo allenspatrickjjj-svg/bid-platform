@@ -835,3 +835,23 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   DB 159/144025/remediation=false/计数不变；appdata 23 文件 sha 不变；日志 0 ERROR；临时回滚 tag/备份 dump 已清理。
 - 矩阵：**PASS 12 / FAIL 0 / BLOCKED 0 / UNVERIFIED 0**；发布判定更新为「满足发布候选准入（local-prod 18080 已部署候选镜像）」（限定见 §31.3）。
 - 证据：`C:/Users/louka/c3_follow19/deploy2/`（`publish_run.log`、`imagetools_inspect.json`、`pull.log`、`iso_validation.txt`、`postdeploy2.txt`、`final_state.txt`、`SHA256SUMS`）。
+
+---
+
+## REPAIR-47A-33 审计事务原子化（2026-12-24）**COMPLETED（C 类 10 处）**
+
+- 提交 `dfef48a`（3 files +388/−40）+ 测试隔离变量修复 `ad13a90`：
+  - `routers/crud.py`：`_audit_write(commit=...)`；create/update/delete/upsert_cost/upsert_result/import_products/
+    apply_analysis/batch_add_tasks 改 `flush → audit(commit=False) → 单次 commit`；`import_products`/`batch_add_tasks`
+    补齐 `session_tenant` 依赖与项目租户过滤（原审计行引用未定义变量）；
+  - `routers/proposal_generation.py`：`_audit_route(commit=...)`；generate_outlines/save_outline 审计与业务同事务提交
+    （仅 3 hunk 入提交，同文件他会话 REPAIR-47A-13/17 WIP 保留工作树）；
+  - 新增 `backend/tests/test_repair47a33_audit_atomicity.py`（9 例成功提交 + 审计注入失败回滚）。
+- 验证：新测试 9 passed；test_phase32_canonical + test_phase33_cutover + test_phase40_governance +
+  test_proposal_generation_api + test_outline_llm_regression 共 72 passed（`-W error`）。
+- 真实 CI（`ad13a90`，FAST gate run `51486554261`）：**success** —— Full `4089 passed / 1 skipped`（778.86s），
+  Strict `-W error` `4089 passed / 1 skipped`（798.07s），docs-gate success。
+  前置提交 `dfef48a` 的 CI 失败 1 例（`test_test_isolation` 静态守卫：新测试局部引擎变量名须 `tmp_engine`）→ 已在 `ad13a90` 修复。
+- 边界：`apply_analysis` canonical 分支内部服务仍各自 commit（服务层改造另议）；未另测 PG 并发/行锁。
+- 文档：`docs/API_BATCH7_REPAIR47A33.md`；引擎 `REPAIR-47A-33` → COMPLETED。
+- 证据：`C:/Users/louka/c3_follow20/repair47a33/`（`REPAIR47A33_REPORT.md`、`new_test2.log`、`affected_tests.log`、`ci2_run.log`、`SHA256SUMS`）。
