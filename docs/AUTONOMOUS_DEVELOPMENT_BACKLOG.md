@@ -915,3 +915,32 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
     Strict `-W error` **4192 passed / 1 skipped（753.57s）**、Compile 通过。
 - 未纳入：工作树中 47A-31/32/35 相关测试与 `execution_runtime/checkpoint.py`、`models.py`（`ExecutionCheckpointRow`）、
   迁移 `144027`～`144034` 仍为未提交 WIP（相互依赖链未拆），47A-21/22 测试亦依赖未提交源码 WIP。
+
+---
+
+## REPAIR-47A-31/32/35 依赖链拆分入库（2026-12-24）
+
+- 提交 `1f85b8c`（11 files，+2811/−109）：从共享工作树拆出 47A-31/32/35 最小闭环依赖链，精确暂存（blob 级），
+  不夹带他会话 WIP：
+  - `backend/models.py`：仅追加 `ExecutionCheckpointRow` 块；
+  - `backend/execution_runtime/checkpoint.py`：47A-32 `CHECKPOINT_SAVED` 审计落 `ai_execution_events` +
+    47A-35 save/load/list/delete 真实 DB 持久化（同事务）；
+  - `backend/alembic/versions/144034_execution_checkpoints.py`：**入库时临时 re-parent 到已跟踪 head `144026`**
+    （`down_revision='144026'`，docstring `Revises: 144026`）——`144027`~`144033` 仍未提交 WIP，指向 `144033`
+    会让干净树 `alembic upgrade head` 报 `Can't locate revision identified by '144033'`（已复现）；
+  - 测试：`test_repair47a31_audit_coverage_matrix.py`（同步 47A-33 已修站点：删 R6_LEDGER 10 条 C 类、
+    `test_crud_and_proposal_are_marked_c` → `test_no_unfixed_c_entries_remain`）、
+    `test_repair47a32_audit_persistence.py`、`test_repair47a35_checkpoint_persistence.py`（基准 144033→144026）、
+    `test_execution_runtime.py`（真实 SQLite 夹具）、`test_alembic_migration.py`（`EXPECTED_HEAD_TABLES` 159→160）；
+  - 文档：`docs/API_BATCH7_REPAIR47A31/32/35.md` 各附「入库说明」。
+- 干净 HEAD 导出树 `clean7`：上述 5 套 + `test_test_isolation` **134 passed，rc=0**（`-W error` + CI 三忽略）。
+- 真实 CI run `51598915852`（`1f85b8c`，FULL gate）：
+  - `classify` / `docs-gate` / `test-postgres`（PG-SMOKE）/ `frontend-test`（456 passed）/ `browser-e2e`（103 passed）均 success；
+  - `test` job attempt1/2/3 均在 **Strict 阶段撞 30 分钟 job 超时被 cancel**（非用例失败；三次 Full 分别
+    4278 passed/1 skipped，983.89s / 919.33s / 1144.18s）；
+  - attempt4（`gh run rerun --failed`）**success**：Full **4278 passed / 1 skipped（773.28s）**、
+    Strict `-W error` **4278 passed / 1 skipped（762.49s）**、Compile 通过。
+- 后续待办：`144027`~`144033` 入库后，把 `144034.down_revision` 改回 `144033`、`test_repair47a35` 基准改回
+  `144033`、`test_alembic_migration.py::EXPECTED_HEAD_TABLES` 同步为 162。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean7_tests.log`、`ci_1f85b8c_attempt1..4.log`、
+  `chain_1f85b8c/`、`state_1f85b8c.txt`、`SHA256SUMS_chain`）。
