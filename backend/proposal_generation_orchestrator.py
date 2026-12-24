@@ -717,7 +717,8 @@ class ProposalGenerationOrchestrator:
                 self.db.commit()
                 raise SectionTaskNotFoundError("关联 Agent Result 不存在")
             gateway = self._external_gateway()
-            imported = gateway.import_result_as_draft(task_id=agent_task.task_id)
+            imported = gateway.import_result_as_draft(task_id=agent_task.task_id,
+                                                       commit=False)
             st.external_agent_draft_id = imported["draft_id"]
             st.result_hash = self._hash_payload({
                 "result_id": result.result_id,

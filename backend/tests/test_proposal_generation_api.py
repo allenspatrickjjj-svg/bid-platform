@@ -271,7 +271,7 @@ class TestExternalPath:
                 self.submitted.append(t.task_id)
                 return {"success": True, "task_id": t.task_id, "status": t.status}
 
-            def import_result_as_draft(self, task_id):
+            def import_result_as_draft(self, task_id, commit=True):
                 from models_agent_collaboration import ExternalAgentDraft
                 d = ExternalAgentDraft(
                     tenant_id=self.tenant_id, task_id=task_id, result_id=1, bid_id=1,

@@ -696,7 +696,8 @@ class ExternalAgentGateway:
     # --------------------------------------------------------------
 
     def import_result_as_draft(self, task_id: int,
-                               chapter_id: Optional[int] = None) -> Dict[str, Any]:
+                               chapter_id: Optional[int] = None,
+                               commit: bool = True) -> Dict[str, Any]:
         """把 Gate B 已接受的结果导入为持久化 Draft 记录（真实语义）。
 
         强制：
@@ -805,11 +806,12 @@ class ExternalAgentGateway:
         except Exception:
             self.db.rollback()
             raise
-        try:
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            raise
+        if commit:
+            try:
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
         logger.info("RESULT_IMPORTED_AS_DRAFT", extra={
             "task_id": task_id,
             "result_id": result.result_id,

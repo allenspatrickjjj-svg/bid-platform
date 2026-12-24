@@ -272,7 +272,7 @@ class _StubGateway:
         return {"success": True, "task_id": task.task_id,
                 "status": task.status}
 
-    def import_result_as_draft(self, task_id):
+    def import_result_as_draft(self, task_id, commit=True):
         from models_agent_collaboration import ExternalAgentDraft
         draft = ExternalAgentDraft(
             tenant_id=self.tenant_id, task_id=task_id, result_id=1,
