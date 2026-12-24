@@ -894,3 +894,24 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 文档：`docs/API_BATCH7_REPAIR47A36.md`；引擎 `REPAIR-47A-36` → COMPLETED。
 - 前置依赖：`audit_center.py` 持久化（47A-32 WIP）单独提交 `b300035`；CI `51573111925`（`b300035`）success，
   Full / Strict 均 **4095 passed, 1 skipped**（FAST 分类，browser-e2e/test-postgres/frontend-test skipped）。
+
+---
+
+## REPAIR-47A-23..30 历史产物入库（2026-12-24）
+
+- 背景：队列 `REPAIR-47A-24`～`30` 中 24/25/26 = `NEEDS_APPROVAL`、27 = `COMPLETED` 均无仓库产物；
+  28/29/30 的源码/测试/文档此前只存在于共享工作树（未跟踪/未提交），本轮按任务拆分单独提交。
+- 提交（master）：
+  - `7142431` 47A-28：`backend/tests/audit_guard.py`、`tests/test_repair47a28_audit_guard_scope.py`、`docs/API_BATCH7_REPAIR47A28.md`
+  - `7cc8024` 47A-29：`backend/knowledge_traceability.py`（5 处 `flush()` → `record_audit(..., commit=False)` → 单次 `db.commit()`）、测试、文档
+  - `5ed49d8` 47A-30：`backend/routers/projects.py` 仅 47A-30B 的 4 个 hunk（部分暂存，排除同文件 `project_dashboard` V2/REPAIR-25 他会话 WIP）+ 测试 + 文档
+  - 前置依赖 `2f0b5f5` + `d473a2f`：47A-23 测试与 `routers/inquiries.py` / `logistics.py` / `milestones.py` 仅 47A-23 hunk
+    （排除 `BP-SEC-POLICY-12` hunk）——47A-28 测试交叉引用 47A-23 扫描器，否则干净树失败。
+- 干净 HEAD 导出树验证：47A-23/28/29/30 + `test_test_isolation` **106 passed**（`-W error` + CI 三忽略）。
+- 真实 CI run `51579916409`（`d473a2f`，FAST 分类，browser-e2e/test-postgres/frontend-test skipped）：
+  - `docs-gate` success；
+  - attempt1 `test` 的 Strict 撞 30 分钟 job 超时被 cancel（Full 4192 passed / 1 skipped，1132.36s，慢 runner）；
+  - attempt2（`gh run rerun --failed`）**success**：Full **4192 passed / 1 skipped（712.41s）**、
+    Strict `-W error` **4192 passed / 1 skipped（753.57s）**、Compile 通过。
+- 未纳入：工作树中 47A-31/32/35 相关测试与 `execution_runtime/checkpoint.py`、`models.py`（`ExecutionCheckpointRow`）、
+  迁移 `144027`～`144034` 仍为未提交 WIP（相互依赖链未拆），47A-21/22 测试亦依赖未提交源码 WIP。
