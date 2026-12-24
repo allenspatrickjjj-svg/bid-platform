@@ -134,11 +134,19 @@ def create_milestone(payload: Any = Body(default=None),
             tender_id=_int_opt(body.get("tender_id"), "tender_id"),
             location=body.get("location"), transport=body.get("transport"),
             lodging=body.get("lodging"), ca_ukey=body.get("ca_ukey"))
+        # REPAIR-47A-23：审计与业务必须在**同一次提交**里。
+        # 原顺序是 `db.commit()` 之后才 `_audit(...)`：业务已落库，审计再单独
+        # 提交；审计失败时业务已持久化，端点却抛出 500（假失败），调用方重试
+        # 就会重复创建。服务层只 `flush`（`db.add + db.flush`），因此把审计
+        # 提前到提交之前即可让「业务 + 审计」一次提交、一起成功或一起回滚。
+        # `_audit` 内部走的 `record_audit(commit=True)` 就是这次提交；
+        # 紧随其后的 `db.commit()` 在该事务已提交后为空操作，保留仅为显式收尾。
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=row.id,
+               detail=f"{row.milestone_type} tender={row.tender_id}")
         db.commit()
     except svc.MilestoneError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=row.id, detail=f"{row.milestone_type} tender={row.tender_id}")
     return svc.milestone_dict(row)
 
 
@@ -184,11 +192,13 @@ def update_milestone(milestone_id: int,
         row = svc.update_milestone(
             db, tid, milestone_id, actor=_operator(db, user),
             **{k: body[k] for k in allowed_fields if k in body})
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="update", principal=principal,
+               entity_id=row.id,
+               detail=",".join(k for k in allowed_fields if k in body))
         db.commit()
     except svc.MilestoneError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="update", principal=principal,
-           entity_id=row.id, detail=",".join(k for k in allowed_fields if k in body))
     return svc.milestone_dict(row)
 
 
@@ -207,11 +217,12 @@ def complete_milestone(milestone_id: int,
         row = svc.complete_milestone(
             db, tid, milestone_id, actor=_operator(db, user),
             actual_at=body.get("actual_at"))
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="complete", principal=principal,
+               entity_id=row.id, detail=f"actual_at={row.actual_at}")
         db.commit()
     except svc.MilestoneError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="complete", principal=principal,
-           entity_id=row.id, detail=f"actual_at={row.actual_at}")
     return svc.milestone_dict(row)
 
 
@@ -229,11 +240,12 @@ def cancel_milestone(milestone_id: int,
     try:
         row = svc.cancel_milestone(db, tid, milestone_id,
                                   actor=_operator(db, user))
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="cancel", principal=principal,
+               entity_id=row.id, detail="cancelled")
         db.commit()
     except svc.MilestoneError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="cancel", principal=principal,
-           entity_id=row.id, detail="cancelled")
     return svc.milestone_dict(row)
 
 
@@ -261,13 +273,16 @@ def backplan(payload: Any = Body(default=None),
             db, tenant_id, tender_id, actor=_operator(db, user),
             replan=bool(body.get("replan", False)),
             anchor=body.get("anchor"), buffer_overrides=overrides)
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        # 倒排会批量创建/更新多条里程碑，此前先 commit 再审计 —— 审计失败时
+        # 整批已落库却回 500，重试会再跑一次 backplan。
+        _audit(db, tenant_id, action="backplan", principal=principal,
+               entity_id=tender_id, entity_type="tender",
+               detail=f"created={out['created']} updated={out['updated']} "
+                      f"skipped={out['skipped']} anchor={out['anchor']}")
         db.commit()
     except svc.MilestoneError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="backplan", principal=principal,
-           entity_id=tender_id, entity_type="tender",
-           detail=f"created={out['created']} updated={out['updated']} "
-                  f"skipped={out['skipped']} anchor={out['anchor']}")
     return out
 
 
@@ -306,12 +321,13 @@ def create_reminder(payload: Any = Body(default=None),
             remind_at=body.get("remind_at"),
             lead_minutes=body.get("lead_minutes"),
             message=body.get("message"))
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=row.id, entity_type="reminder",
+               detail=f"milestone={milestone_id} remind_at={row.remind_at}")
         db.commit()
     except (rsvc.ReminderError, svc.MilestoneError) as exc:
         raise _map_reminder_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=row.id, entity_type="reminder",
-           detail=f"milestone={milestone_id} remind_at={row.remind_at}")
     return rsvc.reminder_dicts(db, tenant_id, [row])[0]
 
 
@@ -345,11 +361,12 @@ def scan_reminders(payload: Any = Body(default=None),
     try:
         fired = rsvc.scan_due_reminders(db, tid, now=now)
         missed = rsvc.mark_overdue_milestones(db, tid, now=now)
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="scan", principal=principal, entity_type="reminder",
+               detail=f"sent={len(fired)} missed={missed}")
         db.commit()
     except (rsvc.ReminderError, svc.MilestoneError) as exc:
         raise _map_reminder_error(exc) from exc
-    _audit(db, tid, action="scan", principal=principal, entity_type="reminder",
-           detail=f"sent={len(fired)} missed={missed}")
     return {"sent": len(fired), "missed": missed,
             "items": fired}
 
@@ -369,11 +386,12 @@ def cancel_reminder(reminder_id: int,
     try:
         row = rsvc.cancel_reminder(db, tid, reminder_id,
                                    actor=_operator(db, user))
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="cancel", principal=principal,
+               entity_id=row.id, entity_type="reminder", detail="cancelled")
         db.commit()
     except rsvc.ReminderError as exc:
         raise _map_reminder_error(exc) from exc
-    _audit(db, tid, action="cancel", principal=principal,
-           entity_id=row.id, entity_type="reminder", detail="cancelled")
     return rsvc.reminder_dicts(db, tid, [row])[0]
 
 
@@ -392,9 +410,10 @@ def dismiss_reminder(reminder_id: int,
     try:
         row = rsvc.dismiss_reminder(db, tid, reminder_id,
                                     actor=_operator(db, user))
+        # REPAIR-47A-23：审计与业务同一次提交（理由见 create_milestone）。
+        _audit(db, tid, action="dismiss", principal=principal,
+               entity_id=row.id, entity_type="reminder", detail="dismissed")
         db.commit()
     except rsvc.ReminderError as exc:
         raise _map_reminder_error(exc) from exc
-    _audit(db, tid, action="dismiss", principal=principal,
-           entity_id=row.id, entity_type="reminder", detail="dismissed")
     return rsvc.reminder_dicts(db, tid, [row])[0]

@@ -89,6 +89,17 @@ def _map_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail="物流请求未通过服务端校验")
 
 
+# REPAIR-47A-23（第二批）：本模块三个写端点统一走「先审计、再提交」。
+#
+# `record_audit(commit=True)` 的 `db.commit()` 提交的是**当前 Session 的全部待提交
+# 变更**，而 `submission_service` 全模块 0 处 `db.commit()`（只有 `db.flush()`），
+# 因此审计与业务天然可以共享一次提交。原顺序是「先 `db.commit()`，再 `_audit(...)`」：
+# 业务已落库、审计失败却返回 500 —— 这是**假失败**，调用方重试就会重复登记物流记录。
+#
+# 现在把 `_audit` 提前到 `db.commit()` 之前（且留在 `try` 内），语义变成：
+#   审计失败 → 事务整体回滚 → 业务不落库 → 返回 500 是**真失败**，重试安全；
+#   审计成功 → 紧随的 `db.commit()` 为空操作，保留仅为显式收尾。
+# 没有新增 try/except，没有吞异常，没有改 `audit_write` / `record_audit` 的语义。
 def _audit(db: Session, tenant_id: int, *, action: str, principal,
            entity_id: int | None = None, detail: str = ""):
     from observability import record_audit
@@ -127,12 +138,13 @@ def create_record(payload: Any = Body(default=None),
             location=body.get("location"),
             handler=body.get("handler"),
             note=body.get("note"))
+        # 审计与业务同一次提交（理由见文件头 _audit 上方说明）。
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=row.id,
+               detail=f"{row.record_type} tender={row.tender_id}")
         db.commit()
     except svc.LogisticsError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=row.id,
-           detail=f"{row.record_type} tender={row.tender_id}")
     return svc.record_dict(row)
 
 
@@ -190,12 +202,13 @@ def confirm_record(record_id: int,
             location=body.get("location"),
             handler=body.get("handler"),
             note=body.get("note"))
+        # 审计与业务同一次提交（理由见文件头 _audit 上方说明）。
+        _audit(db, tid, action="confirm", principal=principal,
+               entity_id=row.id,
+               detail=f"{row.record_type} receipt={row.receipt_no or '-'}")
         db.commit()
     except svc.LogisticsError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="confirm", principal=principal,
-           entity_id=row.id,
-           detail=f"{row.record_type} receipt={row.receipt_no or '-'}")
     return svc.record_dict(row)
 
 
@@ -213,9 +226,10 @@ def cancel_record(record_id: int,
     try:
         row = svc.cancel_record(db, tid, record_id,
                                 actor=_operator(db, user))
+        # 审计与业务同一次提交（理由见文件头 _audit 上方说明）。
+        _audit(db, tid, action="cancel", principal=principal,
+               entity_id=row.id, detail="cancelled")
         db.commit()
     except svc.LogisticsError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="cancel", principal=principal,
-           entity_id=row.id, detail="cancelled")
     return svc.record_dict(row)

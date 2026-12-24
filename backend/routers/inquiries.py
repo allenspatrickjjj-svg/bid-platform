@@ -90,6 +90,20 @@ def _map_error(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail="问询函请求未通过服务端校验")
 
 
+# REPAIR-47A-23（第三批）：本模块七个写端点统一走「先审计、再提交」。
+#
+# `record_audit(commit=True)` 的 `db.commit()` 提交的是**当前 Session 的全部待提交
+# 变更**，而 `inquiry_service` 全模块 0 处 `db.commit()`（只有 `db.flush()`），
+# 因此审计与业务天然可以共享一次提交。原顺序是「先 `db.commit()`，再 `_audit(...)`」：
+# 业务已落库、审计失败却返回 500 —— **假失败**，调用方重试即重复建函 / 重复记录发函。
+#
+# 现在 `_audit` 提前到 `db.commit()` 之前且留在 `try` 内：
+#   审计失败 → 整笔事务回滚 → 业务不落库 → 500 是**真失败**，重试安全；
+#   审计成功 → 随后 `db.commit()` 为空操作，保留仅为显式收尾。
+# 未新增 try/except，未吞异常，未改 `audit_write` / `record_audit` 语义。
+#
+# 注：`generate_draft` 的 AI 调用发生在服务层内部，重试会再次调用模型 —— 这一点
+# 在修复前后**完全相同**（模型调用本就不在数据库事务内），不属于本次改动引入。
 def _audit(db: Session, tenant_id: int, *, action: str, principal,
            entity_id: int | None = None, detail: str = ""):
     from observability import record_audit
@@ -118,11 +132,12 @@ def create_letter(payload: Any = Body(default=None),
             source_ref=body.get("source_ref"),
             reference_no=body.get("reference_no"),
             draft_body=body.get("draft_body"))
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=row.id, detail=f"tender={row.tender_id}")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=row.id, detail=f"tender={row.tender_id}")
     return svc.letter_dict(row)
 
 
@@ -180,11 +195,12 @@ def update_letter(letter_id: int,
         row = svc.update_letter(
             db, tid, letter_id, actor=_operator(db, user),
             **{k: body[k] for k in editable if k in body})
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="update", principal=principal, entity_id=row.id,
+               detail=",".join(k for k in editable if k in body))
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="update", principal=principal, entity_id=row.id,
-           detail=",".join(k for k in editable if k in body))
     return svc.letter_dict(row)
 
 
@@ -203,12 +219,13 @@ def generate_draft(letter_id: int,
     try:
         out = svc.generate_draft(db, tid, letter_id,
                                  actor=_operator(db, user))
+        row = out["letter"]
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="ai_draft", principal=principal, entity_id=row.id,
+               detail=f"engine={out['engine']}")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    row = out["letter"]
-    _audit(db, tid, action="ai_draft", principal=principal, entity_id=row.id,
-           detail=f"engine={out['engine']}")
     data = svc.letter_dict(row)
     data["engine"] = out["engine"]
     data["note"] = out["note"]
@@ -230,11 +247,12 @@ def send_letter(letter_id: int,
         row = svc.send_letter(db, tid, letter_id,
                               sent_by=_operator(db, user),
                               sent_channel=body.get("sent_channel") or "email")
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="send", principal=principal, entity_id=row.id,
+               detail=f"channel={row.sent_channel} by={row.sent_by}")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="send", principal=principal, entity_id=row.id,
-           detail=f"channel={row.sent_channel} by={row.sent_by}")
     return svc.letter_dict(row)
 
 
@@ -254,11 +272,12 @@ def record_reply(letter_id: int,
                                actor=_operator(db, user),
                                reply_body=body.get("reply_body"),
                                reply_ref=body.get("reply_ref"))
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="reply", principal=principal, entity_id=row.id,
+               detail=f"ref={row.reply_ref or '-'}")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="reply", principal=principal, entity_id=row.id,
-           detail=f"ref={row.reply_ref or '-'}")
     return svc.letter_dict(row)
 
 
@@ -276,11 +295,12 @@ def close_letter(letter_id: int,
     try:
         row = svc.close_letter(db, tid, letter_id,
                                actor=_operator(db, user))
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="close", principal=principal, entity_id=row.id,
+               detail="closed")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="close", principal=principal, entity_id=row.id,
-           detail="closed")
     return svc.letter_dict(row)
 
 
@@ -298,9 +318,10 @@ def cancel_letter(letter_id: int,
     try:
         row = svc.cancel_letter(db, tid, letter_id,
                                 actor=_operator(db, user))
+        # 审计与业务同一次提交（理由见 _audit 上方说明）。
+        _audit(db, tid, action="cancel", principal=principal, entity_id=row.id,
+               detail="cancelled")
         db.commit()
     except svc.InquiryError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="cancel", principal=principal, entity_id=row.id,
-           detail="cancelled")
     return svc.letter_dict(row)
