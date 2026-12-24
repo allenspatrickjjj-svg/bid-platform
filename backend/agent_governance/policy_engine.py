@@ -84,57 +84,70 @@ class PolicyEnforcementEngine:
             PolicyViolation: If any validation fails (fail-closed)
             PermissionError: If tenant isolation violated
         """
-        # 1. Validate tenant isolation
-        self._validate_tenant_isolation(agent_id)
-        
-        # 2. Validate agent is active (not suspended/retired)
-        self._validate_agent_state(agent_id)
-        
-        # 3. Get and validate policy constraints
-        policy = self._governance.get_policy(agent_id)
-        
-        # 4. Validate execution against policy
-        policy_result = self._governance.validate_execution_against_policy(
-            agent_id=agent_id,
-            plan=plan,
-            estimated_tokens=estimated_tokens,
-            tool_count=tool_count
-        )
-        
-        if not policy_result["allowed"]:
-            violations = policy_result.get("policy_violations", [])
-            raise PolicyViolation(f"Policy validation failed: {', '.join(violations)}")
-        
-        # 5. Validate cost limits
-        self._validate_cost_limits(policy, estimated_cost)
-        
-        # 6. Validate execution limits
-        self._validate_execution_limits(policy, plan)
-        
-        # 7. Validate tool permissions
-        self._validate_tool_permissions(policy, plan)
-        
-        # All checks passed
-        return {
-            "allowed": True,
-            "agent_id": agent_id,
-            "tenant_id": self._tenant_id,
-            "validation_time": utcnow().isoformat(),
-            "checks": {
-                "tenant_isolation": "pass",
-                "agent_state": "pass",
-                "policy": "pass",
-                "cost_limits": "pass",
-                "execution_limits": "pass",
-                "tool_permissions": "pass",
-            },
-            "constraints": {
-                "estimated_cost": estimated_cost,
-                "estimated_tokens": estimated_tokens,
-                "tool_count": tool_count,
+        result = None
+        try:
+            # 1. Validate tenant isolation
+            self._validate_tenant_isolation(agent_id)
+
+            # 2. Validate agent is active (not suspended/retired)
+            self._validate_agent_state(agent_id)
+
+            # 3. Get and validate policy constraints
+            policy = self._governance.get_policy(agent_id)
+
+            # 4. Validate execution against policy
+            policy_result = self._governance.validate_execution_against_policy(
+                agent_id=agent_id,
+                plan=plan,
+                estimated_tokens=estimated_tokens,
+                tool_count=tool_count
+            )
+
+            if not policy_result["allowed"]:
+                violations = policy_result.get("policy_violations", [])
+                raise PolicyViolation(f"Policy validation failed: {', '.join(violations)}")
+
+            # 5. Validate cost limits
+            self._validate_cost_limits(policy, estimated_cost)
+
+            # 6. Validate execution limits
+            self._validate_execution_limits(policy, plan)
+
+            # 7. Validate tool permissions
+            self._validate_tool_permissions(policy, plan)
+
+            # All checks passed
+            result = {
+                "allowed": True,
+                "agent_id": agent_id,
+                "tenant_id": self._tenant_id,
+                "validation_time": utcnow().isoformat(),
+                "checks": {
+                    "tenant_isolation": "pass",
+                    "agent_state": "pass",
+                    "policy": "pass",
+                    "cost_limits": "pass",
+                    "execution_limits": "pass",
+                    "tool_permissions": "pass",
+                },
+                "constraints": {
+                    "estimated_cost": estimated_cost,
+                    "estimated_tokens": estimated_tokens,
+                    "tool_count": tool_count,
+                },
             }
-        }
-    
+            return result
+        except (PolicyViolation, PermissionError) as exc:
+            self.log_validation_result(None, {
+                "allowed": False,
+                "agent_id": agent_id,
+                "policy_violations": [str(exc)],
+            })
+            raise
+        finally:
+            if result is not None:
+                self.log_validation_result(None, result)
+
     def _validate_tenant_isolation(self, agent_id: str) -> None:
         """Validate tenant owns this agent.
         
@@ -237,12 +250,29 @@ class PolicyEnforcementEngine:
             if policy.allowed_tools and tool not in policy.allowed_tools:
                 raise PolicyViolation(f"Tool '{tool}' is not permitted for this agent")
     
-    def log_validation_result(self, execution_id: str, result: Dict[str, Any]) -> None:
-        """Log validation result to audit trail.
-        
-        Args:
-            execution_id: Current execution ID
-            result: Validation result
+    def log_validation_result(self, execution_id: Optional[str], result: Dict[str, Any]) -> None:
+        """Log validation result to audit trail (REPAIR-47A-36).
+
+        使用 AgentAuditCenter.record_event 落库（append-only），通过/失败分别写
+        POLICY_VALIDATION_PASSED / POLICY_VALIDATION_FAILED。
         """
-        # Log to AgentAuditCenter - append-only
-        pass
+        from .audit_center import AgentAuditCenter, AuditEventType
+
+        allowed = bool(result.get("allowed"))
+        details: Dict[str, Any] = {
+            "execution_id": execution_id,
+            "allowed": allowed,
+            "policy_violations": list(result.get("policy_violations") or []),
+        }
+        if result.get("checks"):
+            details["checks"] = result["checks"]
+        if result.get("constraints"):
+            details["constraints"] = result["constraints"]
+        AgentAuditCenter(self._db, self._tenant_id).record_event(
+            agent_id=str(result.get("agent_id") or ""),
+            event_type=(AuditEventType.POLICY_VALIDATION_PASSED if allowed
+                        else AuditEventType.POLICY_VALIDATION_FAILED),
+            details=details,
+            execution_id=execution_id,
+            actor="system",
+        )

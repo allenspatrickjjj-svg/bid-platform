@@ -28,6 +28,8 @@ Security:
 
 from __future__ import annotations
 
+import json
+
 
 
 from typing import Dict, List, Optional, Any
@@ -562,36 +564,22 @@ class AgentGovernanceManager:
         
 
         # Get current policy
-
         current = self.get_policy(agent_id)
-
-        
+        # 先快照，再改写：审计的 previous 必须是变更前值
+        previous_policy = dict(current.__dict__)
 
         # Apply updates
-
         for key, value in policy_updates.items():
-
             if hasattr(current, key):
-
                 setattr(current, key, value)
 
-        
-
         # Log policy change to audit
-
         self._log_policy_change(
-
             agent_id=agent_id,
-
-            previous_policy=current.__dict__,
-
+            previous_policy=previous_policy,
             new_policy=policy_updates,
-
             actor=actor
-
         )
-
-        
 
         return current
 
@@ -730,45 +718,55 @@ class AgentGovernanceManager:
     
 
     def _log_state_transition(
-
         self,
-
         agent_id: str,
-
         previous_state: str,
-
         new_state: str,
-
         reason: str,
-
         actor: str
-
     ) -> None:
+        """Log state transition to audit trail (append-only, REPAIR-47A-36)."""
+        from .audit_center import AgentAuditCenter, AuditEventType
 
-        """Log state transition to audit trail (append-only)."""
-
-        # In production would write to AgentAuditCenter
-
-        pass
-
-    
+        AgentAuditCenter(self._db, self._tenant_id).record_event(
+            agent_id=str(agent_id),
+            event_type=AuditEventType.AGENT_STATE_CHANGE,
+            details={
+                "previous_state": previous_state,
+                "new_state": new_state,
+                "reason": reason,
+            },
+            actor=actor,
+        )
 
     def _log_policy_change(
-
         self,
-
         agent_id: str,
-
         previous_policy: Dict[str, Any],
-
         new_policy: Dict[str, Any],
-
         actor: str
-
     ) -> None:
+        """Log policy change to audit trail (append-only, REPAIR-47A-36)."""
+        from .audit_center import AgentAuditCenter, AuditEventType
 
-        """Log policy change to audit trail (append-only)."""
+        def _safe(value):
+            try:
+                json.dumps(value)
+                return value
+            except TypeError:
+                return str(value)
 
-        # In production would write to AgentAuditCenter
-
-        pass
+        changed = sorted(
+            k for k in (new_policy or {})
+            if k in (previous_policy or {})
+        )
+        AgentAuditCenter(self._db, self._tenant_id).record_event(
+            agent_id=str(agent_id),
+            event_type=AuditEventType.POLICY_UPDATED,
+            details={
+                "changed_fields": changed,
+                "previous": {k: _safe(previous_policy.get(k)) for k in changed},
+                "new": {k: _safe((new_policy or {}).get(k)) for k in changed},
+            },
+            actor=actor,
+        )

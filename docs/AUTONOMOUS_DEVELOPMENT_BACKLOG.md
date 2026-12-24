@@ -877,3 +877,18 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   browser-e2e 103 passed、frontend 456 passed、PG-SMOKE ALL PASSED、docs-gate。
 - 证据：`C:/Users/louka/c3_follow21/repair47a34/`（`route_audit_inventory.json`、`table.md`、`audit_routes.py`、
   `tests_orch.log`、`tests_boundary.log`、`ci_run.log`、`SHA256SUMS`）。
+
+---
+
+## REPAIR-47A-36 Agent 治理生产路径审计写入点（2026-12-24）**COMPLETED**
+
+- `agent_governance/agent_governance.py`：`_log_state_transition` / `_log_policy_change` 由 `pass` 改为
+  `AgentAuditCenter.record_event` 落库（`AGENT_STATE_CHANGE` / `POLICY_UPDATED`）；`update_policy` 改为改写前快照
+  previous（原代码传的是改写后对象）；details 仅 JSON-safe 值。
+- `agent_governance/policy_engine.py`：`log_validation_result` 由 `pass` 改为落库
+  `POLICY_VALIDATION_PASSED`/`FAILED`；`validate_pre_execution` 成功与失败（`PolicyViolation`/`PermissionError`）均记审计，失败不吞。
+- 新增 `backend/tests/test_repair47a36_agent_audit_writes.py`（4 例：状态/policy/validation 事件落库、previous 快照、存储失败不吞且无残留）；
+  `agent_governance/__tests__` 36 passed + 新测试 4 passed（`-W error`）。
+- 边界：manager 写方法当前无生产路由调用方；task 级生命周期仍由执行域审计表负责；get_policy 仍为模拟默认策略；
+  未新建表/迁移；未在 PG 另测。
+- 文档：`docs/API_BATCH7_REPAIR47A36.md`；引擎 `REPAIR-47A-36` → COMPLETED。
