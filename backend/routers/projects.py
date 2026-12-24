@@ -358,6 +358,62 @@ def list_opening_records(
             "stats": _opening_stats(rows)}
 
 
+class AuditProjectMappingError(RuntimeError):
+    """审计项目归属无法安全解析（歧义 / 跨租户 / 目标缺失）—— 失败关闭。
+
+    REPAIR-47A-30B：宁可让请求失败，也不把审计记到错误的项目上。
+    """
+
+
+def _audit_project_ref(db, tenant_id: int, legacy_project_id: int):
+    """把 legacy 项目 id 解析为 ``audit_logs.project_id`` 可安全写入的 canonical id。
+
+    为什么需要这一步：``audit_logs.project_id`` 的外键指向 **canonical**
+    ``biz_projects.id``，而 ``/api/projects/{project_id}`` 的 id 属 **legacy**
+    ``projects.id``。两者是不同平面，同号 ≠ 同一实体（实测本地库：
+    ``biz_projects`` 的 1/2 属 tenant 1，legacy ``projects`` 的 1~6 属 tenant 3）。
+    **绝不能用主键相等推断归属**，只认 ``canonical_entity_links`` 的显式桥接。
+
+    返回 ``(canonical_id | None, legacy_ref)``：
+
+    - 存在**唯一有效**的 ``project → biz_project`` 桥接，且目标行同租户存在 →
+      返回 canonical id；
+    - 无桥接 → 返回 ``None``，由调用方把 ``legacy_project_id`` 写进 ``detail``
+      （安全降级：不猜映射、不越租户、不写坏外键）；
+    - 桥接指向不存在的行 / 跨租户 / 同一 legacy 多条有效同类链 → **失败关闭**。
+    """
+    from canonical_bridge import list_links
+
+    legacy_ref = f"legacy_project_id={legacy_project_id}"
+    links = [lk for lk in list_links(db, tenant_id, legacy_type="project",
+                                     legacy_id=legacy_project_id)
+             if lk.canonical_type == "biz_project"]
+    if not links:
+        return None, legacy_ref
+    if len(links) > 1:
+        # uq_canonical_link_scope 使其在正常数据下不可达；真出现即数据不一致。
+        raise AuditProjectMappingError(
+            f"项目映射歧义：tenant={tenant_id} legacy_project_id={legacy_project_id} "
+            f"存在 {len(links)} 条有效 biz_project 桥接")
+
+    canonical_id = links[0].canonical_id
+    if not isinstance(canonical_id, int) or canonical_id <= 0:
+        raise AuditProjectMappingError(
+            f"项目映射值非法：tenant={tenant_id} "
+            f"legacy_project_id={legacy_project_id} canonical_id={canonical_id!r}")
+
+    from models import BizProject
+    target = db.query(BizProject).filter(BizProject.id == canonical_id).first()
+    if target is None:
+        raise AuditProjectMappingError(
+            f"映射目标不存在：tenant={tenant_id} biz_project={canonical_id}")
+    if target.tenant_id != tenant_id:
+        raise AuditProjectMappingError(
+            f"映射跨租户：biz_project={canonical_id} 属 tenant={target.tenant_id}，"
+            f"当前 tenant={tenant_id}")
+    return canonical_id, legacy_ref
+
+
 @router.post("/{project_id}/opening-records")
 def create_opening_record(
     project_id: int,
@@ -374,6 +430,10 @@ def create_opening_record(
     if not name:
         raise HTTPException(status_code=400, detail="投标单位名称不能为空")
 
+    # REPAIR-47A-30B：先把审计项目归属解析成 canonical id（失败关闭），
+    # 再做任何写入 —— 解析失败时连 flush 都不会发生。
+    audit_project_id, legacy_ref = _audit_project_ref(db, tenant_id, project_id)
+
     row = BidOpeningRecord(
         tenant_id=tenant_id,
         project_id=project_id,
@@ -385,15 +445,27 @@ def create_opening_record(
         remark=(payload.remark or "").strip() or None,
     )
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    # REPAIR-47A-30B（方案 A）：审计与业务必须落在**同一次**提交。
+    # `flush()` 只为取得数据库生成的 id（发 INSERT、不结束事务）；
+    # `audit_write(..., commit=False)` 让审计加入当前事务（helpers 内部 `db.flush()`）；
+    # 末尾一次 `db.commit()` 提交两者。
+    # 显式 `commit=False` 是刻意为之：`audit_write` 默认 `commit=True`
+    # （audit_ops.py:42 → observability.py:189/196-198），那会自己提交，
+    # 把提交边界推回审计之前 —— 正是本任务要消除的形态。
+    db.flush()
     # Phase 42：开标结果属业务写（竞争分析数据源）→ 审计留痕
     from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type="bid_opening_record",
                 action="create", entity_id=row.id,
                 principal=principal_of(db, tenant_id, user),
-                project_id=project_id,
-                detail=f"competitor={row.competitor_name} self={row.is_self}")
+                # 无 canonical 桥接时为 None（安全降级），legacy id 落在 detail 首位，
+                # 避免 detail 被 record_audit 截断到 500 字符时丢掉归属信息。
+                project_id=audit_project_id,
+                detail=f"{legacy_ref} competitor={row.competitor_name} "
+                       f"self={row.is_self}",
+                commit=False)
+    db.commit()
+    db.refresh(row)
     rows = _opening_rows(db, tenant_id, project_id, payload.tender_id)
     return {"record": serialize(row), "stats": _opening_stats(rows)}
 
@@ -422,13 +494,22 @@ def delete_opening_record(
         BidOpeningRecord.project_id == project_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="记录不存在或不属于当前租户")
+
+    # REPAIR-47A-30B：404 语义优先保持不变，之后才解析审计归属（失败关闭）。
+    audit_project_id, legacy_ref = _audit_project_ref(db, tenant_id, project_id)
+
     db.delete(row)
-    db.commit()
+    # REPAIR-47A-30B（方案 A）：删除与审计同一次提交（理由见 create 内注释）。
+    # delete 的审计 entity_id 来自路径参数，无需 flush 取 id；
+    # `audit_write(..., commit=False)` 内部的 `db.flush()` 会顺带发出 DELETE。
     from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type="bid_opening_record",
                 action="delete", entity_id=record_id,
                 principal=principal_of(db, tenant_id, user),
-                project_id=project_id)
+                project_id=audit_project_id,
+                detail=legacy_ref,
+                commit=False)
+    db.commit()
     return {"success": True, "record_id": record_id}
 
 class ParseFromDocumentRequest(BaseModel):
