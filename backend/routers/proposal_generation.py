@@ -61,7 +61,8 @@ logger = logging.getLogger("proposal-generation-router")
 # 路由级租户守卫：依赖缓存按 callable 去重，端点内 Depends(require_legacy_tenant)
 # 复用同一解析结果（单请求只解析/绑定一次）。
 def _audit_route(db, tenant_id: int, user, *, action: str,
-                 entity_id: int | None = None, detail: str = "") -> None:
+                 entity_id: int | None = None, detail: str = "",
+                 commit: bool = True) -> None:
     """Phase 43：方案生成路由层审计（服务层已审计的动作不重复记录）。
 
     仅用于服务层未覆盖的路由（大纲生成 / 大纲保存与确认）。
@@ -69,7 +70,7 @@ def _audit_route(db, tenant_id: int, user, *, action: str,
     from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type="proposal_outline", action=action,
                 principal=principal_of(db, tenant_id, user),
-                entity_id=entity_id, detail=detail)
+                entity_id=entity_id, detail=detail, commit=commit)
 
 
 router = APIRouter(
@@ -702,10 +703,11 @@ def generate_outlines(
                           "missing_conditions": built["missing_conditions"],
                           "source": source,
                           "fallback_reason": fallback_reason})
-    db.commit()
     _audit_route(db, tenant_id, current_user, action="generate_outlines",
                  entity_id=plan.plan_id,
-                 detail=f"generated={len(generated)} use_llm={use_llm}")
+                 detail=f"generated={len(generated)} use_llm={use_llm}",
+                 commit=False)
+    db.commit()
     return {"success": True, "plan_id": plan.plan_id,
             "score_item_total": len(items), "use_llm": use_llm,
             "generated": generated,
@@ -789,10 +791,11 @@ def save_outline(
         row.confirmed_at = utcnow()
     else:
         row.status = row.status or OUTLINE_DRAFT
-    db.commit()
     # 确认（confirm=true）属人工批准动作，与普通改写区分记录
     _audit_route(db, tenant_id, current_user,
                  action="outline_confirm" if payload.confirm else "outline_update",
                  entity_id=plan.plan_id,
-                 detail=f"section={section_type} status={row.status}")
+                 detail=f"section={section_type} status={row.status}",
+                 commit=False)
+    db.commit()
     return {"success": True, "section_type": section_type, "status": row.status}

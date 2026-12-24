@@ -176,14 +176,16 @@ def _deny_canonical_write(entity: str) -> None:
 
 
 def _audit_write(db: Session, tenant_id: int, *, action: str, entity: str,
-                 entity_id, user, detail: str = "") -> None:
+                 entity_id, user, detail: str = "",
+                 commit: bool = True) -> None:
     from observability import record_audit
     principal = resolve_principal(db, user.id, tenant_id) if user else None
     record_audit(
         db, tenant_id,
         user_id=getattr(principal, "id", None),
         entity_type=f"legacy_{entity}", entity_id=entity_id,
-        action=action, detail=f"{detail} by={_operator(user)}")
+        action=action, detail=f"{detail} by={_operator(user)}",
+        commit=commit)
 
 
 def _resolve(entity):
@@ -238,12 +240,12 @@ def create_entity(entity: str, payload: dict = Body(...), db: Session = Depends(
         obj.sourcing_status = obj.sourcing_status or "待寻源"
 
     db.add(obj)
+    db.flush()
+    _sync_project(db, entity, obj)
+    _audit_write(db, session_tenant, action="create", entity=entity,
+                 entity_id=obj.id, user=user, commit=False)
     db.commit()
     db.refresh(obj)
-    _sync_project(db, entity, obj)
-    db.commit()
-    _audit_write(db, session_tenant, action="create", entity=entity,
-                 entity_id=obj.id, user=user)
     return serialize(obj)
 
 
@@ -266,13 +268,14 @@ def update_entity(entity: str, obj_id: int, payload: dict = Body(...), db: Sessi
     if entity == "project" and "deadline" in (payload or {}):
         obj.days_left = _days_left(obj.deadline)
 
-    db.commit()
-    db.refresh(obj)
+    db.flush()
     _sync_project(db, entity, obj)
-    db.commit()
     _audit_write(db, session_tenant, action="update", entity=entity,
                  entity_id=obj.id, user=user,
-                 detail=",".join(sorted((payload or {}).keys()))[:120])
+                 detail=",".join(sorted((payload or {}).keys()))[:120],
+                 commit=False)
+    db.commit()
+    db.refresh(obj)
     return serialize(obj)
 
 
@@ -290,17 +293,16 @@ def delete_entity(entity: str, obj_id: int, db: Session = Depends(get_db), user=
     project = _get_project(db, entity, obj)
     deleted_id = obj.id
     db.delete(obj)
-    db.commit()
+    db.flush()
     _audit_write(db, session_tenant, action="delete", entity=entity,
-                 entity_id=deleted_id, user=user)
+                 entity_id=deleted_id, user=user, commit=False)
 
-    if entity == "project":
-        return {"ok": True}
-    if project:
+    if entity != "project" and project:
+        db.expire(project)
         _recalc_scores(project)
         _recalc_cost(db, project)
         _recalc_completion(project)
-        db.commit()
+    db.commit()
     return {"ok": True}
 
 
@@ -332,10 +334,11 @@ def upsert_cost(project_id: int, payload: dict = Body(...), db: Session = Depend
     for k in ("estimated_cost", "current_quote", "gross_profit", "gross_margin"):
         if k in payload:
             setattr(c, k, payload[k])
+    db.flush()
+    _audit_write(db, session_tenant, action="upsert", entity="cost",
+                 entity_id=c.id, user=user, commit=False)
     db.commit()
     db.refresh(c)
-    _audit_write(db, session_tenant, action="upsert", entity="cost",
-                 entity_id=c.id, user=user)
     return serialize(c)
 
 
@@ -364,11 +367,12 @@ def upsert_result(project_id: int, payload: dict = Body(...), db: Session = Depe
             setattr(r, k, payload[k])
     if r.result in ("中标", "未中标", "流标"):
         p.status = r.result
-    db.commit()
-    db.refresh(r)
+    db.flush()
     _audit_write(db, session_tenant, action="upsert", entity="bid_result",
                  entity_id=r.id, user=user,
-                 detail=f"result={r.result}")
+                 detail=f"result={r.result}", commit=False)
+    db.commit()
+    db.refresh(r)
     return serialize(r)
 
 
@@ -407,9 +411,13 @@ def _to_int(v, default=1):
 
 
 @router.post("/projects/{project_id}/products/import")
-def import_products(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
+def import_products(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                    user=Depends(require_write),
+                    session_tenant: int = Depends(require_legacy_tenant)):
     """按标准表格模板导入产品清单（CSV 文本）。"""
-    p = db.query(Project).filter(Project.id == project_id).first()
+    p = (db.query(Project)
+         .filter(Project.id == project_id, Project.tenant_id == session_tenant)
+         .first())
     if not p:
         raise HTTPException(status_code=404, detail="项目不存在")
 
@@ -451,12 +459,13 @@ def import_products(project_id: int, payload: dict = Body(...), db: Session = De
         db.add(prod)
         created += 1
 
-    db.commit()
+    db.flush()
+    db.expire(p)
     _recalc_cost(db, p)
-    db.commit()
     _audit_write(db, session_tenant, action="import", entity="product",
                  entity_id=project_id, user=user,
-                 detail=f"created={created} mode={mode}")
+                 detail=f"created={created} mode={mode}", commit=False)
+    db.commit()
     return {"ok": True, "created": created, "mode": mode}
 
 
@@ -619,14 +628,16 @@ def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db),
         existing_task_names.add(name)
         created_tasks += 1
 
-    db.commit()
+    db.flush()
+    db.expire(p)
     if not score_cutover:
         _recalc_scores(p)
     _recalc_completion(p)
-    db.commit()
     _audit_write(db, session_tenant, action="apply", entity="biddoc",
                  entity_id=pid, user=user,
-                 detail=f"scores={created_scores} tasks={created_tasks}")
+                 detail=f"scores={created_scores} tasks={created_tasks}",
+                 commit=False)
+    db.commit()
     return {
         "ok": True,
         "created_scores": created_scores,
@@ -638,8 +649,12 @@ def apply_analysis(payload: dict = Body(...), db: Session = Depends(get_db),
 
 
 @router.post("/projects/{project_id}/tasks/batch")
-def batch_add_tasks(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_write)):
-    p = db.query(Project).filter(Project.id == project_id).first()
+def batch_add_tasks(project_id: int, payload: dict = Body(...), db: Session = Depends(get_db),
+                    user=Depends(require_write),
+                    session_tenant: int = Depends(require_legacy_tenant)):
+    p = (db.query(Project)
+         .filter(Project.id == project_id, Project.tenant_id == session_tenant)
+         .first())
     if not p:
         raise HTTPException(status_code=404, detail="项目不存在")
     names = [n.strip() for n in (payload.get("names") or []) if n and n.strip()]
@@ -648,10 +663,11 @@ def batch_add_tasks(project_id: int, payload: dict = Body(...), db: Session = De
                        assignee=payload.get("assignee") or "",
                        deadline=payload.get("deadline") or "",
                        status="未开始"))
-    db.commit()
+    db.flush()
+    db.expire(p)
     _recalc_completion(p)
-    db.commit()
     _audit_write(db, session_tenant, action="batch_create", entity="task",
                  entity_id=project_id, user=user,
-                 detail=f"created={len(names)}")
+                 detail=f"created={len(names)}", commit=False)
+    db.commit()
     return {"ok": True, "created": len(names)}
