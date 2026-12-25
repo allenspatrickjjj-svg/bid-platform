@@ -944,3 +944,34 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   `144033`、`test_alembic_migration.py::EXPECTED_HEAD_TABLES` 同步为 162。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean7_tests.log`、`ci_1f85b8c_attempt1..4.log`、
   `chain_1f85b8c/`、`state_1f85b8c.txt`、`SHA256SUMS_chain`）。
+
+---
+
+## 144027 唯一索引配套修复：空白项目编号规范化（2026-12-25，commit 3f9ec2c）
+
+- 背景：`578d7ed` 入库 144027~144034 后 CI `51697100231` 的 `browser-e2e` 连续两次 102 passed / 1 failed
+  （`clarification-letter.spec.ts:117`「无 agent.review」用例：页面项目下拉找不到新建项目）。
+  根因（干净树复现）：144027 新增 `uq_biz_projects_tenant_code (tenant_id, code)`，而
+  `enterprise.create_biz_project` 把未填编号存为空串 `""`，同租户第二个未编号项目触发
+  `IntegrityError`（HEAD 未捕获 → 500），项目未建成。违背迁移契约「空白编号必须规范化成 NULL」。
+- 修复 `3f9ec2c`（3 files）：
+  - `backend/enterprise.py`：`create_biz_project` 归一化 `code = (code or "").strip() or None`，并补
+    `IntegrityError → DuplicateProjectCode`（来自共享 WIP）；
+  - `backend/routers/bidops.py`：`_err` 将 `DuplicateProjectCode` 映射 **409 + `X-Error-Code: DUPLICATE_PROJECT_CODE`**
+    （仅取该 hunk，不含同文件 `safe_errors/internal_error` 他会话 WIP）；
+  - 新增 `backend/tests/test_repair32_project_concurrency.py`（并发/跨租户/空白规范化回归，含
+    `test_blank_code_normalized_to_null`）。
+- 干净树 clean10 验证：repair32 + test_bidops + test_enterprise + test_alembic_migration + 47A-35 +
+  test_test_isolation **rc=0（101 passed）**。
+- 真实 CI：
+  - push run `51705767564`（FAST）：Full **4282 passed/1 skipped（930.27s）**，Strict 撞 30min job 超时 cancelled
+    （非用例失败；FAST 不跑 browser-e2e）；
+  - FULL gate run `51709828412`（`3f9ec2c`，`gh workflow run ci.yml -f gate=FULL`）**success 6/6**：
+    `test` Full **4282 passed/1 skipped（656.33s）** + Strict `-W error` **4282 passed/1 skipped（642.98s）** + Compile；
+    `browser-e2e` **103 passed（4.3m）**（修复生效）；`frontend-test` 39 files/456 passed；
+    `test-postgres` PG-SMOKE ALL PASSED（**162 表**，PG 与 ORM metadata 零漂移 + downgrade/re-upgrade）；
+    `docs-gate` success。
+- 待授权建议：`test` job `timeout-minutes` 30 在 4282 例 + 慢 runner 下已多次于 Strict 阶段被砍
+  （Full 14~19min + Strict 13~14min）；建议 30→45，未改 `ci.yml`。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean10_tests.log`、`ci_full_3f9ec2c.log`、
+  `ci_watch_full_3f9ec2c.log`、`fix_blank_code/`）。
