@@ -17,12 +17,19 @@ class BidCase(Base):
     __tablename__ = "bid_cases"
     __table_args__ = (
         UniqueConstraint("tenant_id", "case_code", name="uq_bid_case_code"),
+        # REPAIR-24A：同一复盘只投影一条案例
+        UniqueConstraint("tenant_id", "source_retrospective_id",
+                         name="uq_bid_cases_source_retro"),
     )
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     # 引用 canonical 业务实体（Bid 相关，不创建副本）
     project_id = Column(Integer, nullable=False, comment="关联 Bid 项目 ID")
+    # REPAIR-24A：复盘溯源与 canonical 归属（旧行保持 NULL）
+    source_retrospective_id = Column(Integer, comment="来源复盘 id（幂等键）")
+    biz_project_id = Column(Integer, comment="canonical 项目 id")
+    tender_id = Column(Integer, comment="来源招标 id")
     # 投标核心属性
     case_code = Column(String, nullable=False, comment="案例编号")
     case_name = Column(String, nullable=False, comment="项目名称")
@@ -52,11 +59,17 @@ class FailureCase(Base):
     __tablename__ = "failure_cases"
     __table_args__ = (
         UniqueConstraint("tenant_id", "source_execution_id", name="uq_failure_case_execution"),
+        UniqueConstraint("tenant_id", "source_retrospective_id",
+                         name="uq_failure_cases_source_retro"),
     )
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
     source_execution_id = Column(Integer, comment="关联执行 ID（canonical ExternalExecution）")
+    # REPAIR-24A：复盘溯源与 canonical 归属（旧行保持 NULL）
+    source_retrospective_id = Column(Integer, comment="来源复盘 id（幂等键）")
+    biz_project_id = Column(Integer, comment="canonical 项目 id")
+    tender_id = Column(Integer, comment="来源招标 id")
     
     # 失败核心属性
     project_name = Column(String, nullable=False)

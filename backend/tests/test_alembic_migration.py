@@ -51,10 +51,10 @@ import main  # noqa: E402,F401
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
 # Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
 # TP-03 144010：新增 schema_column_provenance → 136。
-# REPAIR-47A-35 144034：新增 execution_checkpoints（执行检查点本体持久化）→ 160。
-#   （144034 在本次入库时临时挂到已跟踪 head 144026：144027~144033 仍为未提交 WIP，
-#    待其单独入库后把 144034 的 down_revision 改回 144033，届时本常量同步为 162。）
-EXPECTED_HEAD_TABLES = 160
+# REPAIR-24 144029：新增 retrospectives / retrospective_findings → 161；
+#   144030/144031/144032/144033 仅加列/索引/约束，不增减表。
+# REPAIR-47A-35 144034：新增 execution_checkpoints（执行检查点本体持久化）→ 162。
+EXPECTED_HEAD_TABLES = 162
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 INI_PATH = BACKEND_DIR / "alembic.ini"

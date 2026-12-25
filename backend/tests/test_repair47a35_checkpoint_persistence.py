@@ -563,13 +563,13 @@ class TestMigration144034:
             assert "ix_execution_checkpoint_execution" in indexes
             assert "ix_execution_checkpoint_tenant" in indexes
 
-            command.downgrade(cfg, "144026")
+            command.downgrade(cfg, "144033")
             insp2 = inspect(tmp_engine)
             assert not insp2.has_table("execution_checkpoints")
             with tmp_engine.connect() as conn:
                 version = conn.execute(
                     text("SELECT version_num FROM alembic_version")).scalar()
-            assert version == "144026"
+            assert version == "144033"
 
             command.upgrade(cfg, "144034")
             assert inspect(tmp_engine).has_table("execution_checkpoints")
@@ -589,7 +589,7 @@ class TestMigration144034:
         Base.metadata.create_all(bind=tmp_engine, tables=CKPT_TABLES)
         cfg = _alembic_cfg(url)
         try:
-            command.stamp(cfg, "144026")
+            command.stamp(cfg, "144033")
             command.upgrade(cfg, "144034")
             assert inspect(tmp_engine).has_table("execution_checkpoints")
         finally:

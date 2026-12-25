@@ -1,7 +1,7 @@
 """execution_checkpoints —— 执行检查点本体持久化
 
 Revision ID: 144034
-Revises: 144026
+Revises: 144033
 Create Date: 2026-12-10
 
 背景（REPAIR-47A-35）
@@ -36,7 +36,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '144034'
-down_revision: Union[str, Sequence[str], None] = '144026'
+down_revision: Union[str, Sequence[str], None] = '144033'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

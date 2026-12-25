@@ -298,3 +298,14 @@ $PY D:/tmp_r47a35_pg.py
   `EXPECTED_HEAD_TABLES` 同步为 162。
 - `models.py` 仅入库 `ExecutionCheckpointRow` 块；同文件其余 hunk（Retrospective / KnowledgeBase / AIJob /
   TenderAnalysisVersion / ImportSource / ImportField）属 144027~144033 链，未纳入本次入库。
+
+---
+
+## 链条补齐（2026-12-25）
+
+- `144027`~`144033` 已单独入库，迁移链恢复线性：`144034.down_revision` 由临时的 `144026` 改回 `144033`；
+  `test_repair47a35_checkpoint_persistence.py` 的 downgrade/stamp 基准回到 `144033`；
+  `test_alembic_migration.py::EXPECTED_HEAD_TABLES` 同步为 **162**（159 + retrospectives/retrospective_findings 2 + execution_checkpoints 1）。
+- 本次同批入库的 schema 侧文件：迁移 `144027`~`144033`、`models.py`（KnowledgeBase / AIJob / TenderAnalysisVersion /
+  ImportSource / ImportField / Retrospective / RetrospectiveFinding + 已入库的 ExecutionCheckpointRow）、
+  `models_bid_knowledge.py`（BidCase / FailureCase 的复盘来源与归属列）。

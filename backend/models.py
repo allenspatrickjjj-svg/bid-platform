@@ -565,10 +565,17 @@ class GovernanceEvent(Base):
 
 class KnowledgeBase(Base):
     __tablename__ = "knowledge_bases"
+    # REPAIR-47A-08：知识库编码的唯一性必须限定在租户内。
+    # 原实现为全局 unique，导致第二个租户永远无法创建同名默认库
+    # （"知识库编码已存在: bid-experience" → 500），与 legacy_rag 的
+    # 按租户编码约定（legacy-sources-{tenant_id}）语义冲突。
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "code", name="uq_knowledge_base_tenant_code"),
+    )
 
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
-    code = Column(String, unique=True, nullable=False)
+    code = Column(String, nullable=False)
     name = Column(String, nullable=False)
     description = Column(Text)
     status = Column(String, default="active")
@@ -742,6 +749,11 @@ class AIJob(Base):
     result_json = Column(Text)                     # AI 结果（Recommendation，非最终版本）
     error_message = Column(Text)                   # 失败原因（白名单化，不含敏感信息）
     idempotency_key = Column(String)                # 幂等键（由 launcher 提供，用于 database-level 唯一约束）
+    # REPAIR-28 / ADR-F：项目归属（nullable；无法确定时留空，绝不猜测）
+    biz_project_id = Column(Integer)
+    tender_id = Column(Integer)
+    source = Column(String)
+    created_by = Column(String)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
     started_at = Column(String)
     finished_at = Column(String)
@@ -1753,7 +1765,12 @@ class CanonicalInquiry(Base):
 # - 全部携带 tenant_id，跨租户默认拒绝；证据仅记录解析器真实提供的
 #   页码/位置（parser 不提供时保持 NULL，绝不编造）。
 
-ANALYSIS_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "CONFIRMED", "SUPERSEDED")
+# REPAIR-47A-11：补入 REJECTED。``reject_version()`` 一直写这个值、
+# ``confirm_version()`` 也专门拒绝它，但枚举与 CHECK 都漏了它，
+# 导致 ``POST /api/analysis-versions/{id}/reject`` 每次必然 500
+# （IntegrityError: CHECK constraint failed: ck_analysis_version_status）。
+ANALYSIS_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "CONFIRMED",
+                            "SUPERSEDED", "REJECTED")
 ANALYSIS_ITEM_DOMAINS = ("BUSINESS", "TECHNICAL", "PRICE")
 ANALYSIS_ITEM_STATUSES = ("PENDING_REVIEW", "CONFIRMED", "REJECTED")
 ANALYSIS_EXTRACTION_SOURCES = ("HUMAN", "AI", "RULE")
@@ -1785,7 +1802,8 @@ class TenderAnalysisVersion(Base):
         UniqueConstraint("tenant_id", "tender_analysis_id", "version_no",
                          name="uq_analysis_version_no"),
         CheckConstraint("version_no > 0", name="ck_analysis_version_no_pos"),
-        CheckConstraint("status IN ('DRAFT', 'PENDING_REVIEW', 'CONFIRMED', 'SUPERSEDED')",
+        CheckConstraint("status IN ('DRAFT', 'PENDING_REVIEW', 'CONFIRMED', "
+                        "'SUPERSEDED', 'REJECTED')",
                         name="ck_analysis_version_status"),
         Index("ix_analysis_version_analysis", "tenant_id", "tender_analysis_id"),
     )
@@ -3146,6 +3164,9 @@ class ImportSource(Base):
     stored_path = Column(String)                   # 持久化相对路径（可为空：纯文本）
     raw_text = Column(Text)                        # 提取文本（截断由服务层控制）
     stats_json = Column(Text)                      # 行数/★▲计数/表结构等
+    # MODULE_01C：结构化块（含页码/章节/表格行列/工作表/单元格），用于字段级追溯。
+    # 解析失败或历史记录为 NULL 时回退到 raw_text，不伪造位置。
+    blocks_json = Column(Text)
     created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
@@ -3168,6 +3189,16 @@ class ImportField(Base):
     confidence = Column(Float, default=0.0)
     status = Column(String, nullable=False, default="auto")
     updated_at = Column(String)
+    # MODULE_01A 来源追溯（全部 nullable：历史记录为 NULL 表示"未记录来源"，不伪造位置）
+    page_no = Column(Integer)          # PDF/Word 页码（1 起）
+    section_title = Column(String)     # 所属章节标题
+    table_index = Column(Integer)      # 同文档内第几张表（0 起）
+    row_index = Column(Integer)        # 表内行号（0 起，含表头）
+    col_index = Column(Integer)        # 表内列号（0 起）
+    sheet_name = Column(String)        # Excel 工作表名
+    cell_range = Column(String)        # Excel 单元格/区域，如 B2:D2
+    # MODULE_01C：命中的原始文本片段（不存模型总结），供核验时"查看出处"。
+    raw_excerpt = Column(Text)
 
 
 class WorkbenchSummary(Base):
@@ -3430,6 +3461,88 @@ class RemediationTask(Base):
     created_at = Column(String)
     updated_at = Column(String)
 
+
+# =====================================================================
+# REPAIR-24 — 飞轮复盘（Retrospective）
+#
+# 与既有对象的关系：
+#   - tender / biz_project：唯一来源（复盘必须挂在真实招标与项目上）
+#   - knowledge_documents：回流目标（source_type='retrospective', source_id=复盘 id）
+#   - bid_results：结果事实来源之一（产线仍以 tender 聚合）
+#
+# 设计红线：
+#   * 同一 (tenant, tender) 只允许一份复盘（唯一约束 uq_retrospective_tender）
+#   * 只有 CONFIRMED 状态才可沉淀知识；AI 输出不得直接置为 CONFIRMED
+#   * 证据以 evidence_kind/evidence_id 指向真实对象，不存自由文本来源
+# =====================================================================
+
+
+class Retrospective(Base):
+    """一次投标的事后复盘（中标/未中标/废标）。"""
+
+    __tablename__ = "retrospectives"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "tender_id", name="uq_retrospective_tender"),
+        Index("ix_retrospective_project", "tenant_id", "biz_project_id"),
+        CheckConstraint(
+            "status IN ('DRAFT', 'PENDING_REVIEW', 'CONFIRMED', 'REJECTED')",
+            name="ck_retrospective_status"),
+        CheckConstraint(
+            "outcome IN ('won', 'lost', 'invalid', 'abandoned', 'unknown')",
+            name="ck_retrospective_outcome"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    biz_project_id = Column(Integer, ForeignKey("biz_projects.id"), nullable=False)
+    tender_id = Column(Integer, ForeignKey("tenders.id"), nullable=False)
+    outcome = Column(String, nullable=False, default="unknown")
+    status = Column(String, nullable=False, default="DRAFT")
+    summary = Column(Text)
+    created_by = Column(String)
+    submitted_by = Column(String)
+    submitted_at = Column(String)
+    confirmed_by = Column(String)
+    confirmed_at = Column(String)
+    rejected_reason = Column(Text)
+    knowledge_status = Column(String, default="NONE")   # NONE / DEPOSITED
+    knowledge_document_id = Column(Integer)
+    deposited_at = Column(String)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+    updated_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    tender = relationship("Tender", lazy="joined")
+    findings = relationship("RetrospectiveFinding", back_populates="retrospective",
+                            cascade="all, delete-orphan",
+                            order_by="RetrospectiveFinding.order_no")
+
+
+class RetrospectiveFinding(Base):
+    """复盘条目：成功经验 / 失败原因 / 风险 / 改进措施。"""
+
+    __tablename__ = "retrospective_findings"
+    __table_args__ = (
+        Index("ix_retrospective_finding_parent", "tenant_id", "retrospective_id"),
+        CheckConstraint(
+            "kind IN ('success', 'failure', 'risk', 'improvement')",
+            name="ck_retrospective_finding_kind"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False)
+    retrospective_id = Column(Integer, ForeignKey("retrospectives.id", ondelete="CASCADE"),
+                              nullable=False)
+    kind = Column(String, nullable=False)
+    title = Column(String)
+    content = Column(Text, nullable=False)
+    # 证据：指向真实对象（bid_result / score_item / analysis_item / document / chat）
+    evidence_kind = Column(String)
+    evidence_id = Column(Integer)
+    evidence_note = Column(Text)
+    order_no = Column(Integer, default=0)
+    created_at = Column(String, default=lambda: datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))
+
+    retrospective = relationship("Retrospective", back_populates="findings")
 
 # =====================================================================
 # REPAIR-47A-35 — 执行检查点持久化（execution_checkpoints）
