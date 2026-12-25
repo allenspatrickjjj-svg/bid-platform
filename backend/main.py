@@ -411,6 +411,13 @@ app.include_router(
     dependencies=[Depends(require_password_current)]
 )
 
+# REPAIR-24 — 飞轮复盘 API（租户由会话成员关系解析，fail closed）
+from routers import retrospective as retrospective_router
+app.include_router(
+    retrospective_router.router,
+    dependencies=[Depends(require_password_current)]
+)
+
 # TASK-AI-BID-006 — Proposal Generation API
 # 路由级依赖 require_legacy_tenant（服务端会话推导租户，fail closed）；
 # 端点内 Depends(require_legacy_tenant) 依赖缓存复用同一解析（单次解析/绑定）。

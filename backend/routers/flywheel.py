@@ -48,8 +48,20 @@ router = APIRouter(tags=["flywheel"])
 
 
 def _err(e: Exception) -> HTTPException:
+    # REPAIR-47A-12：授权拒绝 / 身份未绑定必须是 403，不能落进末尾的
+    # ``except Exception → 500 "飞轮操作失败"``。500 + retryable:true 会让
+    # 调用方把"权限不足"误判为瞬时故障并反复重试，且掩盖了真实原因。
+    # （实测：admin 会话 POST .../final/deposit-knowledge 无 knowledge.deposit
+    #   权限时返回 500 INTERNAL_ERROR，应为 403。）
+    from rbac import PermissionDeniedError
+    from identity_bridge import IdentityNotBoundError
+    if isinstance(e, (PermissionDeniedError, IdentityNotBoundError)):
+        return HTTPException(status_code=403, detail=str(e))
     if isinstance(e, CrossTenantError):
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    # REPAIR-47A-08：知识库编码冲突是业务冲突，不是服务器故障（原先落到 500）。
+    if e.__class__.__name__ == "DuplicateKnowledgeBaseError":
+        return HTTPException(status_code=409, detail="知识库编码已存在")
     # 领域内的“找不到”统一 404，不区分存在性
     if e.__class__.__name__ in ("NotFoundError", "TenderNotFound",
                                 "TenantNotFound", "SolutionNotFound"):
@@ -60,7 +72,19 @@ def _err(e: Exception) -> HTTPException:
     if e.__class__.__name__ in ("FlywheelError", "ValueError",
                                 "ResultNotReadyError", "DecisionError"):
         return HTTPException(status_code=400, detail=msg)
-    return HTTPException(status_code=500, detail=msg)
+    return HTTPException(status_code=500, detail="飞轮操作失败")
+
+
+def _member_tenant(db: Session, user, tenant_id: int) -> int:
+    """REPAIR-47A-08：路径 tenant_id 必须经会话成员校验（fail closed → 404）。
+
+    修复前 ``run`` / ``deposit-knowledge`` 仅用 ``get_optional_current_user``，
+    任意已登录用户可对**任意租户**发起飞轮编排与知识沉淀（实测 tenant-1 用户在
+    tenant 5 成功写入 ai_jobs#13）。与同文件读端点及 BP-SEC-FIX-09 保持一致。
+    """
+    if user is None:
+        raise HTTPException(status_code=401, detail="未登录或缺少凭证")
+    return resolve_tenant_for_user(db, user.id, tenant_id)
 
 
 # ----------------------------------------------------------------------
@@ -82,6 +106,7 @@ def run_flywheel(
     tender_id = payload.get("tender_id")
     if not tender_id:
         raise HTTPException(status_code=400, detail="tender_id 必填")
+    tenant_id = _member_tenant(db, user, tenant_id)
     try:
         fw = fw_service.build_flywheel()
         result = fw.run(
@@ -122,6 +147,7 @@ def deposit_knowledge(
             status_code=400,
             detail="知识沉淀必须在人工 Accept 之后：请求体需显式 confirmed=true",
         )
+    tenant_id = _member_tenant(db, user, tenant_id)
     try:
         # 租户 / 招标归属校验（跨租户 404）
         get_tenant(db, tenant_id)

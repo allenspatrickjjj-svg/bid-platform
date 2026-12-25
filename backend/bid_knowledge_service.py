@@ -332,6 +332,10 @@ class BidKnowledgeService:
         # 根据资产类型添加名称字段
         if hasattr(asset, "case_name"):
             base["name"] = asset.case_name
+        elif hasattr(asset, "project_name"):
+            # FailureCase 的真实标题在 project_name；此前落到兜底，
+            # 案例中心显示成 "FailureCase-1"，看不出是哪个项目。
+            base["name"] = asset.project_name
         elif hasattr(asset, "product_name"):
             base["name"] = asset.product_name
         elif hasattr(asset, "template_code"):

@@ -225,6 +225,17 @@ class TenderFlywheel:
         get_tenant(db, tenant_id)
         # 获取或创建租户投标经验知识库
         kb = _ensure_knowledge_base(db, tenant_id, commit=commit)
+        # 幂等：同一 (tenant, flywheel-retrospective, tender) 只沉淀一份。
+        # 唯一约束 uq_knowledge_document_legacy_source 提供数据库级保护，
+        # 这里先查一次避免无谓的插入/函数异常。
+        from models import KnowledgeDocument
+        existing = (db.query(KnowledgeDocument)
+                    .filter(KnowledgeDocument.tenant_id == tenant_id,
+                            KnowledgeDocument.source_type == "flywheel-retrospective",
+                            KnowledgeDocument.source_id == tender_id)
+                    .first())
+        if existing is not None:
+            return [existing.id]
         # 组装复盘知识文档内容
         content = self._build_retrospective_content(
             db, tenant_id, tender_id, review_id, simulation_id)
@@ -232,6 +243,11 @@ class TenderFlywheel:
             db, kb.id, tenant_id, title=content["title"],
             content=content["body"], source="flywheel-retrospective",
             commit=commit)
+        # 打上去重键，让重复回流在数据库层也被挡住
+        doc.source_type = "flywheel-retrospective"
+        doc.source_id = tender_id
+        if commit:
+            db.commit()
         return [doc.id]
 
     def deposit_accepted_final(self, db: Session, tenant_id: int, solution_id: int,

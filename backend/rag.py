@@ -152,7 +152,10 @@ def create_knowledge_base(db: Session, tenant_id: int, code: str, name: str,
     if not code or not name:
         raise RagError("知识库编码与名称不能为空")
     get_tenant(db, tenant_id)
-    if db.query(KnowledgeBase).filter(KnowledgeBase.code == code).first():
+    # REPAIR-47A-08：编码唯一性限定在租户内（全局唯一会让多租户无法各自建库）。
+    if (db.query(KnowledgeBase)
+            .filter(KnowledgeBase.tenant_id == tenant_id,
+                    KnowledgeBase.code == code).first()):
         raise DuplicateKnowledgeBaseError(f"知识库编码已存在: {code}")
     kb = KnowledgeBase(tenant_id=tenant_id, code=code, name=name,
                        description=description)
