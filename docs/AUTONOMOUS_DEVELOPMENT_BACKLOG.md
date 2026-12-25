@@ -993,3 +993,27 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4305 passed / 1 skipped（808.06s）**、Compile 通过；docs-gate success；
   frontend-test / test-postgres / browser-e2e 因 FAST skipped（前端未改）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean12_tests*.log`、`ci_cdd21a2.log`、`ci_watch_cdd21a2.log`）。
+
+---
+
+## 2026-12-25 收口：统一项目上下文 / CI 超时上调 / C-5.15 预算策略 / REL-02 关闭
+
+- **统一项目上下文（`8807993`）**：新增 `backend/routers/project_context.py`（`GET /api/projects/{id}/context`）+
+  `tests/test_project_context_01.py`；`main.py` 仅登记 import 与 PROTECTED（blob 精确暂存）。本地 clean13 **22 passed**。
+  （push CI `51734199342` 两次因 30min job 超时取消，见下。）
+- **CI `test` job 超时 30→45（`5665adb`）**：用户授权后上调（`.github/workflows/ci.yml`，注释附实测：4318 例慢 runner
+  Full 930~1185s + Strict 13~14m ≈34m；run 51697100231 / 51705767564 / 51734199342 均 Full 全绿后在 Strict 被 cancel）。
+  FULL gate `51784718254`（`5665adb`）：**test / browser-e2e / test-postgres / docs-gate success**；frontend-test 1 例失败
+  —— `frontend/tests/ci-security.test.js` 旧断言 `timeout-minutes ≤ 30`。
+  → 修复 `810002e`：守卫按 job 解析超时，仅允许登记的逐 job 例外 `ci.yml:test -> 45`，其余仍 ≤30；本地 vitest 6 passed。
+- **C-5.15 本地请求预算策略（`b6e5ce6`）**：新增 `backend/ai/budget_policy.py` + `tests/test_ai_output_budget_policy.py`
+  （干净树 clean14 含 `test_test_isolation` **20 passed**）；`ai/service.py`、`llm.py` 接线归后续 C-5.17 provider 链。
+- **真实 CI（run `51791506987`，`b6e5ce6`，FAST）**：**success** —— Full **4329 passed / 1 skipped（1200.59s）**、
+  Strict `-W error` **4329 passed / 1 skipped（1194.82s）**、Compile 通过、docs-gate success；job 总耗时 41.6m，
+  旧 30m 上限下必然被取消，45m 上调验证有效。
+- **队列收口**：`engine.py mark REL-02 COMPLETED`（依据 FULL gate run `51709828412` 6/6 全绿：Full/Strict 4282、
+  browser-e2e 103、frontend 456、PG-SMOKE 162 表零漂移）；state.json = **73 COMPLETED / 7 NEEDS_APPROVAL / 3 BLOCKED**。
+- 剩余未入库最大链：错误信封（`safe_errors.py` / `api_errors.py` / `router_errors.py` + `main.py` handlers +
+  约 29 路由改写 + 47A-13/16/17/18 / REPAIR-42 测试）；已实测仅提交 3 个库模块时上述测试大量失败，须整链拆。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_b6e5ce6.log`、`ci_watch_b6e5ce6.log`、`clean13_tests.log`、
+  `clean14` 运行记录、`state_8807993.txt` 等）。
