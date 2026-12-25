@@ -106,11 +106,13 @@ jobs:
   # backend 域：全量 pytest + strict + compile（既有 test job 原样保留，仅加门禁条件）。
   test:
     runs-on: ubuntu-latest
-    # Phase 40：15 → 30（有据、有界上调）。证据：run 40064431621 / 40066631536 两次
-    # 均在 Full regression(430s) + Strict test(426s) ≈14.3m 后被 cancel（job 超时），
-    # 2740 例已实际全绿；30 = 实测最坏 ~15.5m + ~2x headroom，与 browser-e2e 同口径。
-    # 不删任一 pytest 步骤（QUALITY_GATE_REDUCTION=0）。
-    timeout-minutes: 30
+    # Phase 40：15 → 30；2026-12-25：30 → 45（有据、有界上调）。证据：
+    # * 用例数 2740 → 4192 → 4318 后，慢 runner 上 Full 实测 930/1075/1185s（15.5~19.8m）
+    #   + Strict 约 13~14m，合计可达 ~34m；run 51697100231 / 51705767564 / 51734199342
+    #   attempt1~2 的 Full 全绿（4278~4318 passed, 1 skipped），却都在 Strict 阶段被
+    #   "job 30 分钟超时取消"（非用例失败；cancel 发生在 Strict 完成后或进行中）。
+    # * 45 = 实测最坏 ~34m + 余量；不删任一 pytest 步骤（QUALITY_GATE_REDUCTION=0）。
+    timeout-minutes: 45
     needs: classify
     if: needs.classify.outputs.run_fast_backend == 'true' || needs.classify.outputs.run_full_gate == 'true'
     steps:
