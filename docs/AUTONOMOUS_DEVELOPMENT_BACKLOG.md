@@ -975,3 +975,21 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   （Full 14~19min + Strict 13~14min）；建议 30→45，未改 `ci.yml`。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean10_tests.log`、`ci_full_3f9ec2c.log`、
   `ci_watch_full_3f9ec2c.log`、`fix_blank_code/`）。
+
+---
+
+## 复盘/飞轮模块依赖链入库（2026-12-25，commit cdd21a2）
+
+- 提交 `cdd21a2`（12 files +1816/−2）：`backend/retrospective_service.py`（状态机 + 知识回流幂等）、
+  `backend/routers/retrospective.py`（11 端点）、`main.py`（仅挂载 retrospective 路由的 hunk）、
+  `flywheel.py`（回流幂等键）、`routers/flywheel.py`（`_member_tenant` fail-closed + `DuplicateKnowledgeBaseError→409`；
+  同文件另含 47A-12 RBAC 403 映射）、`rag.py`（知识库编码唯一性收敛租户内）、
+  `bid_knowledge_service.py`（仅 FailureCase `project_name` 1 hunk）；新增测试
+  `test_repair24_retrospective.py` / `test_repair24a_case_link.py` / `test_repair47a08_flywheel_tenant.py` /
+  `test_repair21_flywheel_deposit.py`；`docs/API_BATCH7_REPAIR47A08.md` 附入库说明。
+- 干净树 clean12 验证：4 套新测试 rc=0（32 passed）；关联既有套件（flywheel / phase28 / w2 knowledge 7 文件 +
+  test_test_isolation）rc=0（53 passed）。
+- 真实 CI run `51720404478`（`cdd21a2`，FAST）：**success**；Full **4305 passed / 1 skipped（811.46s）**、
+  Strict `-W error` **4305 passed / 1 skipped（808.06s）**、Compile 通过；docs-gate success；
+  frontend-test / test-postgres / browser-e2e 因 FAST skipped（前端未改）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean12_tests*.log`、`ci_cdd21a2.log`、`ci_watch_cdd21a2.log`）。
