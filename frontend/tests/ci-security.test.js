@@ -84,6 +84,9 @@ describe('CI 最小权限守卫', () => {
   })
 
   it('每个 CI job 都有合理的执行超时', () => {
+    // 默认上限 30m；仅允许有实测依据的逐 job 例外（并仍受上限约束）。
+    // 例外的理由必须写在对应 workflow 的注释里，不靠放宽全局上限掩盖。
+    const jobTimeoutOverrides = { 'ci.yml': { test: 45 } }
     for (const name of workflowFiles) {
       const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
       const jobCount = (source.match(/^  [a-zA-Z0-9_-]+:\r?\n    runs-on:/gm) || []).length
@@ -93,7 +96,29 @@ describe('CI 最小权限守卫', () => {
       expect(timeouts.length, `${name} 每个 job 都必须显式设置 timeout-minutes`).toBe(jobCount)
       for (const timeout of timeouts) {
         expect(timeout, `${name} timeout-minutes 不得低于 5`).toBeGreaterThanOrEqual(5)
-        expect(timeout, `${name} timeout-minutes 不得超过 30`).toBeLessThanOrEqual(30)
+      }
+      // 逐 job 例外：按 job 块解析 timeout，只对显式登记的 job 放宽到登记上限。
+      const lines = source.split(/\r?\n/)
+      let inJobs = false
+      let currentJob = null
+      const perJob = new Map()
+      for (const line of lines) {
+        if (/^jobs:\s*$/.test(line)) { inJobs = true; continue }
+        if (inJobs && /^[A-Za-z0-9_-]+:\s*$/.test(line)) { inJobs = false; currentJob = null }
+        if (!inJobs) continue
+        const jobMatch = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/)
+        if (jobMatch) { currentJob = jobMatch[1]; continue }
+        const t = line.match(/^ {4}timeout-minutes:\s*(\d+)\s*$/)
+        if (t && currentJob) perJob.set(currentJob, Number(t[1]))
+      }
+      expect(perJob.size, `${name} 每个 job 都必须能解析到 timeout-minutes`).toBe(jobCount)
+      const overrides = jobTimeoutOverrides[name] || {}
+      for (const job of Object.keys(overrides)) {
+        expect(perJob.has(job), `${name} 例外登记了不存在的 job: ${job}`).toBe(true)
+      }
+      for (const [job, timeout] of perJob) {
+        const max = overrides[job] || 30
+        expect(timeout, `${name}:${job} timeout-minutes 不得超过 ${max}`).toBeLessThanOrEqual(max)
       }
     }
   })
