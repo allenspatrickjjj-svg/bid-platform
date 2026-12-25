@@ -51,6 +51,7 @@ from identity_bridge import resolve_principal
 from legacy_tenant_http import resolve_tenant_for_user
 import rbac as rbac_service
 from enterprise import (
+    DuplicateProjectCode,
     EnterpriseError,
     EnterpriseNotFoundError,
     CrossTenantError as EntCrossTenant,
@@ -96,6 +97,9 @@ def _err(e: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, (EntCrossTenant,)):
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
+    if isinstance(e, DuplicateProjectCode):
+        return HTTPException(status_code=409, detail=str(e),
+                             headers={"X-Error-Code": "DUPLICATE_PROJECT_CODE"})
     if isinstance(e, (EnterpriseError, TenderError)):
         return HTTPException(status_code=400, detail=str(e))
     return HTTPException(status_code=500, detail=str(e))

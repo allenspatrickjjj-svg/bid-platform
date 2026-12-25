@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import serialize
@@ -37,6 +38,10 @@ class EnterpriseNotFoundError(EnterpriseError):
 
 class BizProjectNotFoundError(EnterpriseError):
     """业务项目不存在。"""
+
+
+class DuplicateProjectCode(EnterpriseError):
+    """并发/重复提交导致项目编号冲突（由数据库唯一索引兜底）。"""
 
 
 class DuplicateEnterpriseError(EnterpriseError):
@@ -106,11 +111,21 @@ def create_biz_project(db: Session, tenant_id: int, name: str,
         o = get_organization(db, organization_id)
         if o.tenant_id != tenant_id:
             raise CrossTenantError("组织不属于指定租户，拒绝跨租户绑定")
+    # 144027 唯一索引契约：空白项目编号必须规范化成 NULL。
+    # 唯一索引 (tenant_id, code) 把 NULL 视为互不相等、而空串会互相冲突；
+    # 未初始化编号的项目必须可并存。显式编号仅去除首尾空白。
+    code = (code or "").strip() or None
     p = BizProject(tenant_id=tenant_id, name=name,
                    enterprise_id=enterprise_id, organization_id=organization_id,
-                   code=code or "", description=description)
+                   code=code, description=description)
     db.add(p)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 并发建项：应用层预查在竞态下不可靠，唯一索引 uq_biz_projects_tenant_code
+        # 才是最终防线。转成领域异常 → 路由层映射 409，而不是 500。
+        db.rollback()
+        raise DuplicateProjectCode(f"项目编号已存在：{(code or '').strip()}") from None
     db.refresh(p)
     return p
 
