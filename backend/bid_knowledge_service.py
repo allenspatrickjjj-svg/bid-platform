@@ -20,6 +20,18 @@ from knowledge_flywheel_runtime import KnowledgeFlywheelRuntime
 class BidKnowledgeService:
     """投标知识资产服务，串联已有能力，实现资产全生命周期管理"""
 
+    #: 知识资产类型白名单（REPAIR-47A-15：与 ``_get_owned_asset``/
+    #: ``_get_asset_query`` 的 ``asset_map`` 保持同一事实来源，避免三处各写一份
+    #: 类型表而逐渐漂移）
+    SUPPORTED_ASSET_TYPES = frozenset({
+        "BidCase", "FailureCase", "SolutionTemplate", "ProductKnowledge",
+    })
+    #: 类型 -> 模型映射（唯一事实来源）
+    ASSET_MODELS = {
+        "BidCase": BidCase, "FailureCase": FailureCase,
+        "SolutionTemplate": SolutionTemplate, "ProductKnowledge": ProductKnowledge,
+    }
+
     def __init__(self, db: Session, tenant_id: int, user: User):
         self.db = db
         self.tenant_id = tenant_id
@@ -106,8 +118,21 @@ class BidKnowledgeService:
         # 生产环境由 API 层（router）的 has_permission 校验
         pass
 
+        # REPAIR-47A-15：**类型能力必须在存在性查询之前判定**。
+        # 原顺序是先 ``_get_owned_asset`` 再判 ``asset_type == "BidCase"``，
+        # 于是同一个确定性输入错误（"该类型不支持状态机"）会因**与该请求无关**
+        # 的数据状态得到不同状态码：
+        #     asset_type=FailureCase, id 存在   -> 400 仅 BidCase 支持状态机变更
+        #     asset_type=FailureCase, id 不存在 -> 404 资产不存在/无权限
+        # 调用方按 id 探测即可区分"记录是否存在"，且 404 会掩盖"类型用错"这一
+        # 真正的调用方错误。类型校验先行的契约是确定性的：与数据无关只取决于入参。
+        if asset_type not in self.SUPPORTED_ASSET_TYPES:
+            raise ValueError("未知资产类型")
+        if asset_type != "BidCase":
+            raise ValueError("仅 BidCase 支持状态机变更")
+
         asset = self._get_owned_asset(asset_id, asset_type)
-        
+
         # Phase5 状态机严格流转：仅 BidCase 支持生命周期状态
         if asset_type == "BidCase":
             valid_transitions = {
@@ -130,7 +155,16 @@ class BidKnowledgeService:
             elif status == "APPROVED":
                 asset.human_approval_state = "APPROVED"
                 asset.approved_by = self.user.id
-                asset.last_verified_at = utcnow()
+                # REPAIR-47A-15：原代码写的是 ``asset.last_verified_at``，
+                # 而 ``BidCase`` **没有这个列**（models_bid_knowledge.BidCase 只有
+                # approved_by / approved_at）。SQLAlchemy 声明式实例接受未映射属性
+                # 赋值，于是这一行只是往 Python 实例上挂了个普通属性，flush/commit
+                # 之后被丢弃——审批时间**从未落库**，实测 ``approved_at`` 恒为 NULL。
+                # 这里改写到模型真实存在的 ``approved_at``（migration 139005 已建列），
+                # 零迁移成本，且与同分支的 ``approved_by`` 构成完整"谁/何时"审批凭证。
+                # 未采用"新增 last_verified_at 列"的方案：语义与 approved_at 重复，
+                # 且全局无任何读取方（grep 仅此一处写入），属过度建模。
+                asset.approved_at = utcnow()
             elif status == "REJECTED":
                 asset.human_approval_state = "REJECTED"
             elif status == "ACTIVE":
@@ -213,12 +247,9 @@ class BidKnowledgeService:
         # 生产环境由 API 层（router）的 has_permission 校验
         pass
         
-        # 按类型处理
-        type_map = {
-            "BidCase": BidCase, "FailureCase": FailureCase,
-            "SolutionTemplate": SolutionTemplate, "ProductKnowledge": ProductKnowledge
-        }
-        
+        # 按类型处理（REPAIR-47A-15：复用唯一类型表，避免与 _get_owned_asset 漂移）
+        type_map = self.ASSET_MODELS
+
         # 确定要查询的资产类型
         query_types = asset_types if asset_types else list(type_map.keys())
         results = []
@@ -297,11 +328,7 @@ class BidKnowledgeService:
     # ------------------------------
     def _get_owned_asset(self, asset_id: int, asset_type: str):
         """获取当前租户的资产，fail closed"""
-        asset_map = {
-            "BidCase": BidCase, "FailureCase": FailureCase,
-            "SolutionTemplate": SolutionTemplate, "ProductKnowledge": ProductKnowledge
-        }
-        model = asset_map.get(asset_type)
+        model = self.ASSET_MODELS.get(asset_type)
         if not model:
             raise ValueError("未知资产类型")
         asset = self.db.query(model).filter_by(id=asset_id, tenant_id=self.tenant_id).first()
@@ -311,11 +338,14 @@ class BidKnowledgeService:
 
     def _get_asset_query(self, asset_type: str):
         """资产查询基类"""
-        asset_map = {
-            "BidCase": BidCase, "FailureCase": FailureCase,
-            "SolutionTemplate": SolutionTemplate, "ProductKnowledge": ProductKnowledge
-        }
-        return self.db.query(asset_map[asset_type])
+        model = self.ASSET_MODELS.get(asset_type)
+        if model is None:
+            # REPAIR-47A-15：原实现是 ``asset_map[asset_type]`` 直接下标，未知类型
+            # 抛 KeyError。KeyError 既不是 ValueError 也不是 4xx 域错，一旦该路径被
+            # 端点接上就会落成 500（且 api_errors 会标 retryable:true）。改为与
+            # ``_get_owned_asset`` 一致的 ValueError，保证"未知类型"永远是 400。
+            raise ValueError("未知资产类型")
+        return self.db.query(model)
 
     def _serialize_asset(self, asset) -> Dict[str, Any]:
         """序列化资产，返回 Phase5 完整字段：治理+质量+引用追踪"""
