@@ -1039,3 +1039,28 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4534 passed / 1 skipped（833.79s）**、Compile 通过、docs-gate success；
   frontend-test / test-postgres / browser-e2e 因 FAST skipped。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean17_tests.log`、`ci_9a24045.log`、`ci_watch_9a24045.log`）。
+
+---
+
+## C-5.17 AI Provider 预算与失败阶段接线入库（2026-12-26，commit 2644c87）
+
+- 提交 `2644c87`（5 files +731/−62）：
+  - `backend/ai/service.py`：`generate()` 在 Gateway/Secret/Transport 之前做本地预算校验
+    （`resolve_request_budget`，超限抛 `AIServiceError` 不发起 Provider 请求）；`content_filter` →
+    `PROVIDER_REFUSAL`、`length` → `RESPONSE_TRUNCATED`、JSON 解析失败 → `RESPONSE_JSON_PARSE`；
+    响应元数据（provider/model/finish_reason/token usage）写入调用方 `execution_metadata`；
+    `generate_with_fallback` 仅在**平台实际执行前不可用**才走 legacy，平台已尝试后失败不再回退/不发第二次请求，
+    并透传 `execution_metadata`。
+  - `backend/llm.py`：`chat_json` 以 `legacy-unknown` 模型经 `resolve_request_budget` 裁剪 `max_tokens`，
+    refusal/length 失败带 `failure_stage`，成功时写 execution_metadata。
+  - 测试：`test_ai_service.py` 更新至新契约（含 refusal/截断/预算拒止/旧回退路径）；新增
+    `test_c517_provider_budget_retry_guard.py`；`test_04c_service_execution_metadata.py` 的
+    `test_platform_result_metadata_used` 适配新契约（元数据由 `generate` 写入，不从业务 JSON 猜）。
+- 未纳入（共享工作树中他会话 WIP，含疑似回退 APPLY-01B/01C 的删除）：`routers/ai.py`、`ai/audit_service.py`、
+  `ai/human_gate.py`、`ai/execution_persistence.py`、`business_ai_launcher.py`、`ai_authoring.py`。
+- 干净树 clean18 验证：c517 + budget + ai_service + isolation **98 passed**；补 04c + llm（排除本地环境基线
+  即失败的 `test_loopback_hint_only_when_containerized`）**103 passed**，rc=0。
+- 真实 CI run `51935235182`（`2644c87`，FAST）：**success** —— Full **4570 passed / 1 skipped（1236.50s）**、
+  Strict `-W error` **4570 passed / 1 skipped（1254.86s）**、Compile 通过、docs-gate success（总耗时 43m，
+  45m 超时上限生效）；frontend-test / test-postgres / browser-e2e 因 FAST skipped。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean18_tests*.log`、`ci_2644c87.log`、`ci_watch_2644c87.log`）。
