@@ -191,7 +191,8 @@ class TestGenerate:
         fx.service.generate(**fx.kwargs(temperature=None, max_tokens=None))
         payload = fx.transport.calls[0]["json_payload"]
         assert "temperature" not in payload
-        assert "max_tokens" not in payload
+        # Missing output input uses the capability's bounded local default.
+        assert payload["max_tokens"] == 3000
 
     def test_unavailable_no_route_raises(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
@@ -221,12 +222,86 @@ class TestGenerate:
             fx.service.generate(**fx.kwargs())
         assert excinfo.value.request_id
 
+    @pytest.mark.parametrize(("content", "finish_reason"), [
+        ("", "stop"),
+        ("not json at all", "stop"),
+        ('{"title":"unterminated"', "length"),
+        ('{"title":"T",}', "stop"),
+        ('```json\n{"title":"T"}', "length"),
+        ('prefix {"title":"T"} suffix', "stop"),
+        ('{"title":"T"} trailing', "stop"),
+    ])
+    def test_invalid_or_truncated_json_fails_closed(
+        self, monkeypatch, content, finish_reason,
+    ):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        body = openai_body(content=content, finish_reason=finish_reason)
+        fx = ServiceFixture(transport=_json_transport(body))
+        metadata = {}
+        with pytest.raises(AIServiceError) as excinfo:
+            fx.service.generate(**fx.kwargs(), execution_metadata=metadata)
+        expected_stage = (
+            "RESPONSE_TRUNCATED" if finish_reason == "length"
+            else "RESPONSE_JSON_PARSE"
+        )
+        assert excinfo.value.metadata["failure_stage"] == expected_stage
+        assert metadata["finish_reason"] == finish_reason
+        assert len(fx.transport.calls) == 1
+
+    def test_refusal_finish_reason_never_creates_success_from_empty_content(
+        self, monkeypatch,
+    ):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        body = openai_body(content="", finish_reason="content_filter")
+        fx = ServiceFixture(transport=_json_transport(body))
+        with pytest.raises(AIServiceError) as excinfo:
+            fx.service.generate(**fx.kwargs())
+        assert excinfo.value.metadata["failure_stage"] == "PROVIDER_REFUSAL"
+
+    def test_refusal_with_syntactically_valid_json_fails_closed(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        body = openai_body(
+            content='{"title":"provider-refusal","content":"must not be reviewed"}',
+            finish_reason="content_filter",
+        )
+        fx = ServiceFixture(transport=_json_transport(body))
+        metadata = {}
+        with pytest.raises(AIServiceError) as excinfo:
+            fx.service.generate(**fx.kwargs(), execution_metadata=metadata)
+        assert excinfo.value.metadata["failure_stage"] == "PROVIDER_REFUSAL"
+        assert metadata["finish_reason"] == "content_filter"
+        assert len(fx.transport.calls) == 1
+
+    def test_non_object_json_reaches_business_validation_not_parser_success(
+        self, monkeypatch,
+    ):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        fx = ServiceFixture(transport=_json_transport(openai_body(content="[]")))
+        # JSON syntax is valid; the production endpoint must enforce its schema.
+        assert fx.service.generate(**fx.kwargs()) == []
+
     def test_malformed_content_raises_service_error(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
         fx = ServiceFixture(transport=_json_transport(openai_body(
             content="not json at all")))
         with pytest.raises(AIServiceError):
             fx.service.generate(**fx.kwargs())
+
+    def test_malformed_content_preserves_response_metadata(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        body = openai_body(content="not json at all")
+        body["choices"][0]["finish_reason"] = "length"
+        body["usage"] = {"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38}
+        fx = ServiceFixture(transport=_json_transport(body))
+        metadata = {}
+        with pytest.raises(AIServiceError) as excinfo:
+            fx.service.generate(**fx.kwargs(), execution_metadata=metadata)
+        assert excinfo.value.metadata["failure_stage"] == "RESPONSE_TRUNCATED"
+        assert metadata == {
+            "provider_id": "svcprov", "model": "svc-model",
+            "finish_reason": "length", "input_tokens": 31,
+            "output_tokens": 7, "total_tokens": 38,
+        }
 
     def test_request_and_trace_propagate(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
@@ -239,6 +314,47 @@ class TestGenerate:
 # =====================================================================
 # 3. generate_with_fallback（平台→legacy→simulated 三级桥）
 # =====================================================================
+
+class TestOutputBudgetPolicy:
+    def test_budget_rejection_never_calls_transport_or_legacy(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        fx = ServiceFixture()
+        metadata = {}
+        legacy_calls = []
+
+        def forbidden_legacy(*args):
+            legacy_calls.append(args)
+
+        with pytest.raises(AIServiceError) as caught:
+            fx.service.generate_with_fallback(
+                "module_rewrite", system_prompt="s", user_prompt="u",
+                max_tokens=3001, legacy_chat_json=forbidden_legacy,
+                execution_metadata=metadata,
+            )
+        assert caught.value.metadata["failure_stage"] == "OUTPUT_BUDGET_EXCEEDED"
+        assert caught.value.metadata["requested_output_tokens"] == 3001
+        assert caught.value.metadata["output_budget_ceiling"] == 3000
+        assert metadata == {}
+        assert fx.transport.calls == []
+        assert legacy_calls == []
+
+    def test_input_rejection_is_estimated_not_provider_usage(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        fx = ServiceFixture()
+        with pytest.raises(AIServiceError) as caught:
+            fx.service.generate(**fx.kwargs(user_prompt="u" * 40000))
+        assert caught.value.metadata["failure_stage"] == "INPUT_BUDGET_EXCEEDED"
+        assert caught.value.metadata["estimated_input_tokens"] > 8192
+        assert caught.value.metadata["input_budget"] == 8192
+        assert "input_tokens" not in caught.value.metadata
+        assert fx.transport.calls == []
+
+    def test_missing_output_budget_uses_capability_default(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        fx = ServiceFixture()
+        fx.service.generate(**fx.kwargs(max_tokens=None))
+        assert fx.transport.calls[0]["json_payload"]["max_tokens"] == 3000
+
 
 class TestGenerateWithFallback:
     def test_platform_path_when_available(self, monkeypatch):
@@ -256,6 +372,66 @@ class TestGenerateWithFallback:
             legacy_chat_json=legacy) == {"title": "from-platform"}
         assert legacy_called["v"] is False
 
+    def test_platform_reports_selected_execution_metadata(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        fx = ServiceFixture()
+        metadata = {}
+        fx.service.generate_with_fallback(
+            "module_rewrite", system_prompt="s", user_prompt="u",
+            execution_metadata=metadata,
+        )
+        assert metadata == {
+            "provider_id": "svcprov", "model": "svc-model",
+            "finish_reason": "stop", "input_tokens": 10,
+            "output_tokens": 20, "total_tokens": 30,
+        }
+
+    def test_truncated_valid_json_never_falls_back_to_legacy(self, monkeypatch):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
+        body = openai_body(
+            content='{"title":"truncated-but-parseable","content":"must-not-pass"}',
+            finish_reason="length",
+        )
+        body["usage"] = {
+            "prompt_tokens": 339, "completion_tokens": 3000, "total_tokens": 3339,
+        }
+        fx = ServiceFixture(transport=_json_transport(body))
+        metadata = {}
+        legacy_calls = []
+
+        def forbidden_legacy(*args):
+            legacy_calls.append(args)
+            raise AssertionError("truncated output must not trigger a second provider call")
+
+        with pytest.raises(AIServiceUnavailableError) as caught:
+            fx.service.generate_with_fallback(
+                "module_rewrite", system_prompt="s", user_prompt="u",
+                max_tokens=3000, legacy_chat_json=forbidden_legacy,
+                execution_metadata=metadata,
+            )
+        assert caught.value.metadata["failure_stage"] == "RESPONSE_TRUNCATED"
+        assert metadata["finish_reason"] == "length"
+        assert (metadata["input_tokens"], metadata["output_tokens"],
+                metadata["total_tokens"]) == (339, 3000, 3339)
+        assert fx.transport.calls[0]["json_payload"]["max_tokens"] == 3000
+        assert len(fx.transport.calls) == 1
+        assert legacy_calls == []
+
+    def test_legacy_path_reports_selected_execution_metadata(self, monkeypatch):
+        monkeypatch.delenv("TEST_AI_API_KEY", raising=False)
+        fx = ServiceFixture()
+        monkeypatch.setattr("llm.load_config", lambda: {
+            "provider": "legacy-provider", "model": "legacy-model",
+        })
+        metadata = {}
+        fx.service.generate_with_fallback(
+            "module_rewrite", legacy_chat_json=lambda *args: {"title": "legacy"},
+            execution_metadata=metadata,
+        )
+        assert metadata == {
+            "provider_id": "legacy-provider", "model": "legacy-model",
+        }
+
     def test_legacy_path_when_platform_unavailable(self, monkeypatch):
         monkeypatch.delenv("TEST_AI_API_KEY", raising=False)
         fx = ServiceFixture()
@@ -267,17 +443,23 @@ class TestGenerateWithFallback:
             "module_rewrite", system_prompt="s", user_prompt="u",
             legacy_chat_json=legacy) == {"title": "from-legacy"}
 
-    def test_legacy_path_when_platform_fails(self, monkeypatch):
+    def test_platform_attempt_failure_never_falls_back_to_legacy(self, monkeypatch):
         monkeypatch.setenv("TEST_AI_API_KEY", "sk-test")
         fx = ServiceFixture(transport=_json_transport(openai_body(
             content="bad json"), status=500))
+        legacy_calls = []
 
-        def legacy(system, user, max_tokens=None, temperature=None):
-            return {"title": "legacy-saved-us"}
+        def forbidden_legacy(*args):
+            legacy_calls.append(args)
+            return {"title": "must-not-succeed"}
 
-        assert fx.service.generate_with_fallback(
-            "module_rewrite", system_prompt="s", user_prompt="u",
-            legacy_chat_json=legacy) == {"title": "legacy-saved-us"}
+        with pytest.raises(AIServiceUnavailableError) as caught:
+            fx.service.generate_with_fallback(
+                "module_rewrite", system_prompt="s", user_prompt="u",
+                legacy_chat_json=forbidden_legacy)
+        assert caught.value.metadata["failure_stage"] == "PROVIDER_EXECUTION"
+        assert len(fx.transport.calls) == 1
+        assert legacy_calls == []
 
     def test_unavailable_when_both_unavailable(self, monkeypatch):
         monkeypatch.delenv("TEST_AI_API_KEY", raising=False)
@@ -290,6 +472,55 @@ class TestGenerateWithFallback:
             fx.service.generate_with_fallback(
                 "module_rewrite", system_prompt="s", user_prompt="u",
                 legacy_chat_json=legacy)
+
+    def test_platform_failure_logs_safe_cause_without_sensitive_content(
+        self, monkeypatch, caplog,
+    ):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-c59-log-secret")
+        secret_prompt = "c59-sensitive-user-prompt"
+        fx = ServiceFixture(transport=_json_transport({
+            "error": {
+                "type": "authentication_error",
+                "message": "sk-c59-log-secret must not be logged",
+            },
+        }, status=401))
+        with caplog.at_level(logging.INFO, logger="ai.service"):
+            with pytest.raises(AIServiceUnavailableError) as caught:
+                fx.service.generate_with_fallback(
+                    "module_rewrite", system_prompt="system",
+                    user_prompt=secret_prompt, legacy_chat_json=None,
+                    request_id="c59-diagnostic-contract",
+                )
+        assert caught.value.error_code == "AI_SERVICE_UNAVAILABLE"
+        assert "AI_EXECUTION_FAILED" not in caplog.text
+        assert "cause_error_code=AI_ADAPTER_AUTH_FAILED" in caplog.text
+        assert "http_status=401" in caplog.text
+        assert "failure_stage=PROVIDER_EXECUTION" in caplog.text
+        assert "request_id=c59-diagnostic-contract" in caplog.text
+        assert len(fx.transport.calls) == 1
+        for sensitive in (secret_prompt, "sk-c59-log-secret", "must not be logged"):
+            assert sensitive not in caplog.text
+
+    def test_invalid_json_failure_logs_parse_stage_without_content(
+        self, monkeypatch, caplog,
+    ):
+        monkeypatch.setenv("TEST_AI_API_KEY", "sk-c59-log-secret")
+        sensitive_content = "sensitive-model-content-must-not-be-logged"
+        fx = ServiceFixture(transport=_json_transport(openai_body(
+            content=sensitive_content,
+        )))
+        with caplog.at_level(logging.INFO, logger="ai.service"):
+            with pytest.raises(AIServiceUnavailableError):
+                fx.service.generate_with_fallback(
+                    "module_rewrite", system_prompt="system",
+                    user_prompt="sensitive-prompt", legacy_chat_json=None,
+                )
+        assert "cause_error_code=UNKNOWN" in caplog.text
+        assert "failure_stage=RESPONSE_JSON_PARSE" in caplog.text
+        assert sensitive_content not in caplog.text
+        assert "sensitive-prompt" not in caplog.text
+        assert "sk-c59-log-secret" not in caplog.text
+        assert len(fx.transport.calls) == 1
 
     def test_no_legacy_provided_raises(self, monkeypatch):
         monkeypatch.delenv("TEST_AI_API_KEY", raising=False)

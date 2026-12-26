@@ -34,12 +34,14 @@ legacy `llm.py` 直连切换到完整 AI Platform 执行链：
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import uuid
 from typing import Optional, Union
 
 from .config_loader import load_all
+from .budget_policy import BudgetPolicyError, resolve_request_budget
 from .entities import AIRequest, AIMessage, Provider, RequestContext, RoutingRequest
 from .errors import (
     AdapterUnavailableError,
@@ -177,6 +179,7 @@ class AIService:
         request_id: Optional[str] = None,
         trace_id: Optional[str] = None,
         metadata: Optional[dict] = None,
+        execution_metadata: Optional[dict] = None,
     ) -> dict:
         """按能力调用一次 AI，返回强制 JSON 解析后的 dict。
 
@@ -205,7 +208,25 @@ class AIService:
                 metadata={"capability": capability},
             ) from exc
 
-        # 2) 通过 Gateway 执行（Gateway → Runtime → Adapter → Transport）
+        # 2) 本地预算校验先于 Gateway / Secret / Transport。输入字节估算只用于
+        #    本地边界，不得写入 execution_metadata 或冒充 Provider usage。
+        try:
+            budget = resolve_request_budget(
+                capability, system_prompt=system_prompt, user_prompt=user_prompt,
+                max_tokens=max_tokens, model=self._models.get(decision.model_id),
+            )
+        except BudgetPolicyError as exc:
+            raise AIServiceError(
+                "AI request exceeds the configured local token budget",
+                request_id=ctx.request_id,
+                metadata={
+                    "provider_id": decision.provider_id,
+                    "model_id": decision.model_id,
+                    "requested_output_tokens": max_tokens, **exc.metadata,
+                },
+            ) from exc
+
+        # 3) 通过 Gateway 执行（Gateway → Runtime → Adapter → Transport）
         #    system_prompt 作为唯一 system 来源（由 Adapter 前置），
         #    messages 仅含 user，避免与 system_prompt 重复产生双 system。
         request = AIRequest(
@@ -214,7 +235,7 @@ class AIService:
             messages=(AIMessage(role="user", content=user_prompt or ""),),
             system_prompt=system_prompt or None,
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=budget.max_output_tokens,
             response_format="json",
             request_id=ctx.request_id,
             trace_id=ctx.trace_id,
@@ -246,12 +267,52 @@ class AIService:
                     "capability": capability,
                     "provider_id": decision.provider_id,
                     "model_id": decision.model_id,
+                    "cause_error_code": exc.error_code,
+                    "http_status": exc.metadata.get("http_status"),
+                    "failure_stage": "PROVIDER_EXECUTION",
                 },
             ) from exc
 
-        # 3) 强制 JSON 解析
+        # 3) 保留真实响应元数据，即使后续 JSON 解析失败也不丢失诊断证据。
+        if execution_metadata is not None:
+            execution_metadata.update({
+                "provider_id": decision.provider_id,
+                "model": decision.model_id,
+                "finish_reason": response.finish_reason,
+                "input_tokens": response.usage.input_tokens if response.usage else None,
+                "output_tokens": response.usage.output_tokens if response.usage else None,
+                "total_tokens": response.usage.total_tokens if response.usage else None,
+            })
+
+        # 4) Provider 明确拒绝时，即使 content 恰好是合法 JSON 也不得进入业务成功路径。
+        if response.finish_reason == "content_filter":
+            raise AIServiceError(
+                "model refused to generate content",
+                request_id=ctx.request_id,
+                metadata={
+                    "capability": capability,
+                    "provider_id": decision.provider_id,
+                    "model_id": decision.model_id,
+                    "failure_stage": "PROVIDER_REFUSAL",
+                },
+            )
+
+        # 5) 长度结束意味着业务 JSON 不完整；即使恰好可解析，也不得进入 Review。
+        if response.finish_reason == "length":
+            raise AIServiceError(
+                "model response ended because of the output length limit",
+                request_id=ctx.request_id,
+                metadata={
+                    "capability": capability,
+                    "provider_id": decision.provider_id,
+                    "model_id": decision.model_id,
+                    "failure_stage": "RESPONSE_TRUNCATED",
+                },
+            )
+
+        # 6) 强制 JSON 解析
         try:
-            return json.loads(self._strip_fences(response.content))
+            parsed = json.loads(self._strip_fences(response.content))
         except Exception as exc:
             raise AIServiceError(
                 "model did not return valid JSON",
@@ -260,8 +321,10 @@ class AIService:
                     "capability": capability,
                     "provider_id": decision.provider_id,
                     "model_id": decision.model_id,
+                    "failure_stage": "RESPONSE_JSON_PARSE",
                 },
             ) from exc
+        return parsed
 
     # ---------- 兼容桥（平台优先 → legacy 其次 → simulated 兜底） ----------
 
@@ -280,11 +343,12 @@ class AIService:
     ) -> dict:
         """业务统一 AI 入口：平台优先、legacy 其次、不可用则抛错。
 
-        解析顺序（保持与 legacy `is_enabled()` + `chat_json()` 行为一致）：
+        解析顺序：
           1. AI Platform 可用（is_available）→ 平台执行，返回 dict；
-          2. 平台不可用或执行失败，且提供了 `legacy_chat_json`
+          2. 仅当平台在执行前不可用，且提供了 `legacy_chat_json`
              （通常为 `llm.chat_json`）→ 走 legacy 通道；
-          3. 均不可用 → 抛 AIServiceUnavailableError，业务层回退 simulated。
+          3. 已尝试的平台执行失败时不得发起第二次 Provider 请求；
+          4. 均不可用 → 抛 AIServiceUnavailableError，业务层回退 simulated。
 
         `legacy_chat_json` 的语义与 `llm.chat_json(system, user, max_tokens, temperature)`
         一致；legacy 通道失败视为不可用（不向上抛 legacy 异常原文）。
@@ -292,9 +356,12 @@ class AIService:
         ctx_request_id = request_id or current_request_id() or str(uuid.uuid4())
         ctx_trace_id = trace_id or current_trace_id() or None
         # 1) 平台优先
-        if self.is_available(capability):
+        failure_stage = None
+        failure_metadata = {}
+        platform_attempted = self.is_available(capability)
+        if platform_attempted:
             try:
-                result = self.generate(
+                return self.generate(
                     capability,
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
@@ -302,65 +369,84 @@ class AIService:
                     temperature=temperature,
                     request_id=ctx_request_id,
                     trace_id=ctx_trace_id,
+                    execution_metadata=execution_metadata,
                 )
-                if execution_metadata is not None:
-                    self._fill_execution_metadata(execution_metadata, result)
-                return result
-            except AIServiceError:
-                # 平台执行失败 → 落入 legacy 通道（若提供）
-                pass
+            except AIServiceError as exc:
+                # 保留安全诊断字段；失败阶段的非空值同时封闭 legacy 回退。
+                failure_stage = exc.metadata.get("failure_stage")
+                failure_metadata = dict(exc.metadata)
+                # 不透传异常原文，避免上游响应、prompt 或凭据泄漏。
+                cause = exc.__cause__
+                cause_error_code = exc.metadata.get("cause_error_code")
+                http_status = exc.metadata.get("http_status")
+                if isinstance(cause, GatewayError):
+                    cause_error_code = cause_error_code or cause.error_code
+                    http_status = http_status or cause.metadata.get("http_status")
+                logger.warning(
+                    "ai_platform_execution_failed request_id=%s capability=%s "
+                    "provider=%s model=%s error_code=%s cause_error_code=%s "
+                    "http_status=%s failure_stage=%s",
+                    ctx_request_id, capability,
+                    exc.metadata.get("provider_id"), exc.metadata.get("model_id"),
+                    exc.error_code, cause_error_code or "UNKNOWN", http_status,
+                    exc.metadata.get("failure_stage") or "UNKNOWN",
+                )
 
-        # 2) legacy 其次（由调用方注入，通常是 llm.chat_json）
-        if legacy_chat_json is not None:
+        # 2) legacy 其次（由调用方注入，通常是 llm.chat_json）。
+        # 只有尚未进入平台执行链时才可选择兼容通道；请求后的任何失败都终止。
+        if legacy_chat_json is not None and not platform_attempted:
             try:
+                legacy_kwargs = {}
+                parameters = inspect.signature(legacy_chat_json).parameters
+                if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+                    legacy_kwargs = {
+                        "capability": capability, "execution_metadata": execution_metadata,
+                    }
+                else:
+                    legacy_kwargs = {
+                        key: value for key, value in (
+                            ("capability", capability),
+                            ("execution_metadata", execution_metadata),
+                        ) if key in parameters
+                    }
                 result = legacy_chat_json(
-                    system_prompt, user_prompt, max_tokens, temperature
+                    system_prompt, user_prompt, max_tokens, temperature, **legacy_kwargs,
                 )
                 if execution_metadata is not None:
-                    self._fill_execution_metadata(execution_metadata, None)
+                    from llm import load_config
+
+                    config = load_config()
+                    execution_metadata.update({
+                        "provider_id": str(config.get("provider") or "legacy"),
+                        "model": str(config.get("model") or "legacy"),
+                    })
                 return result
-            except Exception:
-                # legacy 失败不暴露原文（可能含敏感内容）→ 视为不可用
-                pass
+            except Exception as exc:
+                # 不透传上游原文；仅保留封闭失败阶段供持久化审计。
+                failure_stage = getattr(exc, "failure_stage", None)
 
         # 3) 不可用
         raise AIServiceUnavailableError(
             f"AI unavailable for capability {capability!r} (platform+legacy both "
             "unavailable)",
             request_id=ctx_request_id,
-            metadata={"capability": capability},
+            metadata={
+                "capability": capability,
+                "failure_stage": failure_stage,
+                **failure_metadata,
+            },
         )
 
     # ---------- 工具 ----------
 
     @staticmethod
-    def _fill_execution_metadata(metadata: dict, result) -> None:
-        """把已知的执行元数据写回调用方 dict。只写非 None 值，不猜测 token。"""
-        if isinstance(result, dict):
-            for key in ("provider_id", "model", "finish_reason"):
-                if result.get(key) is not None:
-                    metadata[key] = result[key]
-        if metadata.get("provider_id") is None or metadata.get("model") is None:
-            try:
-                from llm import load_config
-
-                cfg = load_config()
-                metadata.setdefault("provider_id", str(cfg.get("provider") or "legacy"))
-                metadata.setdefault("model", str(cfg.get("model") or "legacy"))
-            except Exception:
-                metadata.setdefault("provider_id", "legacy")
-                metadata.setdefault("model", "legacy")
-
-    @staticmethod
     def _strip_fences(text: str) -> str:
         """剥掉 ```json ... ``` 围栏，返回可 json.loads 的文本。"""
         t = (text or "").strip()
-        if t.startswith("```"):
+        if t.startswith("```") and t.endswith("```"):
             first_nl = t.find("\n")
             if first_nl != -1:
-                t = t[first_nl + 1:]
-            if t.endswith("```"):
-                t = t[:-3]
+                t = t[first_nl + 1:-3]
         return t.strip()
 
     @staticmethod

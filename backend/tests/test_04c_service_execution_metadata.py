@@ -35,13 +35,27 @@ def test_metadata_filled_with_provider_and_model(monkeypatch):
 
 
 def test_platform_result_metadata_used(monkeypatch):
+    """C-5.17 契约：平台元数据由 generate(execution_metadata=...) 写入调用方 dict。
+
+    返回的业务 JSON 不再夹带 provider_id/model/finish_reason 字段（那些来自
+    transport 响应，不是模型输出）；generate_with_fallback 也不再从返回 dict
+    猜测元数据，只把 execution_metadata 透传给 generate。
+    """
     s = _svc()
     monkeypatch.setattr(s, "is_available", lambda cap: True)
-    monkeypatch.setattr(s, "generate", lambda *a, **k: {"content": "x", "provider_id": "p1",
-                                                        "model": "m1", "finish_reason": "stop"})
+
+    def fake_generate(capability, *, execution_metadata=None, **kwargs):
+        assert execution_metadata is not None   # 必须透传，否则真实路径无法回填
+        execution_metadata.update({
+            "provider_id": "p1", "model": "m1", "finish_reason": "stop",
+        })
+        return {"content": "x"}
+
+    monkeypatch.setattr(s, "generate", fake_generate)
     meta = {}
-    s.generate_with_fallback("module_rewrite", system_prompt="s", user_prompt="u",
-                             request_id="r3", execution_metadata=meta)
+    out = s.generate_with_fallback("module_rewrite", system_prompt="s", user_prompt="u",
+                                   request_id="r3", execution_metadata=meta)
+    assert out == {"content": "x"}
     assert meta["provider_id"] == "p1" and meta["model"] == "m1"
     assert meta["finish_reason"] == "stop"
 

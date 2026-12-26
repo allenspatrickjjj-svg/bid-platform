@@ -5,7 +5,7 @@
     from ai.service import get_service
     get_service().generate_with_fallback(
         "<capability>", system_prompt=..., user_prompt=..., legacy_chat_json=chat_json)
-（``legacy_chat_json`` 是本模块允许作为**第二优先回退**的唯一用途。）
+（``legacy_chat_json`` 仅允许在平台实际执行前不可用时选择；已进入平台执行链后的失败不得回退并产生第二次 Provider 请求。）
 
 当前获准直接引用本模块的模块（静态守卫测试 test_phase40_governance.py 锁定）：
   - routers/ai.py      ：AI 引擎设置页的配置读写/连通性测试（产品功能，非生成路径）
@@ -31,6 +31,8 @@ import os
 
 import httpx
 
+from ai.budget_policy import BudgetPolicyError, resolve_request_budget
+from ai.entities import Model
 from config import get_settings
 
 #: Phase 40 弃用标记（静态守卫据此断言「已显式收口」）。
@@ -70,6 +72,10 @@ PRESETS = {
 
 class LLMError(Exception):
     """LLM 调用失败（配置缺失、网络错误、返回非 JSON 等）。"""
+
+    def __init__(self, message: str, *, failure_stage: str | None = None):
+        super().__init__(message)
+        self.failure_stage = failure_stage
 
 
 def resolve_config_path() -> str:
@@ -218,11 +224,30 @@ def _chat_url(base_url: str) -> str:
     return u + '/chat/completions'
 
 
-def chat_json(system_prompt: str, user_prompt: str, max_tokens: int = 6000, temperature: float = 0.2):
+def _legacy_model_limits(model_name: str) -> Model:
+    """Legacy 未登记可信模型能力；保留 UNKNOWN，不按模型名猜测上限。"""
+    return Model(
+        model_id=str(model_name or "legacy-unknown"), provider_id="legacy",
+        display_name=str(model_name or "legacy-unknown"),
+    )
+
+
+def chat_json(
+    system_prompt: str, user_prompt: str, max_tokens: int = 3000,
+    temperature: float = 0.2, capability: str = "module_rewrite",
+    execution_metadata: dict | None = None,
+):
     """调用 LLM 并强制返回 JSON 对象；失败抛 LLMError。"""
     cfg = load_config()
     if not is_enabled():
         raise LLMError("LLM 未启用或未配置 API Key")
+    try:
+        budget = resolve_request_budget(
+            capability, system_prompt=system_prompt, user_prompt=user_prompt,
+            max_tokens=max_tokens, model=_legacy_model_limits(cfg["model"]),
+        )
+    except BudgetPolicyError as exc:
+        raise LLMError(str(exc), failure_stage=exc.failure_stage) from exc
 
     url = _chat_url(cfg.get("base_url") or "")
     headers = {
@@ -236,7 +261,7 @@ def chat_json(system_prompt: str, user_prompt: str, max_tokens: int = 6000, temp
             {"role": "user", "content": user_prompt},
         ],
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        "max_tokens": budget.max_output_tokens,
         "response_format": {"type": "json_object"},
     }
 
@@ -247,17 +272,45 @@ def chat_json(system_prompt: str, user_prompt: str, max_tokens: int = 6000, temp
         raise LLMError(f"无法连接大模型服务：{e}{_loopback_hint(cfg.get('base_url') or '')}")
 
     if r.status_code != 200:
-        raise LLMError(f"大模型返回 {r.status_code}：{r.text[:200]}")
+        raise LLMError(
+            f"大模型返回 {r.status_code}：{r.text[:200]}",
+            failure_stage="PROVIDER_EXECUTION",
+        )
 
     try:
-        content = r.json()["choices"][0]["message"]["content"]
+        body = r.json()
+        choice = body["choices"][0]
+        content = choice["message"]["content"]
+        finish_reason = choice.get("finish_reason")
+        usage = body.get("usage") or {}
     except Exception:
         raise LLMError(f"大模型返回结构异常：{r.text[:200]}")
+    if execution_metadata is not None:
+        execution_metadata.update({
+            "provider_id": str(cfg.get("provider") or "legacy"),
+            "model": str(cfg.get("model") or "legacy"),
+            "finish_reason": finish_reason,
+            "input_tokens": usage.get("prompt_tokens"),
+            "output_tokens": usage.get("completion_tokens"),
+            "total_tokens": usage.get("total_tokens"),
+        })
+    if finish_reason == "content_filter":
+        raise LLMError(
+            "PROVIDER_REFUSAL: model refused to generate content",
+            failure_stage="PROVIDER_REFUSAL",
+        )
+    if finish_reason == "length":
+        raise LLMError(
+            "RESPONSE_TRUNCATED: model response reached the output limit",
+            failure_stage="RESPONSE_TRUNCATED",
+        )
 
     try:
         return json.loads(_strip_fences(content))
     except Exception as e:
-        raise LLMError(f"大模型未返回合法 JSON：{e}")
+        raise LLMError(
+            f"大模型未返回合法 JSON：{e}", failure_stage="RESPONSE_JSON_PARSE",
+        )
 
 
 def test_connection():
