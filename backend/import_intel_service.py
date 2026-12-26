@@ -17,10 +17,11 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import and_, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from config import get_settings
-from docparse import extract_text
+from docparse import extract_blocks, extract_text
 from models import (BizProject, BizScoreItem, CanonicalEntityLink, ImportField,
                     ImportSession, ImportSource, Project, Requirement, ScoreCard,
                     Tender, TenderDocument)
@@ -49,6 +50,46 @@ TEXT_FIELDS = [
     ("delivery_requirements", "交付要求"),
     ("price_formula", "价格评分公式原文"),
 ]
+
+# MODULE_01C 六类信息里的「内容类」字段：按章节标题命中后向后聚合正文。
+# 顺序即核验界面的展示顺序（E 建设内容 → F 技术要求 → D 价格规则）。
+SECTION_FIELDS = [
+    ("background", "建设背景", ("建设背景", "项目背景", "招标背景")),
+    ("objective", "建设目标", ("建设目标", "项目目标", "总体目标")),
+    ("scope", "建设范围", ("建设范围", "项目范围", "招标范围", "采购范围")),
+    ("construction_content", "建设内容", ("建设内容", "主要内容", "采购内容")),
+    ("construction_tasks", "建设任务", ("建设任务", "任务分工", "实施任务")),
+    ("technical_requirements", "技术要求", ("技术要求", "技术需求", "技术规格")),
+    ("tech_function", "功能要求", ("功能要求", "功能性要求", "功能指标")),
+    ("tech_performance", "性能要求", ("性能要求", "性能指标", "性能参数")),
+    ("tech_interface", "接口要求", ("接口要求", "接口规范", "对接要求")),
+    ("tech_security", "安全要求", ("安全要求", "安全性要求", "保密要求")),
+    ("tech_deployment", "部署要求", ("部署要求", "部署方式", "实施要求")),
+    ("tech_acceptance", "验收要求", ("验收要求", "验收标准", "验收方式")),
+    ("service_content", "服务内容", ("服务内容", "服务要求", "售后服务")),
+    ("delivery_requirements", "交付要求", ("交付要求", "交付物", "交付内容")),
+    ("equipment_list", "设备清单", ("设备清单", "采购清单", "货物清单")),
+    ("price_method", "价格评分方法", ("价格评分方法", "价格分计算", "评标价计算")),
+    ("price_base_rule", "基准价规则", ("基准价", "评标基准价", "基准价计算")),
+    ("price_deduction_rule", "扣分规则", ("扣分规则", "扣分标准", "每高", "每低")),
+    ("price_formula", "价格评分公式原文", ("价格评分", "报价得分", "价格公式")),
+]
+
+# 字段中文名（核验界面与 Requirement.name 共用，避免两处各写一份）
+FIELD_LABELS = dict([(k, lb) for k, lb in BASIC_FIELDS]
+                    + [(k, lb) for k, lb, _kw in SECTION_FIELDS]
+                    + [("score_items", "评分项"), ("score_checks", "评分合计校验"),
+                       ("equipment_items", "设备清单（结构化）"),
+                       ("combined_text", "全部来源合并文本")])
+
+# 建项时落 Requirement 的内容类字段（B/C/D 评分项另走 ScoreCard/BizScoreItem）
+CONTENT_REQUIREMENT_FIELDS = {
+    "business": ["background", "objective", "scope",
+                 "construction_content", "construction_tasks"],
+    "technical": ["technical_requirements", "tech_function", "tech_performance",
+                  "tech_interface", "tech_security", "tech_deployment",
+                  "tech_acceptance", "service_content", "delivery_requirements"],
+}
 
 CATEGORY_KEYWORDS = {
     "price": ("价格", "报价", "投标报价"),
@@ -167,10 +208,16 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
         return existing
 
     score_tables: List[Dict[str, Any]] = []
+    blocks: List[Dict[str, Any]] = []
     if text is not None and data is None:
         raw = text
         kind = "text"
         stored = ""
+        blocks = [{"text": ln.strip(), "kind": "plain", "page_no": None,
+                   "section_title": None, "table_index": None,
+                   "row_index": None, "col_index": None,
+                   "sheet_name": None, "cell_range": None}
+                  for ln in raw.splitlines() if ln.strip()]
     else:
         raw = extract_text(payload, filename)
         kind = _kind(filename)
@@ -180,6 +227,8 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
             if table_text:
                 raw = raw + "\n" + table_text
         stored = _store_file(tenant_id, session.id, sha, filename, payload)
+        # 结构化块只用于"定位"，与 raw 的拼接顺序无关；解析失败即为空列表
+        blocks = extract_blocks(payload, filename)
 
     stats = {
         "chars": len(raw),
@@ -188,11 +237,16 @@ def add_source(db: Session, tenant_id: int, session_id: int, *,
         "triangle_marks": raw.count("▲"),
         "tables": 0,
         "score_tables": score_tables,
+        "blocks": len(blocks),
+        "located_blocks": sum(1 for b in blocks if b.get("page_no") is not None
+                              or b.get("table_index") is not None
+                              or b.get("sheet_name") is not None),
     }
     row = ImportSource(tenant_id=tenant_id, session_id=session.id,
                        filename=filename or "粘贴文本", kind=kind, sha256=sha,
                        size=len(payload), text_len=len(raw), stored_path=stored,
                        raw_text=raw[:MAX_TEXT],
+                       blocks_json=json.dumps(blocks, ensure_ascii=False)[:MAX_TEXT],
                        stats_json=json.dumps(stats, ensure_ascii=False),
                        created_at=_now())
     db.add(row)
@@ -339,13 +393,28 @@ def _extract_scores_precise(tables: List[Dict[str, Any]]) -> List[Dict[str, Any]
 
 
 def _extract_scores_from_xlsx(raw_text: str) -> List[Dict[str, Any]]:
-    """xlsx：按表头定位分值列，逐行取值；不含分值的行不当评分项。"""
+    """xlsx：按表头定位分值列，逐行取值；不含分值的行不当评分项。
+
+    locator 形如 ``"评分表!r7"``（工作表名 + 行号），供字段级追溯使用；
+    没有工作表标题时退化为 ``"r7"``，不编造表名。
+    """
     out: List[Dict[str, Any]] = []
     score_idx: Optional[int] = None
     name_idx: Optional[int] = None
     header_seen = False
+    sheet: Optional[str] = None
+    row_no = 0
     for line in raw_text.splitlines():
-        cells = [c.strip() for c in line.split("|")]
+        raw_line = line.strip()
+        if raw_line.startswith("[") and raw_line.endswith("]") and len(raw_line) <= 40:
+            sheet = raw_line[1:-1] or None
+            row_no = 0
+            score_idx = None
+            name_idx = None
+            header_seen = False
+            continue
+        row_no += 1
+        cells = [c.strip() for c in raw_line.split("|")]
         if not any(cells):
             continue
         joined = " ".join(cells)
@@ -365,10 +434,12 @@ def _extract_scores_from_xlsx(raw_text: str) -> List[Dict[str, Any]]:
         name = cells[name_idx or 1]
         if not name or any(w in name for w in ("合计", "小计", "总分")):
             continue
+        loc = f"{sheet}!r{row_no}" if sheet else f"r{row_no}"
         out.append({"name": name[:30], "points": float(raw_score),
-                    "category": _classify(name), "rule": line[:400],
-                    "materials": "", "locator": "xlsx:row",
-                    "confidence": 0.8, "status": "ok"})
+                    "category": _classify(name), "rule": raw_line[:400],
+                    "materials": "", "locator": loc,
+                    "confidence": 0.8, "status": "ok",
+                    "sheet_name": sheet, "row_no": row_no})
     return out
 
 
@@ -402,6 +473,109 @@ def _extract_equipment(raw_text: str) -> List[Dict[str, Any]]:
     return rows
 
 
+def _norm_text(s: str) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+def _blocks_of(src: ImportSource) -> List[Dict[str, Any]]:
+    try:
+        data = json.loads(src.blocks_json or "[]")
+    except Exception:  # noqa: BLE001 - 脏数据不应中断解析
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _prov(block: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """把块的位置信息映射到 ImportField 的追溯列；块缺失时全为 None。"""
+    b = block or {}
+    return {
+        "page_no": b.get("page_no"),
+        "section_title": b.get("section_title"),
+        "table_index": b.get("table_index"),
+        "row_index": b.get("row_index"),
+        "col_index": b.get("col_index"),
+        "sheet_name": b.get("sheet_name"),
+        "cell_range": b.get("cell_range"),
+    }
+
+
+def _locator_text(block: Optional[Dict[str, Any]]) -> str:
+    """给人看的定位串。拿不到位置就返回空串，由调用方写"未定位"。"""
+    if not block:
+        return ""
+    parts: List[str] = []
+    if block.get("page_no") is not None:
+        parts.append(f"第{block['page_no']}页")
+    if block.get("sheet_name"):
+        parts.append(str(block["sheet_name"]))
+    if block.get("cell_range"):
+        parts.append(str(block["cell_range"]))
+    if block.get("table_index") is not None:
+        parts.append(f"表{int(block['table_index']) + 1}")
+    if block.get("row_index") is not None:
+        parts.append(f"行{int(block['row_index']) + 1}")
+    if block.get("col_index") is not None:
+        parts.append(f"列{int(block['col_index']) + 1}")
+    if block.get("section_title"):
+        parts.append(str(block["section_title"])[:40])
+    return " / ".join(parts)
+
+
+def _find_block(blocks: List[Dict[str, Any]], needle: str) -> Optional[Dict[str, Any]]:
+    n = _norm_text(needle)
+    if not n or not blocks:
+        return None
+    for b in blocks:
+        if n and n in _norm_text(b.get("text")):
+            return b
+    return None
+
+
+_HEADING_RE = re.compile(
+    r"^(第[一二三四五六七八九十百]+[章节部分篇]"
+    r"|[一二三四五六七八九十]+[、．.]"
+    r"|\d+(?:\.\d+){0,3}[、．.]?\s*\S)"
+)
+
+
+def _is_heading(text: str) -> bool:
+    t = (text or "").strip()
+    if not t or len(t) > 60:
+        return False
+    return bool(_HEADING_RE.match(t))
+
+
+def _collect_section(blocks: List[Dict[str, Any]], start: int,
+                     stop_words: Iterable[str] = (), limit: int = 1500) -> str:
+    """从标题块向后聚合正文。
+
+    两条停止条件，避免把下一节内容串进来：
+    1. 遇到新的编号标题（第X章 / 一、 / 1.1）；
+    2. 遇到任何已知字段的引导词（如"性能要求："），说明已经进入下一节。
+    标题行自身冒号后的内容属于本节正文（"功能要求：支持 4K"）。
+    """
+    head = (blocks[start].get("text") or "").strip()
+    parts: List[str] = []
+    m = re.split(r"[：:]", head, maxsplit=1)
+    if len(m) == 2 and m[1].strip():
+        parts.append(m[1].strip())
+    total = sum(len(p) for p in parts)
+    words = tuple(stop_words)
+    for b in blocks[start + 1:]:
+        t = (b.get("text") or "").strip()
+        if not t:
+            continue
+        if _is_heading(t) and parts:
+            break
+        if parts and words and any(w in t[:12] for w in words):
+            break
+        parts.append(t)
+        total += len(t)
+        if total >= limit:
+            break
+    return " ".join(parts)[:limit]
+
+
 def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any]:
     session = _own_session(db, tenant_id, session_id)
     sources = (db.query(ImportSource)
@@ -411,6 +585,7 @@ def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any
         raise ValueError("会话中还没有任何来源，无法解析")
 
     combined = "\n".join(s.raw_text or "" for s in sources)
+    blocks_by_src: Dict[int, List[Dict[str, Any]]] = {s.id: _blocks_of(s) for s in sources}
 
     # 租户 scoped 会话禁止 Core bulk 写：逐对象删除（护栏会拦 query().delete()）
     for stale in (db.query(ImportField)
@@ -422,40 +597,56 @@ def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any
     fields: List[ImportField] = []
 
     def put(field: str, value: str, source_id: Optional[int], locator: str,
-            confidence: float, status: str = "auto") -> None:
+            confidence: float, status: str = "auto", *,
+            block: Optional[Dict[str, Any]] = None,
+            excerpt: Optional[str] = None) -> None:
+        p = _prov(block)
         fields.append(ImportField(
             tenant_id=tenant_id, session_id=session.id, field=field,
             value=value, source_id=source_id, locator=locator,
-            confidence=confidence, status=status, updated_at=_now()))
+            confidence=confidence, status=status, updated_at=_now(),
+            page_no=p["page_no"], section_title=p["section_title"],
+            table_index=p["table_index"], row_index=p["row_index"],
+            col_index=p["col_index"], sheet_name=p["sheet_name"],
+            cell_range=p["cell_range"],
+            raw_excerpt=(excerpt or "")[:4000] or None))
 
-    # 1) 基本信息：逐来源各跑一次，用于识别冲突
-    per_source: Dict[str, List[Tuple[int, str]]] = {k: [] for k, _ in BASIC_FIELDS}
+    # 1) 基本信息：逐来源各跑一次，用于识别冲突；同时定位到真实块
+    per_source: Dict[str, List[Tuple[int, str, str]]] = {k: [] for k, _ in BASIC_FIELDS}
     KEYMAP = {"name": "project_name", "project_code": "project_code",
               "tenderer": "tenderer", "agency": "agency", "budget": "budget",
               "bid_ceiling": "bid_ceiling", "deadline": "deadline"}
     for src in sources:
         res = parse_project_basic_info(src.raw_text or "") or {}
         info = res.get("fields") or {}
+        ev = res.get("evidence") or {}
         for pkey, out_key in KEYMAP.items():
             val = info.get(pkey)
             if val in (None, "", 0):
                 continue
             text_val = f"{val} 万元" if pkey in ("budget", "bid_ceiling") else str(val).strip()
-            per_source[out_key].append((src.id, text_val))
+            per_source[out_key].append((src.id, text_val, ev.get(pkey) or text_val))
+
     for key, _label in BASIC_FIELDS:
         vals = per_source[key]
         if not vals:
-            put(key, "", None, "", 0.0, "missing")
+            put(key, "", None, "未识别", 0.0, "missing")
             continue
-        distinct = {v for _, v in vals}
+        distinct = {v for _, v, _e in vals}
         if len(distinct) > 1:
-            for sid, val in vals:
-                put(key, val, sid, "多来源", 0.5, "conflict")
+            for sid, val, evid in vals:
+                blks = blocks_by_src.get(sid) or []
+                blk = _find_block(blks, evid) or _find_block(blks, val)
+                put(key, val, sid, _locator_text(blk) or "多来源", 0.5, "conflict",
+                    block=blk, excerpt=evid)
         else:
-            sid, val = vals[0]
-            put(key, val, sid, "parser", 0.8)
+            sid, val, evid = vals[0]
+            blks = blocks_by_src.get(sid) or []
+            blk = _find_block(blks, evid) or _find_block(blks, val)
+            put(key, val, sid, _locator_text(blk) or "parser", 0.8,
+                block=blk, excerpt=evid)
 
-    # 2) 评分项
+    # 2) 评分项（B/C/D）：每项带 trace，便于"查看出处"
     scores: List[Dict[str, Any]] = []
     table_checks: List[Dict[str, Any]] = []
     for src in sources:
@@ -470,19 +661,45 @@ def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any
                     "declared_total": t["total"], "sum": got,
                     "ok": t["total"] is None or abs(got - float(t["total"])) < 1e-6,
                 })
+            for it in items:
+                it["source_id"] = src.id
+                it["filename"] = src.filename
             scores.extend(items)
         if src.kind == "xlsx":
-            scores.extend(_extract_scores_from_xlsx(src.raw_text or ""))
+            xl = _extract_scores_from_xlsx(src.raw_text or "")
+            for it in xl:
+                it["source_id"] = src.id
+                it["filename"] = src.filename
+            scores.extend(xl)
     scores = _dedupe_scores(scores)
+    for it in scores:
+        t_index = it.get("table")
+        r_index = None
+        if it.get("row_no"):
+            r_index = int(it["row_no"]) - 1
+        elif isinstance(it.get("locator"), str) and it["locator"].startswith("表"):
+            m = re.search(r"r(\d+)$", it["locator"])
+            if m:
+                r_index = int(m.group(1)) - 1
+        it["trace"] = {
+            "source_id": it.get("source_id"),
+            "filename": it.get("filename"),
+            "table_index": (int(t_index) - 1) if t_index else None,
+            "row_index": r_index,
+            "sheet_name": it.get("sheet_name"),
+            "cell_range": None,
+            "locator": it.get("locator") or "",
+            "excerpt": (it.get("rule") or "")[:400],
+        }
     if scores:
         payload = json.dumps(scores, ensure_ascii=False)
         put("score_items", payload, None, "多来源汇总", 0.7)
         put("score_checks", json.dumps(table_checks, ensure_ascii=False),
             None, "合计校验", 0.9)
     else:
-        put("score_items", "", None, "", 0.0, "missing")
+        put("score_items", "", None, "未识别", 0.0, "missing")
 
-    # 3) 设备/技术要求
+    # 3) 设备/技术要求（xlsx 行级）
     equip: List[Dict[str, Any]] = []
     for src in sources:
         if src.kind == "xlsx":
@@ -491,12 +708,40 @@ def parse_session(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any
         put("equipment_items", json.dumps(equip, ensure_ascii=False), None,
             "xlsx 行解析", 0.6)
     else:
-        put("equipment_items", "", None, "", 0.0, "missing")
+        put("equipment_items", "", None, "未识别", 0.0, "missing")
 
-    # 4) 长文本类字段（整份汇总，供人工编辑）
+    # 4) 内容类字段（E 建设内容 / F 技术要求 / D 价格规则）：按章节标题抽取
+    all_stop_words = tuple({w for _k, _l, kws in SECTION_FIELDS for w in kws})
+    for key, _label, keywords in SECTION_FIELDS:
+        best: Optional[Tuple[int, str, int, Dict[str, Any]]] = None
+        for src in sources:
+            blks = blocks_by_src.get(src.id) or []
+            for i, b in enumerate(blks):
+                t = (b.get("text") or "").strip()
+                if not t or len(t) > 50:
+                    continue
+                hit = next((k for k in keywords if k in t), None)
+                if not hit:
+                    continue
+                # 关键词必须出现在标题位（行首附近）或整行本身就是标题，
+                # 否则正文里顺口提到"技术要求"也会被误当章节标题。
+                if t.find(hit) > 12 and not _is_heading(t):
+                    continue
+                body = _collect_section(blks, i, all_stop_words)
+                if not body:
+                    continue
+                if best is None or len(body) > best[0]:
+                    best = (len(body), body, src.id, b)
+        if best:
+            _score, body, sid, blk = best
+            put(key, body, sid, _locator_text(blk) or "章节抽取", 0.6,
+                block=blk,
+                excerpt=((blk.get("text") or "") + " " + body)[:4000])
+        else:
+            put(key, "", None, "未识别", 0.0, "missing")
+
+    # 5) 全文合并（供人工兜底查看）
     put("combined_text", combined[:MAX_TEXT], sources[0].id, "全部来源合并", 0.9)
-    for key, _label in TEXT_FIELDS:
-        put(key, "", None, "", 0.0, "missing")
 
     db.add_all(fields)
     session.status = "parsed"
@@ -520,10 +765,17 @@ def preview(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any]:
               .filter(ImportField.session_id == session.id)
               .order_by(ImportField.field, ImportField.id).all())
     by_field: Dict[str, List[Dict[str, Any]]] = {}
+    src_name = {s.id: s.filename for s in sources}
     for f in fields:
         by_field.setdefault(f.field, []).append({
             "id": f.id, "value": f.value, "source_id": f.source_id,
+            "source_filename": src_name.get(f.source_id),
             "locator": f.locator, "confidence": f.confidence, "status": f.status,
+            # MODULE_01C 追溯：无定位时为 None，前端必须显示"未定位"而不是留空
+            "page_no": f.page_no, "section_title": f.section_title,
+            "table_index": f.table_index, "row_index": f.row_index,
+            "col_index": f.col_index, "sheet_name": f.sheet_name,
+            "cell_range": f.cell_range, "raw_excerpt": f.raw_excerpt,
         })
     scores = json.loads(by_field.get("score_items", [{}])[0].get("value") or "[]")
     checks = json.loads(by_field.get("score_checks", [{}])[0].get("value") or "[]")
@@ -548,6 +800,21 @@ def preview(db: Session, tenant_id: int, session_id: int) -> Dict[str, Any]:
                       if any(x["status"] == "conflict" for x in v)],
         "missing": [k for k, v in by_field.items()
                     if all(x["status"] == "missing" for x in v)],
+        # MODULE_01C：七段核验界面的分区与标签由服务端给出，前端不自行猜测分组
+        "sections": {
+            "basic": [k for k, _ in BASIC_FIELDS],
+            "construction": ["background", "objective", "scope",
+                             "construction_content", "construction_tasks"],
+            "technical": ["technical_requirements", "tech_function", "tech_performance",
+                          "tech_interface", "tech_security", "tech_deployment",
+                          "tech_acceptance", "service_content",
+                          "delivery_requirements", "equipment_list"],
+            "price": ["price_method", "price_base_rule", "price_deduction_rule",
+                      "price_formula"],
+            "labels": FIELD_LABELS,
+        },
+        "scores_by_category": {cat: [x for x in scores if x.get("category") == cat]
+                               for cat in ("commercial", "technical", "price")},
     }
 
 
@@ -579,6 +846,20 @@ def patch_field(db: Session, tenant_id: int, field_id: int, *,
 # ---------------------------------------------------------------- 提交
 
 CATEGORY_LABEL = {"technical": "技术评分", "commercial": "商务评分", "price": "价格评分"}
+
+
+
+class DuplicateProjectCode(ValueError):
+    """同租户内项目编号已存在（M1B 建项查重）。
+
+    携带已有项目信息，供前端展示"查看已有项目"入口；不自动合并、不覆盖。
+    """
+
+    def __init__(self, code: str, existing_id: int, existing_name: str):
+        self.code = code
+        self.existing_id = existing_id
+        self.existing_name = existing_name
+        super().__init__(f"项目编号 {code} 已存在：{existing_name}（项目 #{existing_id}）")
 
 
 def commit_session(db: Session, tenant_id: int, session_id: int, *,
@@ -614,7 +895,15 @@ def commit_session(db: Session, tenant_id: int, session_id: int, *,
     name = (values.get("project_name") or "").strip()
     if not name:
         raise ValueError("项目名称缺失，无法创建项目")
-    code = (values.get("project_code") or "").strip()
+    # M1B：None / "" / 纯空白统一规范化为 None（不修改有效编号内容）
+    code = (values.get("project_code") or "").strip() or None
+    if code is not None:
+        dup = (db.query(BizProject)
+               .filter(BizProject.tenant_id == tenant_id,
+                       BizProject.code == code)
+               .first())
+        if dup is not None:
+            raise DuplicateProjectCode(code, dup.id, dup.name)
 
     try:
         legacy = Project(tenant_id=tenant_id, name=name,
@@ -626,7 +915,23 @@ def commit_session(db: Session, tenant_id: int, session_id: int, *,
         biz = BizProject(tenant_id=tenant_id, name=name, code=code or None,
                          description=(values.get("background") or "")[:2000])
         db.add(biz)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            # 并发下唯一索引在 flush 阶段即触发（早于 commit），必须在此转换，
+            # 否则会以裸 IntegrityError 冒到路由层变成 500。
+            db.rollback()
+            if "uq_biz_projects_tenant_code" not in str(exc):
+                raise
+            real = None
+            if code is not None:
+                real = (db.query(BizProject)
+                        .filter(BizProject.tenant_id == tenant_id,
+                                BizProject.code == code)
+                        .first())
+            raise DuplicateProjectCode(code or "",
+                                       real.id if real else 0,
+                                       real.name if real else "（并发创建）") from exc
 
         db.add(CanonicalEntityLink(
             tenant_id=tenant_id, legacy_type="project", legacy_id=legacy.id,
@@ -685,10 +990,45 @@ def commit_session(db: Session, tenant_id: int, session_id: int, *,
                 content=(eq.get("params") or "")[:2000],
                 requirement_type="must"))
 
+        # MODULE_01C：建设内容 / 技术要求落 Requirement，并保留原文出处。
+        # 空字段不落库——不拿占位行冒充"已识别"。
+        content_reqs = 0
+        for cat, keys in CONTENT_REQUIREMENT_FIELDS.items():
+            for key in keys:
+                rows = data["fields"].get(key) or []
+                if not rows:
+                    continue
+                chosen = next((r for r in rows if r["status"] == "manual"), rows[0])
+                text = (chosen.get("value") or "").strip()
+                if not text:
+                    continue
+                db.add(Requirement(
+                    tenant_id=tenant_id, tender_id=tender.id, category=cat,
+                    name=FIELD_LABELS.get(key, key)[:200],
+                    content=text[:4000], requirement_type="must",
+                    source_ref=(chosen.get("locator") or "")[:200] or None))
+                content_reqs += 1
+
         session.status = "committed"
         session.committed_project_id = biz.id
         session.committed_at = _now()
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            # 仅把「项目编号唯一索引」冲突转成业务冲突；其它 IntegrityError 原样抛出，
+            # 避免把外键/非空等错误误报成"编号重复"。
+            if "uq_biz_projects_tenant_code" not in str(exc):
+                raise
+            real = None
+            if code is not None:
+                real = (db.query(BizProject)
+                        .filter(BizProject.tenant_id == tenant_id,
+                                BizProject.code == code)
+                        .first())
+            raise DuplicateProjectCode(code or "",
+                                       real.id if real else 0,
+                                       real.name if real else "（并发创建）") from exc
     except Exception:
         db.rollback()
         raise
@@ -696,6 +1036,7 @@ def commit_session(db: Session, tenant_id: int, session_id: int, *,
     return {"project_id": biz.id, "legacy_project_id": legacy.id,
             "tender_id": tender.id, "score_cards": card_ids,
             "score_items": len(scores), "equipment": len(data["equipment"]),
+            "content_requirements": content_reqs,
             "idempotent": False}
 
 

@@ -116,6 +116,51 @@ def parse_api(session_id: int,
         raise _err(exc)
 
 
+@router.get("/sessions")
+def list_sessions_api(project_id: int = Query(default=None),
+                      limit: int = Query(default=50, ge=1, le=200),
+                      tenant_id: int = Depends(require_legacy_tenant),
+                      db: Session = Depends(get_db),
+                      user=Depends(require_password_current)):
+    """导入会话列表（M1B）。
+
+    真实关联：``ImportSession.committed_project_id → biz_projects.id``。
+    未建项的会话该列为 NULL，**不会**被归属到任何项目（不臆造关联）。
+    指定 project_id 时同时校验项目属于当前租户，否则 404（与不存在同形）。
+    """
+    try:
+        _authz(db, tenant_id, user, "project.read")
+        q = db.query(ImportSession).filter(ImportSession.tenant_id == tenant_id)
+        if project_id is not None:
+            owned = (db.query(BizProject.id)
+                     .filter(BizProject.id == project_id,
+                             BizProject.tenant_id == tenant_id).first())
+            if owned is None:
+                raise HTTPException(404, "项目不存在或不属于当前租户")
+            q = q.filter(ImportSession.committed_project_id == project_id)
+        rows = q.order_by(ImportSession.id.desc()).limit(limit).all()
+        out = []
+        for s_ in rows:
+            srcs = (db.query(ImportSource)
+                    .filter(ImportSource.tenant_id == tenant_id,
+                            ImportSource.session_id == s_.id).all())
+            out.append({
+                "session_id": s_.id,
+                "project_id": s_.committed_project_id,
+                "status": s_.status,
+                "created_at": s_.created_at,
+                "sources": [
+                    {"id": x.id, "filename": x.filename, "kind": x.kind, "sha256": x.sha256}
+                    for x in srcs
+                ],
+            })
+        return {"tenant_id": tenant_id, "project_id": project_id, "count": len(out), "items": out}
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise _err(exc)
+
+
 @router.get("/sessions/{session_id}")
 def preview_api(session_id: int,
                 tenant_id: int = Depends(require_legacy_tenant),
@@ -157,5 +202,15 @@ def commit_api(session_id: int, payload: dict = Body(default=None),
         _audit(db, tenant_id, user, action="commit", entity_id=session_id,
                detail=f"project={out.get('project_id')}")
         return out
+    except svc.DuplicateProjectCode as exc:
+        # M1B：编号冲突 → 409 + 已有项目信息（供前端"查看已有项目"），不静默建第二个
+        raise HTTPException(409, detail={
+            "code": "DUPLICATE_PROJECT_CODE",
+            "message": str(exc),
+            "project_code": exc.code,
+            "existing_project_id": exc.existing_id,
+            "existing_project_name": exc.existing_name,
+            "session_id": session_id,
+        })
     except Exception as exc:  # noqa: BLE001
         raise _err(exc)
