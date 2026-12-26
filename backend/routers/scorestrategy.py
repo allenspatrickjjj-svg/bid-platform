@@ -121,6 +121,7 @@ _NOT_FOUND = (ScoreCardNotFoundError, ScoreItemNotFoundError,
 
 
 def _err(e: Exception) -> HTTPException:
+    from safe_errors import internal_error
     """评分/策略域错误 → HTTP 映射（跨租户/不存在 → 404 不暴露存在性）。
 
     注意：授权阶段抛出的 HTTPException（403/404）已是最终语义，必须原样透传，
@@ -134,7 +135,7 @@ def _err(e: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, (ScoringError, StrategyError, WeightError)):
         return HTTPException(status_code=400, detail=str(e))
-    return HTTPException(status_code=500, detail=str(e))
+    return internal_error(e)
 
 
 def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,

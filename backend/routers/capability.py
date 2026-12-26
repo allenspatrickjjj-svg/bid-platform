@@ -42,6 +42,7 @@ _NOT_FOUND = (EnterpriseNotFoundError, StrategyNotFoundError)
 
 
 def _err(e: Exception) -> HTTPException:
+    from safe_errors import internal_error
     """能力域错误 → HTTP 映射（跨租户/不存在 → 404 不暴露存在性）。"""
     if isinstance(e, CrossTenantError):
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
@@ -49,7 +50,7 @@ def _err(e: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail=str(e))
     if isinstance(e, (CapabilityError, StrategyError)):
         return HTTPException(status_code=400, detail=str(e))
-    return HTTPException(status_code=500, detail=str(e))
+    return internal_error(e)
 
 
 @router.get("/tenants/{tenant_id}/capabilities")

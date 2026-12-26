@@ -15,6 +15,8 @@ from auth import require_password_current
 from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
+from router_errors import domain_error
+from safe_errors import internal_error
 
 router = APIRouter(prefix="/api/price-eval", tags=["price-eval"])
 
@@ -119,7 +121,10 @@ def simulate_api(payload: dict = Body(default=None),
     except pe.PriceRuleError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, str(exc)) from exc
+        # REPAIR-47A-17：脱敏（原为 HTTPException(500, str(exc))）。
+        # PriceRuleError 已覆盖全部入参/规则错误（实测 5 组非法入参均 400），
+        # 走到这里的是真正未预期异常，不得把原文回显。
+        raise internal_error(exc, event="price_eval.simulate")
 
 
 @router.post("/curve")
@@ -136,7 +141,10 @@ def curve_api(payload: dict = Body(default=None),
     except pe.PriceRuleError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, str(exc)) from exc
+        # REPAIR-47A-18：原为 ``400 + str(exc)``。这会把 ``_authz`` 抛出的
+        # HTTPException(403) 一并吞掉改写成 400（授权拒绝被降级），也会把
+        # 未预期缺陷当客户端错误并回显原文。改走统一映射。
+        raise domain_error(exc) from exc
 
 
 @router.get("/projects/{project_id}/quotes")
@@ -162,7 +170,8 @@ def export_xlsx_api(project_id: int, payload: dict = Body(default=None),
     try:
         blob = px.build_xlsx(db, tenant_id, project_id, payload or {})
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, str(exc)) from exc
+        # REPAIR-47A-18：不得把未预期缺陷当 400 并回显原文（同上）。
+        raise domain_error(exc) from exc
     name = (payload or {}).get("filename") or f"price-analysis-{project_id}"
     ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or f"price-{project_id}"
     return Response(content=blob,
@@ -186,7 +195,8 @@ def export_pptx_api(project_id: int, payload: dict = Body(default=None),
     try:
         blob = px.build_pptx(db, tenant_id, project_id, payload or {})
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, str(exc)) from exc
+        # REPAIR-47A-18：同上（xlsx 路径）。
+        raise domain_error(exc) from exc
     name = (payload or {}).get("filename") or f"price-analysis-{project_id}"
     ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or f"price-{project_id}"
     return Response(content=blob,

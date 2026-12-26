@@ -253,6 +253,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# REPAIR-42 —— 统一错误契约（400/401/403/404/409/422/500/503）。
+# 成功响应结构不变；错误在保留 detail 的前提下补 message/error_code。
+import api_errors as _api_errors  # noqa: E402
+_api_errors.install(app)
+
 # CORS（TD-02 安全加固）：前端由本服务单端口同源托管（frontend/dist），生产
 # 不需要跨域通配。来源完全由环境驱动：
 #   - CORS_ORIGINS 显式设置（逗号分隔）时，使用该白名单（可安全携带凭证）；
@@ -370,9 +375,30 @@ PROTECTED.append(context_intelligence_router)
 from legacy_tenant_access import LegacyTenantDenied
 from legacy_tenant_http import require_legacy_tenant
 
+# REPAIR-33A —— 连接池耗尽是可恢复的容量问题，不是服务端错误。
+# 统一映射为 503 + Retry-After，且响应体绝不回显 SQL/驱动/连接串。
+# REPAIR-47A-16：改用 error_body 生成信封，补上 message 与**显式** retryable:true。
+# 手写 dict 会绕过统一契约——同一个 503 在别处带 message/retryable，在这里却没有，
+# 客户端只能靠 status>=500 猜，正是本轮要消除的不确定性。
+from sqlalchemy.exc import TimeoutError as SQLPoolTimeout  # noqa: E402
+
+@app.exception_handler(SQLPoolTimeout)
+async def database_pool_timeout(request, exc):
+    return SafeJSONResponse(status_code=503,
+                            content=_api_errors.error_body(
+                                503, "服务繁忙，请稍后重试",
+                                error_code="DB_POOL_TIMEOUT"),
+                            headers={"Retry-After": "1"})
+
+
 @app.exception_handler(LegacyTenantDenied)
 async def legacy_tenant_denied(request, exc):
-    return SafeJSONResponse(status_code=404, content={"detail": "资源不存在或不属于当前租户"})
+    # 租户越权一律 404（不泄露资源是否存在）。REPAIR-47A-16：补齐信封
+    # （原手写 dict 只有 detail，缺 error_code/message）。
+    return SafeJSONResponse(status_code=404,
+                            content=_api_errors.error_body(
+                                404, "资源不存在或不属于当前租户",
+                                error_code="NOT_FOUND"))
 
 # Phase 32 — legacy 写切换拦截：409 + LEGACY_WRITE_DISABLED（可逆，端点不删）。
 from canonical_cutover import (LegacyProjectCanonical, LegacyWriteDisabled,
@@ -380,23 +406,19 @@ from canonical_cutover import (LegacyProjectCanonical, LegacyWriteDisabled,
 
 @app.exception_handler(LegacyWriteDisabled)
 async def legacy_write_disabled(request, exc):
-    return SafeJSONResponse(status_code=409, content={
-        "detail": str(exc),
-        "error_code": LEGACY_WRITE_DISABLED,
-        "domain": exc.domain,
-        "canonical_write_endpoint": "/api/canonical/...",
-    })
+    body = _api_errors.error_body(409, str(exc), error_code=LEGACY_WRITE_DISABLED)
+    body["domain"] = exc.domain
+    body["canonical_write_endpoint"] = "/api/canonical/..."
+    return SafeJSONResponse(status_code=409, content=body)
 
 # Phase 32 交付态收敛 — legacy 集合写靶项目是 canonical BizProject → 409 指引
 # （替代 SQLite FK IntegrityError 静默 500；端点不删、数据不删，可恢复）。
 @app.exception_handler(LegacyProjectCanonical)
 async def legacy_project_canonical(request, exc):
-    return SafeJSONResponse(status_code=409, content={
-        "detail": str(exc),
-        "error_code": LEGACY_PROJECT_CANONICAL,
-        "project_id": exc.project_id,
-        "canonical_write_endpoint": "/api/tenants/{tenant_id}/projects",
-    })
+    body = _api_errors.error_body(409, str(exc), error_code=LEGACY_PROJECT_CANONICAL)
+    body["project_id"] = exc.project_id
+    body["canonical_write_endpoint"] = "/api/tenants/{tenant_id}/projects"
+    return SafeJSONResponse(status_code=409, content=body)
 
 LEGACY_ROUTERS = [home, projects, biddoc, results, stats, knowledge, crud, ai, search]
 for r in PROTECTED:

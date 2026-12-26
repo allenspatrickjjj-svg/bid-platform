@@ -56,6 +56,7 @@ from database import get_db
 
 from auth import require_password_current
 from legacy_tenant_http import require_legacy_tenant
+from safe_errors import internal_error
 
 from models import User
 
@@ -168,7 +169,7 @@ def get_performance_optimization(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.analysis")
 
 
 
@@ -254,7 +255,7 @@ def get_agent_evaluation(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Evaluation failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.evaluation")
 
 
 
@@ -382,7 +383,7 @@ def get_optimization_recommendations(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Failed to generate recommendations: {str(e)}")
+        raise internal_error(e, event="agent_optimization.recommendations")
 
 
 
@@ -442,7 +443,7 @@ def get_tool_performance(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Analysis failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.analysis")
 
 
 
@@ -526,7 +527,7 @@ def get_tool_recommendations(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Recommendations failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.strategy")
 
 
 
@@ -594,7 +595,7 @@ def get_cost_analysis(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Cost analysis failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.cost")
 
 
 
@@ -678,4 +679,4 @@ def get_failure_insights(
 
     except Exception as e:
 
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Insight analysis failed: {str(e)}")
+        raise internal_error(e, event="agent_optimization.insight")

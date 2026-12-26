@@ -19,6 +19,11 @@ from legacy_tenant_http import require_legacy_tenant
 from models import User
 from rbac import has_permission, assert_permission, permissions_of_user
 from bid_knowledge_service import BidKnowledgeService
+from knowledge_traceability import KnowledgeTraceReferenceError
+# REPAIR-47A-17：兜底 500 必须脱敏。此前 7 处 ``except Exception`` 都写
+# ``detail=str(e)`` / ``f"...{str(e)}"``，把服务层异常原文（可能含 SQL/DSN/路径）
+# 回显给客户端，违反 api_errors 的 500 红线。
+from safe_errors import internal_error
 # 移除不存在的 ExecutionAuditEvent，改用 structured_logging 或 AuditEvent 模型（新增后补）
 
 def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
@@ -122,7 +127,7 @@ async def get_all_assets(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"查询失败: {str(e)}")
+        raise internal_error(e, event="bid_knowledge.search")
 
 
 # =============================================
@@ -154,7 +159,7 @@ async def get_bid_cases(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise internal_error(e, event="bid_knowledge.query")
 
 
 @router.get("/templates", response_model=List[Dict[str, Any]])
@@ -181,7 +186,7 @@ async def get_solution_templates(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise internal_error(e, event="bid_knowledge.query")
 
 
 @router.get("/failures", response_model=List[Dict[str, Any]])
@@ -214,7 +219,7 @@ async def get_failure_cases(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise internal_error(e, event="bid_knowledge.query")
 
 
 @router.get("/products", response_model=List[Dict[str, Any]])
@@ -241,7 +246,7 @@ async def get_product_knowledge(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise internal_error(e, event="bid_knowledge.query")
 
 
 # =============================================
@@ -296,7 +301,7 @@ async def get_knowledge_quality_dashboard(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"获取仪表板失败: {str(e)}")
+        raise internal_error(e, event="bid_knowledge.dashboard")
 
 
 # =============================================
@@ -354,6 +359,14 @@ async def review_knowledge_asset(
             "reviewer": current_user.username,
             "message": f"资产审批状态更新为 {status}"
         }
+    except KnowledgeTraceReferenceError as e:
+        # REPAIR-47A-12：``_get_owned_asset`` 对「资产不存在 / 不属于本租户」
+        # 抛 KnowledgeTraceReferenceError（基类是 Exception，既非 ValueError
+        # 也非 PermissionError），此前落到末尾 ``except Exception`` 变成
+        # **500 INTERNAL_ERROR retryable:true**。语义上是"资源定位失败"，
+        # 且 500+retryable 会让调用方误判为瞬时故障而反复重试。必须 404。
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND,
+                            detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail=str(e))
     except PermissionError as e:
@@ -362,4 +375,4 @@ async def review_knowledge_asset(
         # 权限/参数类 HTTP 异常必须原样透出，不得被吞成 500
         raise
     except Exception as e:
-        raise HTTPException(status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"审批失败: {str(e)}")
+        raise internal_error(e, event="bid_knowledge.review")

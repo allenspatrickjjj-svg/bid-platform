@@ -16,6 +16,7 @@ from auth import require_password_current
 from config import get_settings
 from database import get_db
 from legacy_tenant_http import require_legacy_tenant
+from safe_errors import internal_error
 
 router = APIRouter(prefix="/api/platform", tags=["platform-info"])
 
@@ -90,4 +91,5 @@ def info_api(tenant_id: int = Depends(require_legacy_tenant),
             "table_count": len(tables),
         }
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(500, str(exc))
+        # REPAIR-47A-17：脱敏（原为 HTTPException(500, str(exc))）
+        raise internal_error(exc, event="platform_info.describe")

@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -16,6 +17,9 @@ from auth import require_password_current
 from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
+from router_errors import domain_error
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/workbench", tags=["scoring-workbench"])
 
@@ -36,18 +40,22 @@ def _audit(db: Session, tenant_id: int, user, *, action: str,
         audit_write(db, tenant_id, entity_type=entity, action=action,
                     principal=principal_of(db, tenant_id, user),
                     entity_id=entity_id, detail=detail)
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # REPAIR-47A-21：原为裸 ``pass`` —— 审计丢失既无回应也无日志，不可观测。
+        # 不抛的理由同 import_intel._audit：调用点之前 service 已 commit，抛错会让
+        # 一个**已经成功**的写操作返回 5xx，客户端重试反而产生重复数据。
+        # 只记类名与代码内常量（entity/action 均为调用点字面量），不记 detail。
+        logger.error(
+            "audit write failed: entity_type=%s action=%s",
+            entity, action,
+            extra={"event": "audit.write_failed",
+                   "error_code": type(exc).__name__},
+        )
 
 
 def _err(exc: Exception) -> HTTPException:
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, LookupError):
-        return HTTPException(404, str(exc))
-    if isinstance(exc, ValueError):
-        return HTTPException(400, str(exc))
-    return HTTPException(500, str(exc))
+    # REPAIR-47A-17：委托统一映射（见 router_errors 模块文档）。
+    return domain_error(exc)
 
 
 @router.get("/projects/{project_id}")

@@ -21,6 +21,7 @@ from canonical_project import require_biz_project
 from database import get_db, serialize
 from identity_bridge import resolve_principal
 from legacy_tenant_http import resolve_tenant_for_user
+from safe_errors import internal_error
 from models import (
     BidDecision, BidDocumentArtifact, ProductQuoteSnapshot, SubmissionEvidence,
     SubmissionSnapshot, User,
@@ -402,12 +403,17 @@ def doc_autofill(payload: dict = Body(...),
     target_tender = payload.get("tender_id")
     if target_tender is not None:
         from tender import get_tender as _get_tender
+        from tender import TenderNotFoundError as _TenderNotFound
         try:
             t = _get_tender(db, int(target_tender))
         except (TypeError, ValueError):
             raise HTTPException(400, "tender_id 非法") from None
-        except Exception as exc:  # noqa: BLE001 - 不存在 → 404
+        except _TenderNotFound as exc:  # 不存在 → 404（原有语义）
             raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            # REPAIR-47A-18：原为 `except Exception -> 404 str(exc)`，把数据库/
+            # 编程缺陷也报成"不存在"，并回显内部原文。未知异常改脱敏 500。
+            raise internal_error(exc, event="v11.doc_autofill.tender") from exc
         if t.tenant_id != tid:
             raise HTTPException(404, "招标不存在")
 

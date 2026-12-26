@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from auth import get_current_user
 from legacy_tenant_http import require_legacy_tenant
+from safe_errors import internal_error
 from models import User
 from models_agent_collaboration import (
     BidContextPackage,
@@ -247,7 +248,8 @@ def create_context_package(
             "tenant_id": tenant_id,
             "error": str(e),
         })
-        raise HTTPException(status_code=500, detail=f"Failed to create context package: {str(e)}")
+        # REPAIR-47A-17：脱敏（原为 f"Failed to create context package: {str(e)}"）
+        raise internal_error(e, event="external_agent.create_context_package")
 
 
 @router.get("/context-packages/{context_package_id}", response_model=Dict[str, Any])
@@ -348,7 +350,8 @@ def create_agent_task(
             "tenant_id": tenant_id,
             "error": str(e),
         })
-        raise HTTPException(status_code=500, detail=f"Failed to create agent task: {str(e)}")
+        # REPAIR-47A-17：脱敏（原为 f"Failed to create agent task: {str(e)}"）
+        raise internal_error(e, event="external_agent.create_task")
 
 
 @router.get("/tasks", response_model=List[Dict[str, Any]])

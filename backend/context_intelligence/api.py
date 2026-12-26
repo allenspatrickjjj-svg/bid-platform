@@ -37,6 +37,7 @@ from auth import get_current_user
 from legacy_tenant_http import require_legacy_tenant
 from identity_bridge import resolve_principal
 from rbac import has_permission
+from router_errors import domain_error
 from models import User
 
 from .resolver import ContextResolver
@@ -87,8 +88,12 @@ def get_project_context(
     resolver = ContextResolver(db, tenant_id)
     try:
         context = resolver.resolve_project_context(project_id, capabilities=capabilities)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to resolve context: {str(e)}")
+    except Exception as exc:  # noqa: BLE001
+        # REPAIR-47A-18：原为 ``400 + f"Failed to resolve context: {exc}"``，
+        # 把 PermissionError / 资源不存在 / 未预期缺陷统统降级成"客户端错误"，
+        # 并把内部异常原文回显给调用方。改走统一映射：授权 403、不存在 404、
+        # 业务校验 400，未预期异常脱敏 500。
+        raise domain_error(exc) from exc
     
     # Filter sensitive fields
     context = permission_filter.filter_sensitive_fields(context, "project")
@@ -200,8 +205,9 @@ def get_execution_explanation(
             "is_complete": sources["is_complete"],
             "source_count": len(sources["sources"]),
         }
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to get explanation: {str(e)}")
+    except Exception as exc:  # noqa: BLE001
+        # REPAIR-47A-18：同 resolve 路径——不得把未知缺陷降级成 400 并回显原文。
+        raise domain_error(exc) from exc
 
 
 # ---------------------------------------------------------------------- #

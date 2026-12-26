@@ -12,6 +12,7 @@ from models import (
 )
 from auth import get_optional_current_user
 from legacy_tenant_http import resolve_tenant_for_user
+from safe_errors import internal_error
 
 router = APIRouter(prefix="/api/external-dispatch", tags=["external-dispatch"])
 STATUSES = {"READY", "DISPATCHED", "CLAIMED", "RUNNING", "SUBMITTED", "FAILED", "EXPIRED", "CANCELLED"}
@@ -396,7 +397,14 @@ def process_submitted(attempt_id: int, payload: dict = Body(...), db: Session = 
     import result_pipeline
     try: result = result_pipeline.process_result(
         db, tenant_id, int(job_id), commit=False)
-    except Exception as exc: raise HTTPException(400, str(exc)) from exc
+    except result_pipeline.ResultPipelineError as exc:
+        # 结果管线已声明的业务错误（未就绪/来源不一致/缺少可评审正文）：
+        # 保留 400 与原文，调用方需要这句话才能修正。REPAIR-47A-18
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        # REPAIR-47A-18：原为 `except Exception -> 400 str(exc)`，把数据库/编程
+        # 缺陷一并当成客户端错误并回显原文。未知异常一律脱敏 500。
+        raise internal_error(exc, event="external_dispatch.process") from exc
     _audit(db, tenant_id, user=user, entity_type="external_attempt",
            action="process", entity_id=a.id, detail=f"job={job_id}", commit=False)
     _commit_operation(db, deferred=defer_commit)

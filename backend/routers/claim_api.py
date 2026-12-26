@@ -10,6 +10,7 @@ from auth import require_password_current
 from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
+from router_errors import domain_error
 
 router = APIRouter(prefix="/api/claims", tags=["claims"])
 
@@ -23,13 +24,8 @@ def _authz(db: Session, tenant_id: int, user, permission: str) -> None:
 
 
 def _err(exc: Exception) -> HTTPException:
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, LookupError):
-        return HTTPException(404, str(exc))
-    if isinstance(exc, ValueError):
-        return HTTPException(400, str(exc))
-    return HTTPException(500, str(exc))
+    # REPAIR-47A-17：委托统一映射（见 router_errors 模块文档）。
+    return domain_error(exc)
 
 
 @router.get("/tasks/{task_id}")

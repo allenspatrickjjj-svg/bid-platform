@@ -55,6 +55,8 @@ from auth import require_password_current
 # （auth 无此符号），原 `from auth import ..., require_legacy_tenant`
 # 导致本路由模块 ImportError → main.py 全应用崩溃。
 from legacy_tenant_http import require_legacy_tenant
+from router_errors import domain_error
+from safe_errors import internal_error
 
 from models import User
 
@@ -223,7 +225,8 @@ def execute_agent_task(
 
     except Exception as e:
 
-        raise HTTPException(status_code=500, detail=f"Agent execution failed: {str(e)}")
+        # REPAIR-47A-17：脱敏（原为 f"Agent execution failed: {str(e)}"）
+        raise internal_error(e, event="agent_execution.run")
 
 
 
@@ -782,4 +785,7 @@ def get_agent_context(
 
     except Exception as e:
 
-        raise HTTPException(status_code=400, detail=f"Failed to build context: {str(e)}")
+        # REPAIR-47A-18：原为 ``400 + f"Failed to build context: {e}"``——
+        # 未预期缺陷被降级成"客户端错误"，且回显内部异常原文（含 SQL/路径）。
+        # 统一映射：业务校验 400、不存在 404、授权 403，其余脱敏 500。
+        raise domain_error(e) from e

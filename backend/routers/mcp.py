@@ -61,7 +61,8 @@ from mcp_runtime import (
     CompositionError,
 )
 
-from mcp_tools import MCPAuthContext, MCPAuthError
+from mcp_tools import MCPAuthContext, MCPAuthError, MCPError, MCPScopeError
+from safe_errors import internal_error
 
 # C-5.8 (D-17)：版本级权限码校验失败必须映射 400（非 409 重复版本）
 from mcp_runtime.tools import UnknownPermissionError
@@ -227,8 +228,18 @@ def execute_mcp_tool(
     except MCPAuthError as e:
         raise HTTPException(status_code=403, detail=str(e))
 
-    except Exception as e:
+    except MCPScopeError as e:
+        # REPAIR-47A-18：作用域不足同样是授权拒绝，不得降级为 400。
+        raise HTTPException(status_code=403, detail=str(e))
+
+    except MCPError as e:
+        # 工具层已声明的业务错误：保留 400 语义与原文（调用方可据此修正入参）。
         raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception as e:
+        # REPAIR-47A-18：原为 ``400 + str(e)``——未预期缺陷被降级成客户端错误
+        # 并回显内部原文。改为脱敏 500，并写白名单日志（只记类名）。
+        raise internal_error(e, event="mcp.execute_tool") from e
 
 
 # ----------------------------------------------------------------------

@@ -9,6 +9,7 @@ from typing import List
 from auth import get_current_user, require_permission
 from database import get_db
 from models import User
+from safe_errors import internal_error
 from knowledge_flywheel_runtime import KnowledgeFlywheelRuntime
 
 router = APIRouter(prefix="/api/knowledge-flywheel", tags=["Knowledge Flywheel"])
@@ -33,7 +34,10 @@ async def submit_knowledge_feedback(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Feedback failed: {str(e)}")
+        # REPAIR-47A-18：原为 ``400 + f"Feedback failed: {e}"``。业务错误已由
+        # 上面的 ValueError→404 分支承接，走到这里的都是未预期缺陷——不得降级
+        # 成客户端错误、不得回显内部原文（可能含 SQL/表名）。
+        raise internal_error(e, event="knowledge_flywheel.feedback") from e
 
 
 @router.get("/rank")
@@ -63,7 +67,8 @@ async def extract_bid_experience(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Experience extraction failed: {str(e)}")
+        # REPAIR-47A-18：同上（feedback 路径）。
+        raise internal_error(e, event="knowledge_flywheel.experience") from e
 
 
 @router.get("/metrics")

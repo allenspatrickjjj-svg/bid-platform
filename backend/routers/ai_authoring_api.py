@@ -14,6 +14,7 @@ from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
 from models import AiAuthoringProvider
+from router_errors import domain_error
 
 router = APIRouter(tags=["ai-authoring"])
 
@@ -27,13 +28,11 @@ def _authz(db: Session, tenant_id: int, user, permission: str) -> None:
 
 
 def _err(exc: Exception) -> HTTPException:
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, LookupError):
-        return HTTPException(404, str(exc))
-    if isinstance(exc, ValueError):
-        return HTTPException(400, str(exc))
-    return HTTPException(500, str(exc))
+    # REPAIR-47A-17：委托统一映射（见 router_errors 模块文档）。
+    # 原实现有 7 处复制；且 PermissionError 继承 OSError、**不是** ValueError，
+    # 授权拒绝会落进 `return HTTPException(500, str(exc))` —— 确定性授权失败
+    # 变 500，同时把异常字符串回显给客户端（违反 500 脱敏红线）。
+    return domain_error(exc)
 
 
 def _ser(p: AiAuthoringProvider) -> dict:

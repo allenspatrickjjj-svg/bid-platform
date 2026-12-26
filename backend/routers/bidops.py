@@ -85,6 +85,7 @@ router = APIRouter(prefix="/api", tags=["bidops"])
 
 
 def _err(e: Exception) -> HTTPException:
+    from safe_errors import internal_error
     """把企业/招标域错误映射为 HTTP 错误（跨租户 → 404 不暴露存在性）。
 
     HTTPException 原样穿透：成员校验（resolve_tenant_for_user）与 canonical
@@ -102,7 +103,7 @@ def _err(e: Exception) -> HTTPException:
                              headers={"X-Error-Code": "DUPLICATE_PROJECT_CODE"})
     if isinstance(e, (EnterpriseError, TenderError)):
         return HTTPException(status_code=400, detail=str(e))
-    return HTTPException(status_code=500, detail=str(e))
+    return internal_error(e)
 
 
 def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,

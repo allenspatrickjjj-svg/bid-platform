@@ -54,6 +54,7 @@ from proposal_generation_orchestrator import (
     build_orchestrator_context,
 )
 from proposal_quality_gate import ProposalQualityGate
+from safe_errors import internal_error
 import business_ai_launcher as _launcher
 
 logger = logging.getLogger("proposal-generation-router")
@@ -103,6 +104,15 @@ def _orchestrator(db: Session, tenant_id: int, user: User) -> ProposalGeneration
 def _map_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PermissionDeniedError):
         return HTTPException(status_code=403, detail=str(exc))
+    # REPAIR-47A-13：上面这行判的是**编排器自己的** PermissionDeniedError
+    # （OrchestratorError 子类）。rbac 的 PermissionDeniedError 与它无继承关系，
+    # 一旦端点 try 块内新增了 rbac 授权调用，异常会穿过全部分支落成 500，
+    # 并被 api_errors 标 retryable:true（确定性授权失败被伪装成可重试故障）。
+    # 这里补防御性映射，把两条链都收敛到 403。
+    from rbac import PermissionDeniedError as _RbacPermissionDenied
+    from identity_bridge import IdentityNotBoundError as _IdentityNotBound
+    if isinstance(exc, (_RbacPermissionDenied, _IdentityNotBound)):
+        return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, (PlanNotFoundError, SectionTaskNotFoundError)):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, InputChangedError):
@@ -113,7 +123,8 @@ def _map_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=502, detail=str(exc))
     if isinstance(exc, OrchestratorError):
         return HTTPException(status_code=400, detail=str(exc))
-    return HTTPException(status_code=500, detail=f"Proposal generation failed: {exc}")
+    # REPAIR-47A-17：兜底 500 不得回显异常字符串（红线）。
+    return internal_error(exc, event="proposal_generation.unmapped")
 
 
 # ----------------------------------------------------------------------
@@ -496,7 +507,8 @@ def section_task_package(
     try:
         return build_section_task_package(db, tenant_id, st)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"任务包装配失败: {exc}")
+        # REPAIR-47A-17：脱敏（原为 f"任务包装配失败: {exc}"，回显异常原文）
+        raise internal_error(exc, event="proposal_generation.task_package")
 
 
 @router.post("/section-tasks/{section_task_id}/advance-external", response_model=Dict[str, Any])

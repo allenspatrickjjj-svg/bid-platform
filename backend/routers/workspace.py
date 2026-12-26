@@ -113,6 +113,7 @@ def _audit(db: Session, tenant_id: int, user, *, entity_type: str, action: str,
 
 
 def _err(e: Exception) -> HTTPException:
+    from safe_errors import internal_error
     if isinstance(e, CrossTenantError):
         return HTTPException(status_code=404, detail="资源不存在或无权访问")
     if isinstance(e, _NOT_FOUND):
@@ -128,7 +129,7 @@ def _err(e: Exception) -> HTTPException:
                       ResultPipelineError, RequirementMappingError,
                       VersionError, DecisionError, ResultNotReadyError)):
         return HTTPException(status_code=400, detail=str(e))
-    return HTTPException(status_code=500, detail=str(e))
+    return internal_error(e)
 
 
 # ---------------------------------------------------------------- Solution

@@ -5,17 +5,22 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 import import_intel_service as svc
 from auth import require_password_current
+from models import BizProject, ImportSession, ImportSource
 from database import get_db
 from legacy_tenant_http import require_legacy_tenant
 import rbac as rbac_service
 from identity_bridge import resolve_principal
+from router_errors import domain_error
+
+logger = logging.getLogger(__name__)
 
 
 def _audit(db: Session, tenant_id: int, user, *, action: str,
@@ -44,13 +49,8 @@ router = APIRouter(prefix="/api/import", tags=["project-intelligence"])
 
 
 def _err(exc: Exception) -> HTTPException:
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, LookupError):
-        return HTTPException(404, str(exc))
-    if isinstance(exc, ValueError):
-        return HTTPException(400, str(exc))
-    return HTTPException(500, str(exc))
+    # REPAIR-47A-17：委托统一映射（见 router_errors 模块文档）。
+    return domain_error(exc)
 
 
 @router.post("/sessions")

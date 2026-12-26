@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from security import get_current_user, require_permission
 from models import User
+from router_errors import domain_error
 from knowledge_quality_evaluation import KnowledgeQualityEvaluation
 
 router = APIRouter(prefix="/api/knowledge-quality", tags=["Knowledge Quality"])
@@ -41,4 +42,6 @@ async def evaluate_retrieval_quality(
         result = evaluator.evaluate_retrieval_quality(execution_id, retrieved_chunk_ids)
         return {"success": True, "data": result}
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Retrieval evaluation failed: {str(e)}")
+        # REPAIR-47A-18：原为 ``400 + f"Retrieval evaluation failed: {e}"``。
+        # 分不清"参数不合法"与"内部缺陷"，一律 400 且回显原文。改走统一映射。
+        raise domain_error(e) from e

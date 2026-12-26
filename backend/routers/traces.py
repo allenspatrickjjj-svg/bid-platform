@@ -46,9 +46,10 @@ router = APIRouter(prefix="/api", tags=["observability"])
 
 
 def _err(e: Exception) -> HTTPException:
+    from safe_errors import internal_error
     if isinstance(e, ObservabilityError):
         return HTTPException(status_code=404, detail=str(e))
-    return HTTPException(status_code=500, detail=str(e))
+    return internal_error(e)
 
 
 @router.get("/tenants/{tenant_id}/traces")

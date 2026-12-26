@@ -15,6 +15,7 @@ from config import get_settings
 from database import get_db
 from identity_bridge import resolve_principal
 from legacy_tenant_http import require_legacy_tenant
+from router_errors import authorization_status
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,15 @@ def _err(exc: Exception) -> HTTPException:
         return HTTPException(404, str(exc))
     if isinstance(exc, ValueError):
         return HTTPException(400, str(exc))
-    # 数据库异常不得回显 SQL/堆栈（表缺失时返回结构化 503，不泄漏 SQL）。
+    # REPAIR-47A-17：``PermissionError`` 继承 ``OSError``，既不是 ``LookupError``
+    # 也不是 ``ValueError``，授权拒绝会漏过上面两个分支，落到末尾的
+    # 500 QUALITY_GOVERNANCE_ERROR（并被 api_errors 当服务器故障）。
+    # 这里在**保留本模块既有 SQLAlchemyError→503 与业务码兜底**的前提下，
+    # 先把授权/身份类异常按统一判定转到 401/403。
+    auth_status = authorization_status(exc)
+    if auth_status is not None:
+        return HTTPException(auth_status, str(exc))
+    # 数据库异常不得回显 SQL/堆栈（曾经把完整 SELECT 与参数写进 detail）。
     if isinstance(exc, SQLAlchemyError):
         logger.exception("quality governance db error", extra={
             "event": "quality_gov.db_error",
