@@ -11,6 +11,7 @@ import PricingWorkspace from './pages/PricingWorkspace'
 import DeliveryCenter from './pages/DeliveryCenter'
 import ImportWorkspace from './pages/ImportWorkspace'
 import ScoringWorkbench from './pages/ScoringWorkbench'
+import ProjectWorkspace from './pages/ProjectWorkspace'
 import PlatformGuide from './pages/PlatformGuide'
 import PriceEvaluation from './pages/PriceEvaluation'
 import TemplateWorkspace from './pages/TemplateWorkspace'
@@ -19,6 +20,7 @@ import ExportCenter from './pages/ExportCenter'
 import QualityDashboard from './pages/QualityDashboard'
 import QualityAlerts from './pages/QualityAlerts'
 import TenantSwitcher from './TenantSwitcher'
+import ProjectContextBar from './ProjectContextBar'
 import StrategyCenter from './pages/StrategyCenter'
 import ProjectMapping from './pages/ProjectMapping'
 import BidDocIntel from './pages/BidDocIntel'
@@ -77,6 +79,7 @@ import { currentProjectIdFrom, resolveModulePath } from './commanderNav'
 const MODULES = [
   { group: '作战驾驶舱', items: [
     { icon: '🏠', label: '首页总指挥台', path: '/' },
+    { icon: '🧭', label: '项目工作台', path: '/projects/1/workspace' },
     { icon: '🎯', label: '项目驾驶舱', path: '/project/1' },
     { icon: '🛰️', label: '作战指挥台', path: '/projects/1/commander' },
     { icon: '🧩', label: '流程编排工作台', path: '/workflow' },
@@ -265,6 +268,7 @@ export default function App() {
         <header className="topbar">
           <div className="crumb">投标作战一张图</div>
           <GlobalSearch />
+          <ProjectContextBar />
           <TenantSwitcher />
           <button className="ai-btn" onClick={() => setAiOpen(true)}>✦ 企业投标智能中枢</button>
         </header>
@@ -273,6 +277,7 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/project/:id" element={<ProjectDashboard />} />
             <Route path="/workbench/:projectId" element={<ScoringWorkbench />} />
+            <Route path="/projects/:projectId/workspace" element={<ProjectWorkspace />} />
             <Route path="/guide" element={<PlatformGuide />} />
             <Route path="/price-eval" element={<PriceEvaluation />} />
             <Route path="/templates" element={<TemplateWorkspace />} />

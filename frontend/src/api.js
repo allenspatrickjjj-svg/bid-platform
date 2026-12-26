@@ -24,6 +24,22 @@ function gotoLogin() {
   window.location.href = '/'
 }
 
+// REPAIR-42：统一错误语义（不改成功响应结构）。
+// 页面读 err.status / err.errorCode / err.retryable / err.fieldErrors 决定展示，
+// err.message 仍保留「请求失败: <status> — <detail>」兼容既有调用点。
+const STATUS_HINT = {
+  400: '请求参数有误',
+  401: '未登录或会话已过期',
+  403: '没有权限执行该操作',
+  404: '资源不存在或无权访问',
+  409: '操作冲突，请刷新后重试',
+  422: '提交内容校验未通过',
+  429: '请求过于频繁，请稍后再试',
+  500: '服务内部错误，请稍后重试',
+  503: '服务暂时不可用，请稍后重试',
+  0: '网络异常或请求超时',
+}
+
 async function request(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
   const token = getToken()
@@ -34,7 +50,22 @@ async function request(path, options = {}) {
   // 调用方若显式传入 X-Tenant-ID 则以其为准。
   if (!('X-Tenant-ID' in headers)) headers['X-Tenant-ID'] = String(defaultTenant())
 
-  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  // 30s 超时：避免页面无限 loading（长任务接口可显式传 timeoutMs）
+  const timeoutMs = Number(options.timeoutMs || 30000)
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  let res
+  try {
+    res = await fetch(`${BASE}${path}`, { ...options, headers, signal: ctl.signal })
+  } catch (e) {
+    clearTimeout(timer)
+    const err = new Error(`请求失败: 0 — ${STATUS_HINT[0]}`)
+    err.status = 0
+    err.retryable = true
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
   if (res.status === 401) {
     // V1.0-36：区分「会话过期」与「未登录」，登录页据此给出提示
     let detail = ''
@@ -48,10 +79,14 @@ async function request(path, options = {}) {
   if (!res.ok) {
     let detail = ''
     let errorCode = ''
+    let errPayload = null
+    let parsed = null
     try {
       const j = await res.json()
+      parsed = j
       errorCode = j.error_code || ''
       if (j.detail && typeof j.detail === 'object') {
+        errPayload = j.detail
         // APPLY 系列返回 {code, message}，需要保留 code 供页面区分 409 语义
         errorCode = j.detail.code || errorCode
         detail = j.detail.message ? ` — ${j.detail.message}` : ''
@@ -61,9 +96,17 @@ async function request(path, options = {}) {
     } catch { /* 忽略解析失败 */ }
     // V1.0-42：错误对象携带 status/errorCode，前端写路径据此识别 409 语义
     // （如 LEGACY_PROJECT_CANONICAL）并给出页面级指引，而非裸的「请求失败: 409」。
-    const err = new Error(`请求失败: ${res.status}${detail}`)
+    const hint = STATUS_HINT[res.status] || '请求失败'
+    const err = new Error(detail ? `请求失败: ${res.status}${detail}` : `请求失败: ${res.status} — ${hint}`)
     err.status = res.status
+    err.hint = hint
+    err.retryable = res.status === 0 || res.status === 429 || res.status >= 500
+    if (errPayload) err.payload = errPayload
     if (errorCode) err.errorCode = errorCode
+    if (parsed) {
+      if (Array.isArray(parsed.field_errors)) err.fieldErrors = parsed.field_errors
+      if (typeof parsed.retryable === 'boolean') err.retryable = parsed.retryable
+    }
     throw err
   }
   return res.json()
@@ -89,8 +132,21 @@ async function rawJson(path, init = {}) {
   const res = await fetch(path, { ...init, headers })
   if (!res.ok) {
     let detail = `请求失败: ${res.status}`
-    try { const j = await res.json(); detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* noop */ }
-    throw new Error(detail)
+    let payload = null
+    try {
+      const j = await res.json()
+      if (j && typeof j.detail === 'object' && j.detail) {
+        payload = j.detail
+        detail = j.detail.message || detail
+      } else if (typeof j.detail === 'string') {
+        detail = j.detail
+      }
+    } catch { /* noop */ }
+    // M1B：409 等结构化错误需要 status/payload 供页面区分语义
+    const err = new Error(detail)
+    err.status = res.status
+    if (payload) { err.payload = payload; err.errorCode = payload.code }
+    throw err
   }
   return res.json()
 }
@@ -343,6 +399,18 @@ export const api = {
   // ---- 读 ----
   getHome: () => request('/api/home'),
   getProjects: () => request('/api/projects'),
+  // 统一项目上下文（UNIFIED_PROJECT_PLATFORM_01）：租户由服务端会话解析
+  getProjectContext: (projectId) => request(`/api/projects/${projectId}/context`),
+  projectScoreCards: (projectId) => rawJson(`/api/projects/${projectId}/score-cards`),
+  projectAudits: (projectId, qs = '') => rawJson(`/api/projects/${projectId}/audits${qs}`),
+  projectAssemblies: (projectId, qs = '') => rawJson(`/api/projects/${projectId}/assemblies${qs}`),
+  projectArtifacts: (projectId, qs = '') => rawJson(`/api/projects/${projectId}/artifacts${qs}`),
+  taskCoverage: (projectId, taskId) => rawJson(`/api/projects/${projectId}/tasks/${taskId}/coverage`),
+  projectAnalysisItems: (projectId, domain) =>
+    rawJson(`/api/projects/${projectId}/analysis-items${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`),
+  projectSolutions: (projectId) => rawJson(`/api/projects/${projectId}/solutions`),
+  projectSolutionDetail: (projectId, solutionId) =>
+    rawJson(`/api/projects/${projectId}/solutions/${solutionId}`),
   getDashboard: (id) => request(`/api/projects/${id}/dashboard`),
   // 项目基础信息智能解析（粘贴文本 → 抽取字段）
   parseProjectBasicInfo: (text) =>

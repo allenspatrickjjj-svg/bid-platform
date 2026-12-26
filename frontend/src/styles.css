@@ -1541,3 +1541,13 @@ tr:last-child td { border-bottom: none; }
 .diff-add { color: #1f7a3f; background: #eaf7ee; }
 .diff-del { color: #a12626; background: #fdecec; }
 .diff-hunk { color: var(--text-3); background: rgba(0,0,0,.03); }
+
+/* 统一项目上下文选择器（UNIFIED_PROJECT_PLATFORM_01） */
+.pctx { display: inline-flex; align-items: center; gap: 6px; }
+.pctx-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pctx-select {
+  padding: 6px 26px 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); font-size: 13px; max-width: 260px;
+}
+.pctx-select:focus { outline: none; border-color: var(--primary); }
+.pctx-err { font-size: 12px; color: var(--danger, #d9534f); }
