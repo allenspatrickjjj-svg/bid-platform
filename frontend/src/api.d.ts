@@ -348,6 +348,15 @@ export interface ApiClient {
 
   getHome(): Promise<UnknownRecord>
   getProjects(): Promise<UnknownRecord[]>
+  getProjectContext(projectId: number): Promise<UnknownRecord>
+  projectScoreCards(projectId: number): Promise<UnknownRecord>
+  projectAudits(projectId: number, qs?: string): Promise<UnknownRecord>
+  projectAssemblies(projectId: number, qs?: string): Promise<UnknownRecord>
+  projectArtifacts(projectId: number, qs?: string): Promise<UnknownRecord>
+  taskCoverage(projectId: number, taskId: number): Promise<UnknownRecord>
+  projectAnalysisItems(projectId: number, domain?: string): Promise<UnknownRecord>
+  projectSolutions(projectId: number): Promise<UnknownRecord>
+  projectSolutionDetail(projectId: number, solutionId: number): Promise<UnknownRecord>
   getDashboard(id: Id): Promise<UnknownRecord>
   parseProjectBasicInfo(text: string): Promise<ParseBasicInfoResult>
   parseFromDocument(documentId: Id, tenderId?: Id): Promise<ParseBasicInfoResult>
