@@ -1064,3 +1064,45 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4570 passed / 1 skipped（1254.86s）**、Compile 通过、docs-gate success（总耗时 43m，
   45m 超时上限生效）；frontend-test / test-postgres / browser-e2e 因 FAST skipped。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean18_tests*.log`、`ci_2644c87.log`、`ci_watch_2644c87.log`）。
+
+---
+
+## 2026-12-26 夜间批次：统一工作台 + A/B E2E + M1B/M1C 导入链 + 47A-10/09/28/40/11/12/15/22
+
+### 1. 统一项目工作台前端 + 浏览器 A/B 19 项 E2E
+- `5d66a29`：`ProjectWorkspace.tsx`（14 分区）、`ProjectContextBar.jsx`、`projectStore.ts`、`useProjectScope.ts`(+test)、
+  `ProjectBusinessSelector.tsx`(+test)、`App.jsx` 最小接入、`api.js` 仅 hunk0–5（错误信封 + 项目级 API）、`styles.css` pctx。
+- `964dff8`：`frontend/tests-e2e/project-workspace-ab.spec.ts`（移植 `.tmp/m1b-browser/ab.js` 19 项：真实治理序列 +
+  真实 API 造 A/B 项目/招标/3 评分卡/分析条目/方案 → 19 条 rec + SUMMARY total=19）；本地隔离跑 19/19 PASS。
+- 集成修正：`7d0399d`（api.d.ts 9 个方法，tsc 0 错误）；`483f99a`（9 个既有 spec 的通用 select 避开 `.pctx-select`、
+  opportunity 改 cell 定位）；`fd6186b`（E2E 隔离守则禁字面 `fetch(` → page.request.get；phase64 页表登记
+  ProjectWorkspace 9 页）。
+- FULL gate `51949460216`（`fd6186b`）**success 6/6**：Full/Strict **4579 passed / 1 skipped**（1244.59s / 1231.03s）、
+  browser-e2e **104 passed（4.4m，A/B 19/19）**、frontend 466、PG-SMOKE、docs-gate。
+
+### 2. M1B / M1C 导入链（`f624abd` + 修复 `4b4b954`）
+- `f624abd`（9 files +1518/−136）：`import_intel_service.py`（空白编号→NULL、`DuplicateProjectCode` 预查 + flush 唯一索引兜底、
+  MODULE_01A/01C 出处/章节抽取）、`docparse.py`（docx/xlsx/pdf blocks）、`routers/import_intel.py`（`/sessions` 列表 + 409 结构化）、
+  `ImportWorkspace.tsx`（409 冲突面板/错误重试/七段核验）、`test_m1b_project_code_guard`/`test_m1b_api_409_contract`/
+  `test_m1c_onboarding`、docs/tasks TASK-M1B/M1C 入库说明。
+- `4b4b954`：`test_m1b_api_409_contract` fixture 用 monkeypatch 将 `seed.SessionLocal` 绑定到夹具 engine（消除
+  c58b 泄漏导致 TestClient lifespan `no such table: tenants`）；`requirements.txt` 增 `reportlab==5.1.2`（PDF 夹具）。
+- FULL gate `51956814952`（`4b4b954`）：attempt1 Full **4682 passed / 1 skipped** 与 Strict 4682/1 全绿后撞 45min job 超时被
+  cancel（Compile skipped）；attempt2 **success 6/6**：Full 4682/1（1026.36s）、Strict 4682/1（1036.46s）、
+  browser-e2e 104、frontend 466、PG-SMOKE、docs-gate。
+
+### 3. 47A 收尾链（`8e4b96e` / `7d1b489` / `ac581df` / `10da870` / `5133c9e`）
+- `8e4b96e` + `7d1b489`：47A-15 `bid_knowledge_service.py`（资产类型校验先于存在性、`approved_at` 写真实列、未知类型
+  ValueError 一致）+ 47A-11/12 负路径/零覆盖测试；本地 62 passed。
+- `ac581df`：47A-22 `_DOCUMENTED_TRANSITIONS`（补 `CONFIRMED→SUPERSEDED`/`LOCKED→SUPERSEDED`）+ `analysis_service`
+  `REJECTED` 枚举 + 47A-09 `quote_service.submit_for_review` 算价门禁（persist=False）+ 两套测试。
+- `10da870`（47A-10 + 05 列表）：`quality_analysis.py` 评分项项目归属、`solution.py` `_assert_section_in_solution`
+  （写正文/列版本/映射跨方案 404）、`template_library.py`+router `template_id` 定位、`routers/selection.py` `_req_int`
+  400 + `GET /api/selections` 列表 + 租户解析、`selection_service.py` enforcement 允许值列举；5 套 47A-10 + 选型列表测试。
+- `5133c9e`（47A-09/28/40）：`business_ai_launcher._job_attribution`、`job.py` 归属参数/过滤分页、`routers/jobs.py`
+  服务端 project 过滤 + `GET /api/jobs/{id}/chain`、`result_pipeline._job_solution_id` 回落 `business_refs`、
+  `tender_ops` 降级 `degraded/degraded_reason`；测试 47A-09 attribution(13)/repair28/repair40。
+- 真实 CI run `51966560841`（`5133c9e`，FAST）：**success** —— Full **4728 passed / 1 skipped（777.88s）**、
+  Strict `-W error` **4728 / 1（784.59s）**、Compile 通过、docs-gate success；frontend/PG/browser 因 FAST skipped
+  （前端与 4b4b954 相同已由 FULL 验证）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean20_*`、`clean21_tests.log`、`ci_*`、`SHA256SUMS*`）。
