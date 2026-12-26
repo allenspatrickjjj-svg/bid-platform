@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import main as app_main
+import seed as seed_mod
 from auth import require_password_current
 from database import Base, get_db
 from legacy_tenant_http import require_legacy_tenant
@@ -19,7 +20,7 @@ from models import BizProject, ImportField, ImportSession, ImportSource, Tenant
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False},
                            poolclass=StaticPool)
     Base.metadata.create_all(engine)
@@ -32,6 +33,10 @@ def client():
         username = "tester"
         role = "admin"
 
+    # 隔离：TestClient 触发的 lifespan 会调用 seed.ensure_default_users()；
+    # 会话级临时库在 full 回归中可能被其它测试遗留的 seed.SessionLocal 覆盖，
+    # 这里显式把启动种子绑定到本夹具的独立内存库（monkeypatch 自动还原）。
+    monkeypatch.setattr(seed_mod, "SessionLocal", sessionmaker(bind=engine))
     app_main.app.dependency_overrides[get_db] = lambda: db
     app_main.app.dependency_overrides[require_legacy_tenant] = lambda: t.id
     app_main.app.dependency_overrides[require_password_current] = lambda: _U()

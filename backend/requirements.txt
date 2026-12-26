@@ -28,3 +28,6 @@ alembic>=1.19
 # 仅在使用 DATABASE_URL=postgresql://... 时才需要；默认 SQLite 路径不加载。
 # 缺失会导致生产切换在 import 阶段失败（ModuleNotFoundError）。
 psycopg2-binary>=2.9.9
+
+# 测试夹具生成 PDF（M1C onboarding 原文出处/页码验证）
+reportlab==5.1.2
