@@ -371,6 +371,6 @@ tests=276 failures=0 errors=0 skipped=0   time≈182s   exit=0
 - `backend/bid_knowledge_service.py`：47A-15 修复随本链入库 —— `SUPPORTED_ASSET_TYPES`/`ASSET_MODELS` 唯一事实来源、
   `review_asset` 类型能力校验**先于**存在性查询（未知/非 BidCase 一律 400 与数据无关）、`approved_at = utcnow()`
   写入模型真实列（原 `last_verified_at` 不存在于 BidCase，审批时间从未落库）、`_get_asset_query` 未知类型 ValueError
-  （非 KeyError → 500）。已入库的 FailureCase `project_name` hunk（`86476b7`? 前序链）保持不变。
+  （非 KeyError → 500）。已入库的 FailureCase `project_name` hunk（前序链）保持不变。
 - 新增测试：`backend/tests/test_repair47a11_state_machine_negative.py`、`test_repair47a12_zero_coverage_gates.py`；
   干净树验证 47A-11 + 47A-12 共 **62 passed**。

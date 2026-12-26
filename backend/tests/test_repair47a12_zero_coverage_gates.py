@@ -1145,5 +1145,3 @@ class TestExecutorDataPlaneGates:
             f"{ei.value.detail}")
         db.expire_all()
         assert db.get(ExternalExecutionAttempt, att.id).status == "RUNNING"
-
-
