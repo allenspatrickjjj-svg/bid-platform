@@ -32,9 +32,22 @@ def _audit(db: Session, tenant_id: int, user, *, action: str,
         audit_write(db, tenant_id, entity_type="import_session", action=action,
                     principal=principal_of(db, tenant_id, user),
                     entity_id=entity_id, detail=detail)
-    except Exception:  # noqa: BLE001
-        # 审计失败不阻断导入，但会在结构化日志里留下异常
-        pass
+    except Exception as exc:  # noqa: BLE001
+        # REPAIR-47A-21：原为 ``pass``，而注释却承诺"会在结构化日志里留下异常"
+        # —— 实际一行日志都没有，审计丢失完全不可观测（``test_phase42_audit_coverage``
+        # 只做 AST 静态检查，能证明审计调用写在代码里，证明不了运行时真写进去了）。
+        #
+        # 为什么仍然不抛：调用点之前的 service 已经 commit，此处失败的真实语义是
+        # "业务已落库、审计缺失"。改成抛错会让一个**已经成功**的写操作返回 5xx，
+        # 客户端重试反而产生重复数据（比审计缺失更糟）。
+        # 所以保留吞异常，但必须留下可检索的 ERROR 日志；只记类名与代码内常量
+        # （action 是调用点字面量），不记 detail / 异常原文，避免 SQL、路径外泄。
+        logger.error(
+            "audit write failed: entity_type=import_session action=%s",
+            action,
+            extra={"event": "audit.write_failed",
+                   "error_code": type(exc).__name__},
+        )
 
 
 def _authz(db: Session, tenant_id: int, user, permission: str) -> None:
