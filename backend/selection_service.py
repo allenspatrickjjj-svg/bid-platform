@@ -382,7 +382,9 @@ def add_requirement(db: Session, tenant_id: int, version_id: int, *,
         if category is None:
             category = ai.domain
     if enforcement and str(enforcement).upper() not in SELECTION_ENFORCEMENT:
-        raise SelectionValidationError(f"非法 enforcement：{enforcement}")
+        # REPAIR-47A-10：错误信息必须给出合法取值，否则调用方只能靠猜。
+        raise SelectionValidationError(
+            f"非法 enforcement：{enforcement}（允许 {list(SELECTION_ENFORCEMENT)}）")
     req = SelectionRequirement(
         tenant_id=tenant_id, selection_version_id=v.id,
         source_analysis_item_id=source_analysis_item_id,

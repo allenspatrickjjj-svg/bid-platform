@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
 import selection_service as svc
@@ -25,7 +25,7 @@ import rbac as rbac_service
 from auth import require_password_current
 from database import get_db
 from identity_bridge import resolve_principal
-from models import User, SelectedProductSnapshot
+from models import ProductSelection, SelectedProductSnapshot, Tender, User
 from legacy_tenant_http import resolve_tenant_for_user
 
 router = APIRouter(tags=["product-selection"])
@@ -35,6 +35,26 @@ def _body(payload: Any) -> dict:
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="请求体必须是 JSON 对象")
     return payload
+
+
+def _req_int(body: dict, key: str) -> int:
+    """REPAIR-47A-10：必填整型参数校验。
+
+    此前 ``int(body.get("canonical_product_id"))`` / ``int(body.get("requirement_id"))``
+    在缺字段时抛 ``TypeError: int() argument must be ... not 'NoneType'``，
+    被兜底成 **500**（实测 add_candidate / matches 均复现）。缺参数是客户端错误，
+    必须是 400，且要指明字段名。
+    """
+    raw = body.get(key)
+    if raw in (None, ""):
+        raise HTTPException(status_code=400, detail=f"{key} 必填")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=f"{key} 必须是整数：{raw}") from None
+    if value <= 0:
+        raise HTTPException(status_code=400, detail=f"{key} 必须是正整数：{raw}")
+    return value
 
 
 def _operator(db: Session, user) -> str:
@@ -113,10 +133,43 @@ def ensure_selection(payload: Any = Body(default=None),
     return svc.selection_dict(db, s)
 
 
+@router.get("/api/selections")
+def list_selections(tenant_id: int = Query(default=None),
+                    project_id: int = Query(default=None),
+                    x_tenant_id: int | None = Header(default=None, alias="X-Tenant-ID"),
+                    limit: int = Query(default=50, ge=1, le=200),
+                    offset: int = Query(default=0, ge=0),
+                    user=Depends(require_password_current),
+                    db: Session = Depends(get_db)):
+    """选型工作区列表（租户隔离 + 可选项目过滤 + 分页）。
+
+    - tenant 由会话成员解析，client 传值仅作选择，不构成授权；
+    - ``project_id`` 走 ``tenders.biz_project_id`` JOIN 过滤，不新增冗余列；
+    - 未绑定身份或缺 ``selection.read`` → 403；跨租户数据天然不返回。
+    """
+    # 前端统一用 X-Tenant-ID 头；query 作为兼容入口，两者都只作「租户选择」。
+    requested = tenant_id if tenant_id is not None else x_tenant_id
+    tenant_id = resolve_tenant_for_user(db, user.id, requested)
+    tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
+    _require(tid, principal, allowed, "selection.read")
+    query = db.query(ProductSelection).filter(ProductSelection.tenant_id == tid)
+    if project_id is not None:
+        query = (query.join(Tender, Tender.id == ProductSelection.tender_id)
+                 .filter(Tender.biz_project_id == project_id))
+    total = query.count()
+    rows = (query.order_by(ProductSelection.id.desc())
+            .offset(offset).limit(limit).all())
+    return {"tenant_id": tid, "count": len(rows), "total": total,
+            "limit": limit, "offset": offset,
+            "items": [svc.selection_dict(db, s) for s in rows]}
+
+
 @router.get("/api/selections/{selection_id}")
 def get_selection(selection_id: int, tenant_id: int = Query(default=None),
                   user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:
@@ -130,6 +183,8 @@ def get_selection(selection_id: int, tenant_id: int = Query(default=None),
 def list_versions(selection_id: int, tenant_id: int = Query(default=None),
                   user=Depends(require_password_current),
                   db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:
@@ -147,6 +202,8 @@ def authoritative_version(selection_id: int, tenant_id: int = Query(default=None
                           user=Depends(require_password_current),
                           db: Session = Depends(get_db)):
     """权威选型版本 = 当前 CONFIRMED 版本（绝不取 latest，AUTHORITATIVE_SELECTION_GAP=0）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:
@@ -185,6 +242,8 @@ def create_version(selection_id: int, payload: Any = Body(default=None),
 def get_version(version_id: int, tenant_id: int = Query(default=None),
                user=Depends(require_password_current),
                db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:
@@ -265,7 +324,7 @@ def add_candidate(version_id: int, payload: Any = Body(default=None),
     try:
         c = svc.add_candidate(
             db, tenant_id, version_id,
-            canonical_product_id=int(body.get("canonical_product_id")),
+            canonical_product_id=_req_int(body, "canonical_product_id"),
             created_by=_operator(db, user), source=body.get("source", "manual"))
         db.commit()
     except svc.SelectionError as exc:
@@ -292,8 +351,8 @@ def upsert_match(version_id: int, payload: Any = Body(default=None),
     try:
         m = svc.upsert_match(
             db, tenant_id, version_id,
-            requirement_id=int(body.get("requirement_id")),
-            candidate_id=int(body.get("candidate_id")),
+            requirement_id=_req_int(body, "requirement_id"),
+            candidate_id=_req_int(body, "candidate_id"),
             actual_value=body.get("actual_value"),
             comparison_operator=body.get("comparison_operator"),
             unit=body.get("unit"),
@@ -369,7 +428,7 @@ def confirm(version_id: int, payload: Any = Body(default=None),
     try:
         v = svc.confirm_version(
             db, tenant_id, version_id, confirmed_by=_operator(db, user),
-            candidate_id=int(body.get("candidate_id")),
+            candidate_id=_req_int(body, "candidate_id"),
             rationale=body.get("rationale"))
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
@@ -406,6 +465,8 @@ def create_revision(version_id: int, payload: Any = Body(default=None),
 def get_snapshot(snapshot_id: int, tenant_id: int = Query(default=None),
                  user=Depends(require_password_current),
                  db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:
@@ -423,6 +484,8 @@ def verify_snapshot(snapshot_id: int, tenant_id: int = Query(default=None),
                     user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
     """快照可复算校验（不可变性证明，SELECTED_PRODUCT_SNAPSHOT_MUTATION=0）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "selection.read")
     _require(tid, principal, allowed, "selection.read")
     try:

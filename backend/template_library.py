@@ -838,12 +838,27 @@ def list_continuations(db: Session, tenant_id: int, template_id: int) -> Dict[st
 
 
 def decide_continuation(db: Session, tenant_id: int, merge_id: int, *,
-                        action: str, note: str = "", user=None) -> Dict[str, Any]:
+                        action: str, note: str = "", user=None,
+                        template_id: int | None = None) -> Dict[str, Any]:
+    """人工决定跨页表格合并候选（merge / keep）。
+
+    REPAIR-47A-10：``template_id`` 必须参与定位。此前路由
+    ``POST /api/templates/{template_id}/continuations/{merge_id}/decide`` 收下
+    ``template_id`` 却完全不使用，服务只按 ``(merge_id, tenant_id)`` 查记录。
+    实测 ``POST /api/templates/2/continuations/{属于模板1的 merge}/decide``
+    返回 200 并把模板 1 的合并真的执行了 —— 路径声明模板 2。
+    同租户内不污染数据（prev/next section 都从该 merge 派生），但契约违约：
+    前端按模板页发起请求时会以为自己操作的是另一个模板。
+    不一致按"不存在"处理（404），不泄露他模板 merge 的存在性。
+    """
     if action not in ("merge", "keep"):
         raise ValueError("action 只能是 merge 或 keep")
-    m = (db.query(DocTemplateMerge)
-         .filter(DocTemplateMerge.id == merge_id,
-                 DocTemplateMerge.tenant_id == tenant_id).first())
+    q = db.query(DocTemplateMerge).filter(
+        DocTemplateMerge.id == merge_id,
+        DocTemplateMerge.tenant_id == tenant_id)
+    if template_id is not None:
+        q = q.filter(DocTemplateMerge.template_id == template_id)
+    m = q.first()
     if m is None:
         raise LookupError("合并候选不存在或不属于当前租户")
     if m.status != "pending":

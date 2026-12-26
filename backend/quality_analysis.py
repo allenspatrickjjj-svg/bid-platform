@@ -138,6 +138,39 @@ def analyze_text(requirement: str, proposal: str, limit: int = 40) -> Dict[str, 
     }
 
 
+def _assert_item_belongs_to_project(db: Session, tenant_id: int, project_id: int,
+                                    item) -> None:
+    """评分项的项目归属校验（fail closed，但容忍 legacy 空归属）。
+
+    REPAIR-47A-10：``score_items_v2`` **没有** ``biz_project_id``，归属链是
+    ``BizScoreItem.score_card_id → ScoreCard.tender_id → Tender.biz_project_id``。
+    此前 ``analyze_item`` 只按 ``(id, tenant_id)`` 取评分项，不校验项目归属，于是
+
+        GET /api/quality/projects/{projectA}/items/{projectB 的评分项}
+
+    返回 200，且 ``_proposal_for_item`` 会拿 **projectA 的方案正文**去比对
+    **projectB 的评分项**，产出一个既不属于 A 也不属于 B 的覆盖率数字
+    （不落库，但结论无效且会被前端当成 A 的覆盖分析展示）。
+
+    语义：能证明不一致才拒（404）；归属链任一环缺失或
+    ``Tender.biz_project_id IS NULL``（legacy 招标尚未绑定 canonical 项目）
+    时保持原行为 —— 不因"无法证明"而拒绝，否则会把所有未绑定项目的评分项
+    一律打成 404，属于过度收紧。
+    """
+    from models import ScoreCard, Tender
+    row = (db.query(Tender.biz_project_id)
+           .join(ScoreCard, ScoreCard.tender_id == Tender.id)
+           .filter(ScoreCard.id == item.score_card_id,
+                   ScoreCard.tenant_id == tenant_id,
+                   Tender.tenant_id == tenant_id)
+           .first())
+    if row is None:
+        return
+    bound_project_id = row[0]
+    if bound_project_id is not None and int(bound_project_id) != int(project_id):
+        raise LookupError("评分项不存在或不属于当前项目")
+
+
 def _proposal_for_item(db: Session, tenant_id: int, project_id: int,
                        item_id: int) -> str:
     task = (db.query(WorkbenchTask)
@@ -162,6 +195,7 @@ def analyze_item(db: Session, tenant_id: int, project_id: int,
                     BizScoreItem.tenant_id == tenant_id).first())
     if item is None:
         raise LookupError("评分项不存在或不属于当前租户")
+    _assert_item_belongs_to_project(db, tenant_id, project_id, item)
     req_text = ""
     if item.requirement_id:
         req = (db.query(Requirement)

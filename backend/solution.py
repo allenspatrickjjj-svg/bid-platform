@@ -108,6 +108,40 @@ def _assert_solution_tenant(db, tenant_id: int, solution_id: int) -> Solution:
     return s
 
 
+def _assert_section_in_solution(db, tenant_id: int, solution_id: int,
+                                section_id: int) -> SolutionSection:
+    """校验 section 确实属于 solution（经 chapter 归属），fail closed。
+
+    REPAIR-47A-10：``solution_sections`` **没有** ``solution_id`` 列，归属链是
+    ``solution_sections.chapter_id → solution_chapters.solution_id``。此前
+    ``write_content`` / ``list_section_versions`` / ``map_requirement`` 只校验
+    "section 属于本租户"，于是同租户内
+
+        POST /api/solutions/{solA}/sections/{solB 的小节}/content
+
+    实测返回 200 并同时污染三处：
+      - 正文写进 **solB 的小节**；
+      - ``SolutionVersion`` 记在 **solA** 名下（版本与正文分属不同方案）；
+      - ``solA.current_version`` 被无意义递增（实测 0→1），此后按方案查版本
+        会看到与正文不对应的编号。
+    读侧同理：``GET /api/solutions/{solA}/sections/{solB 的小节}/versions``
+    会把 solB 的正文当成 solA 的返回（同租户对象级越界）。
+
+    语义选择：按**资源不存在**处理（404 / ``SolutionNotFoundError``），
+    与 ``get_biz_project_api`` 及 ``_assert_solution_tenant`` 一致 ——
+    不告诉调用方"该 id 存在但属于别的方案"，避免同租户内枚举他人小节。
+    """
+    sec = (db.query(SolutionSection)
+           .filter(SolutionSection.id == section_id).first())
+    if sec is None or sec.tenant_id != tenant_id:
+        raise SolutionNotFoundError(f"小节不存在: {section_id}")
+    ch = (db.query(SolutionChapter)
+          .filter(SolutionChapter.id == sec.chapter_id).first())
+    if ch is None or ch.tenant_id != tenant_id or ch.solution_id != solution_id:
+        raise SolutionNotFoundError(f"小节不存在: {section_id}")
+    return sec
+
+
 # ----------------------------------------------------------------------
 # Chapter / Section
 # ----------------------------------------------------------------------
@@ -153,9 +187,9 @@ def map_requirement(db: Session, tenant_id: int, solution_id: int,
                     score_item_id: int | None = None) -> SolutionRequirementMapping:
     """把方案小节映射到 TASK-014 的真实 Requirement（requirement_id FK）。"""
     _assert_solution_tenant(db, tenant_id, solution_id)
-    sec = db.query(SolutionSection).filter(SolutionSection.id == section_id).first()
-    if not sec or sec.tenant_id != tenant_id:
-        raise SolutionError("小节不存在或不属于该租户")
+    # REPAIR-47A-10：映射的 section 必须属于本方案，否则会出现
+    # "方案A 的需求映射指向方案B 的小节"（同租户错位）。
+    _assert_section_in_solution(db, tenant_id, solution_id, section_id)
     # 真实关联 TASK-014 Requirement（不复制）
     req = db.query(Requirement).filter(Requirement.id == requirement_id).first()
     if not req:
@@ -217,9 +251,11 @@ def write_content(db: Session, tenant_id: int, solution_id: int, section_id: int
     AI 写入不允许直接产生 final。
     """
     _assert_solution_tenant(db, tenant_id, solution_id)
-    sec = db.query(SolutionSection).filter(SolutionSection.id == section_id).first()
-    if not sec or sec.tenant_id != tenant_id:
-        raise SolutionError("小节不存在或不属于该租户")
+    # REPAIR-47A-10：必须确认 section 属于本方案。缺这一步时
+    # POST /api/solutions/{solA}/sections/{solB 的小节}/content 会 200：
+    # 正文落进 solB 的小节、SolutionVersion 记在 solA 名下、
+    # solA.current_version 被无意义递增（实测 0→1）。
+    _assert_section_in_solution(db, tenant_id, solution_id, section_id)
     if content_type not in CONTENT_TYPES:
         raise VersionError(f"非法内容类型: {content_type}")
 
@@ -257,9 +293,10 @@ def write_content(db: Session, tenant_id: int, solution_id: int, section_id: int
 def list_section_versions(db: Session, tenant_id: int, solution_id: int,
                           section_id: int) -> list[SolutionContent]:
     _assert_solution_tenant(db, tenant_id, solution_id)
-    sec = db.query(SolutionSection).filter(SolutionSection.id == section_id).first()
-    if not sec or sec.tenant_id != tenant_id:
-        raise SolutionError("小节不存在或不属于该租户")
+    # REPAIR-47A-10：读侧同样必须绑定归属。缺这一步时
+    # GET /api/solutions/{solA}/sections/{solB 的小节}/versions 会把
+    # solB 的正文当成 solA 的返回（实测 200 + 内容原样泄露）。
+    _assert_section_in_solution(db, tenant_id, solution_id, section_id)
     return (db.query(SolutionContent)
             .filter(SolutionContent.section_id == section_id)
             .order_by(SolutionContent.version_no).all())

@@ -105,7 +105,8 @@ def decide_continuation_api(template_id: int, merge_id: int,
         _authz(db, tenant_id, user, "project.write")
         return lib.decide_continuation(db, tenant_id, merge_id,
                                        action=body.get("action") or "",
-                                       note=body.get("note") or "", user=user)
+                                       note=body.get("note") or "", user=user,
+                                       template_id=template_id)
     except Exception as exc:  # noqa: BLE001
         raise _err(exc)
 
