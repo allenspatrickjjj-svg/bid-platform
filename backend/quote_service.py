@@ -37,11 +37,22 @@ from models import (
 QUOTE_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "LOCKED", "REJECTED", "SUPERSEDED")
 _EDITABLE_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW")
 
-_ALLOWED_TRANSITIONS = {
+# 状态迁移的**文档性**契约。**不参与任何运行时判定** —— 真正的前置校验散落在
+# `submit_for_review` / `review` / `lock_version` 的 `if v.status != ...` 与
+# `filter(status == "LOCKED")` 里。
+#
+# REPAIR-47A-22：本常量原名 `_ALLOWED_TRANSITIONS`，全仓零引用却长得像权威策略，
+# 且内容漏了实际会发生的 `LOCKED → SUPERSEDED`（lock_version 在锁定事务内原子
+# supersede 同报价下既有 LOCKED 版本）。现改为完整 + 改名，并由
+# `test_repair47a22_transition_contract.py` 逐条对照源码验证（集合必须与实际
+# 实现**相等**，且不得在函数体内被读取）。
+_DOCUMENTED_TRANSITIONS = {
     ("DRAFT", "PENDING_REVIEW"),
     ("PENDING_REVIEW", "LOCKED"),
     ("PENDING_REVIEW", "REJECTED"),
-    # LOCKED → SUPERSEDED 仅在锁定/supersede 事务内部原子执行（非公开入口）。
+    # 锁定事务内原子 supersede：同报价下既有 LOCKED 版本置 SUPERSEDED
+    #（非公开入口，随 lock_version 一起提交）。
+    ("LOCKED", "SUPERSEDED"),
 }
 
 
@@ -537,6 +548,20 @@ def submit_for_review(db: Session, tenant_id: int, version_id: int) -> QuoteVers
     v = get_version(db, tenant_id, version_id)
     if v.status != "DRAFT":
         raise QuoteLifecycleError(f"仅 DRAFT 可提交评审（当前 {v.status}）")
+    # REPAIR-47A-09：提交评审 = 声明"内容完备，待审"。此前不校验可算价，
+    # 于是「MANUAL 缺 unit_bid_price」的版本也能进 PENDING_REVIEW，直到
+    # lock 才被 400 拒绝 —— 评审队列里留下永远锁不住的版本。
+    # 这里用同一套引擎试算（persist=False，不写库、不动 digest）做前置校验；
+    # 只在已存在分项时校验，不改动"空版本"既有行为。
+    has_items = (db.query(QuoteItem)
+                 .filter(QuoteItem.tenant_id == tenant_id,
+                         QuoteItem.quote_version_id == v.id).first()) is not None
+    if has_items:
+        try:
+            calculate(db, tenant_id, v.id, persist=False)
+        except QuoteValidationError as exc:
+            raise QuoteValidationError(
+                f"报价尚不能通过服务端引擎算价，不能提交评审：{exc}") from exc
     v.status = "PENDING_REVIEW"
     db.commit()
     db.refresh(v)

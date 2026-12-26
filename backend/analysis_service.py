@@ -27,17 +27,32 @@ from models import (
     BizScoreItem, Tender, TenderAnalysis, TenderAnalysisVersion, TenderStrategy,
 )
 
-ANALYSIS_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "CONFIRMED", "SUPERSEDED")
+# REPAIR-47A-11：REJECTED 必须在枚举内 —— _DOCUMENTED_TRANSITIONS 早已包含
+# ("PENDING_REVIEW", "REJECTED")，但此常量与数据库 CHECK 都漏了该值，
+# 于是 reject_version 的 UPDATE 必然撞 ck_analysis_version_status（HTTP 500）。
+ANALYSIS_VERSION_STATUSES = ("DRAFT", "PENDING_REVIEW", "CONFIRMED",
+                            "SUPERSEDED", "REJECTED")
 ANALYSIS_ITEM_DOMAINS = ("BUSINESS", "TECHNICAL", "PRICE")
 ANALYSIS_ITEM_STATUSES = ("PENDING_REVIEW", "CONFIRMED", "REJECTED")
 ANALYSIS_EXTRACTION_SOURCES = ("HUMAN", "AI", "RULE")
 
-# 允许的状态迁移（其余一律拒绝）。
-_ALLOWED_TRANSITIONS = {
+# 状态迁移的**文档性**契约。**不参与任何运行时判定** —— 真正的前置校验散落在
+# 各服务函数的 `if version.status != ...` 与 `filter(status == ...)` 里。
+#
+# REPAIR-47A-22：本常量原名 `_ALLOWED_TRANSITIONS`，全仓零引用却长得像权威策略，
+# 而且内容还漏了实际会发生的 `CONFIRMED → SUPERSEDED`（confirm_version 在确认
+# 事务内原子 supersede 旧版本，见下方 §confirm）。后果是双向的：
+#   * 有人往集合里加一条，以为会自动生效 → 静默无效；
+#   * 有人按集合判定「CONFIRMED→SUPERSEDED 非法」→ 会把平台正常流程判成缺陷。
+# 现改为完整 + 改名 + 由 `test_repair47a22_transition_contract.py` 逐条对照
+# 源码验证（集合必须与实际实现**相等**，且不得在函数体内被读取）。
+_DOCUMENTED_TRANSITIONS = {
     ("DRAFT", "PENDING_REVIEW"),
     ("PENDING_REVIEW", "CONFIRMED"),
     ("PENDING_REVIEW", "REJECTED"),
-    # CONFIRMED → SUPERSEDED 仅在确认事务内部由服务层原子执行（非公开入口）。
+    # 确认事务内原子 supersede：同分析之前的 CONFIRMED 版本置 SUPERSEDED
+    #（非公开入口，随 confirm_version 一起提交）。
+    ("CONFIRMED", "SUPERSEDED"),
 }
 
 # 条目可编辑的版本状态（CONFIRMED/SUPERSEDED 版本只读）。
