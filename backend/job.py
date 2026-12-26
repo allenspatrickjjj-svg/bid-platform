@@ -97,11 +97,25 @@ def _now() -> str:
 # Job CRUD 与生命周期
 # ----------------------------------------------------------------------
 
+def _pick(data: Optional[dict], key: str) -> Optional[int]:
+    if not isinstance(data, dict):
+        return None
+    val = data.get(key)
+    try:
+        return int(val) if val not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def create_job(db: Session, tenant_id: int, job_type: str,
                capability: str = "",
                input_data: Optional[dict] = None,
                priority: int = 0,
-               idempotency_key: Optional[str] = None) -> AIJob:
+               idempotency_key: Optional[str] = None,
+               biz_project_id: Optional[int] = None,
+               tender_id: Optional[int] = None,
+               source: str = "",
+               created_by: str = "") -> AIJob:
     """创建 Job（初始 pending）。"""
     job_type = (job_type or "").strip()
     if not job_type:
@@ -115,6 +129,11 @@ def create_job(db: Session, tenant_id: int, job_type: str,
         priority=priority,
         input_json=json.dumps(input_data, ensure_ascii=False) if input_data else "{}",
         idempotency_key=idempotency_key,
+        # 归属：显式传入优先；否则仅从 input_data 里已存在的键取值（不推断）
+        biz_project_id=biz_project_id if biz_project_id is not None else _pick(input_data, "project_id"),
+        tender_id=tender_id if tender_id is not None else _pick(input_data, "tender_id"),
+        source=source or None,
+        created_by=created_by or None,
     )
     db.add(job)
     db.commit()
@@ -131,7 +150,10 @@ def get_job(db: Session, job_id: int) -> AIJob:
 
 def list_jobs(db: Session, tenant_id: int,
               status: Optional[str] = None,
-              job_type: Optional[str] = None) -> list[AIJob]:
+              job_type: Optional[str] = None,
+              project_id: Optional[int] = None,
+              limit: Optional[int] = None,
+              offset: int = 0) -> list[AIJob]:
     """列出某租户下的 Job（隔离）。"""
     q = db.query(AIJob).filter(AIJob.tenant_id == tenant_id)
     if status:
@@ -139,7 +161,16 @@ def list_jobs(db: Session, tenant_id: int,
         q = q.filter(AIJob.status == status)
     if job_type:
         q = q.filter(AIJob.job_type == job_type)
-    return q.order_by(AIJob.id).all()
+    if project_id is not None:
+        # 服务端项目过滤：只返回显式归属该 canonical 项目的任务
+        q = q.filter(AIJob.biz_project_id == project_id)
+    # REPAIR-31：分页（默认仍全量，保持旧调用兼容；上限 200）
+    q = q.order_by(AIJob.id)
+    if offset:
+        q = q.offset(max(0, offset))
+    if limit is not None:
+        q = q.limit(max(1, min(int(limit), 200)))
+    return q.all()
 
 
 # ----------------------------------------------------------------------

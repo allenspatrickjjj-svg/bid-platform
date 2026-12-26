@@ -119,14 +119,25 @@ def _assert_job_tenant(db, tenant_id: int, job_id: int):
 
 
 def _job_solution_id(db: Session, job) -> Optional[int]:
-    """从 job input/result 解析关联 solution_id。"""
+    """从 job input/result 解析关联 solution_id。
+
+    REPAIR-47A-09：业务 AI 作业（``business_ai_launcher``）把 refs 整体放在
+    ``input_json.business_refs`` 里，顶层没有 ``solution_id``。此前只读顶层，
+    导致这类作业确收时 ``sol_id`` 恒为 None：Human Accept 成功但**从不写 Final**，
+    评审记录里 ``solution_id`` / ``final_version`` 也都是 null。
+    这里补一层只读回落（不改变写入形态、不影响幂等自然键）。
+    """
     import json
     for blob in (job.input_json, job.result_json):
         if blob:
             try:
                 data = json.loads(blob)
-                if isinstance(data, dict) and data.get("solution_id"):
-                    return int(data["solution_id"])
+                if isinstance(data, dict):
+                    if data.get("solution_id"):
+                        return int(data["solution_id"])
+                    refs = data.get("business_refs")
+                    if isinstance(refs, dict) and refs.get("solution_id"):
+                        return int(refs["solution_id"])
             except Exception:
                 pass
     return None

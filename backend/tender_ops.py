@@ -133,9 +133,16 @@ def _ai_executor(step_id: str, capability: str,
             )
             return {"step_id": step_id, "engine": "ai",
                     "result": result, "tender_id": ctx.tender_id}
-        except Exception:
-            # 兜底：simulated（结构化占位结果）
+        except Exception as exc:
+            # REPAIR-47A-09：降级不得静默。实测本文件 5 个步骤的 capability
+            # （tender_analysis / scoring_breakdown / risk_identification /
+            #  capability_matching / tender_strategy）在 routing.json 中均不存在，
+            # 于是每次都落到 simulated；调用方只看到 engine=simulated，无从判断
+            # 是"密钥缺失"、"模型不可用"还是"capability 命名写错"。
+            # 这里把降级原因随结果返回（engine 仍诚实标 simulated，不伪造 ai）。
             return {"step_id": step_id, "engine": "simulated",
+                    "degraded": True,
+                    "degraded_reason": f"{type(exc).__name__}: {str(exc)[:180]}",
                     "result": {"ok": True, "step": step_id,
                                "tender_id": ctx.tender_id},
                     "tender_id": ctx.tender_id}
@@ -234,7 +241,11 @@ class TenderOpsLoop:
                          capability="tender_ops_loop",
                          input_data={"tenant_id": tenant_id,
                                      "tender_id": tender_id,
-                                     "solution_id": solution_id})
+                                     "solution_id": solution_id},
+                         # REPAIR-28 / ADR-F：fail closed 回溯到项目归属
+                         tender_id=tender_id,
+                         biz_project_id=getattr(t, "biz_project_id", None),
+                         source="flywheel")
         return job.id
 
     def run(self, db: Session, tenant_id: int, job_id: int) -> dict:

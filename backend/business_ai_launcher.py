@@ -93,6 +93,35 @@ def _server_system_prompt(task_type: str) -> str:
     )
 
 
+def _job_attribution(db: Session, tenant_id: int, refs: dict) -> dict:
+    """REPAIR-47A-09：业务 AI 作业必须落库真实项目/招标归属。
+
+    此前两处 ``create_job`` 都只把 ``tender_id`` 塞进 ``input_json.business_refs``，
+    ``AIJob.biz_project_id`` / ``AIJob.tender_id`` 列始终为 NULL，导致：
+      · ``list_jobs(project_id=...)`` 永远查不到这些作业；
+      · 作业无法按项目聚合，复盘/审计无法从作业反查业务标的。
+
+    这里用 canonical 链路 ``Tender.biz_project_id`` 解析项目归属（是权威外键，
+    不是按名称/id 巧合推断）。**fail closed**：tender 不属于本租户或不存在时
+    不写任何归属（tender_id 也留空），避免把跨租户 id 落到本租户作业上。
+    """
+    from models import Tender
+
+    raw = (refs or {}).get("tender_id")
+    if raw in (None, ""):
+        return {"biz_project_id": None, "tender_id": None}
+    try:
+        tender_id = int(raw)
+    except (TypeError, ValueError):
+        return {"biz_project_id": None, "tender_id": None}
+    tender = (db.query(Tender)
+              .filter(Tender.id == tender_id, Tender.tenant_id == tenant_id)
+              .first())
+    if tender is None:
+        return {"biz_project_id": None, "tender_id": None}
+    return {"biz_project_id": tender.biz_project_id, "tender_id": tender.id}
+
+
 def _build_user_prompt(manifest: dict, instruction: str) -> str:
     """由 manifest 的授权来源（类别/权威状态/来源，非 raw 数据/secret）+ 已授权
     业务数据载荷（selection.match_assist 等数据型任务）构造 user 提示。
@@ -270,7 +299,9 @@ def _launch_platform_ai(
         return _platform_response(existing, digest, idem, idempotent=True)
 
     job = job_service.create_job(
-        db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_data, idempotency_key=idem)
+        db, tenant_id, job_type=tt.task_type, capability=capability,
+        input_data=input_data, idempotency_key=idem,
+        **_job_attribution(db, tenant_id, refs))
     # pending → running →（执行）→ awaiting_review（advisory，需人工复核）。
     job_service.transition_job(db, job.id, job_service.RUNNING)
     try:
@@ -383,7 +414,9 @@ def _launch_workbuddy(
                 # 若不存在，通过既有 AIJob service 创建 canonical anchor（不调用 PLATFORM_AI Provider）
                 # 遵循 Phase25-28 外部执行契约，创建 anchor 但不执行 AI 模型
                 job = job_service.create_job(
-                    db, tenant_id, job_type=tt.task_type, capability=capability, input_data=input_job_data, idempotency_key=idem)
+                    db, tenant_id, job_type=tt.task_type, capability=capability,
+                    input_data=input_job_data, idempotency_key=idem,
+                    **_job_attribution(db, tenant_id, refs))
                 # 先置为 running，再转为 awaiting_review（遵循合法状态迁移规则）
                 job_service.transition_job(db, job.id, job_service.RUNNING)
                 job_service.transition_job(db, job.id, job_service.AWAITING_REVIEW)
