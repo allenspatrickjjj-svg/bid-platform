@@ -27,7 +27,7 @@ const MODULE = `技术方案 ${STAMP}`
 test.describe.configure({ mode: 'serial' })
 
 async function selectProject(page: import('@playwright/test').Page) {
-  const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
+  const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
   await sel.selectOption({ label: PROJECT })
 }
 

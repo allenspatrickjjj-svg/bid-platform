@@ -60,7 +60,7 @@ test.describe('P2-B2 定价闭环', () => {
     await page.goto('/cost')
 
     // 切到步骤1建的项目（当前项目下拉按项目名选）
-    const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
+    const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
     await sel.selectOption({ label: PROJECT })
 
     // 新增产品（FormModal 标题用 .t 定位，避免与按钮/空态提示/标题三处命中冲突）
@@ -93,7 +93,7 @@ test.describe('P2-B2 定价闭环', () => {
   test('步骤4：canonical 项目下产品清单真实空态 — 无伪造行、KPI 全零、读入口仍在', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/cost')
-    const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
+    const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
     await sel.selectOption({ label: PROJECT })
 
     // 真实空态提示行（产品写被闸拦截，未落库 → 空态必须如实呈现）

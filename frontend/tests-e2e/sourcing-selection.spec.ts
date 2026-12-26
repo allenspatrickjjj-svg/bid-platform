@@ -63,7 +63,7 @@ test.describe('BS-05 映射项目 → 寻源 → 人工确认', () => {
     await expect(page.locator('[data-testid="src-product"]')).toBeVisible({ timeout: 20000 })
 
     // 1) 映射项目出现在项目下拉
-    const projSelect = page.locator('select').first()
+    const projSelect = page.locator('select:not(.pctx-select)').first()
     await expect(projSelect.locator('option', { hasText: PROJECT_NAME }).first())
       .toBeAttached({ timeout: 15000 })
     await projSelect.selectOption({ label: PROJECT_NAME })

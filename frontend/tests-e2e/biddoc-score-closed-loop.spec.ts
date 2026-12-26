@@ -40,7 +40,7 @@ test.describe.configure({ mode: 'serial' })
 
 /** 在「当前项目」下拉中切到本项目。 */
 async function selectProject(page: import('@playwright/test').Page) {
-  const sel = page.locator('select').filter({ has: page.locator('option', { hasText: PROJECT }) })
+  const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
   await sel.selectOption({ label: PROJECT })
 }
 

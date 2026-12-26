@@ -81,6 +81,6 @@ test.describe('P16 商机发现闭环', () => {
     // 展开该企业行 → 子面板列出挂载的作战项目
     await row.click()
     await expect(page.getByText('企业下的作战项目')).toBeVisible()
-    await expect(page.getByText(BID_PROJECT)).toBeVisible()
+    await expect(page.getByRole('cell', { name: BID_PROJECT })).toBeVisible()
   })
 })

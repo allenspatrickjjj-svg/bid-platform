@@ -119,7 +119,7 @@ test.describe('Phase 37.2.1 — Business AI Context Preview（只读，非 execu
     await expect(page.getByText('只读 · 不执行任务')).toBeVisible()
 
     // ---- CASE 1：选 scoring.coverage_check → 填 score_card_id → READY + 真实来源 ----
-    await page.locator('select').first().selectOption('scoring.coverage_check')
+    await page.locator('select:not(.pctx-select)').first().selectOption('scoring.coverage_check')
     await page.getByPlaceholder('整数 ID').first().fill(String(card.id))
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
@@ -135,7 +135,7 @@ test.describe('Phase 37.2.1 — Business AI Context Preview（只读，非 execu
     }
 
     // ---- CASE 2：analysis.suggest（无 CONFIRMED 分析）→ BLOCKED + missing ----
-    await page.locator('select').first().selectOption('analysis.suggest')
+    await page.locator('select:not(.pctx-select)').first().selectOption('analysis.suggest')
     await page.getByPlaceholder('整数 ID').first().fill(String(tender.id))
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
@@ -143,7 +143,7 @@ test.describe('Phase 37.2.1 — Business AI Context Preview（只读，非 execu
     await expect(page.locator('.ctx-preview')).toContainText('缺失的必要正式输入')
 
     // ---- CASE 5：不存在/超大 ID target → 404/DENY，无 existence leak（非跨租户）----
-    await page.locator('select').first().selectOption('scoring.coverage_check')
+    await page.locator('select:not(.pctx-select)').first().selectOption('scoring.coverage_check')
     await page.getByPlaceholder('整数 ID').first().fill('99999999')
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     // 404 经 api client 转为 Error → previewError 文案（含「不存在或不属于当前租户」），

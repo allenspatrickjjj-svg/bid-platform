@@ -90,7 +90,7 @@ test.describe('P2-A 业务闭环', () => {
     await expect(page.getByText('SWOT 分析')).toBeVisible()
 
     // 评分来源下拉：定位「含有该评分卡 option」的 select，避免与页面其他 select 混淆
-    const cardSelect = page.locator('select').filter({ has: page.locator('option', { hasText: CARD }) })
+    const cardSelect = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: CARD }) })
     await cardSelect.selectOption({ label: CARD })
     await page.getByRole('button', { name: /从评分项生成 SWOT/ }).click()
 

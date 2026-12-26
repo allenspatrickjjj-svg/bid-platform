@@ -117,8 +117,8 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     // ====================================================================
     // CASE A — 平台 AI 成功（PLATFORM_AI → 真实 AIJob 执行闭环）
     // ====================================================================
-    await page.locator('select').first().selectOption('solution.consistency_review')
-    await expect(page.locator('select').nth(1)).toHaveValue('PLATFORM_AI')
+    await page.locator('select:not(.pctx-select)').first().selectOption('solution.consistency_review')
+    await expect(page.locator('select:not(.pctx-select)').nth(1)).toHaveValue('PLATFORM_AI')
     await page.getByPlaceholder('整数 ID').first().fill(String(solution.id))
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
@@ -146,8 +146,8 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     // 统一投影：/api/business-ai/executions
     //   internal:* = AIJob 计数；external:* = package/dispatch/attempt 计数（1:1:1）。
     // ====================================================================
-    await page.locator('select').nth(1).selectOption('WORKBUDDY')
-    await expect(page.locator('select').nth(1)).toHaveValue('WORKBUDDY')
+    await page.locator('select:not(.pctx-select)').nth(1).selectOption('WORKBUDDY')
+    await expect(page.locator('select:not(.pctx-select)').nth(1)).toHaveValue('WORKBUDDY')
     await page.getByPlaceholder('整数 ID').first().fill(String(solution.id))
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
@@ -227,7 +227,7 @@ test.describe('Phase 37.3 — Business AI Execution Launcher（CASE A-E）', () 
     // ====================================================================
     // CASE C — BLOCKED：预览未就绪 + 执行按钮 disabled；直接 API 提交 → 422
     // ====================================================================
-    await page.locator('select').first().selectOption('analysis.suggest')
+    await page.locator('select:not(.pctx-select)').first().selectOption('analysis.suggest')
     await page.getByPlaceholder('整数 ID').first().fill(String(tender.id))
     await page.getByRole('button', { name: '请求上下文预览' }).click()
     await expect(page.locator('.ctx-preview')).toBeVisible({ timeout: 20000 })
