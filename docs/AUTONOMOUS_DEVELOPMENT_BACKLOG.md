@@ -1017,3 +1017,25 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   约 29 路由改写 + 47A-13/16/17/18 / REPAIR-42 测试）；已实测仅提交 3 个库模块时上述测试大量失败，须整链拆。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_b6e5ce6.log`、`ci_watch_b6e5ce6.log`、`clean13_tests.log`、
   `clean14` 运行记录、`state_8807993.txt` 等）。
+
+---
+
+## 统一错误信封链入库（2026-12-26，commit 9a24045）
+
+- 提交 `9a24045`（36 files +2191/−108）：新增 `backend/safe_errors.py`（内部异常脱敏 500）、
+  `backend/api_errors.py`（统一错误信封 `error_body` + install）、`backend/router_errors.py`
+  （域异常→HTTP 统一映射：权限类→403、`PermissionError` 不落 500 兜底、500 不回显原文）。
+  - `main.py`：安装 `api_errors`；连接池超时→503 + Retry-After、`LegacyTenantDenied`→404、
+    legacy write/canonical→409 均改用 `error_body` 生成信封并保留业务字段。
+  - 24 个路由/助手文件（`agent_optimization/api.py`、`context_intelligence/api.py` + routers 下 22 个）
+    改 `domain_error` / `internal_error`，消除 `HTTPException(500, str(exc))` 回显。
+  - 拆分口径：混合文件仅取错误相关 hunk —— `import_intel` 1/3、`template_library_api` 1/2、
+    `v11` 1/8（排除 BP-SEC）、`bidops` 2/3（排除 import 格式化）、`jobs.py` 手写 HEAD+`_err` 两行
+    （排除 REPAIR-40 chain/分页）；`bid_knowledge_service.py` 属 47A-15 未纳入。
+  - 新增测试：`test_repair47a13_error_mapping_census.py`、`47a16_retryable_classification`、
+    `47a17_error_mapping_sweep`、`47a18_fallback_4xx`、`test_repair42_error_contract.py`。
+- 干净树 clean17：上述 5 套 + `test_test_isolation` **rc=0（214 passed）**。
+- 真实 CI run `51906031331`（`9a24045`，FAST）：**success** —— Full **4534 passed / 1 skipped（859.21s）**、
+  Strict `-W error` **4534 passed / 1 skipped（833.79s）**、Compile 通过、docs-gate success；
+  frontend-test / test-postgres / browser-e2e 因 FAST skipped。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean17_tests.log`、`ci_9a24045.log`、`ci_watch_9a24045.log`）。
