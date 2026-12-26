@@ -27,6 +27,7 @@ const EXPECTED_PAGES = [
   'CommercialCenter.tsx',
   'InquiryCenter.tsx',
   'PricingWorkspace.tsx',
+  'ProjectWorkspace.tsx',
   'SelectionWorkspace.tsx',
   'SourcingCenter.tsx',
   'TimelineWorkspace.tsx',
@@ -61,11 +62,11 @@ describe('Phase 64 — canonical 招标列表解析契约', () => {
     expect(DTS).toMatch(/listCanonicalTenders\(tenantId\?: Id\): Promise<UnknownRecord>/)
   })
 
-  it('调用页面集合锁定：8 页全量在账，新调用页面须先显式入册', () => {
+  it('调用页面集合锁定：9 页全量在账，新调用页面须先显式入册', () => {
     expect(readPages()).toEqual(EXPECTED_PAGES)
   })
 
-  it('8 页全部按 {items} 解析（items 优先，禁裸 data.tenders 主解析）', () => {
+  it('9 页全部按 {items} 解析（items 优先，禁裸 data.tenders 主解析）', () => {
     for (const page of EXPECTED_PAGES) {
       const src = readFileSync(join(PAGES_DIR, page), 'utf8')
       expect(src, `${page} 必须调用 listCanonicalTenders`).toContain('listCanonicalTenders')

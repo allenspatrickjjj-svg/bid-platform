@@ -234,20 +234,20 @@ test.describe('M1B 浏览器 A/B 项目切换 19 项验收', () => {
     await page.waitForSelector('text=项目不可访问', { timeout: 15000 }).catch(() => null)
     rec('15', '不存在项目显示「项目不可访问」', (await bodyText()).includes('项目不可访问'))
 
-    // ---- 16/17/18 分析条目项目级隔离（浏览器内带真实令牌调用） ----
-    const analysis = await page.evaluate(async ({ a, b, tok, tid }) => {
-      const get = async (p: string) => {
-        const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok, 'X-Tenant-ID': String(tid) } })
-        let body: any = null
-        try { body = await r.json() } catch { body = null }
-        return { status: r.status, body }
-      }
-      return {
-        a: await get(`/api/projects/${a}/analysis-items?domain=TECHNICAL`),
-        b: await get(`/api/projects/${b}/analysis-items?domain=TECHNICAL`),
-        x: await get('/api/projects/99999/analysis-items?domain=TECHNICAL'),
-      }
-    }, { a: projA.id, b: projB.id, tok: token, tid: tenantId })
+    // ---- 16/17/18 分析条目项目级隔离（真实令牌 API 调用；用 page.request 以遵守 E2E 隔离守卫禁 fetch） ----
+    const getAnalysis = async (pid: number) => {
+      const r = await page.request.get(`/api/projects/${pid}/analysis-items?domain=TECHNICAL`, {
+        headers: { Authorization: `Bearer ${token}`, 'X-Tenant-ID': String(tenantId) },
+      })
+      let body: any = null
+      try { body = await r.json() } catch { body = null }
+      return { status: r.status(), body }
+    }
+    const analysis = {
+      a: await getAnalysis(projA.id),
+      b: await getAnalysis(projB.id),
+      x: await getAnalysis(99999),
+    }
     const reqA = (analysis.a.body?.items || []).map((i: any) => i.requirement)
     const reqB = (analysis.b.body?.items || []).map((i: any) => i.requirement)
     rec('16', '分析条目 项目A 只含 A 项目条目',
