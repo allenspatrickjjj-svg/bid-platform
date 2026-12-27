@@ -25,6 +25,7 @@
  */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
+import { useProjectScope } from '../hooks/useProjectScope'
 import { api } from '../api.js'
 import { Panel, PageTitle, Tag, LoadingBlock, EmptyBlock, notify } from '../components.jsx'
 import {
@@ -203,7 +204,9 @@ function AdvisoryPanel(props: {
 }
 
 export default function CommanderWorkspace({ readOnly = false }: { readOnly?: boolean }) {
-  const { projectId } = useParams()
+  const { projectId: routeProjectId } = useParams()
+  // 项目上下文统一：路由 id 同步进 projectStore，切项目后其它页面/顶栏保持一致
+  const { projectId } = useProjectScope(Number(routeProjectId) || undefined)
   const [searchParams, setSearchParams] = useSearchParams()
   // §32：深链 ?view= 仅接受 intake/analysis；未知值安全回退 home（不崩溃、不暴露全局 Commander）。
   const rawView = searchParams.get('view')
