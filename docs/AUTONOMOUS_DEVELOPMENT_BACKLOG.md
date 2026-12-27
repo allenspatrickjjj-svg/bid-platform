@@ -1157,3 +1157,36 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4827 / 1（1070.62s）**、Compile 通过、docs-gate success；test job 总耗时约 38.5 分钟。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean25_provider_recovery.log`、`clean25_export_repro_*.log`、
   `clean25_delivery_fix.log`、`clean25_strengthened_*.log`、`ci_7423411.log`、`state_7423411.txt`、`SHA256SUMS*`）。
+
+### 5. 制品下载租户解析与授权锚定（TENANT_ARTIFACT_ACCESS_FIX_01，`088b8d3`）
+- `backend/routers/bid_assembly.py`（+53/−4）+ 新测试 `backend/tests/test_artifact_download_tenant_access.py`（217 行，7 例）。
+- 问题：`GET /api/bid-artifacts/{id}/download` 在无显式租户时允许任意 `tenant_id` 回退到调用者首个租户，
+  未按制品自身归属租户锚定；且权限只查 legacy 角色。
+- 修复：
+  - `_download_tenant_id`：显式请求租户 → `resolve_tenant_for_user`（会话成员校验）；未指定 → 取制品自身
+    `tenant_id`，与 `tenant_ids_for_user` 求交，不存在/跨租户同形 404（不泄漏存在性）。
+  - `_authorize_download`：先 `resolve_principal`，绑定 TenantUser 时严格 RBAC `bid_assembly.read`；
+    未绑定才回退 legacy `admin`/`manager`；其余 403（权限先于存在性查询）。
+  - 同文件 `get` 端点首行补 `tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)`（BP-SEC-POLICY-12 收尾）。
+- clean25 验证：`test_artifact_download_tenant_access.py + test_phase36_bid_assembly.py` **14 passed，rc=0**；
+  `test_policy_12_read_idor.py` **43 passed，rc=0**（注：本机 pytest `--basetemp` 放 D 盘建符号链接会挂起，
+  改用 C 盘预建父目录后正常）。
+
+### 6. 首页 / 驾驶舱指标统一（REPAIR-25 / 25A，`cf3cd7a`）
+- `backend/routers/projects.py`、`backend/routers/home.py`（+389/−17）+ 新测试 `backend/tests/test_repair25_dashboard_metrics.py`（5 例）。
+- 驾驶舱 `GET /api/projects/{id}/dashboard`：
+  - 评分项优先 V2（`Tender.biz_project_id == p.id` → `ScoreCard` → `BizScoreItem`，适配旧响应形状，新增
+    `weight/score_card_id/score_card_name/tender_id`，标 `scores_source="score_cards_v2"`）；V2 为空才回落 legacy
+    `ScoreItem` 桥接（`scores_source="score_items_legacy"`），空态 `"empty"`。
+  - 新增 `metrics`：`completion`（已完成/总工作台任务，无任务 `value=null` + 原因）、`expected_score`（目标分合计，
+    空态 null + 原因）、`risk_level`（`value=null`，原因「等级阈值未定义（见 ADR-G）」）、`time_window="all_time"`。
+  - 新增 9 项 `risk_signals`（事实值非等级）：`deadline_coverage`、`pending_analysis_items`、`score_target_missing`、
+    `score_below_target`、`open_tasks`、`historical_failures`、`retro_risk_findings`、`document_completeness`（null+原因）、
+    `quote_anomaly`（null+原因）。
+- 首页 `GET /api/home/dashboard`：`tasks_open` 改为统计 active 项目下 `wb_tasks(status != 'done')`（按 `session_tenant`）；
+  新增 `metrics_meta` 标注各 KPI 来源/范围（`month_bids` 注明「总数而非本月新增」）。
+- clean25 验证：新测试 5 例 + 既有 dashboard / home 4 套共 29 例 = **34 passed，rc=0**（`-W error`）。
+- 真实 CI run `52086722931`（`cf3cd7a`，FAST，attempt1）：**success** —— Full **4839 passed / 1 skipped（984.72s）**、
+  Strict `-W error` **4839 / 1（961.21s）**、Compile 通过、docs-gate success；test job 09:16:24→09:50:47（约 34.4 分钟）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean25_artifact_access4.log`、`clean25_policy12.log`、
+  `clean25_repair25_existing.log`、`clean25_repair25_tests.log`、`ci_cf3cd7a.log`、`state_cf3cd7a.txt`、`SHA256SUMS*`）。
