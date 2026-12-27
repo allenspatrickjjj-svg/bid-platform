@@ -156,6 +156,9 @@ def list_records(tender_id: int = Query(default=None),
                  session_tenant: int = Depends(require_legacy_tenant),
                  user=Depends(require_password_current),
                  db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    # 路由级 require_legacy_tenant 已按 X-Tenant-ID 完成成员校验并绑定租户，直接采用。
+    tenant_id = session_tenant
     tid, principal, allowed = _actor(
         db, user, tenant_id or session_tenant, "logistics.read")
     _require(tid, principal, allowed, "logistics.read")
@@ -172,6 +175,9 @@ def progress(tender_id: int = Query(...),
              user=Depends(require_password_current),
              db: Session = Depends(get_db)):
     """递交全过程进度：四步各自是否已留痕 + 下一步缺什么。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    # 路由级 require_legacy_tenant 已按 X-Tenant-ID 完成成员校验并绑定租户，直接采用。
+    tenant_id = session_tenant
     tid, principal, allowed = _actor(
         db, user, tenant_id or session_tenant, "logistics.read")
     _require(tid, principal, allowed, "logistics.read")

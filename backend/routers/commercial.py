@@ -115,6 +115,8 @@ def get_term_for_tender(tender_id: int = Query(...),
                         user=Depends(require_password_current),
                         db: Session = Depends(get_db)):
     """获取某 tender 的商务条款（不存在 → 404，前端据此引导创建）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid, principal, allowed = _actor(db, user, tenant_id, "commercial.read")
     _require(tid, principal, allowed, "commercial.read")
     term = svc.get_term_by_tender(db, tid, tender_id)

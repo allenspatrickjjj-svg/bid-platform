@@ -158,6 +158,9 @@ def list_milestones(tender_id: int = Query(default=None),
                     user=Depends(require_password_current),
                     db: Session = Depends(get_db)):
     """按招标/项目列举里程碑（按计划时间升序）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    # 路由级 require_legacy_tenant 已按 X-Tenant-ID 完成成员校验并绑定租户，直接采用。
+    tenant_id = session_tenant
     tid, principal, allowed = _actor(db, user, tenant_id or session_tenant, "milestone.read")
     _require(tid, principal, allowed, "milestone.read")
     rows = svc.list_milestones(db, tid, tender_id=tender_id,
@@ -339,6 +342,9 @@ def list_reminders(status: str = Query(default=None),
                    user=Depends(require_password_current),
                    db: Session = Depends(get_db)):
     """站内通知面板数据源（按提醒时间升序）。"""
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    # 路由级 require_legacy_tenant 已按 X-Tenant-ID 完成成员校验并绑定租户，直接采用。
+    tenant_id = session_tenant
     tid, principal, allowed = _actor(
         db, user, tenant_id or session_tenant, "reminder.read")
     _require(tid, principal, allowed, "reminder.read")

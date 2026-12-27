@@ -78,6 +78,8 @@ def _audit(db: Session, tenant_id: int, *, action: str, principal,
 def list_artifacts(project_id: int, tenant_id: int = Query(default=None),
                    user=Depends(require_password_current),
                    db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid = _tenant(db, user, tenant_id)
     _project(db, tid, project_id)
     return [serialize(x) for x in db.query(BidDocumentArtifact)
@@ -194,6 +196,8 @@ def decide(project_id: int, payload: dict = Body(...),
 def current_decision(project_id: int, tenant_id: int = Query(default=None),
                      user=Depends(require_password_current),
                      db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid = _tenant(db, user, tenant_id)
     _project(db, tid, project_id)
     x = (db.query(BidDecision)
@@ -213,6 +217,8 @@ def decision_veto_report(tenant_id: int = Query(default=None),
     ``veto_ai_suggestion``），不产生任何状态。要求 ``bid.decision`` 主体；
     指定 project_id 时校验项目归属（跨租户 → 404）。
     """
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     from observability import ai_decision_veto_report
     tid = _tenant(db, user, tenant_id)
     _require_perm(db, tid, user, "bid.decision")
@@ -274,6 +280,8 @@ def submit(project_id: int, payload: dict = Body(...),
 def snapshots(project_id: int, tenant_id: int = Query(default=None),
               user=Depends(require_password_current),
               db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid = _tenant(db, user, tenant_id)
     _project(db, tid, project_id)
     return [serialize(x) for x in db.query(SubmissionSnapshot)
@@ -314,6 +322,8 @@ def result(project_id: int, payload: dict = Body(...),
 def results(project_id: int, tenant_id: int = Query(default=None),
             user=Depends(require_password_current),
             db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid = _tenant(db, user, tenant_id)
     _project(db, tid, project_id)
     return [serialize(x) for x in db.query(SubmissionEvidence)
@@ -351,6 +361,8 @@ def create_quote_snapshot(project_id: int, payload: dict = Body(...),
 def list_quote_snapshots(project_id: int, tenant_id: int = Query(default=None),
                          user=Depends(require_password_current),
                          db: Session = Depends(get_db)):
+    # BP-SEC-POLICY-12：客户端 tenant_id 仅作租户选择，必须经会话成员校验。
+    tenant_id = resolve_tenant_for_user(db, user.id, tenant_id)
     tid = _tenant(db, user, tenant_id)
     _project(db, tid, project_id)
     return [serialize(x) for x in db.query(ProductQuoteSnapshot)
