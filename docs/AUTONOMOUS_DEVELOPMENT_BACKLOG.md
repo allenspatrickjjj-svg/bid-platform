@@ -1106,3 +1106,31 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4728 / 1（784.59s）**、Compile 通过、docs-gate success；frontend/PG/browser 因 FAST skipped
   （前端与 4b4b954 相同已由 FULL 验证）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean20_*`、`clean21_tests.log`、`ci_*`、`SHA256SUMS*`）。
+
+---
+
+## 2026-12-27 批次：REPAIR-43 运行期复检 + 7 套历史测试 / project-cleaner 自包含化
+
+### 1. REPAIR-43 运行期复检 + 7 套历史测试入库（`0690356`）
+- `backend/ai_authoring.py`（7 行）：`run_request` 在真正发送前复核 `provider.enabled`（停用抛 `ValueError`
+  「该 Provider 已停用，无法发送请求」）与 `validate_base_url(provider.base_url)`（未通过抛
+  「Provider 地址未通过安全校验：…」），兜住停用/地址变更后的运行期路径。
+- 入库 7 套此前未跟踪的历史测试：`test_repair14_cross_module_chain.py`、`test_repair16_analysis_review.py`、
+  `test_repair17_quote_bind_analysis.py`、`test_repair33a_pool_timeout.py`、`test_repair39_safe_fields.py`、
+  `test_repair43_provider_chain.py`、`test_repair45_permission_matrix.py`（均在本机与干净树通过）。
+- 未纳入：`test_ai_review_production_persistence.py`（5 例失败，依赖 `ai/audit_service.py`/`human_gate.py`/
+  `execution_persistence.py` 共享 WIP）、`test_artifact_download_tenant_access.py`（6 例失败，需制品下载租户解析 WIP）、
+  `test_provider_recovery_acceptance_runner.py`（缺 `scripts/verify/provider_recovery_acceptance.py`）。
+
+### 2. project-cleaner 脚本与两套测试入库（`38ee267`）
+- `backend/tests/test_project_cleaner.py`、`test_project_cleaner_02.py` 之前因 `scripts/project-cleaner/` 未跟踪而
+  收集错误（`No module named 'classifier'/'audit'`）；本次一并入库 `scripts/project-cleaner/` 全部脚本
+  （`scanner.py`/`classifier.py`/`audit.py`/`clean.py`/`report.py`/`preflight.py`/`protected_rules.py`/`README.md`/
+  `compact-docker-vhdx.ps1`，纯标准库、只扫描只报告，不自动清理）。
+- `test_progress_records_survive_baseline_write` 原依赖本机 44MB `reports/project-cleaner/03/deleted_progress.jsonl`
+  （不入库），改为 `tmp_path` 内自建 52 条记录夹具后断言 `ensure_baseline` 前后字节不变，测试自包含可移植。
+- 干净树 clean24 验证：cleaner 两套 + `test_test_isolation.py` = **58 passed**。
+- 真实 CI run `52037547455`（`38ee267`，FAST）：**success** —— Full **4812 passed / 1 skipped（1244.79s）**、
+  Strict `-W error` **4812 / 1（1238.11s）**、Compile 通过、docs-gate success；test job 实际耗时约 43.5 分钟
+  （45 分钟上限内）；frontend-test / browser-e2e / test-postgres 因 FAST skipped。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean24_triage.log`、`ci_*.log`、`SHA256SUMS*`）。
