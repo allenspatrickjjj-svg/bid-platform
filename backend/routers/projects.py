@@ -118,20 +118,62 @@ def project_dashboard(project_id: int,
             CanonicalEntityLink.voided_at.is_(None),
         ).all()
     ]
+    # ADR-2026-12-05-B：V2 评分体系为权威。legacy ScoreItem 无任何写入点
+    # （全仓仅测试引用、表内 0 行），继续读它等于恒定返回空集。
+    # 服务端在此做 V2→旧响应形状的适配，旧前端无需改动。
+    from models import BizScoreItem, ScoreCard, Tender
+    scores_source = "score_cards_v2"
+    tender_ids = [row[0] for row in (
+        db.query(Tender.id)
+        .filter(Tender.tenant_id == p.tenant_id, Tender.biz_project_id == p.id)
+        .all())]
     scores = []
-    if legacy_ids:
-        rows = (db.query(ScoreItem)
-                .filter(ScoreItem.tenant_id == p.tenant_id,
-                        ScoreItem.project_id.in_(legacy_ids))
-                .order_by(ScoreItem.id)
-                .all())
-        scores = [{
-            "id": s.id, "project_id": s.project_id, "category": s.category,
-            "name": s.name, "requirement": s.requirement,
-            "max_score": s.max_score, "target_score": s.target_score,
-            "current_score": s.current_score, "strategy": s.strategy,
-            "status": s.status, "version": int(s.version or 0),
-        } for s in rows]
+    if tender_ids:
+        card_rows = (db.query(ScoreCard)
+                     .filter(ScoreCard.tenant_id == p.tenant_id,
+                             ScoreCard.tender_id.in_(tender_ids))
+                     .order_by(ScoreCard.id).all())
+        card_map = {c.id: c for c in card_rows}
+        if card_rows:
+            item_rows = (db.query(BizScoreItem)
+                         .filter(BizScoreItem.tenant_id == p.tenant_id,
+                                 BizScoreItem.score_card_id.in_(list(card_map)))
+                         .order_by(BizScoreItem.id).all())
+            scores = [{
+                "id": it.id,
+                "project_id": p.id,
+                "tender_id": card_map[it.score_card_id].tender_id,
+                "score_card_id": it.score_card_id,
+                "score_card_name": card_map[it.score_card_id].name,
+                "category": it.category,
+                "name": it.name,
+                # V2 以 requirement_id 关联需求表，未内联文本 → 显式 None 而不是编造
+                "requirement": None,
+                "max_score": it.max_score,
+                "target_score": it.target_score,
+                "current_score": it.current_score,
+                "weight": it.weight,
+                "strategy": None,
+                "status": it.status,
+                "version": 0,
+                "source": "score_cards_v2",
+            } for it in item_rows]
+    if not scores:
+        # 兼容期回退：仅在 V2 完全无数据时读 legacy（ADR 明确禁止双写）
+        scores_source = "score_items_legacy" if legacy_ids else "empty"
+        if legacy_ids:
+            rows = (db.query(ScoreItem)
+                    .filter(ScoreItem.tenant_id == p.tenant_id,
+                            ScoreItem.project_id.in_(legacy_ids))
+                    .order_by(ScoreItem.id).all())
+            scores = [{
+                "id": s.id, "project_id": s.project_id, "category": s.category,
+                "name": s.name, "requirement": s.requirement,
+                "max_score": s.max_score, "target_score": s.target_score,
+                "current_score": s.current_score, "strategy": s.strategy,
+                "status": s.status, "version": int(s.version or 0),
+                "source": "score_items_legacy",
+            } for s in rows]
 
     # 产品投影：仅经显式映射的 legacy 项目下的产品（与上 scores 同一口径）。
     # 未映射 = 空集合，绝不按 ID 相等或名称猜；租户恒取自资源本身。
@@ -164,6 +206,112 @@ def project_dashboard(project_id: int,
             "specs": spec_rows.get(row.id, []),
         } for row in rows_p]
 
+    # REPAIR-25：统一指标（服务端计算 + 口径透明；无法计算的显式 null + 原因）
+    from models import WorkbenchTask
+    tasks_total = tasks_done = 0
+    if tender_ids:
+        tq = (db.query(WorkbenchTask)
+              .filter(WorkbenchTask.tenant_id == p.tenant_id,
+                      WorkbenchTask.biz_project_id == p.id))
+        tasks_total = tq.count()
+        tasks_done = tq.filter(WorkbenchTask.status == "done").count()
+    completion = round(tasks_done / tasks_total * 100, 1) if tasks_total else None
+    expected_total = None
+    if scores:
+        vals = [float(s["target_score"]) for s in scores
+                if s.get("target_score") is not None]
+        expected_total = round(sum(vals), 2) if vals else None
+    # REPAIR-25A：风险信号盘点（只报可计算的事实，不给未定义阈值的等级）
+    from models import AnalysisItem, RetrospectiveFinding, TenderAnalysis, TenderAnalysisVersion
+    signals = []
+    def _sig(key, label, value, source, note=""):
+        signals.append({"key": key, "label": label, "value": value,
+                        "source": source, "note": note})
+    # 1 截止时间（bid_deadline 是文本，仅统计"有值/无值"，不解析日期）
+    with_deadline = sum(1 for t in (db.query(Tender).filter(
+        Tender.tenant_id == p.tenant_id, Tender.biz_project_id == p.id).all())
+        if (t.bid_deadline or "").strip())
+    total_tenders = len(tender_ids)
+    _sig("deadline_coverage", "有截止时间的招标", f"{with_deadline}/{total_tenders}",
+         "tenders.bid_deadline", "该列为文本，暂无法计算逾期天数")
+    # 2 待评审分析条目
+    pending_items = 0
+    if tender_ids:
+        pending_items = (db.query(AnalysisItem)
+                         .join(TenderAnalysisVersion,
+                               TenderAnalysisVersion.id == AnalysisItem.analysis_version_id)
+                         .join(TenderAnalysis, TenderAnalysis.id == TenderAnalysisVersion.tender_analysis_id)
+                         .filter(AnalysisItem.tenant_id == p.tenant_id,
+                                 TenderAnalysis.tender_id.in_(tender_ids),
+                                 AnalysisItem.status == "PENDING_REVIEW").count())
+    _sig("pending_analysis_items", "待评审分析条目", pending_items, "analysis_items")
+    # 3 评分缺口
+    gap = 0
+    target_missing = 0
+    if scores:
+        target_missing = sum(1 for s in scores if s.get("target_score") is None)
+        gap = sum(1 for s in scores
+                  if s.get("current_score") is not None and s.get("target_score") is not None
+                  and float(s["current_score"]) < float(s["target_score"]))
+    _sig("score_target_missing", "缺目标分的评分项", target_missing, "score_items_v2")
+    _sig("score_below_target", "当前分低于目标分的评分项", gap, "score_items_v2")
+    # 4 未完成工作任务
+    _sig("open_tasks", "未完成工作任务", tasks_total - tasks_done, "wb_tasks",
+         "无到期日字段，无法判定逾期")
+    # 5 历史失败经验
+    from models import Retrospective
+    failures = (db.query(Retrospective)
+                .filter(Retrospective.tenant_id == p.tenant_id,
+                        Retrospective.biz_project_id == p.id,
+                        Retrospective.outcome.in_(("lost", "invalid", "abandoned")))
+                .count())
+    _sig("historical_failures", "本项目历史未中标/废标复盘", failures, "retrospectives")
+    # 6 复盘风险条目（本项目复盘的 risk 条目）
+    retro_ids = [r[0] for r in (db.query(Retrospective.id)
+                                .filter(Retrospective.tenant_id == p.tenant_id,
+                                        Retrospective.biz_project_id == p.id).all())]
+    risk_findings = 0
+    if retro_ids:
+        risk_findings = (db.query(RetrospectiveFinding)
+                         .filter(RetrospectiveFinding.tenant_id == p.tenant_id,
+                                 RetrospectiveFinding.retrospective_id.in_(retro_ids),
+                                 RetrospectiveFinding.kind == "risk").count())
+    _sig("retro_risk_findings", "复盘风险条目", risk_findings, "retrospective_findings")
+    # 7 资料完整性 / 报价异常：无可计算规则
+    _sig("document_completeness", "资料完整性", None, None, "缺少必需资料清单模型")
+    _sig("quote_anomaly", "报价异常", None, None, "缺少成本/报价偏离阈值定义")
+
+    metrics = {
+        "completion": {
+            "value": completion,
+            "formula": "done_wb_tasks / total_wb_tasks * 100",
+            "source": "wb_tasks",
+            "scope": "project",
+            "null_reason": None if completion is not None else "项目尚无工作台任务",
+        },
+        "expected_score": {
+            "value": expected_total,
+            "formula": "sum(score_items_v2.target_score)",
+            "source": "score_cards_v2",
+            "scope": "project(tenders→score_cards)",
+            "null_reason": None if expected_total is not None else "无评分卡或无目标分",
+        },
+        "risk_level": {
+            "value": None,
+            "formula": None,
+            "source": None,
+            "scope": "project",
+            "null_reason": "等级阈值未定义（见 ADR-G）；原始信号见 risk_signals",
+        },
+        "time_window": {
+            "value": "all_time",
+            "formula": None,
+            "source": None,
+            "scope": "project",
+            "null_reason": "接口未提供时间参数；历史数据无可靠发生时间",
+        },
+    }
+
     return {
         "project": {
             "id": p.id,
@@ -176,6 +324,9 @@ def project_dashboard(project_id: int,
             "source": "canonical:biz_projects",
         },
         "scores": scores,
+        "scores_source": scores_source,
+        "metrics": metrics,
+        "risk_signals": signals,
         "products": products,
         "tasks": [],
         "inquiries": [],

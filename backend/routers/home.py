@@ -74,16 +74,39 @@ def home_dashboard(session_tenant: int = Depends(require_legacy_tenant),
         if today <= d <= horizon:
             due_7d += 1
 
+    # 工作台任务（canonical 项目维度）：未完成任务数
+    from models import WorkbenchTask
+    active_ids = [p.id for p in active]
+    tasks_open = 0
+    if active_ids:
+        tasks_open = (db.query(WorkbenchTask)
+                      .filter(WorkbenchTask.tenant_id == session_tenant,
+                              WorkbenchTask.biz_project_id.in_(active_ids),
+                              WorkbenchTask.status != "done")
+                      .count())
+
     kpis = {
         "active_count": len(active),
         "due_7d": due_7d,
-        # canonical 无「任务」权威（legacy BidTask 不迁移）→ 诚实为 0，不得伪造
-        "tasks_open": 0,
-        # canonical 无风险等级模型 → 诚实为 0
+        # REPAIR-25：任务权威已统一到工作台 wb_tasks（canonical 项目维度）。
+        # 旧的 legacy BidTask 无写入点，继续读它会恒为 0，造成"首页说 0、
+        # 工作台有任务"的口径分裂。
+        "tasks_open": tasks_open,
+        # 风险等级模型仍缺失（复盘 risk 条目 ≠ 项目风险等级）→ 诚实为 0
         "risk_count": 0,
+        # 注意：该值是「租户内招标总数」，不是"本月新增"；保留字段名以兼容前端，
+        # 口径由 metrics_meta 说明，后续改名需前端同步。
         "month_bids": len(tenders),
         "won_amount": round(sum((e.award_amount or e.bid_amount or 0) for e in won), 2),
         "win_rate": round(len(won) / max(1, len(won) + len(lost)) * 100, 1),
+    }
+    # 口径透明：三台（首页/指挥台/驾驶舱）指标来源统一登记，前端可直接展示
+    metrics_meta = {
+        "active_count": {"source": "biz_projects(status=active)", "scope": "tenant"},
+        "due_7d": {"source": "tenders.bid_deadline", "scope": "tenant"},
+        "tasks_open": {"source": "wb_tasks(status!=done)", "scope": "tenant+active projects"},
+        "month_bids": {"source": "tenders", "scope": "tenant", "note": "总数而非本月新增"},
+        "win_rate": {"source": "submission_evidence(won/lost)", "scope": "tenant"},
     }
 
     project_list = []
@@ -122,7 +145,8 @@ def home_dashboard(session_tenant: int = Depends(require_legacy_tenant),
     recent = []  # 暂无租户级活动历史；绝不返回全局演示数据
 
     return {
-        "kpis": kpis, "projects": project_list, "risks": risks,
+        "kpis": kpis,
+        "metrics_meta": metrics_meta, "projects": project_list, "risks": risks,
         "suggestions": suggestions, "stats": stats, "recent": recent,
         "canonical_note": (
             "项目/招标/结果取自 canonical（BizProject / Tender / SubmissionEvidence）；"
