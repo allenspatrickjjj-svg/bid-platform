@@ -296,6 +296,13 @@ def run_request(db: Session, tenant_id: int, *, request_id: str, confirmed: bool
                         AiAuthoringProvider.tenant_id == tenant_id).first())
     if provider is None:
         raise LookupError("Provider 已被删除")
+    # REPAIR-43：预览时校验过 enabled，但"预览后停用、再点执行"会绕过它。
+    # 发送前必须重新校验，否则停用的 Provider 仍会被调用。
+    if not provider.enabled:
+        raise ValueError("该 Provider 已停用，无法发送请求")
+    ok2, why = validate_base_url(provider.base_url)
+    if not ok2:
+        raise ValueError(f"Provider 地址未通过安全校验：{why}")
 
     ok, text, err = _call_provider(provider, row.payload, row.model or provider.model)
     if not ok:
