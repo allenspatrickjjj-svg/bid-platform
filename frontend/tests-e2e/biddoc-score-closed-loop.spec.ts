@@ -17,9 +17,9 @@
  *   （不自动起草/不自动发函，沉淀到澄清函工作台）、milestones 倒排七节点；结果面板
  *   逐区段显示「填充完成 / 新增数量」，随后「前往作战项目核对」跳转 /project/{id}
  *   呈现 canonical 身份视图；
- * - 步骤3：/scores legacy 页诚实空态——canonical 项目无 legacy score_items
- *   （自动填充写的是 canonical ScoreCard，不是 legacy 集合）→ 预计总分 0.0 / 0、
- *   暂无评分点提示、无伪造行（绝不把解析预览伪装成 legacy 落库数据）；
+ * - 步骤3：/scores 经看板 V2 适配器（REPAIR-25，score_cards_v2）读 canonical
+ *   ScoreCard——步骤2 自动填充已写入 9 项 / 合计 100 分（草稿评分卡），故预计总分
+ *   0.0 / 100、9 行真实回显；数据来自落库评分卡而非解析预览伪造；
  * - 步骤4：canonical 评分链路贯通——在评分拆解中心基于步骤2 由解析结果创建的
  *   canonical 招标再建一张评分卡并回显（证明「解析 → canonical 招标 → 评分卡」
  *   链路真实可达；评分项/加权分/达标标记的生命周期由 scoring.spec.ts 覆盖）。
@@ -145,19 +145,22 @@ test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {
     await expect(page.locator('.panel .t', { hasText: '🏁 开标结果' })).toHaveCount(0)
   })
 
-  test('步骤3：/scores 对 canonical 项目诚实空态 — 无 legacy 评分点、不伪造', async ({ page }) => {
+  test('步骤3：/scores 经 V2 适配器读 canonical 评分卡 — 真实 9 项 / 100 分回显', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/scores')
     await selectProject(page)
 
-    // canonical 项目无 legacy score_items（解析结果不再自动落库）→ 诚实空态
+    // REPAIR-25：看板评分优先 V2（score_cards_v2）。步骤2 自动填充已落库 canonical
+    // 草稿评分卡（9 项 / 合计 100 分），/scores 读取同一份权威评分数据，不再恒为空集。
     await expect(page.locator('.sc-ml4')).toContainText('预计总分')
     await expect(page.locator('.sc-txt5')).toHaveText('0.0')
-    await expect(page.locator('.sc-ml4')).toContainText('/ 0')
-    await expect(page.getByText('该类别下暂无评分点，点击「＋ 新增评分点」添加')).toBeVisible()
-    // 解析预览的 9 项不得伪装成落库数据（无任何评分行）
-    await expect(page.locator('tbody tr', { hasText: '技术方案' })).toHaveCount(0)
-    await expect(page.locator('tbody tr', { hasText: '投标报价' })).toHaveCount(0)
+    await expect(page.locator('.sc-ml4')).toContainText('/ 100')
+    // 9 行均来自落库 ScoreCard（非解析预览伪造）：技术方案 15 / 投标报价 25 均在列
+    await expect(page.locator('tbody tr', { hasText: '技术方案' })).toHaveCount(1)
+    await expect(page.locator('tbody tr', { hasText: '投标报价' })).toHaveCount(1)
+    await expect(page.locator('tbody tr')).toHaveCount(9)
+    // 有真实评分行时不再渲染空态提示
+    await expect(page.getByText('该类别下暂无评分点，点击「＋ 新增评分点」添加')).toHaveCount(0)
   })
 
   test('步骤4：canonical 评分链路贯通 — 基于解析创建的招标建评分卡并回显', async ({ page }) => {
