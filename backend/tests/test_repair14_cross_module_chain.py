@@ -207,6 +207,7 @@ def test_duplicate_project_code_guard_defined_in_migration(env):
 
 def test_delivery_export_after_freeze_is_stable(env):
     """重复导出必须字节一致（append-only 产物）。"""
+    import time
     c, db = env
     t1 = _tenant(db, "c7")
     _bind(db, t1.id)
@@ -218,6 +219,8 @@ def test_delivery_export_after_freeze_is_stable(env):
            json={"section_key": "basic", "source_type": "manual", "manual_text": "正文"})
     c.post(f"/api/delivery/packages/{pkg['id']}/freeze", headers=h, json={})
     a = c.get(f"/api/delivery/packages/{pkg['id']}/export.zip", headers=h)
+    # zip 条目时间戳为 2 秒粒度：跨过边界再导出，才能确定性检出“写当前时间”的回归
+    time.sleep(2.2)
     b = c.get(f"/api/delivery/packages/{pkg['id']}/export.zip", headers=h)
     assert a.status_code == b.status_code == 200
     assert a.content == b.content, "冻结后重复导出应完全一致"

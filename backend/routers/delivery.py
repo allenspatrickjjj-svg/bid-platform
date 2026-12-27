@@ -433,10 +433,12 @@ def export_zip(package_id: int,
             "content_digest": item.content_digest,
         })
 
+    # 确定性：已导出过的冻结包复用原导出时刻，保证重复导出 manifest 字节一致
+    exported_at = row.exported_at or _now()
     manifest = {
         "package_id": row.id, "title": row.title, "version_no": row.version_no,
         "project_id": row.biz_project_id, "tenant_id": row.tenant_id,
-        "exported_at": _now(), "confirmed_by": row.confirmed_by,
+        "exported_at": exported_at, "confirmed_by": row.confirmed_by,
         "files": manifest_files,
         "file_count": len(manifest_files),
     }
@@ -445,13 +447,16 @@ def export_zip(package_id: int,
     digest = hashlib.sha256(manifest_bytes).hexdigest()
 
     row.export_digest = digest
-    row.exported_at = manifest["exported_at"]
+    row.exported_at = exported_at
     db.commit()
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, data in files.items():
-            zf.writestr(name, data)
+            # 固定条目时间戳：同内容 → 同字节，manifest SHA256 才能当凭据
+            info = zipfile.ZipInfo(name, date_time=_ZIP_EPOCH)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, data)
     return Response(content=buf.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition":
                              f'attachment; filename="delivery-{row.id}-v{row.version_no}.zip"'})
