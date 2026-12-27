@@ -1190,3 +1190,19 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4839 / 1（961.21s）**、Compile 通过、docs-gate success；test job 09:16:24→09:50:47（约 34.4 分钟）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean25_artifact_access4.log`、`clean25_policy12.log`、
   `clean25_repair25_existing.log`、`clean25_repair25_tests.log`、`ci_cf3cd7a.log`、`state_cf3cd7a.txt`、`SHA256SUMS*`）。
+
+### 7. 项目驾驶舱展示统一指标与风险信号（前端，`7379395`）
+- `frontend/src/pages/ProjectDashboard.tsx`（+52/−1）+ `frontend/src/styles.css`（+13）+ 新测试
+  `frontend/tests/repair25-dashboard-ui.test.tsx`（4 例）。
+- canonical 项目视图新增「完成度 / 预计得分 / 风险等级」三项指标（服务端 `metrics`，null 显示 `—`），
+  展示 `risk_signals` 事实值（非等级，空值 `—`、空列表「暂无信号」），口径说明展示服务端 `null_reason`、
+  `time_window`、`scores_source`；移除「未建模」静态文案（风险等级取服务端值）；样式全部走 `pd-risk-*` /
+  `pd-metrics-note` 语义类，不新增内联块（设计系统守卫 ≤ 3）。
+- `useProjectScope` 接入 `/project/:id`（URL id 写回 store）。
+- clean26 验证：新测试 + design-system + opening-analysis + static-pages **112 passed**；全量前端
+  **42 files / 470 passed（rc=0）**；`tsc --noEmit` rc=0。
+  （注：clean26 由 `git archive` 解包时 `core.autocrlf=true` 把 `.github/workflows/ci.yml` 转成 CRLF，
+  `e2e-isolation.test.js` 的 `\n  browser-e2e:/n` 正则不匹配造成 1 例误报；换回 LF 版后 470 全过。）
+- 真实 CI run `52091510470`（`7379395`，push 分类仅前端）：**success** —— frontend-test **42 files / 470 passed**，
+  docs-gate success；test / browser-e2e / test-postgres 按分层门禁 skipped。已另 dispatch FULL gate run
+  `52091651916`（同 SHA）补浏览器层验证。
