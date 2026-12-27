@@ -563,7 +563,8 @@ export interface ApiClient {
   humanReviewJob(jobId: Id, decision: string, reviewedBy: Id): Promise<UnknownRecord>
   getJobAssessment(jobId: Id, tenantId?: number): Promise<UnknownRecord>
   listJobReviews(jobId: Id, tenantId?: number): Promise<UnknownRecord[]>
-  listJobs(tenantId?: number, status?: string | null): Promise<UnknownRecord[]>
+  jobChain(jobId: Id, tenantId?: Id): Promise<UnknownRecord>
+  listJobs(tenantId?: number, status?: string | null, projectId?: number | string | null): Promise<UnknownRecord[]>
 
   listTraces(tenantId?: number, params?: QueryParams): Promise<UnknownRecord[]>
   traceSummary(tenantId?: number, params?: QueryParams): Promise<UnknownRecord>
@@ -647,6 +648,19 @@ export interface ApiClient {
   /* Phase 35 — Product Selection & Indicator Matching（canonical 选型域） */
   ensureSelection(tenderId: Id, tenantId?: Id): Promise<any>
   getSelectionVersions(selectionId: Id, tenantId?: Id): Promise<any>
+  listRetrospectives(params?: string, tenantId?: Id): Promise<{ items: any[]; total: number }>
+  createRetrospective(payload: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  getRetrospective(id: Id, tenantId?: Id): Promise<UnknownRecord>
+  patchRetrospective(id: Id, payload: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  addRetroFinding(id: Id, payload: UnknownRecord, tenantId?: Id): Promise<UnknownRecord>
+  submitRetrospective(id: Id, tenantId?: Id): Promise<UnknownRecord>
+  confirmRetrospective(id: Id, tenantId?: Id): Promise<UnknownRecord>
+  rejectRetrospective(id: Id, reason: string, tenantId?: Id): Promise<UnknownRecord>
+  depositRetrospective(id: Id, tenantId?: Id): Promise<UnknownRecord>
+  /* REPAIR-47A-08 — 案例中心（来源为已确认复盘） */
+  listCases(params?: string, tenantId?: Id): Promise<{ items: any[]; total: number; count: number }>
+  getCase(kind: 'success' | 'failure', caseId: Id, tenantId?: Id): Promise<UnknownRecord>
+  listSelections(params?: string, tenantId?: Id): Promise<{ items: any[]; total: number; count: number }>
   getAuthoritativeVersion(selectionId: Id, tenantId?: Id): Promise<any>
   createSelectionVersion(selectionId: Id, data?: UnknownRecord, tenantId?: Id): Promise<any>
   getSelectionVersion(versionId: Id, tenantId?: Id): Promise<any>

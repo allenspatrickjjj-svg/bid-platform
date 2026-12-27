@@ -661,7 +661,15 @@ export const api = {
   getJobAssessment: (jobId, tenantId = defaultTenant()) =>
     request(`/api/jobs/${jobId}/assessment?tenant_id=${tenantId}`),
   listJobReviews: (jobId, tenantId = defaultTenant()) => request(`/api/jobs/${jobId}/reviews?tenant_id=${tenantId}`),
-  listJobs: (tenantId = defaultTenant(), status = null) => request(`/api/tenants/${tenantId}/jobs${status ? `?status=${status}` : ''}`),
+  jobChain: (jobId, tenantId = defaultTenant()) =>
+    rawJson(`/api/jobs/${jobId}/chain?tenant_id=${tenantId}`),
+  listJobs: (tenantId = defaultTenant(), status = null, projectId = null) => {
+    const q = new URLSearchParams()
+    if (status) q.set('status', String(status))
+    if (projectId) q.set('project_id', String(projectId))
+    const qs = q.toString()
+    return request(`/api/tenants/${tenantId}/jobs${qs ? `?${qs}` : ''}`)
+  },
 
   // Observability（V1.0-15）：AITrace / 聚合 / Audit
   listTraces: (tenantId = defaultTenant(), params = {}) => {
@@ -864,6 +872,33 @@ export const api = {
     request('/api/selections', { method: 'POST', body: JSON.stringify({ tenant_id: Number(tenantId), tender_id: Number(tenderId) }) }),
   getSelectionVersions: (selectionId, tenantId = defaultTenant()) =>
     request(`/api/selections/${selectionId}/versions?tenant_id=${tenantId}`),
+  // REPAIR-24：飞轮复盘（租户头 + 状态机）
+  listRetrospectives: (params = '', tenantId = defaultTenant()) =>
+    request(`/api/retrospectives${params}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  createRetrospective: (payload, tenantId = defaultTenant()) =>
+    request('/api/retrospectives', { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: JSON.stringify(payload) }),
+  getRetrospective: (id, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  patchRetrospective: (id, payload, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}`, { method: 'PATCH', headers: { 'X-Tenant-ID': String(tenantId) }, body: JSON.stringify(payload) }),
+  addRetroFinding: (id, payload, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}/findings`, { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: JSON.stringify(payload) }),
+  submitRetrospective: (id, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}/submit`, { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: '{}' }),
+  confirmRetrospective: (id, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}/confirm`, { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: '{}' }),
+  rejectRetrospective: (id, reason, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}/reject`, { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: JSON.stringify({ reason }) }),
+  depositRetrospective: (id, tenantId = defaultTenant()) =>
+    request(`/api/retrospectives/${id}/deposit`, { method: 'POST', headers: { 'X-Tenant-ID': String(tenantId) }, body: '{}' }),
+  // REPAIR-47A-08：案例中心读取（仅来源为已确认复盘的案例；success/failure 分表聚合）
+  listCases: (params = '', tenantId = defaultTenant()) =>
+    request(`/api/cases${params}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  getCase: (kind, caseId, tenantId = defaultTenant()) =>
+    request(`/api/cases/${kind}/${caseId}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
+  // REPAIR-05：选型工作区列表（租户隔离 + 项目过滤 + 分页）
+  listSelections: (params = '', tenantId = defaultTenant()) =>
+    request(`/api/selections${params}`, { headers: { 'X-Tenant-ID': String(tenantId) } }),
   getAuthoritativeVersion: (selectionId, tenantId = defaultTenant()) =>
     request(`/api/selections/${selectionId}/confirmed?tenant_id=${tenantId}`),
   createSelectionVersion: (selectionId, data = {}, tenantId = defaultTenant()) =>
