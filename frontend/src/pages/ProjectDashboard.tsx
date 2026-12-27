@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { useProjectScope } from '../hooks/useProjectScope'
 import { api, type OpeningRecord, type OpeningStats, type OpeningAnalysis, type UnknownRecord } from '../api'
 import { writeFailureMessage } from '../writeErrors'
 import { projectStatusLabel } from '../commanderContract'
@@ -158,7 +159,10 @@ interface OpeningForm {
 }
 
 export default function ProjectDashboard() {
-  const { id } = useParams()
+  const { id: routeId } = useParams()
+  // 项目上下文统一：/project/:id 的 id 写回 store
+  const { projectId: scopedId } = useProjectScope(Number(routeId) || undefined)
+  const id = routeId ?? (scopedId ? String(scopedId) : undefined)
   const navigate = useNavigate()
   const [rk, bump] = useReload()
   // 本页直接拉取看板并显式承载错误态：useDashboard 在请求失败时只 console.error
@@ -225,6 +229,16 @@ export default function ProjectDashboard() {
       ['所属租户', `租户 #${pick(p.tenant_id)}`],
       ['数据来源', '业务项目库（平台权威数据）'],
     ]
+    const m = (d as unknown as { metrics?: Record<string, { value: unknown; null_reason?: string | null }> }).metrics
+    const mval = (k: string) => {
+      const item = m?.[k]
+      if (!item || item.value === null || item.value === undefined) return '—'
+      return String(item.value)
+    }
+    const mwhy = (k: string) => m?.[k]?.null_reason || ''
+    const signals = (d as unknown as {
+      risk_signals?: Array<{ key: string; label: string; value: unknown; note?: string }>
+    }).risk_signals || []
     return (
       <Panel title="项目驾驶舱">
         <StatGrid cols={3}>
@@ -235,6 +249,42 @@ export default function ProjectDashboard() {
             </div>
           ))}
         </StatGrid>
+
+        {/* REPAIR-25：统一指标（服务端计算，口径随响应返回；null 表示「无法计算」而非 0） */}
+        <StatGrid cols={3}>
+          <div className="kpi" title={mwhy('completion')}>
+            <span className="k-label">完成度</span>
+            <div className="k-value">{mval('completion') === '—' ? '—' : `${mval('completion')}%`}</div>
+          </div>
+          <div className="kpi" title={mwhy('expected_score')}>
+            <span className="k-label">预计得分（目标分合计）</span>
+            <div className="k-value">{mval('expected_score')}</div>
+          </div>
+          <div className="kpi" title={mwhy('risk_level')}>
+            <span className="k-label">风险等级</span>
+            <div className="k-value">{mval('risk_level')}</div>
+          </div>
+        </StatGrid>
+        {/* REPAIR-41 B 类修复：后端已计算 risk_signals，此前 UI 只显示静态占位文案。
+            这里展示原始信号事实（非等级），空值显示 — 并保留原因。 */}
+        <div data-testid="pd-risk-signals" className="pd-risk-signals">
+          <div className="pd-risk-signals-h">风险信号（事实值，非等级）</div>
+          <div className="pd-risk-signals-list">
+            {signals.length === 0
+              ? <span className="pd-risk-signal">暂无信号</span>
+              : signals.map((sig) => (
+                <span key={sig.key} title={sig.note || ''} className="pd-risk-signal">
+                  {sig.label}：
+                  <b>{sig.value === null || sig.value === undefined ? '—' : String(sig.value)}</b>
+                </span>
+              ))}
+          </div>
+        </div>
+        <div className="pd-metrics-note">
+          口径：完成度=已完成工作台任务/总任务；预计得分=评分卡目标分合计；
+          风险等级：{mwhy('risk_level') || '—'}；统计时间窗={mval('time_window')}。
+          {' '}评分项 {Array.isArray(d.scores) ? d.scores.length : 0} 条（来源 {(d as unknown as { scores_source?: string }).scores_source || '—'}）。
+        </div>
         <EmptyBlock>
           {d.canonical_note || 'legacy 集合性数据尚未迁移到 canonical 项目。'}
           {' '}项目级作战投影请使用「作战指挥台」。
