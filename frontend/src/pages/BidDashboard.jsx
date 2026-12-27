@@ -1,17 +1,34 @@
 import React, { useState, useEffect } from 'react'
+import { api } from '../api'
 
-// Simplified dashboard without external icons
+// 数据来自真实接口：项目 / 招标。拿不到的指标显示「—」，不用假数字填充。
 export default function BidDashboard() {
   const [projects, setProjects] = useState([])
-  const [stats, setStats] = useState({})
+  const [stats, setStats] = useState({ totalProjects: 0, totalBidAmount: null, winRate: null })
+  const [phase, setPhase] = useState('loading')
+  const [errText, setErrText] = useState('')
 
   useEffect(() => {
-    // Simple mock data
-    setProjects([
-      { id:1, name:'园区网络建设项目', customer:'某科技公司', industry:'IT', budgetAmount:1000000, deadline:'2026-12-31', riskLevel:'medium' },
-      { id:2, name:'数据中心项目', customer:'某政府机构', industry:'政务', budgetAmount:2000000, deadline:'2026-11-30', riskLevel:'high' }
-    ])
-    setStats({ totalProjects:2, totalBidAmount:3000000, winRate:0.5 })
+    let alive = true
+    Promise.all([api.getProjects(), api.listCanonicalTenders()])
+      .then(([ps, ts]) => {
+        if (!alive) return
+        const plist = Array.isArray(ps) ? ps : (ps?.items || [])
+        const tlist = Array.isArray(ts) ? ts : (ts?.items || [])
+        const budget = tlist.reduce((n, t) => n + (Number(t.budget) || 0), 0)
+        setProjects(plist.map((p) => ({
+          id: p.id, name: p.name, customer: p.tenderer || '—',
+          industry: '—', budgetAmount: p.budget_amount || 0,
+          deadline: p.deadline || '—', riskLevel: '—',
+        })))
+        setStats({ totalProjects: plist.length, totalBidAmount: tlist.length ? budget : null, winRate: null })
+        setPhase(plist.length ? 'ready' : 'empty')
+      })
+      .catch((e) => {
+        if (!alive) return
+        setPhase('error'); setErrText(e?.message || '加载失败')
+      })
+    return () => { alive = false }
   }, [])
 
   return (
@@ -19,6 +36,13 @@ export default function BidDashboard() {
       <div className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
         <div className="px-4 py-6 sm:px-0">
           <h1 className="text-2xl font-bold text-gray-900 mb-6">投标项目驾驶舱</h1>
+          {phase === 'loading' && <div className="text-sm text-gray-500 mb-4">正在加载真实数据…</div>}
+          {phase === 'error' && (
+            <div className="text-sm text-red-600 mb-4" data-testid="bd-error">加载失败：{errText}</div>
+          )}
+          {phase === 'empty' && (
+            <div className="text-sm text-gray-500 mb-4" data-testid="bd-empty">暂无项目数据</div>
+          )}
           
           {/* Stats Overview */}
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -43,7 +67,7 @@ export default function BidDashboard() {
                 <div className="ml-5 w-0 flex-1">
                   <dl>
                     <dt className="text-sm font-medium text-gray-500 truncate">投标总额</dt>
-                    <dd className="text-lg font-semibold text-gray-900">¥{(stats.totalBidAmount || 0)/10000}万</dd>
+                    <dd className="text-lg font-semibold text-gray-900">{stats.totalBidAmount == null ? '—' : `¥${(stats.totalBidAmount / 10000).toFixed(0)}万`}</dd>
                   </dl>
                 </div>
               </div>
@@ -56,7 +80,8 @@ export default function BidDashboard() {
                 <div className="ml-5 w-0 flex-1">
                   <dl>
                     <dt className="text-sm font-medium text-gray-500 truncate">中标项目</dt>
-                    <dd className="text-lg font-semibold text-gray-900">{Math.floor((stats.totalBidAmount || 0) * 0.5 / 10000)}万</dd>
+                    <dd className="text-lg font-semibold text-gray-900">—</dd>
+                    <div className="text-xs text-gray-400">投标结果数据接入后显示</div>
                   </dl>
                 </div>
               </div>
@@ -69,7 +94,7 @@ export default function BidDashboard() {
                 <div className="ml-5 w-0 flex-1">
                   <dl>
                     <dt className="text-sm font-medium text-gray-500 truncate">中标率</dt>
-                    <dd className="text-lg font-semibold text-gray-900">{Math.round((stats.winRate || 0) * 100)}%</dd>
+                    <dd className="text-lg font-semibold text-gray-900">{stats.winRate == null ? '—' : `${Math.round(stats.winRate * 100)}%`}</dd>
                   </dl>
                 </div>
               </div>
@@ -106,19 +131,23 @@ export default function BidDashboard() {
                         <div className="text-sm text-gray-500">{project.industry}</div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-500">¥{(project.budgetAmount / 10000).toFixed(0)}万</div>
+                        <div className="text-sm text-gray-500">
+                          {project.budgetAmount ? `¥${(project.budgetAmount / 10000).toFixed(0)}万` : '—'}
+                        </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm text-gray-500">{project.deadline}</div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`inline-flex px-2 py-1 text-xs rounded-full ${
-                          project.riskLevel === 'high' ? 'bg-red-100 text-red-800' : 
-                          project.riskLevel === 'medium' ? 'bg-yellow-100 text-yellow-800' : 
-                          'bg-green-100 text-green-800'
+                          project.riskLevel === 'high' ? 'bg-red-100 text-red-800' :
+                          project.riskLevel === 'medium' ? 'bg-yellow-100 text-yellow-800' :
+                          project.riskLevel === 'low' ? 'bg-green-100 text-green-800' :
+                          'bg-gray-100 text-gray-600'
                         }`}>
-                          {project.riskLevel === 'high' ? '高风险' : 
-                           project.riskLevel === 'medium' ? '中风险' : '低风险'}
+                          {project.riskLevel === 'high' ? '高风险' :
+                           project.riskLevel === 'medium' ? '中风险' :
+                           project.riskLevel === 'low' ? '低风险' : '—'}
                         </span>
                       </td>
                     </tr>
