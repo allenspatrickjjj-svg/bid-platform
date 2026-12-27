@@ -1134,3 +1134,26 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Strict `-W error` **4812 / 1（1238.11s）**、Compile 通过、docs-gate success；test job 实际耗时约 43.5 分钟
   （45 分钟上限内）；frontend-test / browser-e2e / test-postgres 因 FAST skipped。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean24_triage.log`、`ci_*.log`、`SHA256SUMS*`）。
+
+### 3. Provider recovery 验收脚本与离线契约测试入库（`8df365e`）
+- 新入库 `backend/tests/test_provider_recovery_acceptance_runner.py`（12 个测试 / 15 例，离线契约：跨进程授权只能消费一次、
+  离线失败路径不产生 Review、真实模式缺授权在 Provider 准备前失败）+ 配对脚本
+  `scripts/verify/provider_recovery_acceptance.py`（764 行，仅标准库 + SQLAlchemy；真实执行须显式
+  `--execute-real-provider --expected-provider --expected-model --authorization-reference` 且本地 ledger 原子消费单次授权）。
+- clean25 干净树（`fdd03b8` + 仅此两文件）验证 **15 项全过，rc=0**。
+- CI run `52046008475`（`8df365e`）：attempt1 撞 45 分钟 job 超时被 cancel（Full 4827/1 已通过 1352.34s）；
+  attempt2 Full **4827/1 通过（902.70s）**，Strict **1 failed / 4826 passed / 1 skipped**。
+
+### 4. 冻结包重复导出字节稳定性修复（`7423411`）
+- 失败用例：`test_repair14_cross_module_chain.py::test_delivery_export_after_freeze_is_stable`。
+- 根因：`4221518` 只固定了内层 docx zip 时间戳，外层 `export_zip` 仍以 `_now()` 写 manifest `exported_at`
+  并 `zf.writestr(name, data)`（zip 条目时间戳 = 当前时间，DOS 时间戳 2 秒粒度），两次导出跨秒即字节不同
+  （CI 日志 index 10 `\x07` vs `\x08`）。
+- 修复：`routers/delivery.py` 已导出冻结包复用 `row.exported_at`，外层 zip 条目使用
+  `ZipInfo(date_time=(1980,1,1,0,0,0))`；测试在两次导出间 `sleep(2.2)` 使回归确定性可检出。
+- 验证：clean25 HEAD 版跨秒导出新增强化用例 **rc=1**，修复版 **rc=0**；clean25
+  `test_repair14_cross_module_chain.py + test_delivery_01.py`（`-W error`）**27 passed，rc=0**。
+- 真实 CI run `52054785231`（`7423411`，FAST，attempt1）：**success** —— Full **4827 passed / 1 skipped（1101.48s）**、
+  Strict `-W error` **4827 / 1（1070.62s）**、Compile 通过、docs-gate success；test job 总耗时约 38.5 分钟。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean25_provider_recovery.log`、`clean25_export_repro_*.log`、
+  `clean25_delivery_fix.log`、`clean25_strengthened_*.log`、`ci_7423411.log`、`state_7423411.txt`、`SHA256SUMS*`）。
