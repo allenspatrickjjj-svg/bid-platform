@@ -1206,3 +1206,35 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 真实 CI run `52091510470`（`7379395`，push 分类仅前端）：**success** —— frontend-test **42 files / 470 passed**，
   docs-gate success；test / browser-e2e / test-postgres 按分层门禁 skipped。已另 dispatch FULL gate run
   `52091651916`（同 SHA）补浏览器层验证。
+
+### 8. 投标驾驶舱真实接口 / 残余读端点租户加固 / 指挥台上下文 / 评分闭环 E2E 适配（`fabaedb`–`930cf42`）
+- `fabaedb`（`frontend/src/pages/BidDashboard.jsx` + 新 `frontend/tests/repair41-biddashboard-honest.test.tsx` 5 例）：
+  移除全部 mock 项目/假指标，改为 `api.getProjects()` + `api.listCanonicalTenders()`；错误态 `bd-error`、空态 `bd-empty`；
+  中标项目/中标率无数据显示 `—`（不再伪造 0%），预算缺失 `—`（不再 `¥0万`）；风险等级未知显示 `—` 中性样式
+  （修复此前把缺失数据渲染成「低风险」的伪结论）。
+- `2c60745`（BP-SEC 残余）：`routers/commercial.py`、`inquiries.py`、`logistics.py`、`milestones.py`、`v11.py`
+  在端点入口按 `resolve_tenant_for_user` / `session_tenant` 显式锚定租户（共 +32 行）。
+  clean26 验证 `test_policy_12_read_idor + phase37/38/39 + phase40 + phase54 + phase57` **242 passed（rc=0）**。
+- `744f1f7`：`CommanderWorkspace.tsx` 路由 `projectId` 经 `useProjectScope` 同步进全局 scope；
+  clean26 Commander 两套 + nav-convergence **32 passed（rc=0）**。
+- `c7efb34`：`frontend/tests-e2e/biddoc-score-closed-loop.spec.ts` 步骤3 适配 REPAIR-25（看板评分优先 V2
+  `score_cards_v2`）：步骤2 自动填充已落库 9 项 / 100 分评分卡，断言改为 `预计总分 0.0 / 100`、9 行真实回显
+  （技术方案 / 投标报价各 1 行）、空态提示不出现；clean26 本地跑该 spec **4 passed（41.7s，rc=0）**。
+- `c043137`：`frontend/src/api.js` + `api.d.ts` 增量补客户端方法（`jobChain`、`listJobs` 的 `projectId`、
+  retrospectives 全套、cases、`listSelections`）；clean26 全量前端 **43 files / 475 passed**，`tsc --noEmit` rc=0。
+- `930cf42`：CI `test` job `timeout-minutes` **45 → 60**（用户 2026-12-27 批准），同步 `frontend/tests/ci-security.test.js`
+  的 `jobTimeoutOverrides` 例外上限（60）；clean26 `ci-security + e2e-isolation` **17 passed（rc=0）**。
+- CI 轨迹（真实结果）：
+  - `52091510470`（`7379395`，FAST push）：success，frontend-test 42 files / 470 passed。
+  - `52091651916`（`7379395`，FULL dispatch）：**failure** —— test 4839/1 通过、postgres/frontend/docs-gate success，
+    仅 `browser-e2e` 1 failed（`biddoc-score-closed-loop.spec.ts:156` 期望 `/ 0` 实得 `/ 100`，为 REPAIR-25 V2 适配器
+    带来的预期行为变化）；102 passed / 1 did not run。修复见 `c7efb34`。
+  - `52095511351`（`c7efb34`，含后端 2c60745）：attempt1 **cancelled** —— Full **4839/1 通过（1310.07s）**、
+    Strict **4839/1 通过（1304.91s）** 后才在 Compile 被 45m job 超时取消；attempt2 **cancelled** ——
+    Full **4839/1 通过（1373.52s）**，Strict 21:16 未收尾被取消（非用例失败）。同 run 的 browser-e2e **104 passed**、
+    frontend-test 43/475、test-postgres、docs-gate success。→ 超时结构性不足，经用户批准 45→60。
+  - `52527773072`（`930cf42`，attempt1）：**success** —— test Full **4839 passed / 1 skipped（939.90s）**、
+    Strict **4839/1（936.81s）**、Compile 通过；frontend-test **43 files / 475 passed**；browser-e2e **104 passed（3.0m，
+    A/B 19/19）**、test-postgres **PG-SMOKE ALL PASSED**、docs-gate success；test job 13:11:15→约 13:45（约 34 分钟）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean26_*`、`ci_930cf42_*.log`、`ci_52091651916_browser.log`、
+  `ci_c7efb34_*`、`state_930cf42.txt`、`SHA256SUMS_20261227.txt`）。
