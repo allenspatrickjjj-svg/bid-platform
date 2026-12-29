@@ -112,7 +112,11 @@ jobs:
     #   attempt1~2 的 Full 全绿（4278~4318 passed, 1 skipped），却都在 Strict 阶段被
     #   "job 30 分钟超时取消"（非用例失败；cancel 发生在 Strict 完成后或进行中）。
     # * 45 = 实测最坏 ~34m + 余量；不删任一 pytest 步骤（QUALITY_GATE_REDUCTION=0）。
-    timeout-minutes: 45
+    # * 2026-12-27：45 → 60。用例数 4839 后慢 runner 实测 Full 21:50~23:53（1310~1373s）
+    #   + Strict 约 21~23m，run 52095511351 attempt1/attempt2 均在 Full 全绿
+    #   （4839 passed, 1 skipped）、Strict 尾声被 45m job 超时取消（非用例失败）。
+    #   60 = 实测最坏 ~47m + compile + 余量；仍受 ci-security 守卫上限约束。
+    timeout-minutes: 60
     needs: classify
     if: needs.classify.outputs.run_fast_backend == 'true' || needs.classify.outputs.run_full_gate == 'true'
     steps:

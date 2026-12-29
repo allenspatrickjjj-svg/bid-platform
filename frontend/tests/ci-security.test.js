@@ -86,7 +86,7 @@ describe('CI 最小权限守卫', () => {
   it('每个 CI job 都有合理的执行超时', () => {
     // 默认上限 30m；仅允许有实测依据的逐 job 例外（并仍受上限约束）。
     // 例外的理由必须写在对应 workflow 的注释里，不靠放宽全局上限掩盖。
-    const jobTimeoutOverrides = { 'ci.yml': { test: 45 } }
+    const jobTimeoutOverrides = { 'ci.yml': { test: 60 } }
     for (const name of workflowFiles) {
       const source = fs.readFileSync(path.join(WORKFLOW_DIR, name), 'utf8')
       const jobCount = (source.match(/^  [a-zA-Z0-9_-]+:\r?\n    runs-on:/gm) || []).length
