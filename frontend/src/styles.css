@@ -1570,3 +1570,15 @@ tr:last-child td { border-bottom: none; }
 }
 .pctx-select:focus { outline: none; border-color: var(--primary); }
 .pctx-err { font-size: 12px; color: var(--danger, #d9534f); }
+
+/* --- 未选择项目提示与页面内联收尾（REPAIR-07 / REPAIR-04） --- */
+.dc-need-project, .sel-need-project, .so-need-project, .sg-need-project,
+.co-need-project, .sch-need-project, .iq-need-project, .sc-need-project {
+  padding: 16px; color: var(--muted); font-size: 13px;
+}
+.dc-need-project-hint, .so-need-project-hint, .co-need-project-hint, .iq-need-project-hint {
+  margin-top: 6px; font-size: 12px;
+}
+.sel-ml8 { margin-left: 8px; }
+.sel-mt8 { margin-top: 8px; }
+.ait-chain-line { line-height: 1.9; }

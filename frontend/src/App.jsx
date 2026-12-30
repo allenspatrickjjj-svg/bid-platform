@@ -131,7 +131,7 @@ const MODULES = [
     { icon: '🏁', label: '项目结果中心', path: '/results' },
   ]},
   { group: '企业资产', items: [
-    { icon: '🗃️', label: '企业模板/知识库', path: '/templates' },
+    { icon: '🗃️', label: '企业模板/知识库', path: '/templates/builtin' },
     { icon: '💡', label: '投标知识资产中心', path: '/settings/bid-knowledge-center' },
     { icon: '📈', label: '数据统计与AI决策', path: '/analytics' },
   ]},
@@ -332,7 +332,7 @@ export default function App() {
             <Route path="/bid-assembly" element={<BidAssemblyWorkspace />} />
             <Route path="/inquiries" element={<InquiryCenter />} />
             <Route path="/results" element={<ResultsCenter />} />
-            <Route path="/templates" element={<TemplatesCenter />} />
+            <Route path="/templates/builtin" element={<TemplatesCenter />} />
             <Route path="/external-dispatch" element={<ExternalDispatchCenter />} />
             <Route path="/analytics" element={<AnalyticsCenter />} />
             <Route path="/users" element={<Users />} />

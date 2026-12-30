@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type Id } from '../api'
-import { PageTitle, Panel, Tag, useProjects, useProjectParam, ProjectSelect, notify, LoadingBlock } from '../components'
+import { PageTitle, Panel, Tag, useProjects, ProjectSelect, notify, LoadingBlock } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 interface Doc { id: number; filename?: string; status?: string; extracted: boolean; confirmed: boolean; scoring_count: number }
 interface Score { id: string; category: string; name: string; max_score: number; requirement?: string; quote?: string; locator?: string }
@@ -8,8 +9,9 @@ interface Field { field: string; value: string; quote?: string; locator?: string
 
 export default function BidDocIntel() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id: Id | undefined = pid ?? projects[0]?.id
+  const { projectId, setProject } = useCurrentProject()
+  // 未选择项目 → undefined（不再回退第一个项目），由下方空态处理
+  const id: Id | undefined = projectId ?? undefined
   const [docs, setDocs] = useState<Doc[] | null>(null)
   const [active, setActive] = useState<number | null>(null)
   const [fields, setFields] = useState<Field[]>([])
@@ -62,7 +64,7 @@ export default function BidDocIntel() {
       <PageTitle title="📑 招标文件解读" sub="提取要求与评分标准，人工确认后才写入评分矩阵" />
       <div className="panel sg-mb"><div className="panel-b sg-toolbar">
         <span className="sg-label">当前项目：</span>
-        <ProjectSelect projects={projects} value={id} onChange={setPid} />
+        <ProjectSelect projects={projects} value={id} onChange={setProject} />
       </div></div>
 
       <Panel title="招标文件">

@@ -34,10 +34,11 @@ describe('依赖项目选择的两个页面', () => {
     expect(html).toContain('加载中')
   })
 
-  it('投标文件中心无数据时走加载态', () => {
+  it('投标文件中心未选项目时提示选择项目（不再默认使用第一个项目）', () => {
     const html = renderToStaticMarkup(<DocumentsCenter />)
-    expect(html).toContain('class="empty"')
-    expect(html).toContain('加载中')
+    expect(html).toContain('请选择项目')
+    expect(html).toContain('未选择当前项目')
+    expect(html).toContain('本页不会默认使用第一个项目')
   })
 })
 

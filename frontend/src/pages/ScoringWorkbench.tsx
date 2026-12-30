@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { useProjectScope } from '../hooks/useProjectScope'
 import { api } from '../api'
 import { PageTitle, Panel, EmptyBlock, notify } from '../components'
 
@@ -39,7 +40,9 @@ const STATUS_LABEL: Record<string, string> = {
 const CAT_LABEL: Record<string, string> = { technical: '技术', commercial: '商务', price: '价格' }
 
 export default function ScoringWorkbench() {
-  const { projectId } = useParams()
+  const { projectId: routeProjectId } = useParams()
+  // 项目上下文统一：工作台路由 id 写回 store
+  const { projectId } = useProjectScope(Number(routeProjectId) || undefined)
   const pid = Number(projectId)
   const [tab, setTab] = useState<(typeof TAB)[number][0]>('overview')
   const [ov, setOv] = useState<Overview | null>(null)

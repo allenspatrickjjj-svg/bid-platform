@@ -3,9 +3,10 @@ import { api, defaultTenant, type Id, type MatchEvaluationResult, type UnknownRe
 import { MATCH_STATUS_LABELS, matchTone, summarizeMatches } from '../procurement'
 import { writeFailureMessage } from '../writeErrors'
 import {
-  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  PageTitle, Panel, Tag, Bar, useProjects, useDashboard, ProjectSelect,
   useReload, FormModal, notify, confirmDelete, toneOf, LoadingBlock, EmptyRow, type FormField,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 const sourcingTag: Record<string, string> = { '已选型': 'green', '寻源中': 'amber', '待寻源': 'gray' }
 const SOURCING_FLOW = ['待寻源', '寻源中', '已选型']
@@ -324,8 +325,8 @@ function SupplierSourcingPanel({ products, projectId }: { products: Product[]; p
 
 export default function SourcingCenter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const id = pid ?? undefined
   const [rk, bump] = useReload()
   const d = useDashboard(id, rk) as Dashboard | null
   const [editing, setEditing] = useState<Editing | null>(null)   // { product, spec? }  spec 为空表示新增
@@ -371,6 +372,17 @@ export default function SourcingCenter() {
     } catch (e: unknown) {
       notify(writeFailureMessage(`切换「${p.name}」寻源状态`, e), 'err')
     }
+  }
+
+  if (!pid) {
+    return (
+      <Panel title="请选择项目">
+        <div className="so-need-project">
+          未选择当前项目。请在顶部「当前项目」中选择，或从「作战项目」进入。
+          <div className="so-need-project-hint">本页不会默认使用第一个项目。</div>
+        </div>
+      </Panel>
+    )
   }
 
   return (

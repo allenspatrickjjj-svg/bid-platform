@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   PageTitle, Panel, Tag, EmptyBlock, LoadingBlock, notify,
-  useProjects, useProjectParam, useDashboard, ProjectSelect, useReload,
+  useProjects, useDashboard, ProjectSelect, useReload,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 import { api, defaultTenant } from '../api'
 import type {
   InquiryLetter, InquiryLetterSummary, InquiryLetterStatus,
@@ -62,8 +63,8 @@ export default function InquiryCenter() {
 
   // legacy 只读区（不参与写路径）
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const projectId = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const projectId = pid ?? undefined
   const [rk] = useReload()
   const legacy = useDashboard(projectId, rk) as LegacyDashboard | null
 
@@ -208,6 +209,17 @@ export default function InquiryCenter() {
   }
 
   if (loading) return <div className="iq-page"><LoadingBlock text="加载招标与问询函…" /></div>
+
+  if (!pid) {
+    return (
+      <Panel title="请选择项目">
+        <div className="iq-need-project">
+          未选择当前项目。请在顶部「当前项目」中选择，或从「作战项目」进入。
+          <div className="iq-need-project-hint">本页不会默认使用第一个项目。</div>
+        </div>
+      </Panel>
+    )
+  }
 
   return (
     <div className="iq-page">

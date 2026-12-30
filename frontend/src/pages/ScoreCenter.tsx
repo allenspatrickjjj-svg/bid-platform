@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { api, type Id, type UnknownRecord } from '../api'
 import {
-  PageTitle, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  PageTitle, Panel, Tag, Bar, useProjects, useDashboard, ProjectSelect,
   useReload, FormModal, notify, confirmDelete, LoadingBlock, EmptyRow, type FormField,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 const catColor: Record<string, string> = { 技术: 'blue', 商务: 'purple', 价格: 'amber' }
 
@@ -34,8 +35,8 @@ interface Dashboard { scores: ScoreItem[] }
 
 export default function ScoreCenter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const id = pid ?? undefined
   const [rk, bump] = useReload()
   const d = useDashboard(id, rk) as Dashboard | null
   const [cat, setCat] = useState('全部')
@@ -70,6 +71,16 @@ export default function ScoreCenter() {
     await api.update('score', s.id, { current_score: s.target_score, status: '已完成' })
     notify(`「${s.name}」已标记为达标`)
     bump()
+  }
+
+  if (!pid) {
+    return (
+      <Panel title="请选择项目">
+        <div className="sc-need-project">
+          未选择当前项目。请在顶部「当前项目」中选择，或从「作战项目」进入。
+        </div>
+      </Panel>
+    )
   }
 
   return (

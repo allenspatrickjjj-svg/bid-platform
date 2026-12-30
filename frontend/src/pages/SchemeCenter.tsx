@@ -4,9 +4,10 @@ import { writeFailureMessage } from '../writeErrors'
 import CitationText, { type CitationItem } from '../CitationText'
 import KnowledgeSourcePicker from '../KnowledgeSourcePicker'
 import {
-  PageTitle, Panel, Tag, Bar, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  PageTitle, Panel, Tag, Bar, useProjects, useDashboard, ProjectSelect,
   useReload, FormModal, Modal, notify, confirmDelete, LoadingBlock, EmptyRow, type FormField,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 const FIELDS: FormField[] = [
   { key: 'name', label: '模块名称', required: true, half: true, placeholder: '如：技术方案 / 售后服务方案' },
@@ -40,8 +41,8 @@ interface RewriteState { module: SchemeModule; data: RewriteData }
 
 export default function SchemeCenter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id: Id | undefined = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const id: Id | undefined = pid ?? undefined
   const [rk, bump] = useReload()
   const d = useDashboard(id, rk) as Dashboard | null
   const [editing, setEditing] = useState<SchemeModule | 'new' | null>(null)
@@ -123,6 +124,16 @@ export default function SchemeCenter() {
   }
 
   const avg = d.schemes.length ? Math.round(d.schemes.reduce((a, s) => a + s.progress, 0) / d.schemes.length) : 0
+
+  if (!pid) {
+    return (
+      <Panel title="请选择项目">
+        <div className="sch-need-project">
+          未选择当前项目。请在顶部「当前项目」中选择，或从「作战项目」进入。
+        </div>
+      </Panel>
+    )
+  }
 
   return (
     <>

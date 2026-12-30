@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type Id } from '../api'
 import {
-  PageTitle, Panel, Tag, useProjects, useProjectParam, ProjectSelect,
+  PageTitle, Panel, Tag, useProjects, ProjectSelect,
   notify, LoadingBlock, Modal,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 interface Module {
   id: number; name: string; category?: string; progress?: number
@@ -18,8 +19,8 @@ interface Score { id: number; name: string; max_score?: number; requirement?: st
 
 export default function TechnicalProposal() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const projectId: Id | undefined = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const projectId: Id | undefined = pid ?? undefined
   const [modules, setModules] = useState<Module[] | null>(null)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [body, setBody] = useState('')

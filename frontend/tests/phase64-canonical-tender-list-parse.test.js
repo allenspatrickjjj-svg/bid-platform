@@ -19,13 +19,15 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SRC = join(HERE, '..', 'src')
 const PAGES_DIR = join(SRC, 'pages')
 
-// 已知调用 listCanonicalTenders 的全部页面（Phase 64 全仓盘点实证）。
+// 已知调用 listCanonicalTenders 的全部页面（Phase 64 全仓盘点实证；
+// REPAIR-02 新 PricingCenter.tsx 入册）。
 // 动态扫描命中本集合之外的页面 → 集合断言失败（新页面必须先入账）。
 const EXPECTED_PAGES = [
   'AnalysisCenter.tsx',
   'BidAssemblyWorkspace.tsx',
   'CommercialCenter.tsx',
   'InquiryCenter.tsx',
+  'PricingCenter.tsx',
   'PricingWorkspace.tsx',
   'ProjectWorkspace.tsx',
   'SelectionWorkspace.tsx',
@@ -62,11 +64,11 @@ describe('Phase 64 — canonical 招标列表解析契约', () => {
     expect(DTS).toMatch(/listCanonicalTenders\(tenantId\?: Id\): Promise<UnknownRecord>/)
   })
 
-  it('调用页面集合锁定：9 页全量在账，新调用页面须先显式入册', () => {
+  it('调用页面集合锁定：10 页全量在账，新调用页面须先显式入册', () => {
     expect(readPages()).toEqual(EXPECTED_PAGES)
   })
 
-  it('9 页全部按 {items} 解析（items 优先，禁裸 data.tenders 主解析）', () => {
+  it('10 页全部按 {items} 解析（items 优先，禁裸 data.tenders 主解析）', () => {
     for (const page of EXPECTED_PAGES) {
       const src = readFileSync(join(PAGES_DIR, page), 'utf8')
       expect(src, `${page} 必须调用 listCanonicalTenders`).toContain('listCanonicalTenders')

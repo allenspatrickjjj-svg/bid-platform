@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   PageTitle, Panel, Tag, notify, LoadingBlock, EmptyRow,
-  useProjects, useProjectParam, ProjectSelect,
+  useProjects, ProjectSelect,
 } from '../components'
 import { api, defaultTenant } from '../api'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 const TENANT = defaultTenant()
 
@@ -18,11 +19,14 @@ interface PkgItem {
 
 export default function DeliveryCenter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const projectId = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const projectId = pid ?? undefined
   const [packages, setPackages] = useState<Pkg[] | null>(null)
   const [current, setCurrent] = useState<{ pkg: Pkg; items: PkgItem[] } | null>(null)
   const [busy, setBusy] = useState(false)
+  // 成果项：后端按 section upsert（一个章节一条），此前页面没有入口 →
+  // 成果包永远为空 → 冻结恒 409 → 导出永远不可用。
+  const [itemForm, setItemForm] = useState({ section_key: 'basic', manual_text: '' })
 
   const reload = useCallback(async () => {
     if (!projectId) return
@@ -74,6 +78,25 @@ export default function DeliveryCenter() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : ''
       notify(/409/.test(msg) ? '存在未确认/未锁定的成果，无法冻结' : (msg || '冻结失败'), 'err')
+    } finally { setBusy(false) }
+  }
+
+  const addItem = async () => {
+    if (!current) return
+    if (!itemForm.manual_text.trim()) { notify('请填写成果内容', 'err'); return }
+    setBusy(true)
+    try {
+      await api.upsertDeliveryItem(current.pkg.id, {
+        section_key: itemForm.section_key,
+        source_type: 'manual',
+        manual_text: itemForm.manual_text,
+      })
+      notify('成果项已保存')
+      setItemForm({ ...itemForm, manual_text: '' })
+      await open(current.pkg.id)
+      await reload()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '保存成果项失败', 'err')
     } finally { setBusy(false) }
   }
 
@@ -145,6 +168,33 @@ export default function DeliveryCenter() {
             状态：{current.pkg.status === 'FROZEN' ? '已冻结（不可修改）' : '草稿'}
             {current.pkg.export_digest ? ` ｜ manifest ${current.pkg.export_digest.slice(0, 12)}…` : ''}
           </div>
+          {current.pkg.status !== 'FROZEN' && (
+            <div className="form-grid" style={{ margin: '10px 0' }}>
+              <label className="field">
+                <span>成果章节</span>
+                <select data-testid="dl-item-section" value={itemForm.section_key}
+                        onChange={(e) => setItemForm({ ...itemForm, section_key: e.target.value })}>
+                  <option value="basic">一、项目与投标基本信息</option>
+                  <option value="proposal">二、技术方案</option>
+                  <option value="deviation">三、技术参数响应与偏差</option>
+                  <option value="selection">四、产品选型及供应商资料</option>
+                  <option value="clarification">五、澄清问询函</option>
+                  <option value="quote">六、报价汇总</option>
+                </select>
+              </label>
+              <label className="field" style={{ gridColumn: 'span 2' }}>
+                <span>手工成果内容</span>
+                <input data-testid="dl-item-text" value={itemForm.manual_text}
+                       placeholder="填写该章节的正式内容（冻结后不可修改）"
+                       onChange={(e) => setItemForm({ ...itemForm, manual_text: e.target.value })} />
+              </label>
+              <div className="field">
+                <span>&nbsp;</span>
+                <button className="btn ghost" data-testid="dl-item-add" disabled={busy}
+                        onClick={() => void addItem()}>保存成果项</button>
+              </div>
+            </div>
+          )}
           {current.items.length === 0 && <EmptyRow>尚未选择任何成果</EmptyRow>}
           {current.items.map((it) => (
             <div className="sg-row" key={it.id} data-testid={`dl-item-${it.section_key}`}>

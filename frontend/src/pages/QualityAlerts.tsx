@@ -29,24 +29,34 @@ export default function QualityAlerts() {
   const [pid, setPid] = useState('')
   const [projects, setProjects] = useState<Array<{ project_id: number; name: string }>>([])
   const [cmp, setCmp] = useState<Compare | null>(null)
-  const [busy, setBusy] = useState('')
+  // 显式状态机：加载 / 有数据 / 空 / 功能未纳入本次发布 / 其它错误。
+  // 之前只有 `d` 一个变量，请求一失败就永久停在「加载中」。
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'empty' | 'unavailable' | 'error'>('loading')
+  const [errText, setErrText] = useState('')
 
   const load = useCallback(async () => {
-    setBusy('加载中…')
+    setPhase('loading'); setErrText('')
     try {
       const qs = new URLSearchParams({
         ...(cat ? { category: cat } : {}),
         ...(status ? { status } : {}),
         ...(pid ? { project_id: pid } : {}),
-      })
-      const res = await fetch(`/api/quality/alerts?${qs}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}`,
-          'X-Tenant-ID': localStorage.getItem('currentTenantId') || '3' },
-      })
-      if (!res.ok) throw new Error(`加载失败：${res.status}`)
-      setD(await res.json())
-    } catch (e) { notify((e as Error).message || '加载失败', 'err') }
-    finally { setBusy('') }
+      }).toString()
+      // 走 api 封装：统一带 token 与 tenantStore 的租户头，
+      // 不再用 localStorage 里不存在的 currentTenantId 兜底成别的租户。
+      const res = await api.qualityAlerts(qs) as unknown as Alerts
+      setD(res)
+      setPhase((res.alerts?.length ?? 0) === 0 ? 'empty' : 'ready')
+    } catch (e: any) {
+      setD(null)
+      if (e?.status === 503) {
+        setPhase('unavailable')
+        setErrText(e?.payload?.message || '该功能未包含在本次发布中')
+      } else {
+        setPhase('error')
+        setErrText(e?.message || '加载失败')
+      }
+    }
   }, [cat, status, pid])
 
   useEffect(() => { void load() }, [load])
@@ -83,7 +93,11 @@ export default function QualityAlerts() {
   return (
     <>
       <PageTitle title="质量预警与整改"
-                 sub={d ? `共 ${d.total} 条预警 · 阈值 ${d.threshold} · ${d.note}` : '加载中…'} />
+                 sub={phase === 'ready' || phase === 'empty'
+                   ? `共 ${d?.total ?? 0} 条预警 · 阈值 ${d?.threshold ?? '—'} · ${d?.note ?? ''}`
+                   : phase === 'loading' ? '加载中…'
+                   : phase === 'unavailable' ? '功能未包含在本次发布中'
+                   : '加载失败'} />
 
       <Panel title="筛选">
         <div className="form-grid">
@@ -112,8 +126,36 @@ export default function QualityAlerts() {
       </Panel>
 
       <Panel title="预警列表">
-        {!d ? <EmptyBlock>{busy || '加载中'}</EmptyBlock>
-          : d.alerts.length === 0 ? <EmptyBlock>当前筛选下没有预警</EmptyBlock> : (
+        {phase === 'loading' && <EmptyBlock>正在加载预警…</EmptyBlock>}
+
+        {phase === 'unavailable' && (
+          <div data-testid="qa-unavailable" className="sw-note"
+               style={{ borderColor: 'var(--border)', lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 600 }}>该功能未包含在本次发布中</div>
+            <div style={{ fontSize: 12, marginTop: 4 }}>
+              {errText}（错误码 QUALITY_REMEDIATION_NOT_INCLUDED）
+            </div>
+            <div style={{ fontSize: 12, marginTop: 4 }}>
+              质量快照、项目管理、导入与工作台不受影响。
+            </div>
+            <button className="btn" data-testid="qa-retry" style={{ marginTop: 8 }}
+                    onClick={() => void load()}>重试</button>
+          </div>
+        )}
+
+        {phase === 'error' && (
+          <div data-testid="qa-error" className="sw-note"
+               style={{ borderColor: 'var(--danger,#d9534f)', lineHeight: 1.9 }}>
+            <div style={{ fontWeight: 600 }}>预警加载失败</div>
+            <div style={{ fontSize: 12, marginTop: 4 }}>{errText}</div>
+            <button className="btn" data-testid="qa-retry" style={{ marginTop: 8 }}
+                    onClick={() => void load()}>重试</button>
+          </div>
+        )}
+
+        {phase === 'empty' && <EmptyBlock>当前筛选下没有预警</EmptyBlock>}
+
+        {phase === 'ready' && d && (
             <div className="sw-scroll">
               <table>
                 <thead>
@@ -198,7 +240,7 @@ export default function QualityAlerts() {
       )}
 
       <div className="sw-tools">
-        <button className="btn ghost" onClick={load} data-testid="qa-reload">{busy || '刷新'}</button>
+        <button className="btn ghost" onClick={load} data-testid="qa-reload">{phase === 'loading' ? '刷新中…' : '刷新'}</button>
       </div>
     </>
   )

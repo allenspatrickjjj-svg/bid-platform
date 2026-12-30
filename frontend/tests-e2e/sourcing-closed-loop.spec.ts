@@ -20,7 +20,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, fillFormInput, MANAGER, establishAuthorizedMember } from './helpers'
+import { loginViaUI, navItem, fillFormInput, selectCurrentProject, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B5 寻源项目 ${STAMP}`
@@ -28,10 +28,9 @@ const PRODUCT = `P2B5 核心交换机 ${STAMP}`
 
 test.describe.configure({ mode: 'serial' })
 
-/** 在「当前项目」下拉中切到本项目（成本/寻源/选型三页同一交互）。 */
+/** 在顶栏「当前项目」中切到本项目（唯一入口；未选项目时页面渲染选择空态）。 */
 async function selectProject(page: import('@playwright/test').Page) {
-  const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
-  await sel.selectOption({ label: PROJECT })
+  await selectCurrentProject(page, PROJECT)
 }
 
 test.describe('P2-B5 产品寻源 → 选型闭环', () => {

@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { api, type Id, type UnknownRecord } from '../api'
 import { writeFailureMessage } from '../writeErrors'
 import {
-  PageTitle, Panel, useProjects, useProjectParam, useDashboard, ProjectSelect,
+  PageTitle, Panel, useProjects, useDashboard, ProjectSelect,
   useReload, FormModal, Modal, notify, confirmDelete, StatGrid, LoadingBlock, EmptyRow,
   type FormField,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 const CSV_TEMPLATE = '产品名称,类别,品牌,型号,厂家,数量,成本单价,投标单价,寻源状态\n核心交换机,网络设备,H3C,S6520-30C,新华三,2,12.5,16.8,已选型\n'
 
@@ -41,8 +42,8 @@ interface ExportResult { csv: string; filename: string }
 
 export default function CostCenter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const id: Id | undefined = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const id: Id | undefined = pid ?? undefined
   const [rk, bump] = useReload()
   const d = useDashboard(id, rk) as Dashboard | null
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
@@ -108,6 +109,17 @@ export default function CostCenter() {
     a.click()
     URL.revokeObjectURL(url)
     notify('产品清单已导出')
+  }
+
+  if (!pid) {
+    return (
+      <Panel title="请选择项目">
+        <div className="co-need-project">
+          未选择当前项目。请在顶部「当前项目」中选择，或从「作战项目」进入。
+          <div className="co-need-project-hint">本页不会默认使用第一个项目。</div>
+        </div>
+      </Panel>
+    )
   }
 
   return (

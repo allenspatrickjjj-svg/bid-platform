@@ -62,6 +62,27 @@ export async function loginViaUI(page: Page, account: Account): Promise<void> {
   await expect(page.locator('.content')).toBeVisible({ timeout: 30000 })
 }
 
+/**
+ * 顶栏「当前项目」选择（全平台唯一入口，select.pctx-select）：按项目名精确选择。
+ * 依赖项目选择的页面在未选择时渲染「请选择项目」空态（不再回退第一个项目），
+ * 用例须先经此入口建立当前项目上下文。
+ */
+export async function selectCurrentProject(page: Page, name: string): Promise<void> {
+  const sel = page.locator('select.pctx-select')
+  await expect(sel).toBeVisible({ timeout: 20000 })
+  let value = ''
+  await expect.poll(async () => {
+    value = (await sel.evaluate((el, target) => {
+      const opt = Array.from((el as HTMLSelectElement).options)
+        .find((o) => (o.textContent || '').trim() === target)
+      return opt ? opt.value : ''
+    }, name)) as string
+    return value
+  }, { timeout: 20000, message: `顶栏项目下拉未出现项目：${name}` }).not.toBe('')
+  await sel.selectOption(value)
+  await expect(sel).toHaveValue(value)
+}
+
 /** 侧边栏菜单按钮（button.nav-item，文本=label）。 */
 export function navItem(page: Page, label: string) {
   return page.locator('.sidebar').getByRole('button', { name: label })

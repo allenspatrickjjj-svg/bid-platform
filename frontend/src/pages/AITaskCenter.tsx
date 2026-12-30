@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useProjectStore } from '../store/projectStore'
 import { PageTitle, Panel, Tag, StatCard, notify, StatGrid, EmptyBlock, LoadingBlock } from '../components'
 import { api, defaultTenant, type Id, type UnknownRecord } from '../api'
 import ContextPreviewSection from '../components/ContextPreviewSection'
@@ -57,8 +58,13 @@ export default function AITaskCenter() {
   const [jobs, setJobs] = useState<Job[] | null>(null)
   const [filter, setFilter] = useState('all') // all | awaiting_review | completed | ...
   const [detailId, setDetailId] = useState<Id | null>(null)
+  const [chainInfo, setChainInfo] = useState<UnknownRecord | null>(null)
   const [reviews, setReviews] = useState<Review[]>([])
   const [reloadKey, setReload] = useState(0)
+  // REPAIR-44：项目上下文统一走 store（顶栏是唯一选择入口），
+  // 不再用页面局部 state，否则顶栏切换后本页仍显示上一个项目的任务。
+  const storeProjectId = useProjectStore((s) => s.projectId)
+  const projectId = storeProjectId ? String(storeProjectId) : ''
   const [dispatches, setDispatches] = useState<Dispatch[]>([])
   const [assessment, setAssessment] = useState<UnknownRecord | null>(null)
   const [assessmentError, setAssessmentError] = useState('')
@@ -94,13 +100,13 @@ export default function AITaskCenter() {
   }, [pollOn])
 
   useEffect(() => {
-    api.listJobs(TENANT)
+    api.listJobs(TENANT, null, projectId || null)
       .then((j) => { setJobs(j as unknown as Job[]); setLastSyncedAt(new Date()) })
       .catch((e: unknown) => {
         notify(e instanceof Error ? e.message : '加载失败', 'err')
         setJobs([])
       })
-  }, [reloadKey])
+  }, [reloadKey, projectId])
 
   useEffect(() => {
     api.listExternalDispatches(TENANT)
@@ -109,7 +115,9 @@ export default function AITaskCenter() {
   }, [reloadKey])
 
   const openDetail = useCallback(async (job: Job) => {
-    if (detailId === job.id) { setDetailId(null); setReviews([]); return }
+    if (detailId === job.id) { setDetailId(null); setReviews([]); setChainInfo(null); return }
+    setChainInfo(null)
+    api.jobChain(job.id).then((x) => setChainInfo(x as UnknownRecord)).catch(() => setChainInfo(null))
     setDetailId(job.id)
     try { setReviews((await api.listJobReviews(job.id, TENANT)) as unknown as Review[]) } catch { setReviews([]) }
   }, [detailId])
@@ -280,6 +288,23 @@ export default function AITaskCenter() {
           )
         })}
       </Panel>
+
+      {detailId && chainInfo && (
+        <Panel title={`业务链路（Job #${detailId}）`}>
+          <div className="ait-sub ait-chain-line">
+            项目：{String((chainInfo.project as UnknownRecord | null)?.name ?? '—')}
+            {' · '}招标：{String((chainInfo.tender as UnknownRecord | null)?.title ?? '—')}
+          </div>
+          <div className="ait-sub ait-chain-line">
+            技术分析 {Array.isArray(chainInfo.analysis_versions) ? chainInfo.analysis_versions.length : 0}
+            {' · '}方案 {Array.isArray(chainInfo.solutions) ? chainInfo.solutions.length : 0}
+            {' · '}报价版本 {Array.isArray(chainInfo.quote_versions) ? chainInfo.quote_versions.length : 0}
+            {' · '}交付包 {Array.isArray(chainInfo.delivery_packages) ? chainInfo.delivery_packages.length : 0}
+            {' · '}复盘 {Array.isArray(chainInfo.retrospectives) ? chainInfo.retrospectives.length : 0}
+          </div>
+          <div className="ait-sub">关联均来自服务端按 job.tender_id / biz_project_id 的真实查询，不按 ID 猜测。</div>
+        </Panel>
+      )}
 
       {detailId && (
         <Panel title={`确认记录（Job #${detailId}）`}>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { useProjectScope } from '../hooks/useProjectScope'
 import { 
   Book, 
   CheckCircle, 
@@ -22,7 +24,11 @@ import {
 
 export default function ProposalCenter() {
   const [activeTab, setActiveTab] = useState('tasks')
-  const [projectId, setProjectId] = useState('1')
+  // 项目上下文统一：以路由 :projectId 为唯一来源，写回 projectStore；
+  // 原先硬编码 '1' 会让任意项目页都显示/查询 1 号项目。
+  const { projectId: routeProjectId } = useParams()
+  const { projectId: scopedId } = useProjectScope(Number(routeProjectId) || undefined)
+  const projectId = String(scopedId ?? routeProjectId ?? '')
   const [tasks, setTasks] = useState([])
   const [executionHistory, setExecutionHistory] = useState([])
   const [draftResults, setDraftResults] = useState([])
@@ -135,10 +141,10 @@ export default function ProposalCenter() {
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">方案编制任务列表</h3>
         <div className="flex space-x-2">
-          <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+          <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
             <Filter className="h-4 w-4 mr-1" /> 筛选
           </button>
-          <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
+          <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
             <Plus className="h-4 w-4 mr-1" /> 新建任务
           </button>
         </div>
@@ -184,13 +190,13 @@ export default function ProposalCenter() {
                   ) : '未开始'}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                  <button className="text-indigo-600 hover:text-indigo-800 mr-3">
+                  <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 mr-3">
                     执行
                   </button>
-                  <button className="text-gray-600 hover:text-gray-900 mr-3">
+                  <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-gray-600 hover:text-gray-900 mr-3">
                     详情
                   </button>
-                  <button className="text-red-600 hover:text-red-800">
+                  <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-red-600 hover:text-red-800">
                     取消
                   </button>
                 </td>
@@ -206,7 +212,7 @@ export default function ProposalCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">Agent 执行状态</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
           <RefreshCw className="h-4 w-4 mr-1" /> 刷新
         </button>
       </div>
@@ -243,23 +249,23 @@ export default function ProposalCenter() {
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">WorkBuddy 连接状态</h3>
         <div className="flex space-x-2">
-          <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+          <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
             <Settings className="h-4 w-4 mr-1" /> 配置
           </button>
           {workbuddyStatus === 'connected' ? (
-            <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700">
               <CheckCircle className="h-4 w-4 mr-1" /> 已连接
             </button>
           ) : workbuddyStatus === 'disconnected' ? (
-            <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-red-600 hover:bg-red-700">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-red-600 hover:bg-red-700">
               <XCircle className="h-4 w-4 mr-1" /> 未连接
             </button>
           ) : workbuddyStatus === 'mock' ? (
-            <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-purple-600 hover:bg-purple-700">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-purple-600 hover:bg-purple-700">
               <Brain className="h-4 w-4 mr-1" /> Mock 模式
             </button>
           ) : (
-            <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-yellow-600 hover:bg-yellow-700">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-yellow-600 hover:bg-yellow-700">
               <RefreshCw className="h-4 w-4 mr-1" /> 连接中
             </button>
           )}

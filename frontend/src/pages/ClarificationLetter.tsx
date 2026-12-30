@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, type Id } from '../api'
 import {
-  PageTitle, Panel, Tag, useProjects, useProjectParam, ProjectSelect,
+  PageTitle, Panel, Tag, useProjects, ProjectSelect,
   notify, LoadingBlock,
 } from '../components'
+import { useCurrentProject } from '../hooks/useProjectScope'
 
 interface Item {
   id?: number; order?: number; title: string; question: string
@@ -18,8 +19,8 @@ interface DocRow { id: number; filename?: string; status?: string; confirmed?: b
 
 export default function ClarificationLetter() {
   const projects = useProjects()
-  const [pid, setPid] = useProjectParam(projects)
-  const projectId: Id | undefined = pid ?? projects[0]?.id
+  const { projectId: pid, setProject: setPid } = useCurrentProject()
+  const projectId: Id | undefined = pid ?? undefined
   const [letters, setLetters] = useState<{ id: number; title: string; status: string; items: number; version: number }[] | null>(null)
   const [letter, setLetter] = useState<Letter | null>(null)
   const [docs, setDocs] = useState<DocRow[]>([])

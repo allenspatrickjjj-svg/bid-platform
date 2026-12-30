@@ -1,6 +1,6 @@
 import { test, expect } from './isolated'
 import zlib from 'node:zlib'
-import { MEMBER, establishAuthorizedMember, loginViaUI } from './helpers'
+import { MEMBER, establishAuthorizedMember, loginViaUI, selectCurrentProject } from './helpers'
 
 const S = Date.now()
 const PROJECT_NAME = 'E2E 映射项目'
@@ -67,6 +67,8 @@ test.describe('DL-01 交付成果包', () => {
     // —— 浏览器 ——
     await page.evaluate(() => localStorage.clear())
     await loginViaUI(page, MEMBER)
+    // 成果包归属映射项目 9001（种子名「E2E 映射项目」）；页面要求先有当前项目
+    await selectCurrentProject(page, 'E2E 映射项目')
     await page.goto('/delivery')
     await expect(page.locator(`[data-testid="dl-pkg-${pkgId}"]`)).toBeVisible({ timeout: 20000 })
     await page.locator(`[data-testid="dl-pkg-${pkgId}"]`).click()

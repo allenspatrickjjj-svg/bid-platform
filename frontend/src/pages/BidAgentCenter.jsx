@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { useProjectScope } from '../hooks/useProjectScope'
 import { 
   Book, 
   CheckCircle, 
@@ -22,7 +24,11 @@ import {
 
 export default function BidAgentCenter() {
   const [activeTab, setActiveTab] = useState('team')
-  const [projectId, setProjectId] = useState('1')
+  // 项目上下文统一：以路由 :projectId 为唯一来源，写回 projectStore；
+  // 原先硬编码 '1' 会让任意项目页都显示/查询 1 号项目。
+  const { projectId: routeProjectId } = useParams()
+  const { projectId: scopedId } = useProjectScope(Number(routeProjectId) || undefined)
+  const projectId = String(scopedId ?? routeProjectId ?? '')
   const [agents, setAgents] = useState([])
   const [tasks, setTasks] = useState([])
   const [executions, setExecutions] = useState([])
@@ -149,7 +155,7 @@ export default function BidAgentCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">投标 Agent 团队</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700">
           <Plus className="h-4 w-4 mr-1" /> 注册 Agent
         </button>
       </div>
@@ -178,13 +184,13 @@ export default function BidAgentCenter() {
                 当前任务: {agent.currentTask || '空闲'}
               </div>
               <div className="flex space-x-1">
-                <button className="text-indigo-600 hover:text-indigo-800 p-1">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 p-1">
                   <Settings className="h-4 w-4" />
                 </button>
-                <button className="text-green-600 hover:text-green-800 p-1">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-green-600 hover:text-green-800 p-1">
                   <Play className="h-4 w-4" />
                 </button>
-                <button className="text-red-600 hover:text-red-800 p-1">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-red-600 hover:text-red-800 p-1">
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
@@ -200,10 +206,10 @@ export default function BidAgentCenter() {
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">当前任务队列</h3>
         <div className="flex space-x-2">
-          <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+          <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
             <Filter className="h-4 w-4 mr-1" /> 筛选
           </button>
-          <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
+          <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
             <Plus className="h-4 w-4 mr-1" /> 新建任务
           </button>
         </div>
@@ -251,10 +257,10 @@ export default function BidAgentCenter() {
                   ) : '未开始'}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                  <button className="text-indigo-600 hover:text-indigo-800 mr-3">
+                  <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 mr-3">
                     执行
                   </button>
-                  <button className="text-gray-600 hover:text-gray-900">
+                  <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-gray-600 hover:text-gray-900">
                     详情
                   </button>
                 </td>
@@ -270,7 +276,7 @@ export default function BidAgentCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">Agent 执行历史</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
           <RefreshCw className="h-4 w-4 mr-1" /> 刷新
         </button>
       </div>
@@ -299,7 +305,7 @@ export default function BidAgentCenter() {
             </div>
             
             <div className="mt-3 flex justify-end">
-              <button className="text-indigo-600 hover:text-indigo-800 px-3 py-1.5 rounded-md text-sm font-medium">
+              <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 px-3 py-1.5 rounded-md text-sm font-medium">
                 查看详情
               </button>
             </div>
@@ -313,7 +319,7 @@ export default function BidAgentCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">风险中心</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-red-600 hover:bg-red-700">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-red-600 hover:bg-red-700">
           <AlertTriangle className="h-4 w-4 mr-1" /> 处理风险
         </button>
       </div>
@@ -344,10 +350,10 @@ export default function BidAgentCenter() {
             </div>
             
             <div className="mt-3 flex justify-end space-x-2">
-              <button className="text-indigo-600 hover:text-indigo-800 px-3 py-1.5 rounded-md text-sm font-medium">
+              <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 px-3 py-1.5 rounded-md text-sm font-medium">
                 忽略
               </button>
-              <button className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-md text-sm font-medium">
+              <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-md text-sm font-medium">
                 处理
               </button>
             </div>
@@ -361,7 +367,7 @@ export default function BidAgentCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">审核中心</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-green-600 hover:bg-green-700">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-green-600 hover:bg-green-700">
           <CheckCircle className="h-4 w-4 mr-1" /> 批量审核
         </button>
       </div>
@@ -392,13 +398,13 @@ export default function BidAgentCenter() {
                 </span>
               </td>
               <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                <button className="text-indigo-600 hover:text-indigo-800 mr-3">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 mr-3">
                   查看
                 </button>
-                <button className="text-green-600 hover:text-green-800 mr-3">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-green-600 hover:text-green-800 mr-3">
                   通过
                 </button>
-                <button className="text-red-600 hover:text-red-800">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-red-600 hover:text-red-800">
                   驳回
                 </button>
               </td>
@@ -417,13 +423,13 @@ export default function BidAgentCenter() {
                 </span>
               </td>
               <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                <button className="text-indigo-600 hover:text-indigo-800 mr-3">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-indigo-600 hover:text-indigo-800 mr-3">
                   查看
                 </button>
-                <button className="text-green-600 hover:text-green-800 mr-3">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-green-600 hover:text-green-800 mr-3">
                   通过
                 </button>
-                <button className="text-red-600 hover:text-red-800">
+                <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="text-red-600 hover:text-red-800">
                   驳回
                 </button>
               </td>
@@ -438,7 +444,7 @@ export default function BidAgentCenter() {
     <div className="space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-semibold text-gray-900">Agent 执行流程图</h3>
-        <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+        <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
           <RefreshCw className="h-4 w-4 mr-1" /> 刷新
         </button>
       </div>
@@ -501,10 +507,10 @@ export default function BidAgentCenter() {
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl font-bold text-gray-900">投标 Agent 协同作战中心</h1>
           <div className="flex space-x-2">
-            <button className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
               <Filter className="h-4 w-4 mr-1" /> 筛选
             </button>
-            <button className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
+            <button disabled title="功能待接入：该按钮尚未绑定业务动作，已禁用以免误以为可用" className="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700">
               <Plus className="h-4 w-4 mr-1" /> 新建任务
             </button>
           </div>

@@ -19,13 +19,18 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, MANAGER, establishAuthorizedMember } from './helpers'
+import { loginViaUI, navItem, selectCurrentProject, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B2 定价项目 ${STAMP}`
 const PRODUCT = `P2B2 核心交换机 ${STAMP}`
 
 test.describe.configure({ mode: 'serial' })
+
+/** 顶栏「当前项目」切到本 spec 建的项目（未选项目时页面渲染选择空态）。 */
+async function selectProject(page: import('@playwright/test').Page) {
+  await selectCurrentProject(page, PROJECT)
+}
 
 test.describe('P2-B2 定价闭环', () => {
   test('步骤1：建作战项目（定价的共同前置）', async ({ page }) => {
@@ -42,6 +47,7 @@ test.describe('P2-B2 定价闭环', () => {
   test('步骤2：成本与报价中心渲染 — 当前项目下拉 + 统计卡 + 产品清单表头', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/cost')
+    await selectProject(page)
 
     await expect(page.getByText('🧾 成本与报价中心')).toBeVisible()
     await expect(page.getByText('当前项目：')).toBeVisible()
@@ -59,9 +65,8 @@ test.describe('P2-B2 定价闭环', () => {
     await loginViaUI(page, MANAGER)
     await page.goto('/cost')
 
-    // 切到步骤1建的项目（当前项目下拉按项目名选）
-    const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
-    await sel.selectOption({ label: PROJECT })
+    // 切到步骤1建的项目（顶栏当前项目按项目名选）
+    await selectProject(page)
 
     // 新增产品（FormModal 标题用 .t 定位，避免与按钮/空态提示/标题三处命中冲突）
     await page.getByRole('button', { name: /新增产品/ }).click()
@@ -93,8 +98,7 @@ test.describe('P2-B2 定价闭环', () => {
   test('步骤4：canonical 项目下产品清单真实空态 — 无伪造行、KPI 全零、读入口仍在', async ({ page }) => {
     await loginViaUI(page, MANAGER)
     await page.goto('/cost')
-    const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
-    await sel.selectOption({ label: PROJECT })
+    await selectProject(page)
 
     // 真实空态提示行（产品写被闸拦截，未落库 → 空态必须如实呈现）
     await expect(page.getByText('暂无产品记录，可点击「＋ 新增产品」或「导入标准表格」')).toBeVisible()

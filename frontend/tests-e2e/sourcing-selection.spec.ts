@@ -1,5 +1,5 @@
 import { test, expect } from './isolated'
-import { MEMBER, establishAuthorizedMember, loginViaUI } from './helpers'
+import { MEMBER, establishAuthorizedMember, loginViaUI, selectCurrentProject } from './helpers'
 
 const S = Date.now()
 const PROJECT_NAME = 'E2E 映射项目'
@@ -59,6 +59,9 @@ test.describe('BS-05 映射项目 → 寻源 → 人工确认', () => {
     // —— 以下为真实页面操作 ——
     await page.evaluate(() => localStorage.clear())
     await loginViaUI(page, MEMBER)
+    // 顶栏当前项目切到映射项目（种子名「E2E 映射项目」）；
+    // 页面未选项目时渲染「请选择项目」空态（不再回退第一个项目）
+    await selectCurrentProject(page, PROJECT_NAME)
     await page.goto('/sourcing')
     await expect(page.locator('[data-testid="src-product"]')).toBeVisible({ timeout: 20000 })
 

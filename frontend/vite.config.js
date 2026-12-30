@@ -11,7 +11,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:18080',
+      // 允许联调时指向本地源码后端（默认仍为 18080，不改变既有行为）
+      '/api': process.env.VITE_API_TARGET || 'http://127.0.0.1:18080',
     },
   },
   // 006D-R §25/§27：前端定向测试（node 环境，无需 jsdom）。

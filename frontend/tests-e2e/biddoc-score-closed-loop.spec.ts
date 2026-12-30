@@ -29,7 +29,8 @@
  */
 import { test, expect } from './isolated'
 import {
-  loginViaUI, navItem, fillFormInput, selectFormOption, MANAGER, establishAuthorizedMember,
+  loginViaUI, navItem, fillFormInput, selectFormOption, selectCurrentProject,
+  MANAGER, establishAuthorizedMember,
 } from './helpers'
 
 const PROJECT = '某市智慧城市政务云平台建设项目'   // 规则模拟解析的固定项目名
@@ -38,10 +39,9 @@ const CARD = `P2B4 解析评分卡 ${STAMP}`
 
 test.describe.configure({ mode: 'serial' })
 
-/** 在「当前项目」下拉中切到本项目。 */
+/** 在顶栏「当前项目」中切到本项目（唯一入口；未选项目时页面渲染选择空态）。 */
 async function selectProject(page: import('@playwright/test').Page) {
-  const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
-  await sel.selectOption({ label: PROJECT })
+  await selectCurrentProject(page, PROJECT)
 }
 
 test.describe('P2-B4 招标解析 → canonical 评分闭环', () => {

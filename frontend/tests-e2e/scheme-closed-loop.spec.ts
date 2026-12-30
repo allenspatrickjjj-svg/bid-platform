@@ -18,7 +18,7 @@
  * 与文件命名/执行顺序无关；用例之间是同一条业务流，故用 serial 约束文件内顺序。
  */
 import { test, expect } from './isolated'
-import { loginViaUI, navItem, fillFormInput, selectFormOption, MANAGER, establishAuthorizedMember } from './helpers'
+import { loginViaUI, navItem, fillFormInput, selectFormOption, selectCurrentProject, MANAGER, establishAuthorizedMember } from './helpers'
 
 const STAMP = Date.now()
 const PROJECT = `P2B9 方案项目 ${STAMP}`
@@ -27,8 +27,7 @@ const MODULE = `技术方案 ${STAMP}`
 test.describe.configure({ mode: 'serial' })
 
 async function selectProject(page: import('@playwright/test').Page) {
-  const sel = page.locator('select:not(.pctx-select)').filter({ has: page.locator('option', { hasText: PROJECT }) })
-  await sel.selectOption({ label: PROJECT })
+  await selectCurrentProject(page, PROJECT)
 }
 
 test.describe('P2-B9 模块化方案编制闭环', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PageTitle, Panel, Tag, EmptyBlock, LoadingBlock } from '../components'
+import { PageTitle, Panel, Tag, EmptyBlock, LoadingBlock, notify } from '../components'
 import { api, defaultTenant } from '../api'
 
 /* ------------------------------------------------------------------
@@ -118,6 +118,8 @@ export default function AnalysisCenter({ cat }: AnalysisCenterProps) {
   const [tenderId, setTenderId] = useState<number | null>(null)
   const [version, setVersion] = useState<AnalysisVersion | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [reviewing, setReviewing] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // 1) 拉取 canonical 招标列表
@@ -165,11 +167,24 @@ export default function AnalysisCenter({ cat }: AnalysisCenterProps) {
         }
       })
     return () => { alive = false }
-  }, [tenderId, tenders])
+  }, [tenderId, tenders, reloadKey])
 
   if (tenders === null) return <LoadingBlock />
 
   const items = (version?.items ?? []).filter((it) => it.domain === domain)
+
+  // REPAIR-16：逐条评审。PENDING_REVIEW → CONFIRMED/REJECTED；
+  // 版本确认要求所有条目已评审，此前 UI 没有这个入口，导致确认永远 409。
+  const review = async (itemId: number, status: 'CONFIRMED' | 'REJECTED') => {
+    setReviewing(itemId)
+    try {
+      await api.editAnalysisItem(itemId, { status }, TENANT)
+      notify(status === 'CONFIRMED' ? '条目已通过' : '条目已驳回')
+      setReloadKey((k) => k + 1)
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : '评审失败', 'err')
+    } finally { setReviewing(null) }
+  }
 
   return (
     <>
@@ -220,6 +235,16 @@ export default function AnalysisCenter({ cat }: AnalysisCenterProps) {
                   {it.mandatory ? <Tag tone="red">强制</Tag> : null}
                   <Tag tone={statusTone(it.status)}>{it.status}</Tag>
                   {it.extraction_source && <Tag tone="gray">{it.extraction_source}</Tag>}
+                  {it.status === 'PENDING_REVIEW' && (
+                    <>
+                      <button className="btn ghost" data-testid={`an-pass-${it.id}`}
+                              disabled={reviewing === it.id}
+                              onClick={() => void review(it.id, 'CONFIRMED')}>通过</button>
+                      <button className="btn ghost" data-testid={`an-reject-${it.id}`}
+                              disabled={reviewing === it.id}
+                              onClick={() => void review(it.id, 'REJECTED')}>驳回</button>
+                    </>
+                  )}
                 </>
               }
             >
