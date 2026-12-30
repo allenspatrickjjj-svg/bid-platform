@@ -1238,3 +1238,34 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
     A/B 19/19）**、test-postgres **PG-SMOKE ALL PASSED**、docs-gate success；test job 13:11:15→约 13:45（约 34 分钟）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean26_*`、`ci_930cf42_*.log`、`ci_52091651916_browser.log`、
   `ci_c7efb34_*`、`state_930cf42.txt`、`SHA256SUMS_20261227.txt`）。
+
+### 9. 结构化复盘面板 + 案例中心读取面接入（`e9de1d7`）
+- `frontend/src/pages/RetrospectiveCenter.tsx`（+298 行）：在飞轮复盘页挂载 `RetroPanel`（REPAIR-24）
+  与 `CaseCenterPanel`（REPAIR-47A-08），后端路由此前已入库（`test_repair24_retrospective.py` /
+  `test_repair24a_case_link.py`），本提交补齐界面入口，使「复盘 → 案例」可在 UI 上被验证。
+  - 结构化复盘：`listRetrospectives ?limit=50` / `getRetrospective` / `createRetrospective`
+    （`{tender_id, outcome:'unknown'}`）/ `patchRetrospective` / `addRetroFinding` / `submitRetrospective` /
+    `confirmRetrospective` / `rejectRetrospective(id, reason)`（`window.prompt('驳回原因（必填）')`）/
+    `depositRetrospective`；`editable` 仅 `DRAFT|REJECTED`（此时才显示结果选择、条目添加、提交审核）；
+    人工确认/驳回仅 `PENDING_REVIEW`；沉淀仅 `CONFIRMED && knowledge_status !== 'DEPOSITED'`；
+    沉淀返回 `case_kind/case_id` 才回写「成功案例#/失败案例#」标签；源码不直接写 `CONFIRMED`。
+  - 案例中心：只读 `GET /api/cases`（`?limit=50&kind=`）+ `GET /api/cases/{kind}/{id}`，不含任何写接口；
+    全部/成功/失败筛选；空态显式说明「已确认复盘沉淀后，中标生成成功案例、未中标/废标/弃标生成失败案例；
+    结果未确定的复盘不生成案例」。
+  - 展示口径：结果/条目类型走 `OUTCOME_LABEL`/`KIND_LABEL`，缺失显示 `—`（如知识状态未沉淀 `—`），不伪造。
+- `frontend/src/styles.css`（+6）：新增 `.rc-mt8`、`.rc-finding`、`.rc-err`、`.rc-tools-tight`、
+  `.rc-input`、`.rc-tools-top`；同时把 WIP 中 10 处内联 `style={{...}}` 全部改为 `rc-*` 语义类，
+  内联计数 0（满足 `design-system.test.js` 中 `RetrospectiveCenter.tsx` `prefix:'rc-'`、`allowInline=0`）。
+- 新 `frontend/tests/repair24-retrospective-center-ui.test.tsx`（7 例）：挂载与真实接口、状态机门控、
+  沉淀回写标签、案例中心只读 + 空态文案、标签完整性/缺失 `—`、`rc-*` 语义类且内联为 0、SSR 渲染占位。
+- clean26 验证（`git archive c8a635b` + 本提交 3 文件）：
+  - 新测试 + `design-system.test.js` **101 passed**（7 + 94）；
+  - 全量前端 **44 files / 482 passed（rc=0）**；`tsc --noEmit` rc=0；`vite build` rc=0（dist 产出正常）；
+  - 受影响 E2E 3 spec（`retrospective` / `knowledge-reuse-closed-loop` / `results-closed-loop`）
+    **12 passed（55.0s，rc=0）**，新面板未破坏既有断言（`.rc-card` 计数、`tr hasText` 行选择等）。
+- 真实 CI run `52673926720`（`e9de1d7`，push 仅前端 → FAST）：**success** ——
+  frontend-test `tsc` 通过、vitest **44 files / 482 passed**、production build 通过、docs-gate success；
+  test / browser-e2e / test-postgres 按分层门禁 skipped。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean26_tsc_retro2.log`、`clean26_retro_test.log`、
+  `clean26_all_frontend_retro.log`、`clean26_build_retro.log`、`clean26_e2e_retro3.log`、
+  `ci_e9de1d7_frontend.log`、`ci_e9de1d7_watch.log`、`state_e9de1d7.txt`）。
