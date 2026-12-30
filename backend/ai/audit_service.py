@@ -23,7 +23,11 @@ import logging
 import json
 
 from .errors import AuditIntegrityError
-from .execution_persistence import ExecutionAuditEvent, ExecutionPersistenceService
+from .execution_persistence import (
+    ExecutionAuditEvent,
+    ExecutionPersistenceService,
+    _event_hash,
+)
 
 logger = logging.getLogger("ai.audit")
 
@@ -257,6 +261,10 @@ class ExecutionAuditService:
             f"Audit event logged: {event_type.value} for execution {execution_id}, event_id={event_id}"
         )
         return event
+
+    def get_execution_audit(self, execution_id: str) -> List[Dict[str, Any]]:
+        """Backward-compatible read of the same persisted execution events."""
+        return self.get_execution_events(execution_id)
     
     def verify_execution_integrity(self, execution_id: str) -> Dict[str, bool]:
         """Verify integrity of all events for an execution.
@@ -271,19 +279,9 @@ class ExecutionAuditService:
         results = {}
         
         for event_data in events:
-            # Reconstruct event for verification
-            event = AuditEvent(
-                event_id=event_data["event_id"],
-                execution_id=event_data["execution_id"],
-                event_type=AuditEventType(event_data["event_type"]),
-                tenant_id=event_data["tenant_id"],
-                actor=event_data["actor"],
-                details=event_data["details"],
+            results[event_data["event_id"]] = (
+                _event_hash(event_data) == event_data["integrity_hash"]
             )
-            event.timestamp = datetime.fromisoformat(event_data["timestamp"])
-            event.integrity_hash = event_data["integrity_hash"]
-            
-            results[event.event_id] = event.verify_integrity()
         
         return results
     
@@ -394,134 +392,6 @@ class ExecutionAuditService:
         # Sort by timestamp, limit results
         security_events.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
         return security_events[:limit]
-    
-    def log_event(
-        self,
-        execution_id: str,
-        event_type: AuditEventType,
-        tenant_id: int,
-        actor: str,
-        details: Dict[str, Any],
-    ) -> AuditEvent:
-        """Log a new audit event (append-only).
-        
-        Args:
-            execution_id: Related execution
-            event_type: Type of event
-            tenant_id: Tenant identifier
-            actor: Actor causing the event
-            details: Event metadata (will be sanitized)
-            
-        Returns:
-            Created AuditEvent
-            
-        Raises:
-            AuditIntegrityError: If append-only constraint violated
-        """
-        if not self._allow_updates:
-            # Verify append-only constraint - this is a new event
-            event_id = f"audit-{datetime.now().strftime('%Y%m%d%H%M%S')}-{execution_id[:8]}"
-            
-            event = AuditEvent(
-                event_id=event_id,
-                execution_id=execution_id,
-                event_type=event_type,
-                tenant_id=tenant_id,
-                actor=actor,
-                details=details,
-            )
-            
-            # Store event
-            self._events[event_id] = event
-            
-            # Link to execution
-            if execution_id not in self._execution_events:
-                self._execution_events[execution_id] = []
-            self._execution_events[execution_id].append(event_id)
-            
-            logger.info(
-                f"Audit event logged: {event_type.value} for execution {execution_id}, event_id={event_id}"
-            )
-            return event
-        else:
-            raise AuditIntegrityError("Update not allowed - audit is append-only")
-    
-    def get_execution_audit(self, execution_id: str) -> List[AuditEvent]:
-        """Get all audit events for an execution.
-        
-        Args:
-            execution_id: Execution identifier
-            
-        Returns:
-            List of AuditEvent for this execution
-        """
-        event_ids = self._execution_events.get(execution_id, [])
-        return [self._events[eid] for eid in event_ids if eid in self._events]
-    
-    def get_events_by_type(self, event_type: AuditEventType) -> List[AuditEvent]:
-        """Get all events of specific type.
-        
-        Args:
-            event_type: Type to filter
-            
-        Returns:
-            List of matching AuditEvents
-        """
-        return [
-            event for event in self._events.values()
-            if event.event_type == event_type
-        ]
-    
-    def verify_event_integrity(self, event_id: str) -> bool:
-        """Verify integrity of a specific event.
-        
-        Args:
-            event_id: Event identifier
-            
-        Returns:
-            True if event is intact (not tampered)
-        """
-        event = self._events.get(event_id)
-        if not event:
-            return False
-        
-        return event.verify_integrity()
-    
-    def verify_execution_integrity(self, execution_id: str) -> Dict[str, bool]:
-        """Verify integrity of all events for an execution.
-        
-        Args:
-            execution_id: Execution identifier
-            
-        Returns:
-            Dictionary of event_id -> integrity status
-        """
-        events = self.get_execution_audit(execution_id)
-        return {
-            event.event_id: event.verify_integrity()
-            for event in events
-        }
-    
-    def get_security_audit(self, tenant_id: int) -> List[AuditEvent]:
-        """Get security-related audit events for tenant.
-        
-        Args:
-            tenant_id: Tenant identifier
-            
-        Returns:
-            List of security audit events
-        """
-        security_types = [
-            AuditEventType.TENANT_ISOLATION_VIOLATION,
-            AuditEventType.SECRET_MASKING_APPLIED,
-            AuditEventType.ANONYMOUS_EXECUTION_BLOCKED,
-        ]
-        
-        return [
-            event for event in self._events.values()
-            if event.tenant_id == tenant_id and
-            event.event_type in security_types
-        ]
     
     # --- Append-only constraint enforcement ---
     
