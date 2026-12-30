@@ -51,8 +51,10 @@ import main  # noqa: E402,F401
 # Phase C-5.4（D-12）租户 Token 预算 +1（ai_tenant_budgets）→ 132。
 # Phase C-5.6（D-14）Context Intelligence 补完 +1（context_cache）→ 133。
 # TP-03 144010：新增 schema_column_provenance → 136。
-# REPAIR-24 144029：新增 retrospectives / retrospective_findings → 161；
-#   144030/144031/144032/144033 仅加列/索引/约束，不增减表。
+# REPAIR-24 144029：新增 retrospectives / retrospective_findings → 161
+#   （该迁移与 144030/144031 同批加入后，本常量未同步，导致迁移用例长期红；
+#     实测 144031 处业务表已为 161，故此为期望值漂移，非新增表数变化。
+#     REPAIR-47A-08 的 144032 只改唯一索引、不增减表。）
 # REPAIR-47A-35 144034：新增 execution_checkpoints（执行检查点本体持久化）→ 162。
 EXPECTED_HEAD_TABLES = 162
 

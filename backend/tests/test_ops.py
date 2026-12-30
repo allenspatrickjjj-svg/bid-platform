@@ -4,13 +4,16 @@
 """
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from database import Base, get_db
+from config import reload_settings
 import main as app_main
 
 
@@ -65,18 +68,26 @@ class TestOpsApi:
         c, db = client
         auth = _login(c)
 
-        # 指向临时 sqlite 文件，避免触碰真实开发库
+        # 备份源只归当前用例所有，不依赖会话级 SQLite 文件是否存在。
         src = tmp_path / "app.db"
-        src.write_bytes(b"sqlite-placeholder")
+        source_engine = create_engine("sqlite:///" + src.as_posix())
+        with source_engine.begin() as conn:
+            conn.execute(text("CREATE TABLE backup_marker (value TEXT)"))
+            conn.execute(text("INSERT INTO backup_marker VALUES ('source')"))
+        source_engine.dispose()
         monkeypatch.setenv("DATABASE_URL", "sqlite:///" + src.as_posix())
+        reload_settings()
 
         out = tmp_path / "backups"
         r = c.post(f"/api/ops/backup?target_dir={out.as_posix()}", headers=auth)
         assert r.status_code == 200, r.text
         b = r.json()
         assert b["ok"] is True, b
-        assert (out / (src.stem + ".db")).exists() or any(
-            p.name.endswith(".db") for p in out.iterdir())
+        snapshot = out / b["path"].replace("\\", "/").rsplit("/", 1)[-1]
+        assert snapshot.is_file()
+        with sqlite3.connect(snapshot) as conn:
+            marker = conn.execute("SELECT value FROM backup_marker").fetchone()
+        assert marker == ("source",)
 
     def test_member_forbidden(self, client):
         c, db = client

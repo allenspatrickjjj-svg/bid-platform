@@ -42,15 +42,14 @@ def db_session():
     tenant = Tenant(code=f"atomic-{uuid.uuid4().hex[:8]}", name="原子性隔离租户")
     db.add(tenant)
     db.commit()
-    # 预建真实审批人：manager 角色走 legacy 回退，满足 agent.review
-    _pre = User(username=f"authenticated-reviewer-{tenant.id}",
-                name="authenticated-reviewer", role="manager",
-                title="原子性契约", password_hash=hash_password("123456"))
-    db.add(_pre); db.flush()
-    db.add(LegacyUserMembership(user=_pre, tenant_id=tenant.id, role_code="member"))
+    reviewer = User(
+        username="authenticated-reviewer", name="Authenticated Reviewer",
+        role="manager", password_hash="unused",
+    )
+    db.add(reviewer)
+    db.add(LegacyUserMembership(user=reviewer, tenant_id=tenant.id))
     db.commit()
-    _ACTORS[tenant.id] = _pre.id
-    yield db, tenant.id
+    yield db, tenant.id, reviewer
     db.close()
     tmp_engine.dispose()
 
@@ -72,16 +71,8 @@ def _make_task(db, tenant_id: int) -> int:
     return task.id
 
 
-_ACTORS = {}
-
-
-def _actor_user(db, tenant_id: int):
-    """真实 manager 用户（legacy 回退可过 agent.review），替代旧 actor 字符串。"""
-    return db.get(User, _ACTORS[tenant_id])
-
-
 def test_atomic_update_exception_cannot_bypass_tenant_guard(db_session):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     foreign_tenant = Tenant(code="atomic_update_foreign", name="条件更新隔离")
     db.add(foreign_tenant)
@@ -143,15 +134,14 @@ def _snapshot(db, task_id: int):
     [("approve", "APPROVED"), ("reject", "REJECTED")],
 )
 def test_decision_and_audit_commit_together(db_session, action, expected):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     gate = HumanGate(db)
-    callback = lambda: _write_audit(db, tenant_id, task_id, action)
 
     if action == "approve":
-        result = gate.approve(task_id, tenant_id, _actor_user(db, tenant_id))
+        result = gate.approve(task_id, tenant_id, reviewer)
     else:
-        result = gate.reject(task_id, tenant_id, _actor_user(db, tenant_id), "不符合要求")
+        result = gate.reject(task_id, tenant_id, reviewer, "不符合要求")
 
     assert result.status == expected
     status, summary, audit_count = _snapshot(db, task_id)
@@ -162,34 +152,48 @@ def test_decision_and_audit_commit_together(db_session, action, expected):
 
 
 @pytest.mark.parametrize("action", ["approve", "reject"])
-def test_audit_failure_rolls_back_entire_decision(db_session, action, monkeypatch):
-    db, tenant_id = db_session
+def test_audit_failure_rolls_back_entire_decision(db_session, monkeypatch, action):
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     before = _snapshot(db, task_id)
 
-    import audit_ops
-    original_audit = audit_ops.audit_write
-    calls = {"n": 0}
-
-    def failing_audit(*args, **kwargs):
-        calls["n"] += 1
-        original_audit(*args, **kwargs)
+    def failed_audit(*args, **kwargs):
+        _write_audit(db, tenant_id, task_id, action)
         raise RuntimeError("injected audit storage failure")
 
-    monkeypatch.setattr(audit_ops, "audit_write", failing_audit)
-    assert calls["n"] == 0
+    monkeypatch.setattr("audit_ops.audit_write", failed_audit)
     with pytest.raises(RuntimeError, match="injected audit storage failure"):
         if action == "approve":
-            HumanGate(db).approve(task_id, tenant_id, _actor_user(db, tenant_id))
+            HumanGate(db).approve(task_id, tenant_id, reviewer)
         else:
-            HumanGate(db).reject(task_id, tenant_id, _actor_user(db, tenant_id), "reason")
+            HumanGate(db).reject(task_id, tenant_id, reviewer, "reason")
 
-    assert calls["n"] == 1, "审计注入点未被触发（假迁移）"
     assert _snapshot(db, task_id) == before
 
 
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_caller_cannot_replace_mandatory_audit(db_session, action):
+    db, tenant_id, reviewer = db_session
+    task_id = _make_task(db, tenant_id)
+
+    with pytest.raises(TypeError):
+        if action == "approve":
+            HumanGate(db).approve(
+                task_id, tenant_id, reviewer, audit=lambda context: None
+            )
+        else:
+            HumanGate(db).reject(
+                task_id, tenant_id, reviewer, "reason", audit=lambda context: None
+            )
+
+    db.rollback()
+    assert _snapshot(db, task_id) == (
+        "WAITING_HUMAN", "AI_GENERATED: 原子性契约", 0
+    )
+
+
 def test_state_flush_failure_does_not_call_audit(db_session, monkeypatch):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     before = _snapshot(db, task_id)
     audit_calls = 0
@@ -197,13 +201,14 @@ def test_state_flush_failure_does_not_call_audit(db_session, monkeypatch):
     def failed_flush():
         raise RuntimeError("injected state flush failure")
 
-    def audit():
+    def audit(*args, **kwargs):
         nonlocal audit_calls
         audit_calls += 1
 
+    monkeypatch.setattr("audit_ops.audit_write", audit)
     monkeypatch.setattr(db, "flush", failed_flush)
     with pytest.raises(RuntimeError, match="injected state flush failure"):
-        HumanGate(db).approve(task_id, tenant_id, _actor_user(db, tenant_id))
+        HumanGate(db).approve(task_id, tenant_id, reviewer)
 
     monkeypatch.undo()
     assert audit_calls == 0
@@ -214,7 +219,7 @@ def test_state_flush_failure_does_not_call_audit(db_session, monkeypatch):
 def test_flush_or_commit_failure_leaves_no_partial_state(
     db_session, monkeypatch, fail_at
 ):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     before = _snapshot(db, task_id)
     real_flush = db.flush
@@ -235,24 +240,21 @@ def test_flush_or_commit_failure_leaves_no_partial_state(
         expected = "injected commit failure"
 
     with pytest.raises(RuntimeError, match=expected):
-        HumanGate(db).approve(task_id, tenant_id, _actor_user(db, tenant_id),
-        )
+        HumanGate(db).approve(task_id, tenant_id, reviewer)
 
     monkeypatch.undo()
     assert _snapshot(db, task_id) == before
 
 
 def test_repeat_decision_conflicts_without_duplicate_audit(db_session):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     gate = HumanGate(db)
-    gate.approve(task_id, tenant_id, _actor_user(db, tenant_id),
-    )
+    gate.approve(task_id, tenant_id, reviewer)
     before = _snapshot(db, task_id)
 
     with pytest.raises(ValueError, match="status is APPROVED"):
-        gate.reject(task_id, tenant_id, _actor_user(db, tenant_id), "repeat",
-        )
+        gate.reject(task_id, tenant_id, reviewer, "repeat")
 
     assert _snapshot(db, task_id) == before
 
@@ -272,13 +274,11 @@ def test_concurrent_decisions_have_one_success_and_one_audit(tmp_path, monkeypat
     setup.commit()
     tenant_id = tenant.id
     task_id = _make_task(setup, tenant_id)
-    # 独立 DB：本用例自建审批人（manager → legacy 回退满足 agent.review）
-    race_user = User(username=f"race-reviewer-{tenant_id}", name="race-reviewer",
-                     role="manager", title="并发契约", password_hash=hash_password("123456"))
-    setup.add(race_user); setup.flush()
-    setup.add(LegacyUserMembership(user=race_user, tenant_id=tenant_id, role_code="member"))
+    for username in ("reviewer-a", "reviewer-b"):
+        user = User(username=username, name=username, role="manager", password_hash="unused")
+        setup.add(user)
+        setup.add(LegacyUserMembership(user=user, tenant_id=tenant_id))
     setup.commit()
-    race_uid = race_user.id
     setup.close()
 
     barrier = threading.Barrier(3)
@@ -294,13 +294,14 @@ def test_concurrent_decisions_have_one_success_and_one_audit(tmp_path, monkeypat
     def decide(action):
         session = factory()
         try:
-            callback = lambda: _write_audit(session, tenant_id, task_id, action)
+            username = "reviewer-a" if action == "approve" else "reviewer-b"
+            user = session.query(User).filter_by(username=username).one()
             gate = HumanGate(session)
             gate._pending_task = synchronized_pending.__get__(gate, HumanGate)
             if action == "approve":
-                gate.approve(task_id, tenant_id, session.get(User, race_uid))
+                gate.approve(task_id, tenant_id, user)
             else:
-                gate.reject(task_id, tenant_id, session.get(User, race_uid), "race")
+                gate.reject(task_id, tenant_id, user, "race")
             result = "success"
         except Exception as exc:  # 竞争失败是测试要观测的结果，不得吞掉其他错误。
             session.rollback()
@@ -334,20 +335,18 @@ def test_concurrent_decisions_have_one_success_and_one_audit(tmp_path, monkeypat
 
 
 def test_batch_audit_failure_rolls_back_failed_item_only(db_session, monkeypatch):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     ids = [_make_task(db, tenant_id) for _ in range(2)]
-    import audit_ops
-    original_audit = audit_ops.audit_write
+    original_audit = audit_write
 
     def flaky_audit(*args, **kwargs):
         original_audit(*args, **kwargs)
-        entity_id = kwargs.get("entity_id")
-        if entity_id == ids[0]:
+        if kwargs["entity_id"] == ids[0]:
             raise RuntimeError("injected batch audit failure")
 
-    monkeypatch.setattr(audit_ops, "audit_write", flaky_audit)
+    monkeypatch.setattr("audit_ops.audit_write", flaky_audit)
     result = BatchHumanGate(db, tenant_id).decide(
-        ids, action="approve", user=_actor_user(db, tenant_id)
+        ids, action="approve", user=reviewer
     )
 
     assert result["success"] is False
@@ -364,17 +363,16 @@ def test_batch_audit_failure_rolls_back_failed_item_only(db_session, monkeypatch
 
 
 def test_batch_repeat_decision_conflict_reports_real_status(db_session):
-    db, tenant_id = db_session
+    db, tenant_id, reviewer = db_session
     task_id = _make_task(db, tenant_id)
     gate = HumanGate(db)
-    gate.approve(task_id, tenant_id, _actor_user(db, tenant_id),
-    )
+    gate.approve(task_id, tenant_id, reviewer)
     before = _snapshot(db, task_id)
 
     # 绕过预校验以模拟预校验后另一操作者已完成审批的竞态。
     batch = BatchHumanGate(db, tenant_id)
     batch.prevalidate = lambda ids: None
-    result = batch.decide([task_id], action="reject", user=_actor_user(db, tenant_id), note="race")
+    result = batch.decide([task_id], action="reject", user=reviewer, note="race")
 
     assert result["success"] is False
     assert result["failed"] == 1

@@ -36,7 +36,16 @@ DATABASE_URL = _get_settings().database_url or None
 SQLALCHEMY_DATABASE_URL = _normalize_pg_driver(DATABASE_URL) if DATABASE_URL else f"sqlite:///{DB_PATH}"
 
 if DATABASE_URL:
-    engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
+    # REPAIR-33A：连接池参数可显式配置（默认值与 SQLAlchemy QueuePool 一致：
+    # size=5 / overflow=10 / timeout=30）。隔离压测用小池复现耗尽与恢复。
+    _pool_size = int(os.getenv("BID_DB_POOL_SIZE", "5"))
+    _max_overflow = int(os.getenv("BID_DB_MAX_OVERFLOW", "10"))
+    _pool_timeout = float(os.getenv("BID_DB_POOL_TIMEOUT", "30"))
+    engine = create_engine(
+        SQLALCHEMY_DATABASE_URL, pool_pre_ping=True,
+        pool_size=_pool_size, max_overflow=_max_overflow,
+        pool_timeout=_pool_timeout)
+    engine.pool._r33a_config = (_pool_size, _max_overflow, _pool_timeout)
 else:
     engine = create_engine(
         SQLALCHEMY_DATABASE_URL,

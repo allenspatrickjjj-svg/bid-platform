@@ -9,7 +9,10 @@
 """
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
+from sqlalchemy import create_engine, text
 
 
 # =====================================================================
@@ -110,13 +113,25 @@ class TestHealth:
 
 class TestBackupMonitoring:
 
-    def test_backup_sqlite_snapshot(self, tmp_path):
+    def test_backup_sqlite_snapshot(self, tmp_path, monkeypatch):
+        from config import reload_settings
         from config.backup import backup_snapshot
-        res = backup_snapshot(target_dir=str(tmp_path))
-        assert res.ok is True
-        import os
-        assert os.path.isfile(res.path)
+
+        src = tmp_path / "source.db"
+        source_engine = create_engine("sqlite:///" + src.as_posix())
+        with source_engine.begin() as conn:
+            conn.execute(text("CREATE TABLE backup_marker (value TEXT)"))
+            conn.execute(text("INSERT INTO backup_marker VALUES ('source')"))
+        source_engine.dispose()
+        monkeypatch.setenv("DATABASE_URL", "sqlite:///" + src.as_posix())
+        reload_settings()
+
+        res = backup_snapshot(target_dir=str(tmp_path / "backups"))
+        assert res.ok is True, res.detail
         assert res.path.endswith(".db")
+        with sqlite3.connect(res.path) as conn:
+            marker = conn.execute("SELECT value FROM backup_marker").fetchone()
+        assert marker == ("source",)
 
     def test_monitoring_metrics(self):
         from config.backup import monitoring_metrics
