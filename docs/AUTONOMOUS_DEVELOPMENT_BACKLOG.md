@@ -1334,3 +1334,8 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean27_*`、`clean28_*`、
   `backend_wip_rollback_cacfe2a.patch`、`test_ai_review_production_persistence_cacfe2a.py`、
   `ci_cacfe2a_frontend.log`、`ci_56df2c9_test.log`、`state_56df2c9.txt`）。
+- FULL gate run `52701312322`（`12e461c`，workflow_dispatch `gate=FULL`）：**success** —— 全 6 个 job
+  通过：test Full **4870 passed / 1 skipped（1045.33s）**、Strict **4870 passed / 1 skipped（1041.02s）**、
+  Compile 通过（test job 07:15:16→07:52:11Z，36m55s）；browser-e2e **104 passed（2.9m）**；
+  frontend-test **44 files / 482 passed**；test-postgres **PG-SMOKE ALL PASSED**（162 表，迁移/降级/重建/种子）；
+  docs-gate success。
