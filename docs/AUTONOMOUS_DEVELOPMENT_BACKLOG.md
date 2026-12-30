@@ -1339,3 +1339,39 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   Compile 通过（test job 07:15:16→07:52:11Z，36m55s）；browser-e2e **104 passed（2.9m）**；
   frontend-test **44 files / 482 passed**；test-postgres **PG-SMOKE ALL PASSED**（162 表，迁移/降级/重建/种子）；
   docs-gate success。
+
+### 11. 统一部署架构 v2 + 交接与 71 份文档入库（`0b4e417`、`b638b34`、`bd7503b`）
+- `0b4e417`（12 files，+1007/−30）：deploy v2。
+  - `deploy/local-prod/docker-compose.yml` healthcheck `start_period` 20s → 90s；
+    `deploy/local-prod/upgrade.sh` 轮询等待容器 health / HTTP 200（`tries = HEALTH_TIMEOUT / 3`，3s 间隔）。
+  - `deploy/nas/docker-compose.yml`：v2 单应用容器 `app`（保留 `NAS_APP_BIND:-192.168.50.59`:
+    `NAS_APP_PORT:-14003` → 8000，不引入 nginx），逐目录 bind（generated/templates/imports/uploads/files/
+    logs/backups/config），`BID_AUTO_MIGRATE: "0"`、`BID_ARTIFACT_ROOT`/`BID_DATA_ROOT`/`LLM_CONFIG_PATH`，
+    healthcheck 用 `urllib.request.urlopen('http://127.0.0.1:8000/api/ready')`，`deploy.resources.limits`
+    cpus 0.75 / memory 1536m，json-file logging。
+  - `deploy/nas/.env.example` v2 模板（`/vol2/bid-platform-nas-lab` 路径约定、`BID_IMAGE/BID_BUILD_COMMIT/
+    BID_BUILD_VERSION`、`NAS_*_DIR`、`NAS_BACKUP_DIR=/vol1/bidplab-backups`）；compose 引用的 28 个 env
+    变量在 `.env.example` 全部有定义。
+  - 新增 `deploy/common/env-contract.md`(117)、`env.common.example`(44)、`deploy/scripts/promote.sh`(174)、
+    `rehearse_migration.sh`(208)、`rollback.sh`(74)、`deploy/nas/collect_env.sh`(208，含 `redact()` 脱敏)、
+    `deploy/nas/legacy/docker-compose.template-v1.yml`(46)、`env.example-v1`(13)。
+  - 验证：5 个脚本 `bash -n` 通过；3 个 YAML `safe_load` 通过；敏感扫描仅占位符/`<redacted>`；
+    clean29（`git archive a6f346d` + 本轮 deploy 变更）：`test_artifact_root_resolution.py` **34 passed**（11.49s）。
+- `b638b34`（`WORK_HANDOFF.md`，+1071）：纯追加 C-5.74…C-5.19 历史交接（2026-11 各轮状态、v1.4.0 BLOCKED、
+  G12 GH_TOKEN 缺失等），无删除；`git diff --check` 通过。
+- `bd7503b`（71 files，+8697）：补入共享工作树中的未跟踪文档 —— `docs/tasks/` 37 份（TASK-REPAIR-02…45、
+  M1C-COMPAT-02/03、PLATFORM-INTEGRATION-*）、`docs/*.md` 30 份（API_BATCH/API_DISPOSITION/ARCHITECTURE_DECISION_LOG/
+  AUTONOMOUS_*/CONTROL_DISPOSITION/CROSS_MODULE_DEPENDENCY_MAP/METRIC_DICTIONARY/PERMISSION_MATRIX/PLATFORM_*/
+  PRODUCT_BLUEPRINT/PROJECT_LINKAGE_AUDIT/PROJECT_MASTER_CONTEXT/RATE_LIMIT_DESIGN/REPAIR48_DATA_QUALITY/
+  RISK_SIGNALS/SECURITY_AUDIT/SESSION_HANDOFF）、`docs/adr-phase-47a-*.md` 4 份。
+  - 提交前 `git diff --cached --check` 拦下 `docs/SESSION_HANDOFF.md:1038: new blank line at EOF` →
+    删除文件尾多余空行（1038→1037 行，保持 CRLF）后重检 rc=0；敏感扫描无命中。
+- 真实 CI run `52715038870`（`bd7503b`，push 含 `deploy/**` → HIGH_RISK → 自动 FULL gate）：**success** ——
+  classify success；test job Full **4870 passed / 1 skipped（1392.79s）**、Strict **4870 passed / 1 skipped
+  （1403.17s）**、Compile 通过（08:48:55Z→09:37:24Z，48m29s，60m 上限内）；test-postgres **PG-SMOKE ALL PASSED**
+  （162 表，迁移/幂等/零漂移/降级重建/种子）；frontend-test **44 files / 482 passed**；browser-e2e **104 passed
+  （3.8m）**；docs-gate success。同提交 `docker-build`（`52715038851`）、`security-scan`（`52715038976`）均 success。
+- 仍未处置（保持原样）：约 123 个未跟踪项（`NAS_*.md/json`、`NAS_UPGRADE_PREPARATION_02/`、`NAS_PRODUCTION_UPGRADE_01/`、
+  根目录 scratch 脚本/报告、`backend/.tmp_*`、`backend/_route_probe_plugin.py`、`frontend/dist.bak*` 旧 dist 备份、
+  `.github/workflows/{.wtest,wf-copy.yml}` 等）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_bd7503b_full.log`、`clean29_deploy_test.log`、`state_bd7503b.txt`）。
