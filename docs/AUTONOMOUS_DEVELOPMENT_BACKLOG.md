@@ -1266,6 +1266,11 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 真实 CI run `52673926720`（`e9de1d7`，push 仅前端 → FAST）：**success** ——
   frontend-test `tsc` 通过、vitest **44 files / 482 passed**、production build 通过、docs-gate success；
   test / browser-e2e / test-postgres 按分层门禁 skipped。
+- FULL gate run `52674374485`（`b5f1c46`，workflow_dispatch）：**success** —— test
+  Full **4839 passed / 1 skipped（1389.58s）**、Strict **4839 passed / 1 skipped（1385.57s）**、Compile 通过；
+  browser-e2e **104 passed（4.4m）**、frontend-test **44 files / 482 passed**、test-postgres success、
+  docs-gate success；test job 03:52:33→04:40:54Z（48m21s，60m 上限内，慢 runner 最坏约 48m）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean26_tsc_retro2.log`、`clean26_retro_test.log`、
   `clean26_all_frontend_retro.log`、`clean26_build_retro.log`、`clean26_e2e_retro3.log`、
-  `ci_e9de1d7_frontend.log`、`ci_e9de1d7_watch.log`、`state_e9de1d7.txt`）。
+  `ci_e9de1d7_frontend.log`、`ci_e9de1d7_watch.log`、`ci_b5f1c46_test.log`、`ci_b5f1c46_browser.log`、
+  `state_e9de1d7.txt`）。
