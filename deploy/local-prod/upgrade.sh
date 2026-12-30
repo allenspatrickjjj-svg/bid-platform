@@ -130,9 +130,13 @@ compose up -d --no-build --force-recreate api || rollback
 # ---------- 4. 健康检查 ----------
 log "4/5 健康检查（最多 ${HEALTH_TIMEOUT}s）"
 ok=0
-for _ in $(seq 1 $((HEALTH_TIMEOUT / 3))); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
-  [[ "$code" == "200" ]] && { ok=1; break; }
+tries=$(( HEALTH_TIMEOUT / 3 ))
+for i in $(seq 1 "$tries"); do
+  # 容器自身健康状态优先（不依赖 nginx 上游缓存），再用 HTTP 兜底
+  cst=$(docker inspect "$API_CONTAINER" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null || echo missing)
+  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "$HEALTH_URL" 2>/dev/null || true)
+  log "  第 $i/$tries 次：container=$cst http=${code:-000}"
+  if [[ "$cst" == "healthy" ]] || [[ "$code" == "200" ]]; then ok=1; break; fi
   sleep 3
 done
 [[ "$ok" -eq 1 ]] || rollback
