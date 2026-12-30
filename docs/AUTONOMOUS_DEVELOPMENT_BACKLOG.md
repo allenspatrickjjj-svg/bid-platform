@@ -1274,3 +1274,63 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   `clean26_all_frontend_retro.log`、`clean26_build_retro.log`、`clean26_e2e_retro3.log`、
   `ci_e9de1d7_frontend.log`、`ci_e9de1d7_watch.log`、`ci_b5f1c46_test.log`、`ci_b5f1c46_browser.log`、
   `state_e9de1d7.txt`）。
+
+### 10. 共享工作树剩余前端页面收尾 + 回退式后端处置（`cacfe2a`、`f29009e`、`56df2c9`）
+- `cacfe2a`（34 files，+964/−1020）：共享工作树 WIP 前端 22 个修改文件 + 2 个新 `.tsx` + 2 个旧 `.jsx` 删除。
+  - 9 个中心页（Documents/Selection/Sourcing/AITask/Strategy/Cost/Scheme/Inquiry/Score）统一项目上下文：
+    `useCurrentProject` 未选项目时渲染「请选择项目」空态，不再用 `projects[0]` 兜底；
+    `AITaskCenter` 移除页面局部项目下拉（避免破坏 `select:not(.pctx-select)` 索引），只走顶栏
+    `ProjectContextBar` 的 `select.pctx-select`；业务链路改真数据（`api.listJobs` + `projectId`）。
+  - `BidAICenter`/`PricingCenter` 由 `.jsx` 迁移为 `.tsx`（真数据：`/api/bid-knowledge/cases|failures`、
+    `api.listCanonicalTenders()` 按 `biz_project_id` 过滤）；`App.jsx` 路由 `/templates` → `/templates/builtin`；
+    `vite.config.js` dev 代理支持 `VITE_API_TARGET`。
+  - 内联样式收敛：9 页 `style={{...}}` 清零（`ScoreCenter` 保留 1 处动态色）；
+    `styles.css` 追加 `.dc/sel/so/sg/co/sch/iq/sc-need-project(-hint)`、`.sel-ml8`、`.sel-mt8`、`.ait-ml8`、
+    `.ait-chain-line`（满足 `design-system.test.js` CONVERGED 守卫）。
+  - `SelectionCenter` 新增真实选型工作区列表（分页）；`DeliveryCenter` 新增手工条目（非 FROZEN）；
+    `AnalysisCenter` 逐条评审；`QualityAlerts` 新增 loading/ready/empty/unavailable/error 相位。
+  - 测试/E2E 适配：`phase64-canonical-tender-list-parse` 入册 `PricingCenter.tsx`（9→10 页）；
+    `static-pages` 空态断言；`helpers.ts` 新增 `selectCurrentProject`（顶栏 `select.pctx-select` 精确选项目）；
+    6 个 spec（biddoc-score/scheme/sourcing 闭环、pricing、delivery-package、sourcing-selection）改走顶栏选项目。
+  - clean27 验证（`git archive a124f94` + WIP 22+2 文件，EOL 归一化 1169 文件）：
+    `tsc --noEmit` rc=0；全量前端 **44 files / 482 passed（rc=0）**；`vite build` rc=0；
+    受影响 16 个 E2E spec 首跑 16 passed/8 failed（局部下拉被移除/未选项目），适配后 **31 passed（1.7m，rc=0）**。
+  - 真实 CI run `52693053566`（`cacfe2a`，push 仅前端 → FAST）：**success** —— frontend-test
+    `tsc` 通过、vitest **44 files / 482 passed**、production build 通过；docs-gate success；
+    test / browser-e2e / test-postgres 按分层门禁 skipped。
+- `f29009e`（6 files，+130/−106）：REPAIR-33A + 备份/审批契约测试加固。
+  - `backend/database.py`：`BID_DB_POOL_SIZE` / `BID_DB_MAX_OVERFLOW` / `BID_DB_POOL_TIMEOUT`
+    显式配置连接池（默认 5/10/30，与 SQLAlchemy QueuePool 一致）。
+  - `test_ops.py` / `test_production.py`：备份用例自建真实 SQLite 源库（`backup_marker` 表），
+    校验快照文件可打开且数据一致；`test_approval_audit_atomicity_contract.py` /
+    `test_human_gate_batch_contract.py`：审批人统一真实 DB 用户，新增
+    `test_caller_cannot_replace_mandatory_audit`（`audit=` 关键字入参 → `TypeError` 且状态不变）；
+    `test_alembic_migration.py` 仅修正注释（`EXPECTED_HEAD_TABLES = 162` 不变）。
+  - clean28（`git archive cacfe2a`）：`test_repair33a_pool_timeout + test_ops + test_production` **26 passed**；
+    `approval_audit_atomicity + human_gate_batch + alembic_migration` **71 passed**。
+- `56df2c9`（2 files，+1069/−141）：`ai/audit_service.py` 清理 + 新持久化契约测试。
+  - 删除 `ExecutionAuditService` 类尾重复定义的内存态 `log_event/get_execution_audit/get_events_by_type/
+    verify_event_integrity/get_security_audit`（它们覆盖同名读库方法且依赖未初始化的 `_execution_events`，
+    调用即 `AttributeError`）；`get_execution_audit` 委托 `get_execution_events`；
+    `verify_execution_integrity` 改用 `_event_hash(event_data) == integrity_hash`。
+  - 新增 `backend/tests/test_ai_review_production_persistence.py`（29 例）：预算失败审计阶段、重试清理、
+    跨实例恢复、决策审计回滚、重写/策略持久化、批量部分成功、请求关联与完整性、会话释放等；
+    按 HEAD 的 04C（token 三列 NOT NULL，缺失/重试为 0）与 APPLY-01C（`_persist_generated_review(..., target=)`）
+    契约适配 5 处断言/签名（原始 WIP 版本为回退期写法）。
+  - clean28：新测试 **29 passed**；`apply 01a/01b/01c + 04C + ai_infra_human_gate_security` **62 passed**。
+- 回退式后端处置（**拒绝入库**）：共享工作树中 `ai/execution_persistence.py`、`ai/human_gate.py`、
+  `routers/ai.py`、`enterprise.py`、`routers/bidops.py` 的 WIP 为陈旧回退（删 `HUMAN_APPLIED` 枚举、
+  删 `content_json` 信封与 `/reviews/{execution_id}/apply`、撤销 04C NOT NULL token 保护、撤销空白项目编号
+  →NULL 规范化）。在 clean28 用回退版本跑 HEAD 的 apply 三件套 **32 failed**（`TypeError: mark_for_review()
+  got an unexpected keyword argument 'content_json'` 等），证明与 HEAD 已入库能力冲突；已将上述 5 文件恢复为
+  HEAD，原补丁备份于 `backend_wip_rollback_cacfe2a.patch`。
+- 真实 CI run `52694393481`（`56df2c9`，push 含后端 → FAST backend）：**success** —— test
+  Full **4870 passed / 1 skipped（1379.81s）**、Strict **4870 passed / 1 skipped（1375.04s）**、Compile 通过；
+  test job 06:25:02→07:12:50Z（47m48s，60m 上限内）；docs-gate success；
+  frontend-test / browser-e2e / test-postgres 按门禁 skipped。
+- 仍未处置（保持原样，待单独确认）：`deploy/local-prod/*`、`deploy/nas/*` 5 文件改动（NAS v2 编排与
+  local-prod 健康检查）、`WORK_HANDOFF.md`（+1071）、198 个未跟踪项（`docs/tasks` 37、`NAS_*.md`、
+  根目录临时脚本/输出、`backend/.tmp_*`、`backend/_route_probe_plugin.py` 等）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`clean27_*`、`clean28_*`、
+  `backend_wip_rollback_cacfe2a.patch`、`test_ai_review_production_persistence_cacfe2a.py`、
+  `ci_cacfe2a_frontend.log`、`ci_56df2c9_test.log`、`state_56df2c9.txt`）。
