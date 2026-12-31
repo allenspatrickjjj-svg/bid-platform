@@ -247,9 +247,9 @@ def submit_for_review(db: Session, tenant_id: int, version_id: int) -> ProductSe
     v = get_version(db, tenant_id, version_id)
     if v.status != "DRAFT":
         raise SelectionLifecycleError(f"仅 DRAFT 可提交评审（当前 {v.status}）")
+    # REPAIR-47A-24 (D3)：服务层只 flush，由端点把业务与审计放在同一次提交里。
     v.status = "REVIEWING"
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -328,8 +328,7 @@ def create_revision(db: Session, tenant_id: int, version_id: int, *, created_by:
             risk=m.risk, evidence_ref=m.evidence_ref,
             evaluation_method=m.evaluation_method, ai_suggestion=m.ai_suggestion,
             human_decision=m.human_decision, created_at=_now()))
-    db.commit()
-    db.refresh(new)
+    db.flush()
     return new
 
 
@@ -790,8 +789,7 @@ def confirm_version(db: Session, tenant_id: int, version_id: int, *,
     v.confirmed_at = _now()
     v.decision_rationale = rationale
     v.digest = digest
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -848,8 +846,7 @@ def link_quote_item_snapshot(db: Session, tenant_id: int, quote_item_id: int,
     if snap is None:
         raise SelectionTenancyError("选型快照不存在或不属于当前租户")
     it.selected_product_snapshot_id = snap.id
-    db.commit()
-    db.refresh(it)
+    db.flush()
     return it
 
 

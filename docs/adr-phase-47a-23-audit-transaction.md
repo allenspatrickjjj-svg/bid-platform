@@ -1,9 +1,11 @@
 # ADR — 审计写入与业务事务一致性（REPAIR-47A-23）
 
-- 状态：**PARTIALLY ACCEPTED** — 19 处（routers `_audit` 形态）已按 D1 落地；另 5 处
-  （服务层 `record_audit` 形态，REPAIR-47A-29 补，见 §8.2）亦已按 D1 落地；
-  余 33 处（D3/D4/D5）**PENDING APPROVAL**
-- 日期：2026-12-07
+- 状态：**ACCEPTED（D1 / D3 已落地；D4 / D5 仍 PENDING APPROVAL）** — 19 处（routers `_audit` 形态）
+  已按 D1 落地；另 5 处（服务层 `record_audit` 形态，REPAIR-47A-29 补，见 §8.2）亦已按 D1 落地；
+  **D3（REPAIR-47A-24）已批准并实施，见 §12**（31 个端点改写 + 17 处服务层 commit→flush，
+  allowlist 由 25 条降至 6 条：biddoc 1 + v11 5）；D4（REPAIR-47A-25）/ D5（REPAIR-47A-26）
+  仍 **PENDING APPROVAL**
+- 日期：2026-12-07（D3 实施记录：2026-12-31）
 - 任务：`REPAIR-47A-23`（A 类修复已合入工作树）／`REPAIR-47A-24`（余项审批门禁）／
   `REPAIR-47A-28`（守卫扩面，§8.1）／`REPAIR-47A-29`（服务层 5 处原子性，§8.2）
 - 事实依据：`backend/tests/test_repair47a23_audit_transaction.py` 的 AST 全量扫描 + 逐模块读码
@@ -17,7 +19,7 @@
 |---|---|---|---|
 | D1 | A 类站点的标准修法 | **把 `_audit` 移到 `db.commit()` 之前**，让 `record_audit(commit=True)` 成为这次提交；不改 `record_audit` 语义、不加 try/except | **ADOPTED**，已落地 19 处 |
 | D2 | B 类站点能否靠 try/except 修 | **不能**。加 try/except 或吞异常只会把「审计丢失」变成「静默丢失」，是更坏的结局 | **ADOPTED**（禁止项） |
-| D3 | selection / pricing / canonical 三域 | 服务层**各自内部 commit**，路由侧单方面前移审计无效；须先把服务改成「只 flush、由端点提交」 | **PENDING APPROVAL**（E） |
+| D3 | selection / pricing / canonical 三域（含 commercial / sourcing 一并裁决） | 服务层改为「只 flush、由端点提交」，审计与业务共享单次 commit | **ADOPTED**，已落地（§12） |
 | D4 | 外部副作用站点 | 需独立审计事务（outbox / 补偿），非本次可安全处理 | **PENDING APPROVAL**（D） |
 | D5 | `v11.py` 兼容层 | 修法不是纯位移（要插 `db.flush()` + 移 `db.refresh()`），须与 canonical 语义对齐后统一处理 | **PENDING APPROVAL**（E） |
 
@@ -116,7 +118,11 @@ A 类站点不需要它改变语义 —— 需要的只是调用顺序。
 
 ---
 
-## 5. D3 — 三域服务层内部 commit（PENDING APPROVAL，E 类）
+## 5. D3 — 三域服务层内部 commit（**ADOPTED**，已落地，见 §12）
+
+> **2026-12-31 更新**：REPAIR-47A-24 获批后已按本节下方「需要的决策」的最保守方案实施 ——
+> 服务层只 `flush`、端点单次提交；同时把留待 D3 一并裁决的 `commercial.py`（3 处）与
+> `sourcing.py::add_to_selection`（1 处）完整纳入。以下为获批前的事实记录，保留不改。
 
 **事实**：`selection_service.py` 4 处、`quote_service.py` 10 处、
 `canonical_bridge.py` 2 处 / `canonical_cutover.py` 1 处 `db.commit()`。
@@ -273,7 +279,7 @@ _audit(decide)                                     # 必备审计
 
 | 项 | 内容 | 状态 |
 |---|---|---|
-| `REPAIR-47A-24` | D3 三域服务层「只 flush、端点提交」改造 | **NEEDS_APPROVAL** |
+| `REPAIR-47A-24` | D3 三域服务层「只 flush、端点提交」改造 | **DONE**（2026-12-31，§12） |
 | `REPAIR-47A-25` | D4 outbox / 外部副作用补偿机制 | **NEEDS_APPROVAL**（待登记） |
 | `REPAIR-47A-26` | D5 v11 兼容层事务边界对齐 | **NEEDS_APPROVAL**（待登记） |
 
@@ -322,3 +328,61 @@ _audit(decide)                                     # 必备审计
 47A-23 的 26 条 `ALLOWED_POST_COMMIT_AUDIT` 仍然是欠条：理由写着「C 类，改法需评审」，
 说明缺陷仍在。R6 的 10 条 C 类进入了新的登记表（`test_repair47a31_audit_coverage_matrix.py`
 的 `R6_LEDGER`），并已拆出 `REPAIR-47A-33` 承担修复。
+
+---
+
+## 12. 增补（REPAIR-47A-24，2026-12-31）：D3 落地 —— 服务层只 flush，端点单次提交
+
+**授权**：用户明确批准 `REPAIR-47A-24`（D3）。实施同时把 ADR §5 登记「留到 D3 一并裁决」的
+`commercial.py`（3 处）与 `sourcing.py::add_to_selection`（1 处）纳入（前者 `commercial_service`
+0 处 commit、纯位移；后者 `selection_service.add_candidate` 本就只 flush，路由提交在端点内）。
+
+**服务层改造（17 处 `db.commit()` → `db.flush()`）**：
+
+| 模块 | 处数 | 函数 |
+|---|---|---|
+| `selection_service.py` | 4 | `submit_for_review` / `create_revision` / `confirm_version` / `link_quote_item_snapshot` |
+| `quote_service.py` | 10 | `create_draft_version` / `edit_item` / `delete_item` / `calculate`(persist) / `bind_analysis` / `submit_for_review` / `review` / `lock_version` / `create_revision` / `create_snapshot` |
+| `canonical_bridge.py` | 2 | `create_link` / `void_link` |
+| `canonical_cutover.py` | 1 | `set_enabled` |
+
+四处服务文件改造后全模块 `.commit()` 为 0；`commercial_service.py` 原本即为 0。
+所有调用方已复核：路由层端点负责提交；`project_mapping.py` 原本即在调用后 `db.commit()`；
+`analysis.py` / `bid_assembly.py` 调的是各自服务，不在本改造范围。
+
+**路由层改造（35 个端点）**：
+
+| 路由 | allowlist 站点（审计移入 `try`、先于提交） | 依赖服务提交的端点（新增审计 + 单次提交） |
+|---|---|---|
+| `selection.py` | 8：`ensure_selection` / `create_version` / `add_requirement` / `build_requirements` / `add_candidate` / `upsert_match` / `review_match` / `link_quote_snapshot` | 3：`submit` / `confirm` / `create_revision` |
+| `pricing.py` | 3：`ensure_quote` / `add_item` / `choose_offer` | 10：`create_version` / `edit_item` / `delete_item` / `bind_analysis` / `calculate` / `submit` / `review` / `lock` / `create_revision` / `create_snapshot` |
+| `canonical.py` | 4：`create_product` / `create_product_spec` / `create_task` / `create_inquiry`（`flush` 取 id → `_audit` → `db.commit()` → `refresh`） | 3：`create_link` / `void_link` / `set_cutover` |
+| `commercial.py` | 3：`upsert_term` / `submit_term` / `approve_term` | — |
+| `sourcing.py` | 1：`add_to_selection`（幂等分支无业务写入，移除多余 `db.commit()`） | — |
+
+**守卫与台账**：`test_repair47a23_audit_transaction.py::ALLOWED_POST_COMMIT_AUDIT` 由 25 条降至
+**6 条**（`biddoc.py::analyze` 属 D4，`v11.py` 5 个函数属 D5）；新增 `test_d3_routers_are_fixed`
+参数化回归（selection / pricing / canonical / commercial / sourcing 必须 0 命中）。
+
+**动态取证**（`backend/tests/test_repair47a24_audit_transaction_d3.py`，内存 SQLite、每请求一 Session）：
+**18 passed** ——
+- allowlist 形态 5 个端点（selection ensure / pricing ensure / canonical create_product /
+  canonical cutover / commercial upsert）各验 3 场景：成功 1 业务 + 1 审计；审计失败 500 且
+  业务 0 行、审计 0 行；重试后仍 1 行；
+- 服务层 flush 路径 3 个端点：selection `submit` 审计失败后版本仍为 DRAFT、恢复后 REVIEWING
+  且审计 1 条；pricing `create_version` 审计失败 QuoteVersion 0 行；sourcing bridge 审计失败时
+  SelectionCandidate 与 `_canonical_for` 新建的 CanonicalProduct **一起回滚**为 0，恢复后各 1 行 + 审计 1 条。
+
+**回归**：受影响路由/服务测试 20 个文件 **315 passed**；审计守卫家族 6 个文件 **194 passed**。
+
+**残余**：R1 余量由 33 降至 **6**（全部为 D4/D5，待 47A-25 / 47A-26）。§2 的历史计数与 §5/§6/§7
+的 D4/D5 裁决不改动。
+
+## 13. 三条经验（D3 增补）
+
+1. **服务层改了 flush，必须逐个复核调用方是否提交** —— 否则接口仍返回 200 但数据静默丢失。
+   本次生产调用方仅路由端点与 `project_mapping.py`（已有 commit），其余同名函数属其它服务模块。
+2. **跨实体单次提交要连「顺带写入」一起验收**：`sourcing` 桥接里 `_canonical_for` 也会 `db.add+flush`，
+   审计失败时它必须与候选一起回滚；只断言候选表 0 行会漏掉孤儿 canonical 产品。
+3. **AST 守卫是函数级的，幂等早退分支里的 `db.commit()` 也会被计入**：`sourcing` 的 `dup` 分支
+   距离 `_audit` 文本更早，导致守卫继续报红；该分支并无待提交写入，移除提交后守卫与语义同时收敛。

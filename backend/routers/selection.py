@@ -124,12 +124,12 @@ def ensure_selection(payload: Any = Body(default=None),
         s = svc.ensure_selection(db, tenant_id, tender_id,
                                  created_by=_operator(db, user),
                                  name=body.get("name"))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=s.id, entity_type="selection",
+               detail=f"tender#{tender_id}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=s.id, entity_type="selection",
-           detail=f"tender#{tender_id}")
     return svc.selection_dict(db, s)
 
 
@@ -229,12 +229,12 @@ def create_version(selection_id: int, payload: Any = Body(default=None),
             db, tenant_id, selection_id, created_by=_operator(db, user),
             source_analysis_version_id=body.get("source_analysis_version_id"),
             note=body.get("note"))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=v.id, entity_type="selection_version",
+               detail=f"selection#{selection_id} v{v.version_no} DRAFT")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=v.id, entity_type="selection_version",
-           detail=f"selection#{selection_id} v{v.version_no} DRAFT")
     return svc.version_dict(db, v, include_children=True)
 
 
@@ -275,12 +275,12 @@ def add_requirement(version_id: int, payload: Any = Body(default=None),
             required_value=body.get("required_value"), unit=body.get("unit"),
             operator=body.get("operator"), enforcement=body.get("enforcement"),
             category=body.get("category"), provenance=body.get("provenance"))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=r.id, entity_type="selection_requirement",
+               detail=f"v{version_id}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=r.id, entity_type="selection_requirement",
-           detail=f"v{version_id}")
     return svc.requirement_dict(r)
 
 
@@ -297,12 +297,12 @@ def build_requirements(version_id: int, payload: Any = Body(default=None),
         created = svc.build_requirements_from_analysis(
             db, tenant_id, version_id,
             analysis_version_id=int(body.get("analysis_version_id")))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=version_id, entity_type="selection_requirement",
+               detail=f"批量 {len(created)} 条 from analysis")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=version_id, entity_type="selection_requirement",
-           detail=f"批量 {len(created)} 条 from analysis")
     return {"tenant_id": tenant_id, "version_id": version_id,
             "count": len(created),
             "items": [svc.requirement_dict(r) for r in created]}
@@ -326,12 +326,12 @@ def add_candidate(version_id: int, payload: Any = Body(default=None),
             db, tenant_id, version_id,
             canonical_product_id=_req_int(body, "canonical_product_id"),
             created_by=_operator(db, user), source=body.get("source", "manual"))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=c.id, entity_type="selection_candidate",
+               detail=f"v{version_id} product#{body.get('canonical_product_id')}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=c.id, entity_type="selection_candidate",
-           detail=f"v{version_id} product#{body.get('canonical_product_id')}")
     return svc.candidate_dict(c)
 
 
@@ -358,12 +358,12 @@ def upsert_match(version_id: int, payload: Any = Body(default=None),
             unit=body.get("unit"),
             evaluation_method=body.get("evaluation_method", "deterministic"),
             ai_suggestion=body.get("ai_suggestion"))
+        _audit(db, tenant_id, action="evaluate", principal=principal,
+               entity_id=m.id, entity_type="selection_match",
+               detail=f"v{version_id} method={m.evaluation_method}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="evaluate", principal=principal,
-           entity_id=m.id, entity_type="selection_match",
-           detail=f"v{version_id} method={m.evaluation_method}")
     return svc.match_dict(m)
 
 
@@ -386,12 +386,12 @@ def review_match(match_id: int, payload: Any = Body(default=None),
             status=body.get("status"), reason=body.get("reason"),
             evidence_ref=body.get("evidence_ref"),
             deviation=body.get("deviation"), risk=body.get("risk"))
+        _audit(db, tenant_id, action="review", principal=principal,
+               entity_id=m.id, entity_type="selection_match",
+               detail=f"status={m.compliance_status} by {m.human_decision}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="review", principal=principal,
-           entity_id=m.id, entity_type="selection_match",
-           detail=f"status={m.compliance_status} by {m.human_decision}")
     return svc.match_dict(m)
 
 
@@ -409,10 +409,11 @@ def submit(version_id: int, payload: Any = Body(default=None),
     _require(tenant_id, principal, allowed, "selection.write")
     try:
         v = svc.submit_for_review(db, tenant_id, version_id)
+        _audit(db, tenant_id, action="submit", principal=principal,
+               entity_id=v.id, detail=f"v{v.version_no} REVIEWING")
+        db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="submit", principal=principal,
-           entity_id=v.id, detail=f"v{v.version_no} REVIEWING")
     return svc.version_dict(db, v)
 
 
@@ -430,10 +431,11 @@ def confirm(version_id: int, payload: Any = Body(default=None),
             db, tenant_id, version_id, confirmed_by=_operator(db, user),
             candidate_id=_req_int(body, "candidate_id"),
             rationale=body.get("rationale"))
+        _audit(db, tenant_id, action="confirm", principal=principal,
+               entity_id=v.id, detail=f"v{v.version_no} CONFIRMED by {v.confirmed_by}")
+        db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="confirm", principal=principal,
-           entity_id=v.id, detail=f"v{v.version_no} CONFIRMED by {v.confirmed_by}")
     return svc.version_dict(db, v, include_children=True)
 
 
@@ -450,10 +452,11 @@ def create_revision(version_id: int, payload: Any = Body(default=None),
         new = svc.create_revision(db, tenant_id, version_id,
                                   created_by=_operator(db, user),
                                   note=body.get("note"))
+        _audit(db, tenant_id, action="revision", principal=principal,
+               entity_id=new.id, detail=f"from v{version_id} → new v{new.version_no} DRAFT")
+        db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="revision", principal=principal,
-           entity_id=new.id, detail=f"from v{version_id} → new v{new.version_no} DRAFT")
     return svc.version_dict(db, new, include_children=True)
 
 
@@ -510,11 +513,11 @@ def link_quote_snapshot(quote_item_id: int, payload: Any = Body(default=None),
     try:
         it = svc.link_quote_item_snapshot(
             db, tenant_id, quote_item_id, snapshot_id=int(body.get("snapshot_id")))
+        _audit(db, tenant_id, action="link_quote_snapshot", principal=principal,
+               entity_id=quote_item_id, entity_type="quote_item",
+               detail=f"snapshot#{body.get('snapshot_id')}")
         db.commit()
     except svc.SelectionError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="link_quote_snapshot", principal=principal,
-           entity_id=quote_item_id, entity_type="quote_item",
-           detail=f"snapshot#{body.get('snapshot_id')}")
     return {"ok": True, "quote_item_id": it.id,
             "selected_product_snapshot_id": it.selected_product_snapshot_id}

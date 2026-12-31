@@ -324,21 +324,21 @@ def add_to_selection(project_id: int, payload: dict = Body(...),
         SelectionCandidate.selection_version_id == version.id,
         SelectionCandidate.canonical_product_id == canonical.id).first()
     if dup is not None:
-        db.commit()
+        # REPAIR-47A-24（D3）：幂等分支无业务写入（canonical 必为既有行——
+        # 新建行的 id 不可能已被候选引用），不再提交；变更与审计由下方单次提交兑现。
         return {"candidate_id": dup.id, "idempotent": True,
                 "selection_version_id": version.id, "canonical_product_id": canonical.id}
 
     try:
         cand = add_candidate(db, tenant_id, version.id, canonical.id,
                              created_by=_operator(db, user), source="sourcing")
+        _audit(db, tenant_id, action="create", principal=_operator(db, user),
+               entity_id=cand.id, entity_type="selection_candidate",
+               detail=f"source=sourcing product#{product.id} version#{version.id}")
         db.commit()
     except SelectionError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    _audit(db, tenant_id, action="create", principal=_operator(db, user),
-           entity_id=cand.id, entity_type="selection_candidate",
-           detail=f"source=sourcing product#{product.id} version#{version.id}")
     return {"candidate_id": cand.id, "idempotent": False,
             "selection_version_id": version.id, "canonical_product_id": canonical.id}
 

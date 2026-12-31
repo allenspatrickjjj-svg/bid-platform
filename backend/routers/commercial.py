@@ -100,12 +100,12 @@ def upsert_term(payload: Any = Body(default=None),
             name=body.get("name"), payment=body.get("payment"),
             delivery=body.get("delivery"), warranty=body.get("warranty"),
             risk=body.get("risk"), note=body.get("note"))
+        _audit(db, tenant_id, action="save", principal=principal,
+               entity_id=term.id, entity_type="commercial",
+               detail=f"tender#{tender_id} status={term.status}")
         db.commit()
     except svc.CommercialError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="save", principal=principal,
-           entity_id=term.id, entity_type="commercial",
-           detail=f"tender#{tender_id} status={term.status}")
     return svc.commercial_dict(term)
 
 
@@ -134,11 +134,11 @@ def submit_term(term_id: int, tenant_id: int = Query(default=None),
     _require(tid, principal, allowed, "commercial.write")
     try:
         term = svc.submit_term(db, tid, term_id, created_by=_operator(db, user))
+        _audit(db, tid, action="submit", principal=principal,
+               entity_id=term.id, entity_type="commercial", detail="submit")
         db.commit()
     except svc.CommercialError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="submit", principal=principal,
-           entity_id=term.id, entity_type="commercial", detail="submit")
     return svc.commercial_dict(term)
 
 
@@ -152,10 +152,10 @@ def approve_term(term_id: int, tenant_id: int = Query(default=None),
     try:
         term = svc.approve_term(
             db, tid, term_id, approved_by=_operator(db, user))
+        _audit(db, tid, action="approve", principal=principal,
+               entity_id=term.id, entity_type="commercial",
+               detail=f"approved_by={term.approved_by}")
         db.commit()
     except svc.CommercialError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tid, action="approve", principal=principal,
-           entity_id=term.id, entity_type="commercial",
-           detail=f"approved_by={term.approved_by}")
     return svc.commercial_dict(term)

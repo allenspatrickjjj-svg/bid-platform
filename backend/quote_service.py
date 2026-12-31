@@ -297,8 +297,7 @@ def create_draft_version(db: Session, tenant_id: int, tender_id: int, *,
     db.flush()
     for index, raw in enumerate(items, start=1):
         add_item(db, tenant_id, v, raw, created_by=created_by, line_no=index)
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -339,8 +338,7 @@ def edit_item(db: Session, tenant_id: int, item_id: int, data: dict) -> QuoteIte
     payload = _normalize_item(merged)
     for key, value in payload.items():
         setattr(it, key, value)
-    db.commit()
-    db.refresh(it)
+    db.flush()
     return it
 
 
@@ -353,7 +351,7 @@ def delete_item(db: Session, tenant_id: int, item_id: int) -> bool:
         raise QuoteValidationError(
             "不可删除已选定为正式依据的报价；请先改选或派生新版本")
     db.delete(it)
-    db.commit()
+    db.flush()
     return True
 
 
@@ -412,8 +410,7 @@ def calculate(db: Session, tenant_id: int, version_id: int, *,
             pricing_service.jsonable(result), ensure_ascii=False, sort_keys=True)
         v.calculation_digest = result["digest"]
         v.calculation_rule_version = result["rule_version"]
-        db.commit()
-        db.refresh(v)
+        db.flush()
     return result
 
 
@@ -469,8 +466,7 @@ def bind_analysis(db: Session, tenant_id: int, version_id: int, *,
     v.analysis_superseded = False
     for quote_item_id, analysis_item_id in (item_links or []):
         link_item_analysis(db, tenant_id, quote_item_id, analysis_item_id)
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -563,8 +559,7 @@ def submit_for_review(db: Session, tenant_id: int, version_id: int) -> QuoteVers
             raise QuoteValidationError(
                 f"报价尚不能通过服务端引擎算价，不能提交评审：{exc}") from exc
     v.status = "PENDING_REVIEW"
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -580,8 +575,7 @@ def review(db: Session, tenant_id: int, version_id: int, *, approve: bool,
         v.status = "REJECTED"
     if note:
         v.note = note
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -638,8 +632,7 @@ def lock_version(db: Session, tenant_id: int, version_id: int, *,
     for old in others:
         old.status = "SUPERSEDED"
         old.superseded_at = _now()
-    db.commit()
-    db.refresh(v)
+    db.flush()
     return v
 
 
@@ -684,8 +677,7 @@ def create_revision(db: Session, tenant_id: int, version_id: int, *,
             target_margin_pct=it.target_margin_pct, markup_pct=it.markup_pct,
             created_by=created_by, created_at=_now()))
     # 注意：源 LOCKED 版本**不**在此处被取代（见上方 docstring；取代仅在 lock 事务内）。
-    db.commit()
-    db.refresh(new)
+    db.flush()
     return new
 
 
@@ -781,8 +773,7 @@ def create_snapshot(db: Session, tenant_id: int, version_id: int, *,
             if it.line_discount_amount is not None else None,
             specs_json=_canonical_json({"line_no": it.line_no}),
             created_at=_now(), quote_version_id=v.id))
-    db.commit()
-    db.refresh(snap)
+    db.flush()
     return {"snapshot": snap, "quote_version_id": v.id, "digest": digest}
 
 

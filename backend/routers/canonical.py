@@ -178,13 +178,14 @@ def create_link(payload: Any = Body(default=None),
             created_by=_operator(db, user),
             principal=principal, has_permission=True,
         )
+        _audit(db, tenant_id, user_link_id=link.id, action="link",
+               principal=principal,
+               detail=f"{link.legacy_type}#{link.legacy_id} → "
+                      f"{link.canonical_type}#{link.canonical_id} "
+                      f"via {link.link_source}")
+        db.commit()
     except bridge.CanonicalBridgeError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, user_link_id=link.id, action="link",
-           principal=principal,
-           detail=f"{link.legacy_type}#{link.legacy_id} → "
-                  f"{link.canonical_type}#{link.canonical_id} "
-                  f"via {link.link_source}")
     return bridge._link_dict(link)
 
 
@@ -202,11 +203,12 @@ def void_link(link_id: int, payload: Any = Body(default=None),
         link = bridge.void_link(db, tenant_id, link_id,
                                 voided_by=_operator(db, user),
                                 principal=principal, has_permission=True)
+        _audit(db, tenant_id, user_link_id=link.id, action="unlink", principal=principal,
+               detail=f"{link.legacy_type}#{link.legacy_id} → "
+                      f"{link.canonical_type}#{link.canonical_id}")
+        db.commit()
     except bridge.CanonicalBridgeError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, user_link_id=link.id, action="unlink", principal=principal,
-           detail=f"{link.legacy_type}#{link.legacy_id} → "
-                  f"{link.canonical_type}#{link.canonical_id}")
     return bridge._link_dict(link)
 
 
@@ -239,6 +241,7 @@ def set_cutover(domain: str, payload: Any = Body(default=None),
                                 updated_by=_operator(db, user))
     _audit(db, tenant_id, action="cutover", principal=principal, entity_id=None,
            detail=f"domain={domain} {before} → {state}")
+    db.commit()
     return {"tenant_id": tenant_id, "domain": domain, "enabled": state,
             "error_code": cutover.LEGACY_WRITE_DISABLED}
 
@@ -292,10 +295,11 @@ def create_product(payload: Any = Body(default=None),
         manufacturer=body.get("manufacturer"), status="active",
         created_by=_operator(db, user), created_at=_now())
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    db.flush()
     _audit(db, tenant_id, action="create", principal=principal, entity_id=row.id,
            entity_type="canonical_product", detail=name)
+    db.commit()
+    db.refresh(row)
     return serialize(row)
 
 
@@ -322,12 +326,13 @@ def create_product_spec(product_id: int, payload: Any = Body(default=None),
         our_value=body.get("our_value"),
         match_status=body.get("match_status") or "未评估")
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    db.flush()
     # Phase 47：产品规格写入 → 审计（复用本模块既有 _audit，principal 关键字）
     _audit(db, tenant_id, action="create", principal=principal,
            entity_type="canonical_product_spec",
            entity_id=getattr(row, "id", None), detail=f"product={product_id}")
+    db.commit()
+    db.refresh(row)
     return serialize(row)
 
 
@@ -361,10 +366,11 @@ def create_task(payload: Any = Body(default=None),
         deadline=body.get("deadline"), status=body.get("status") or "未开始",
         created_by=_operator(db, user), created_at=_now())
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    db.flush()
     _audit(db, tenant_id, action="create", principal=principal, entity_id=row.id,
            entity_type="canonical_bid_task", detail=name)
+    db.commit()
+    db.refresh(row)
     return serialize(row)
 
 
@@ -399,10 +405,11 @@ def create_inquiry(payload: Any = Body(default=None),
         status=body.get("status") or "待发函",
         created_by=_operator(db, user), created_at=_now())
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    db.flush()
     _audit(db, tenant_id, action="create", principal=principal, entity_id=row.id,
            entity_type="canonical_inquiry", detail=question[:120])
+    db.commit()
+    db.refresh(row)
     return serialize(row)
 
 

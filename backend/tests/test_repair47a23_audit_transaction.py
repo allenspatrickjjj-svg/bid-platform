@@ -70,22 +70,12 @@ ROUTERS = BACKEND / "routers"
 
 COMMIT_TOKENS = ("db.commit(", "_commit_operation(", "commit_or_flush(", "_commit(")
 
-#: 修复前的 B 类站点（业务已 commit 后再审计）中**本轮未修**的部分。
-#: 每一条都需要逐点核实「服务层是否内部 commit / 元数据是否依赖 refresh」后才能动，
-#: 不做批量替换（见 47A-23 第二阶段 ADR）。新增条目必须在此写明理由。
+#: 修复前的 B 类站点（业务已 commit 后再审计）中**仍未修**的部分。
+#: REPAIR-47A-24（D3）已把 selection / pricing / canonical 三域及 commercial /
+#: sourcing 全部按「服务层只 flush，端点单次提交」修完；余下仅剩 D4（biddoc 外部
+#: 副作用，REPAIR-47A-25）与 D5（v11 兼容层，REPAIR-47A-26）。新增条目必须写明理由。
 ALLOWED_POST_COMMIT_AUDIT: dict[str, str] = {
     f"biddoc.py::analyze": "解析后落库再审计；解析本身有外部副作用，需单独判定 B/D",
-    **{f"canonical.py::{n}": "canonical 写入链路，服务层提交时机待逐点核实"
-       for n in ("create_product", "create_product_spec", "create_task", "create_inquiry")},
-    **{f"commercial.py::{n}": "商务条款审批属合规留痕，须与业务同事务（C 类），改法需评审"
-       for n in ("upsert_term", "submit_term", "approve_term")},
-    **{f"pricing.py::{n}": "报价域已有价格一致性事务，改动需与定价引擎评审"
-       for n in ("ensure_quote", "add_item", "choose_offer")},
-    **{f"selection.py::{n}": "选型域状态机迁移集中，需与 phase 契约一并评审"
-       for n in ("ensure_selection", "create_version", "add_requirement",
-                 "build_requirements", "add_candidate", "upsert_match",
-                 "review_match", "link_quote_snapshot")},
-    f"sourcing.py::add_to_selection": "跨域写入（寻源→选型），涉及两个服务提交",
     **{f"v11.py::{n}": "v11 兼容层，语义需与 canonical 对齐后统一处理"
        for n in ("create_artifact", "decide", "submit", "result",
                  "create_quote_snapshot")},
@@ -155,6 +145,16 @@ class TestNoNewPostCommitAudit:
         found = _scan_sites()
         offenders = sorted(k for k in found if k.startswith("logistics.py::"))
         assert offenders == [], f"logistics 重新出现先提交后审计：{offenders}"
+
+    @pytest.mark.parametrize("router", [
+        "selection.py", "pricing.py", "canonical.py",
+        "commercial.py", "sourcing.py",
+    ])
+    def test_d3_routers_are_fixed(self, router):
+        """REPAIR-47A-24（D3）：三域 + commercial/sourcing 必须保持「审计先于提交」。"""
+        found = _scan_sites()
+        offenders = sorted(k for k in found if k.startswith(router + "::"))
+        assert offenders == [], f"{router} 重新出现先提交后审计：{offenders}"
 
     def test_inquiries_is_fixed(self):
         """回归守卫：inquiries 七处（create/update/draft/send/reply/close/cancel）。

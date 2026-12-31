@@ -235,8 +235,7 @@ def create_link(db: Session, tenant_id: int, *, legacy_type: str, legacy_id,
         evidence=evidence, created_by=created_by, created_at=_now(),
     )
     db.add(link)
-    db.commit()
-    db.refresh(link)
+    db.flush()
     return link
 
 
@@ -274,8 +273,7 @@ def void_link(db: Session, tenant_id: int, link_id: int, *, voided_by: str,
         raise LinkConflictError("该映射已撤销")
     link.voided_at = _now()
     link.voided_by = voided_by
-    db.commit()
-    db.refresh(link)
+    db.flush()
     return link
 
 

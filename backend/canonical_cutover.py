@@ -113,8 +113,7 @@ def set_enabled(db: Session, tenant_id: int, domain: str, enabled: bool,
     flag.enabled = bool(enabled)
     flag.updated_by = updated_by
     flag.updated_at = _now()
-    db.commit()
-    db.refresh(flag)
+    db.flush()
     return flag.enabled
 
 

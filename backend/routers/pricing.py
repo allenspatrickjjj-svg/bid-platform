@@ -105,12 +105,12 @@ def ensure_quote(tender_id: int, payload: Any = Body(default=None),
         q = svc.get_or_create_quote(db, tenant_id, tender_id,
                                     created_by=_operator(db, user),
                                     currency=body.get("currency") or "CNY")
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=q.id, entity_type="quote",
+               detail=f"tender#{tender_id}")
         db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=q.id, entity_type="quote",
-           detail=f"tender#{tender_id}")
     return svc.quote_dict(db, q)
 
 
@@ -157,10 +157,11 @@ def create_version(tender_id: int, payload: Any = Body(default=None),
             ceiling_amount=body.get("ceiling_amount"),
             min_margin_pct=body.get("min_margin_pct"),
             note=body.get("note"))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=v.id, detail=f"tender#{tender_id} v{v.version_no} DRAFT")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=v.id, detail=f"tender#{tender_id} v{v.version_no} DRAFT")
     return svc.version_dict(db, v, include_items=True)
 
 
@@ -230,11 +231,11 @@ def add_item(version_id: int, payload: Any = Body(default=None),
     try:
         v = svc.get_version(db, tenant_id, version_id)
         it = svc.add_item(db, tenant_id, v, body, created_by=_operator(db, user))
+        _audit(db, tenant_id, action="create", principal=principal,
+               entity_id=it.id, entity_type="quote_item", detail=f"v{v.version_no}")
         db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="create", principal=principal,
-           entity_id=it.id, entity_type="quote_item", detail=f"v{v.version_no}")
     return svc.item_dict(it)
 
 
@@ -249,10 +250,11 @@ def edit_item(item_id: int, payload: Any = Body(default=None),
     _require(tenant_id, principal, allowed, "quote.write")
     try:
         it = svc.edit_item(db, tenant_id, item_id, body)
+        _audit(db, tenant_id, action="edit", principal=principal,
+               entity_id=it.id, entity_type="quote_item", detail=it.name)
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="edit", principal=principal,
-           entity_id=it.id, entity_type="quote_item", detail=it.name)
     return svc.item_dict(it)
 
 
@@ -265,10 +267,11 @@ def delete_item(item_id: int, session_tenant: int = Depends(require_legacy_tenan
     _require(tenant_id, principal, allowed, "quote.write")
     try:
         svc.delete_item(db, tenant_id, item_id)
+        _audit(db, tenant_id, action="delete", principal=principal,
+               entity_id=item_id, entity_type="quote_item")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="delete", principal=principal,
-           entity_id=item_id, entity_type="quote_item")
     return {"ok": True}
 
 
@@ -293,10 +296,11 @@ def bind_analysis(version_id: int, payload: Any = Body(default=None),
     try:
         v = svc.bind_analysis(db, tenant_id, version_id,
                               analysis_version_id=int(av_id), item_links=links)
+        _audit(db, tenant_id, action="bind_analysis", principal=principal,
+               entity_id=v.id, detail=f"analysis_version#{av_id} CONFIRMED")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="bind_analysis", principal=principal,
-           entity_id=v.id, detail=f"analysis_version#{av_id} CONFIRMED")
     return svc.version_dict(db, v, include_items=True)
 
 
@@ -312,10 +316,11 @@ def calculate(version_id: int, payload: Any = Body(default=None),
     _require(tenant_id, principal, allowed, "quote.write")
     try:
         result = svc.calculate(db, tenant_id, version_id, persist=True)
+        _audit(db, tenant_id, action="calculate", principal=principal,
+               entity_id=version_id, detail=result.get("digest", ""))
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="calculate", principal=principal,
-           entity_id=version_id, detail=result.get("digest", ""))
     return {"tenant_id": tenant_id, "quote_version_id": version_id, **result}
 
 
@@ -334,10 +339,11 @@ def submit(version_id: int, payload: Any = Body(default=None),
     _require(tenant_id, principal, allowed, "quote.write")
     try:
         v = svc.submit_for_review(db, tenant_id, version_id)
+        _audit(db, tenant_id, action="submit", principal=principal,
+               entity_id=v.id, detail=f"v{v.version_no} PENDING_REVIEW")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="submit", principal=principal,
-           entity_id=v.id, detail=f"v{v.version_no} PENDING_REVIEW")
     return svc.version_dict(db, v)
 
 
@@ -355,12 +361,13 @@ def review(version_id: int, payload: Any = Body(default=None),
     try:
         v = svc.review(db, tenant_id, version_id, approve=approve,
                        reviewed_by=_operator(db, user), note=body.get("note"))
+        _audit(db, tenant_id,
+               action="review_approve" if approve else "review_reject",
+               principal=principal, entity_id=v.id,
+               detail=f"v{v.version_no} by {v.reviewed_by}")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id,
-           action="review_approve" if approve else "review_reject",
-           principal=principal, entity_id=v.id,
-           detail=f"v{v.version_no} by {v.reviewed_by}")
     return svc.version_dict(db, v)
 
 
@@ -379,10 +386,11 @@ def lock(version_id: int, payload: Any = Body(default=None),
     try:
         v = svc.lock_version(db, tenant_id, version_id,
                              locked_by=_operator(db, user))
+        _audit(db, tenant_id, action="lock", principal=principal,
+               entity_id=v.id, detail=f"v{v.version_no} LOCKED by {v.locked_by}")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="lock", principal=principal,
-           entity_id=v.id, detail=f"v{v.version_no} LOCKED by {v.locked_by}")
     return svc.version_dict(db, v, include_items=True)
 
 
@@ -404,10 +412,11 @@ def create_revision(version_id: int, payload: Any = Body(default=None),
         v = svc.create_revision(db, tenant_id, version_id,
                                 created_by=_operator(db, user),
                                 note=body.get("note"))
+        _audit(db, tenant_id, action="revision", principal=principal,
+               entity_id=v.id, detail=f"from v{version_id} → new v{v.version_no} DRAFT")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    _audit(db, tenant_id, action="revision", principal=principal,
-           entity_id=v.id, detail=f"from v{version_id} → new v{v.version_no} DRAFT")
     return svc.version_dict(db, v, include_items=True)
 
 
@@ -429,12 +438,13 @@ def create_snapshot(version_id: int, payload: Any = Body(default=None),
         out = svc.create_snapshot(db, tenant_id, version_id,
                                   submitted_by=_operator(db, user),
                                   project_id=body.get("project_id"))
+        snap = out["snapshot"]
+        _audit(db, tenant_id, action="snapshot", principal=principal,
+               entity_id=snap.id, entity_type="quote_snapshot",
+               detail=f"v{version_id} digest={out['digest'][:16]}")
+        db.commit()
     except svc.QuoteError as exc:
         raise _map_error(exc) from exc
-    snap = out["snapshot"]
-    _audit(db, tenant_id, action="snapshot", principal=principal,
-           entity_id=snap.id, entity_type="quote_snapshot",
-           detail=f"v{version_id} digest={out['digest'][:16]}")
     return {"snapshot_id": snap.id, "snapshot_no": snap.snapshot_no,
             "project_id": snap.project_id, "quote_version_id": out["quote_version_id"],
             "digest": out["digest"], "submitted_by": snap.submitted_by,
@@ -577,8 +587,8 @@ def choose_offer(version_id: int, payload: Any = Body(default=None),
     version.chosen_reason = reason[:500]
     version.chosen_by = _operator(db, user)
     version.chosen_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
-    db.commit()
     _audit(db, tenant_id, action="choose", principal=principal,
            entity_id=version.id, entity_type="quote_version",
            detail=f"item#{item.id} supplier#{item.supplier_id}")
+    db.commit()
     return svc.version_dict(db, version)
