@@ -1375,3 +1375,51 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   根目录 scratch 脚本/报告、`backend/.tmp_*`、`backend/_route_probe_plugin.py`、`frontend/dist.bak*` 旧 dist 备份、
   `.github/workflows/{.wtest,wf-copy.yml}` 等）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_bd7503b_full.log`、`clean29_deploy_test.log`、`state_bd7503b.txt`）。
+
+### 12. REPAIR-47A-24（D3）审计事务：服务层只 flush、端点单次提交（`1fff403`）
+- 背景：47A-23 审计事务 ADR 把 B 类「业务先 commit、再写审计」按 D1–D5 分组；D3 覆盖 selection /
+  pricing / canonical 三域（commercial、sourcing 两处此前「留到 D3 一并裁决」的站点也纳入同一批），
+  改法是服务层只 `flush`，由路由端点把业务写入与审计放进同一次 `commit`。
+- 服务层 17 处 `db.commit()`（含 `refresh`）→ `db.flush()`：
+  - `selection_service.py` 4（`submit_for_review` / `create_revision` / `confirm_version` /
+    `link_quote_item_snapshot`）；
+  - `quote_service.py` 10（`create_draft_version` / `edit_item` / `delete_item` / `calculate` /
+    `bind_analysis` / `submit_for_review` / `review` / `lock_version` / `create_revision` / `create_snapshot`）；
+  - `canonical_bridge.py` 2（`create_link` / `void_link`）、`canonical_cutover.py` 1（`set_enabled`）。
+  - 复核：`grep "\.commit()"` 四个服务文件无残留；非路由生产调用方（`match_service` 仅读、`e2e_seed`
+    直插模型）不依赖提交语义；`routers/project_mapping.py` 本就在服务调用后自行 `db.commit()`，自洽。
+- 路由层 35 个端点改为「服务调用 → `_audit(...)` → 唯一 `db.commit()`」并整体置于 `try` 内：
+  - `routers/selection.py` 11（8 个 allowlist 端点 + `submit`/`confirm`/`create_revision`）；
+  - `routers/pricing.py` 13（3 个 allowlist 端点 + 10 个服务提交端点，`review` 保留
+    `"review_approve" if approve else "review_reject"`，`create_snapshot` 保留 `entity_type="quote_snapshot"`）；
+  - `routers/canonical.py` 7（4 个 allowlist 端点 + `create_link`/`void_link`/`set_cutover`）；
+  - `routers/commercial.py` 3（`upsert_term`/`submit_term`/`approve_term`，文件为纯 CRLF）；
+  - `routers/sourcing.py` 1（`add_to_selection`；同时删除幂等早退分支里无业务写入的 `db.commit()`——
+    该分支的提交会被 AST 守卫按函数粒度计入「审计前已有提交」，注释说明 canonical 必为既有行）。
+  - 失败语义：`_audit` 抛错 → 业务 `flush` 随 Session 关闭回滚 → 接口 500，客户端重试安全；
+    不再出现「业务已落库但审计失败」的假失败与重试重复写入。
+- 守卫与台账：`ALLOWED_POST_COMMIT_AUDIT` 25 → 6（仅剩 D4 `biddoc.py::analyze` 与 D5
+  `v11.py::{create_artifact,decide,submit,result,create_quote_snapshot}`）；新增参数化守卫
+  `test_d3_routers_are_fixed`（selection/pricing/canonical/commercial/sourcing 五文件零违规）。
+  ADR `docs/adr-phase-47a-23-audit-transaction.md` 增补 §12（D3 落地记录）、§13（三条经验），
+  状态改为 `ACCEPTED（D1 / D3 已落地；D4 / D5 仍 PENDING APPROVAL）`。
+- 测试（均真实运行）：
+  - 新文件 `backend/tests/test_repair47a24_audit_transaction_d3.py` **18 passed（22.88s）**：5 个端点 ×
+    （成功单次提交 / 审计失败回滚业务且审计 0 条 / 重试后恰 1 行）+ 3 个服务端点（selection submit
+    审计失败保持 `DRAFT` 恢复后 `REVIEWING`、pricing create_version 失败 0 行、sourcing 桥接失败同时回滚
+    `SelectionCandidate` 与新造 `CanonicalProduct`）；沿用每请求独立 Session 的 `get_db` 覆盖与
+    `TestClient(raise_server_exceptions=False)`，只回设被注入的 `record_audit`。
+  - 静态守卫首批（47a23 `TestNoNewPostCommitAudit` + 47a28 + 47a31 + phase42）**13 passed, 128 deselected（13.62s）**；
+    受影响 20 测试文件回归 **315 passed（268.17s）**；审计守卫 6 文件
+    （47a23 全量 / 47a28 / 47a29 / 47a31 / 47a32 / phase42）**194 passed（93.27s）**。
+  - clean30（`git archive 1fff403`，D3 + 47a23 `-k "not TestMilestoneAuditTransaction and not TestWriteEndpointAuditTransaction"`）：
+    **31 passed, 11 deselected（31.82s，rc=0）**。
+- 真实 CI run `52882588075`（`1fff403`，push 含 backend+docs → FAST backend）：**success** ——
+  classify（8s）、docs-gate（6s）、test **33m2s**（Full **4893 passed / 1 skipped（939.92s）**、
+  Strict `-W error` **4893 passed / 1 skipped（929.66s）**、Compile 通过）；frontend-test / test-postgres /
+  browser-e2e 按分层门禁 skipped。同提交 `docker-build`（`52882588070`）、`security-scan`（`52882588166`）
+  均 success。
+- 残余（均仍 NEEDS_APPROVAL，未触碰）：D4 = `REPAIR-47A-25`（`biddoc.py::analyze` 外部副作用）、
+  D5 = `REPAIR-47A-26`（`v11.py` 兼容层 5 端点）。
+- 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_1fff403_full.log`、`clean30_d3_guard.log`、
+  `state_1fff403.txt`、`SHA256SUMS_20261227.txt`）。
