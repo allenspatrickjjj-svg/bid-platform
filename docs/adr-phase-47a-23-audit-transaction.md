@@ -1,12 +1,13 @@
 # ADR — 审计写入与业务事务一致性（REPAIR-47A-23）
 
-- 状态：**ACCEPTED（D1 / D3 已落地；D4 部分落地（`biddoc.py::analyze`）；D4 其余站点 / D5 仍 PENDING APPROVAL）** — 19 处（routers `_audit` 形态）
+- 状态：**ACCEPTED（D1 / D3 / D5 已落地；D4 部分落地（`biddoc.py::analyze`）；D4 其余站点仍 PENDING APPROVAL）** — 19 处（routers `_audit` 形态）
   已按 D1 落地；另 5 处（服务层 `record_audit` 形态，REPAIR-47A-29 补，见 §8.2）亦已按 D1 落地；
   **D3（REPAIR-47A-24）已批准并实施，见 §12**（31 个端点改写 + 17 处服务层 commit→flush，
   allowlist 由 25 条降至 6 条：biddoc 1 + v11 5）；**D4-biddoc（REPAIR-47A-25 第一批）已实施，见 §14**
-  （allowlist 由 6 条降至 5 条，仅余 D5 v11 5 个函数）；D4 其余站点（agent_confirmation /
-  platform_executor / external_dispatch）与 D5（REPAIR-47A-26）仍 **PENDING APPROVAL**
-- 日期：2026-12-07（D3 实施记录：2026-12-31；D4-biddoc 实施记录：2026-12-31）
+  （allowlist 由 6 条降至 5 条，仅余 D5 v11 5 个函数）；**D5（REPAIR-47A-26）已批准并实施，见 §16**
+  （allowlist 由 5 条降至 **0 条**，R1 余量归零）；D4 其余站点（agent_confirmation /
+  platform_executor / external_dispatch）仍 **PENDING APPROVAL**
+- 日期：2026-12-07（D3 实施记录：2026-12-31；D4-biddoc 实施记录：2026-12-31；D5 实施记录：2026-12-31）
 - 任务：`REPAIR-47A-23`（A 类修复已合入工作树）／`REPAIR-47A-24`（余项审批门禁）／
   `REPAIR-47A-28`（守卫扩面，§8.1）／`REPAIR-47A-29`（服务层 5 处原子性，§8.2）
 - 事实依据：`backend/tests/test_repair47a23_audit_transaction.py` 的 AST 全量扫描 + 逐模块读码
@@ -22,7 +23,7 @@
 | D2 | B 类站点能否靠 try/except 修 | **不能**。加 try/except 或吞异常只会把「审计丢失」变成「静默丢失」，是更坏的结局 | **ADOPTED**（禁止项） |
 | D3 | selection / pricing / canonical 三域（含 commercial / sourcing 一并裁决） | 服务层改为「只 flush、由端点提交」，审计与业务共享单次 commit | **ADOPTED**，已落地（§12） |
 | D4 | 外部副作用站点 | 需独立审计事务（outbox / 补偿），非本次可安全处理 | **PARTIAL**：`biddoc.py::analyze` 已落地（§14，同库同 Session，无需 outbox）；agent_confirmation / platform_executor / external_dispatch 仍 **PENDING APPROVAL**（D） |
-| D5 | `v11.py` 兼容层 | 修法不是纯位移（要插 `db.flush()` + 移 `db.refresh()`），须与 canonical 语义对齐后统一处理 | **PENDING APPROVAL**（E） |
+| D5 | `v11.py` 兼容层 | 修法不是纯位移（要插 `db.flush()` + 移 `db.refresh()`），须与 canonical 语义对齐后统一处理 | **ADOPTED**，已落地（§16） |
 
 ---
 
@@ -169,7 +170,7 @@ A 类站点不需要它改变语义 —— 需要的只是调用顺序。
 
 ---
 
-## 7. D5 — `v11.py` 兼容层（PENDING APPROVAL，E 类）
+## 7. D5 — `v11.py` 兼容层（**DONE**：2026-12-31，§16；原 PENDING APPROVAL，E 类）
 
 `v11.py::decide` 的实际序列是：
 
@@ -182,6 +183,13 @@ _audit(decide)                                     # 必备审计
 要让审计与业务同事务，必须插入 `db.flush()` 以取得 `x.id`，并把 `db.refresh(x)`
 移到提交之后 —— 这是**三处改动**，不是一次位移；且 `v11` 是兼容层，
 其语义必须与 canonical 对齐后才能定稿，否则两套入口的事务边界会不一致。
+
+> **2026-12-31 更新（REPAIR-47A-26，§16）**：D5 已实施完成。`_audit` 助手新增并转发
+> `commit` 形参；5 个写端点统一改为 `db.add(x); db.flush();` → `_audit(..., commit=False)`
+> → 唯一一次 `db.commit(); db.refresh(x)`。`decide` 另把 `load_suggestion` 校验前移到写入之前
+> （非法 `ai_suggestion_id` 返回 404 时不再留下已提交的 `BidDecision`），
+> `veto_ai_suggestion`（条件）与 `decide` 两条审计共享同一次提交。
+> `ALLOWED_POST_COMMIT_AUDIT` 由 5 条降至 **0 条**；R1 余量为 0。
 
 ---
 
@@ -289,7 +297,7 @@ _audit(decide)                                     # 必备审计
 |---|---|---|
 | `REPAIR-47A-24` | D3 三域服务层「只 flush、端点提交」改造 | **DONE**（2026-12-31，§12） |
 | `REPAIR-47A-25` | D4 outbox / 外部副作用补偿机制 | **PARTIAL**（2026-12-31，§14：`biddoc.py::analyze` 已落地；agent_confirmation 4 / platform_executor 3 / external_dispatch::submit 仍 **NEEDS_APPROVAL**） |
-| `REPAIR-47A-26` | D5 v11 兼容层事务边界对齐 | **NEEDS_APPROVAL**（待登记） |
+| `REPAIR-47A-26` | D5 v11 兼容层事务边界对齐 | **DONE**（2026-12-31，§16） |
 
 未经批准不得改动：`selection_service`、`quote_service`、`canonical_bridge`、
 `canonical_cutover` 的提交时机；`platform_executor` / `external_dispatch` /
@@ -463,3 +471,71 @@ outbox 的「审计事件先写本地表、由同一事务提交」在这里退�
 3. **`_audit` 助手不转发 `commit` 时无法真正延迟提交**：biddoc 的 `_audit` 原本固定走
    `audit_write` 默认 `commit=True`，仅把调用挪到 `db.commit()` 之前等于仍由助手提前提交；
    本轮给它加 `commit` 形参并转发到 `audit_write`，末尾 `db.commit()` 才是唯一真实提交点。
+
+## 16. 增补（REPAIR-47A-26，2026-12-31）：D5 落地 —— v11 兼容层五个写端点业务与审计同一次提交
+
+**授权**：用户 2026-12-31 指示「继续 D5，先做 biddoc 1 处」。经核查 `biddoc.py::analyze`
+已在 D4（`af74471`）落地、全仓已无 biddoc 相关审计违规站点，`ALLOWED_POST_COMMIT_AUDIT`
+仅剩 D5 的 5 个 `v11.py` 函数；故本轮按 roadmap 执行 D5 = `v11.py` 5 站点的根治。
+
+**改动（`backend/routers/v11.py`，5 个写端点 + `_audit` 助手）**：
+
+| 端点 | 改前 | 改后 |
+|---|---|---|
+| `_audit` 助手 | 固定转发 `record_audit(...)` 默认 `commit=True` | 新增 `commit: bool = True` 并转发 `record_audit(..., commit=commit)` |
+| `create_artifact` | `db.add(x); db.commit(); db.refresh(x);` 后 `_audit(...)` | `db.add(x); db.flush();` → `_audit(..., entity_id=x.id, commit=False)` → `db.commit(); db.refresh(x)` |
+| `decide` | 先 `db.add/commit/refresh`，再 `load_suggestion`（404 时决策已落库），再按需 `_audit(veto_ai_suggestion)` 与 `_audit(decide)` | 先 `load_suggestion`（**404 前移到写入前**）并算 `veto` → `db.add(x); db.flush();` → `_audit(veto_ai_suggestion, commit=False)`（条件）+ `_audit(decide, commit=False)` → 单次 `db.commit(); db.refresh(x)` |
+| `submit` | `commit` 后再 `_audit(action="submit")` | `flush` → `_audit(..., commit=False)` → 单次 `commit; refresh` |
+| `result` | `commit` 后再 `_audit(action="result")` | 同上 |
+| `create_quote_snapshot` | `commit` 后再 `_audit(action="create")` | 同上 |
+
+**语义变化（修正，不是退化）**：`decide` 带非法 `ai_suggestion_id` 时，修复前会先
+提交 `BidDecision` 再返回 404（调用方认为失败、库中却已有一条决策，重试还会叠加
+`supersedes_id` 链）；修复后 404 发生在写入之前，`BidDecision` 0 行、审计 0 条。
+
+**未改动**：`decision_suggestion` 与 `doc_autofill` 两处 `_audit(...)` 调用不传 `commit`
+（走默认 `commit=True`，与其服务层内部提交语义保持原状，不在 D5 台账内）；
+`decide` 的请求/响应结构、`ai_agreed` 字段、`serialize` 输出均不变。
+
+**守卫与台账**：`test_repair47a23_audit_transaction.py::ALLOWED_POST_COMMIT_AUDIT` 由 5 条降至
+**0 条**（`v11.py` 5 个函数全部移除）；新增 `test_v11_is_fixed` 回归守卫（`v11.py::` 必须 0 命中；
+`_scan_sites()` 全量读数 = `{}`，R1 余量归零）。
+
+**动态取证**（`backend/tests/test_repair47a26_audit_transaction_d5.py`，内存 SQLite、
+每请求一 Session，故障注入纪律同 47A-23/24/25）：**10 passed** ——
+- `create_artifact`：成功 1 条 `BidDocumentArtifact` + 1 条 `AuditLog`（`entity_type=bid_document_artifact`、
+  `action=create`），`entity_id == 行 id`、`tenant_id == 请求租户`、`user_id == 身份桥 principal`、
+  `detail` 含 `kind=technical`；审计失败 → 500、业务 0 行、审计 0 条；恢复重试 → 1 行 + 1 条审计；
+- `decide`：成功 1 行 + 1 条 `action=decide` 审计；审计失败 → 500、`BidDecision` 0 行、审计 0 条，
+  恢复重试 → 1 行 + 1 条审计；
+- `decide` + 否决建议：`suggestion=bid` / 人工 `no_bid` → 响应 `ai_agreed=False`，审计恰为
+  `["veto_ai_suggestion", "decide"]` 两条且 `entity_id` 同指该决策；veto 审计注入失败 → 500、
+  决策 0 行、审计 0 条（两条审计与业务同一次提交，整体回滚）；恢复重试 → 1 行 + 2 条审计；
+- `decide` + 不存在的 `ai_suggestion_id=999999` → 404、`BidDecision` 0 行、审计 0 条；
+- `submit` / `result` / `create_quote_snapshot`（参数化，各用第二个租户隔离计数）：成功 1 行 + 1 审计
+  （`detail` 分别含 `snapshot_no=1` / `result=won by=admin` / `product=服务器`）；审计失败 → 500、
+  业务 0 行、审计 0 条；恢复重试 → 恰好 1 行 + 1 条审计（无重复）。
+
+**验证计数**（均真实运行，CI Strict 同参：`-W error` + starlette/anyio/pytest 三条 ignore）：
+- D5 新测：**10 passed（35.92s）**；
+- `test_repair47a23_audit_transaction.py`（含 `test_v11_is_fixed`）：**26 passed（28.61s）**；
+- 守卫家族 6 文件（`47a21` / `47a28` / `47a31` / `47a33` / `47a34` / `phase42`）：**137 passed（50.41s）**；
+- v11 相关回归 6 文件（`phase40_governance` / `phase51_ai_decision_advice` / `phase54_veto_report` /
+  `result_canonical_chain` / `result_chain_r2` / `phase55_doc_autofill`）：**115 passed（85.92s）**；
+- 其余审计与相关功能回归 10 文件（`47a24` / `47a25` / `47a18` / `47a29` / `47a30` / `47a32` /
+  `47a35` / `47a36` / `phase56_abolitions` / `phase57_inquiry_letters`）：**171 passed（202.79s）**。
+
+**影响面复核**：`v11.py` 内 `_audit` 调用点共 7 处（5 个已修端点 + `decision_suggestion` +
+`doc_autofill`）；其余写端点/只读端点未改动；全仓库内无其它模块 import `v11._audit`。
+
+## 17. 三条经验（D5 增补）
+
+1. **「先 commit 后校验」不只是事务问题，还会留下脏数据**：`decide` 的 `load_suggestion`
+   在修复前位于 `db.commit()` 之后，404 时库里已经多了一条 `BidDecision`；同事务改造时
+   必须把「纯校验」前移到写入之前，否则回滚范围把已提交的行也排除在外。
+2. **条件审计与必备审计要一起验收**：`decide` 的 `veto_ai_suggestion` 是条件分支，
+   只测「两条审计都存在」不够；还要在第一条审计写失败时证明决策与两条审计**全部回滚**
+   （注入点选在 `record_audit` 上，覆盖首次调用）。
+3. **兼容层的独立函数要单独守卫**：`v11.py` 无服务层、router 直写 ORM，D3 的
+   「服务层只 flush」模式不适用；其修复仍是 `flush + commit=False + 单次 commit` 的
+   路由内形态，必须单独加 `test_v11_is_fixed` 防止回退，不能只靠 allowlist 归零。

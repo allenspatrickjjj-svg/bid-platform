@@ -73,13 +73,10 @@ COMMIT_TOKENS = ("db.commit(", "_commit_operation(", "commit_or_flush(", "_commi
 #: 修复前的 B 类站点（业务已 commit 后再审计）中**仍未修**的部分。
 #: REPAIR-47A-24（D3）已把 selection / pricing / canonical 三域及 commercial /
 #: sourcing 全部按「服务层只 flush，端点单次提交」修完；REPAIR-47A-25（D4-biddoc，
-#: 2026-12-31）已把 biddoc.py::analyze 改为「flush + commit=False 审计 + 单次 commit」，
-#: 余下仅剩 D5（v11 兼容层，REPAIR-47A-26）。新增条目必须写明理由。
-ALLOWED_POST_COMMIT_AUDIT: dict[str, str] = {
-    **{f"v11.py::{n}": "v11 兼容层，语义需与 canonical 对齐后统一处理"
-       for n in ("create_artifact", "decide", "submit", "result",
-                 "create_quote_snapshot")},
-}
+#: 2026-12-31）已把 biddoc.py::analyze 改为「flush + commit=False 审计 + 单次 commit」；
+#: REPAIR-47A-26（D5，2026-12-31）已把 v11.py 五个 allowlist 站点按同一形态修完，
+#: 清单归零。新增条目必须写明理由。
+ALLOWED_POST_COMMIT_AUDIT: dict[str, str] = {}
 
 
 # ----------------------------------------------------------------------
@@ -166,6 +163,17 @@ class TestNoNewPostCommitAudit:
         found = _scan_sites()
         offenders = sorted(k for k in found if k.startswith("biddoc.py::"))
         assert offenders == [], f"biddoc 重新出现先提交后审计：{offenders}"
+
+    def test_v11_is_fixed(self):
+        """REPAIR-47A-26（D5）：v11 五个写端点必须保持「flush → 审计 commit=False → 单次提交」。
+
+        覆盖 create_artifact / decide / submit / result / create_quote_snapshot。
+        decide 另把 load_suggestion 校验移到写入前：非法 ai_suggestion_id 返回 404 时
+        不得留下已提交的 BidDecision；veto_ai_suggestion 与 decide 两条审计共享同一次提交。
+        """
+        found = _scan_sites()
+        offenders = sorted(k for k in found if k.startswith("v11.py::"))
+        assert offenders == [], f"v11 重新出现先提交后审计：{offenders}"
 
     def test_inquiries_is_fixed(self):
         """回归守卫：inquiries 七处（create/update/draft/send/reply/close/cancel）。

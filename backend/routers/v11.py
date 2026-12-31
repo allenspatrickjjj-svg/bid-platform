@@ -64,14 +64,21 @@ def _require_perm(db: Session, tenant_id: int, user, permission: str):
 
 def _audit(db: Session, tenant_id: int, *, action: str, principal,
            project_id: int, entity_type: str, entity_id: int | None,
-           detail: str = ""):
+           detail: str = "", commit: bool = True):
+    """写审计。
+
+    ``commit=False``（REPAIR-47A-26）：审计行只加入当前事务，由端点与业务写入在
+    同一次 ``db.commit()`` 里提交。审计失败时业务一并回滚、接口返回 500 是真失败
+    （重试安全）；不再留下「业务已落库、审计缺失」的孤儿行导致重试重复写入。
+    ``commit=True`` 为既有缺省行为（供无显式提交点的调用方使用）。
+    """
     from observability import record_audit
     return record_audit(
         db, tenant_id,
         user_id=getattr(principal, "id", None),
         project_id=project_id,
         entity_type=entity_type, entity_id=entity_id,
-        action=action, detail=detail)
+        action=action, detail=detail, commit=commit)
 
 
 @router.get("/projects/{project_id}/artifacts")
@@ -104,11 +111,14 @@ def create_artifact(project_id: int, payload: dict = Body(...),
         created_by=_operator(db, user),   # 服务端身份（忽略请求体）
     )
     db.add(x)
-    db.commit()
-    db.refresh(x)
+    # REPAIR-47A-26（D5）：只 flush 取 id，审计以 commit=False 加入同一 Session，
+    # 末尾唯一一次 db.commit() 把业务行与审计一起兑现（审计失败 → 业务回滚）。
+    db.flush()
     _audit(db, tid, action="create", principal=principal, project_id=project_id,
            entity_type="bid_document_artifact", entity_id=x.id,
-           detail=f"kind={x.kind}")
+           detail=f"kind={x.kind}", commit=False)
+    db.commit()
+    db.refresh(x)
     return serialize(x)
 
 
@@ -159,32 +169,40 @@ def decide(project_id: int, payload: dict = Body(...),
         decided_by=_operator(db, user),   # 服务端身份（忽略请求体）
         supersedes_id=prev.id if prev else None,
     )
-    db.add(x)
-    db.commit()
-    db.refresh(x)
-
     # D-03 约束②：人工结论与 AI 建议不一致 → 记 veto_ai_suggestion（可追溯分歧）
+    # REPAIR-47A-26（D5）：建议校验先于写入（非法 suggestion → 404 且不落决策），
+    # 业务行 flush 取 id 后，veto（条件）与 decide 两条审计均以 commit=False 加入
+    # 同一事务，末尾单次 db.commit() 一起提交。
     suggestion_id = payload.get("ai_suggestion_id")
-    agreed = None
+    suggestion = None
+    veto = False
     if suggestion_id is not None:
         from decision_advisor import AdvisorError, is_veto, load_suggestion
         try:
             suggestion = load_suggestion(db, tid, int(suggestion_id))
         except (AdvisorError, TypeError, ValueError) as exc:
             raise HTTPException(404, str(exc)) from exc
-        if is_veto(x.decision, suggestion):
-            _audit(db, tid, action="veto_ai_suggestion", principal=principal,
-                   project_id=project_id, entity_type="bid_decision",
-                   entity_id=x.id,
-                   detail=f"ai={suggestion.get('suggestion')} "
-                          f"human={x.decision} suggestion_job={suggestion_id}")
-        agreed = not is_veto(x.decision, suggestion)
+        veto = is_veto(x.decision, suggestion)
+    agreed = None if suggestion_id is None else (not veto)
+
+    db.add(x)
+    db.flush()
+    if suggestion_id is not None and veto:
+        _audit(db, tid, action="veto_ai_suggestion", principal=principal,
+               project_id=project_id, entity_type="bid_decision",
+               entity_id=x.id,
+               detail=f"ai={suggestion.get('suggestion')} "
+                      f"human={x.decision} suggestion_job={suggestion_id}",
+               commit=False)
 
     detail = f"decision={x.decision} by={x.decided_by}"
     if suggestion_id is not None:
         detail += f" ai_suggestion={suggestion_id} agreed={agreed}"
     _audit(db, tid, action="decide", principal=principal, project_id=project_id,
-           entity_type="bid_decision", entity_id=x.id, detail=detail)
+           entity_type="bid_decision", entity_id=x.id, detail=detail,
+           commit=False)
+    db.commit()
+    db.refresh(x)
     out = serialize(x)
     if suggestion_id is not None:
         out["ai_suggestion_id"] = int(suggestion_id)
@@ -268,11 +286,13 @@ def submit(project_id: int, payload: dict = Body(...),
         submitted_by=_operator(db, user),   # 服务端身份（忽略请求体）
     )
     db.add(x)
-    db.commit()
-    db.refresh(x)
+    db.flush()
     _audit(db, tid, action="submit", principal=principal, project_id=project_id,
            entity_type="submission_snapshot", entity_id=x.id,
-           detail=f"snapshot_no={x.snapshot_no} digest={x.digest[:12]}")
+           detail=f"snapshot_no={x.snapshot_no} digest={x.digest[:12]}",
+           commit=False)
+    db.commit()
+    db.refresh(x)
     return serialize(x)
 
 
@@ -310,11 +330,12 @@ def result(project_id: int, payload: dict = Body(...),
         recorded_by=_operator(db, user),   # 服务端身份（忽略请求体）
     )
     db.add(x)
-    db.commit()
-    db.refresh(x)
+    db.flush()
     _audit(db, tid, action="result", principal=principal, project_id=project_id,
            entity_type="submission_evidence", entity_id=x.id,
-           detail=f"result={x.result} by={x.recorded_by}")
+           detail=f"result={x.result} by={x.recorded_by}", commit=False)
+    db.commit()
+    db.refresh(x)
     return serialize(x)
 
 
@@ -349,11 +370,12 @@ def create_quote_snapshot(project_id: int, payload: dict = Body(...),
         specs_json=json.dumps(payload.get("specs") or {}, ensure_ascii=False,
                               sort_keys=True))
     db.add(x)
-    db.commit()
-    db.refresh(x)
+    db.flush()
     _audit(db, tid, action="create", principal=principal, project_id=project_id,
            entity_type="product_quote_snapshot", entity_id=x.id,
-           detail=f"product={x.product_name}")
+           detail=f"product={x.product_name}", commit=False)
+    db.commit()
+    db.refresh(x)
     return serialize(x)
 
 
