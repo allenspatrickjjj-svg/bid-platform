@@ -72,10 +72,10 @@ COMMIT_TOKENS = ("db.commit(", "_commit_operation(", "commit_or_flush(", "_commi
 
 #: 修复前的 B 类站点（业务已 commit 后再审计）中**仍未修**的部分。
 #: REPAIR-47A-24（D3）已把 selection / pricing / canonical 三域及 commercial /
-#: sourcing 全部按「服务层只 flush，端点单次提交」修完；余下仅剩 D4（biddoc 外部
-#: 副作用，REPAIR-47A-25）与 D5（v11 兼容层，REPAIR-47A-26）。新增条目必须写明理由。
+#: sourcing 全部按「服务层只 flush，端点单次提交」修完；REPAIR-47A-25（D4-biddoc，
+#: 2026-12-31）已把 biddoc.py::analyze 改为「flush + commit=False 审计 + 单次 commit」，
+#: 余下仅剩 D5（v11 兼容层，REPAIR-47A-26）。新增条目必须写明理由。
 ALLOWED_POST_COMMIT_AUDIT: dict[str, str] = {
-    f"biddoc.py::analyze": "解析后落库再审计；解析本身有外部副作用，需单独判定 B/D",
     **{f"v11.py::{n}": "v11 兼容层，语义需与 canonical 对齐后统一处理"
        for n in ("create_artifact", "decide", "submit", "result",
                  "create_quote_snapshot")},
@@ -155,6 +155,17 @@ class TestNoNewPostCommitAudit:
         found = _scan_sites()
         offenders = sorted(k for k in found if k.startswith(router + "::"))
         assert offenders == [], f"{router} 重新出现先提交后审计：{offenders}"
+
+    def test_biddoc_is_fixed(self):
+        """REPAIR-47A-25（D4-biddoc）：analyze 必须保持「业务 flush → 审计 commit=False → 单次提交」。
+
+        该站点带外部副作用（文件解析 / RAG 检索 / 大模型调用不在事务内），本守卫只钉
+        **数据库侧**的原子性：审计不得晚于业务提交，否则审计失败会留下已落库未审计的
+        BidDocument 并让重试产生重复行。外部调用本身的不可回滚见 ADR §6/§14。
+        """
+        found = _scan_sites()
+        offenders = sorted(k for k in found if k.startswith("biddoc.py::"))
+        assert offenders == [], f"biddoc 重新出现先提交后审计：{offenders}"
 
     def test_inquiries_is_fixed(self):
         """回归守卫：inquiries 七处（create/update/draft/send/reply/close/cancel）。

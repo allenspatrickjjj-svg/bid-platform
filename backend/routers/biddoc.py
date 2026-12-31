@@ -23,12 +23,16 @@ from rag import RagError
 from rag_augmentation import retrieve_authorized_context, validate_generated_citations
 
 def _audit(db: Session, tenant_id: int, user=None, *, entity_type: str, action: str,
-           entity_id: int | None = None, detail: str = "") -> None:
-    """Phase 47：业务写审计（detail 只记坐标/统计，不记正文与评语）。"""
+           entity_id: int | None = None, detail: str = "", commit: bool = True) -> None:
+    """Phase 47：业务写审计（detail 只记坐标/统计，不记正文与评语）。
+
+    ``commit=False``（REPAIR-47A-25）：审计只加入当前事务，由调用方与业务写入
+    在同一次 ``db.commit()`` 中提交，审计失败不得留下已落库但未审计的业务行。
+    """
     from audit_ops import audit_write, principal_of
     audit_write(db, tenant_id, entity_type=entity_type, action=action,
                 principal=principal_of(db, tenant_id, user),
-                entity_id=entity_id, detail=detail)
+                entity_id=entity_id, detail=detail, commit=commit)
 
 
 router = APIRouter(prefix="/api/biddoc", tags=["biddoc"])
@@ -370,17 +374,24 @@ async def analyze(
         parsed_json=json.dumps(result, ensure_ascii=False),
     )
     db.add(doc)
-    db.commit()
+    # REPAIR-47A-25（D4-biddoc）：业务写入与审计必须落在同一次提交里。
+    # 外部调用（文件解析 / RAG 检索 / 大模型）已在事务之外发生且不可回滚，但那次
+    # 「已落库未审计」的假失败是可以在库里消除的：只 flush 取 doc.id，审计以
+    # commit=False 加入同一 Session，末尾唯一一次 db.commit() 一起兑现。
+    #   - 审计/提交失败 → 会话随请求关闭回滚 → 不留 BidDocument，重试不产生重复行；
+    #   - 残余（ADR §6/§14）：已经发生的模型调用无法撤回，重试会再次调用模型。
+    db.flush()
     # Phase 47：解析结果写入 BidDocument → 审计（不记原文）
     # 租户上下文缺失时**不伪造租户**（宁可留缺口并告警，也不写错租户的审计）。
     audit_tid = db.info.get("legacy_tenant_id")
     if isinstance(audit_tid, int):
         _audit(db, audit_tid, user, entity_type="bid_document",
-               action="analyze", entity_id=getattr(doc, "id", None),
-               detail=f"name={name} engine={engine}")
+               action="analyze", entity_id=doc.id,
+               detail=f"name={name} engine={engine}", commit=False)
     else:
         import logging
         logging.getLogger(__name__).warning(
             "bid_document audit skipped: missing legacy_tenant_id (doc_id=%s)",
             getattr(doc, "id", None))
+    db.commit()
     return result

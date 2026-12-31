@@ -1,11 +1,12 @@
 # ADR — 审计写入与业务事务一致性（REPAIR-47A-23）
 
-- 状态：**ACCEPTED（D1 / D3 已落地；D4 / D5 仍 PENDING APPROVAL）** — 19 处（routers `_audit` 形态）
+- 状态：**ACCEPTED（D1 / D3 已落地；D4 部分落地（`biddoc.py::analyze`）；D4 其余站点 / D5 仍 PENDING APPROVAL）** — 19 处（routers `_audit` 形态）
   已按 D1 落地；另 5 处（服务层 `record_audit` 形态，REPAIR-47A-29 补，见 §8.2）亦已按 D1 落地；
   **D3（REPAIR-47A-24）已批准并实施，见 §12**（31 个端点改写 + 17 处服务层 commit→flush，
-  allowlist 由 25 条降至 6 条：biddoc 1 + v11 5）；D4（REPAIR-47A-25）/ D5（REPAIR-47A-26）
-  仍 **PENDING APPROVAL**
-- 日期：2026-12-07（D3 实施记录：2026-12-31）
+  allowlist 由 25 条降至 6 条：biddoc 1 + v11 5）；**D4-biddoc（REPAIR-47A-25 第一批）已实施，见 §14**
+  （allowlist 由 6 条降至 5 条，仅余 D5 v11 5 个函数）；D4 其余站点（agent_confirmation /
+  platform_executor / external_dispatch）与 D5（REPAIR-47A-26）仍 **PENDING APPROVAL**
+- 日期：2026-12-07（D3 实施记录：2026-12-31；D4-biddoc 实施记录：2026-12-31）
 - 任务：`REPAIR-47A-23`（A 类修复已合入工作树）／`REPAIR-47A-24`（余项审批门禁）／
   `REPAIR-47A-28`（守卫扩面，§8.1）／`REPAIR-47A-29`（服务层 5 处原子性，§8.2）
 - 事实依据：`backend/tests/test_repair47a23_audit_transaction.py` 的 AST 全量扫描 + 逐模块读码
@@ -20,7 +21,7 @@
 | D1 | A 类站点的标准修法 | **把 `_audit` 移到 `db.commit()` 之前**，让 `record_audit(commit=True)` 成为这次提交；不改 `record_audit` 语义、不加 try/except | **ADOPTED**，已落地 19 处 |
 | D2 | B 类站点能否靠 try/except 修 | **不能**。加 try/except 或吞异常只会把「审计丢失」变成「静默丢失」，是更坏的结局 | **ADOPTED**（禁止项） |
 | D3 | selection / pricing / canonical 三域（含 commercial / sourcing 一并裁决） | 服务层改为「只 flush、由端点提交」，审计与业务共享单次 commit | **ADOPTED**，已落地（§12） |
-| D4 | 外部副作用站点 | 需独立审计事务（outbox / 补偿），非本次可安全处理 | **PENDING APPROVAL**（D） |
+| D4 | 外部副作用站点 | 需独立审计事务（outbox / 补偿），非本次可安全处理 | **PARTIAL**：`biddoc.py::analyze` 已落地（§14，同库同 Session，无需 outbox）；agent_confirmation / platform_executor / external_dispatch 仍 **PENDING APPROVAL**（D） |
 | D5 | `v11.py` 兼容层 | 修法不是纯位移（要插 `db.flush()` + 移 `db.refresh()`），须与 canonical 语义对齐后统一处理 | **PENDING APPROVAL**（E） |
 
 ---
@@ -147,17 +148,24 @@ A 类站点不需要它改变语义 —— 需要的只是调用顺序。
 
 ---
 
-## 6. D4 — 外部副作用站点（PENDING APPROVAL，D 类）
+## 6. D4 — 外部副作用站点（**PARTIAL**：biddoc 已落地，§14；其余仍 PENDING APPROVAL）
 
 | 站点 | 外部副作用 | 为什么不能只位移审计 |
 |---|---|---|
-| `biddoc.py::analyze` | `docparse.extract_text` + `llm.chat_json` + RAG 检索 | 模型调用与文件解析**不在数据库事务内**；审计失败回滚数据库也撤不回已发生的模型计费与解析结果。重试必然重复调用模型 |
+| `biddoc.py::analyze` | `docparse.extract_text` + `llm.chat_json` + RAG 检索 | 模型调用与文件解析**不在数据库事务内**；审计失败回滚数据库也撤不回已发生的模型计费与解析结果。重试必然重复调用模型 → **已落地（§14）：数据库侧同事务；外部调用残余如实登记** |
 | `platform_executor.py::execute_dispatch_platform`（3 站点） | 外部执行器派发 | 派发一旦发出不可撤回；需要「派发前占位 / 派发后确认」的补偿状态机 |
 | `agent_confirmation.py`（4 站点：`execute_confirmed` × 3、`consume_workflow_confirmation`） | 确认器单次消费语义 | 确认器是 fail-closed 安全边界，审计与确认消费必须原子；改提交时机需重新论证单次性 |
 | `external_dispatch.py::submit` | 外部派发 | 同上，且该模块是全仓唯一转发 `commit` 参数的 `_audit` |
 
 **需要的决策**：是否引入 outbox（审计事件先写本地表、由同一事务提交、异步投影到审计库）
 或「派发前占位 + 派发后补偿」模式。这是新增基础设施，须单独立项。
+
+> **2026-12-31 更新（REPAIR-47A-25 第一批，§14）**：`biddoc.py::analyze` 已落地。
+> 它**不需要** outbox：本系统 `AuditLog` 与业务表同库同 Session，「审计事件先写本地表、由同一事务
+> 提交」就是 `db.flush()` 取 id + `record_audit(commit=False)` + 末尾唯一一次 `db.commit()`；
+> 外部调用（docparse / RAG / LLM）仍在事务外且不可回滚，这部分残余（重试会再次调用模型）
+> 按原 D 类判断如实登记，不声称已消除。其余三站点（`platform_executor` ×3、`agent_confirmation` ×4、
+> `external_dispatch::submit`）仍需 outbox / 派发前占位+补偿，维持 **PENDING APPROVAL**。
 
 ---
 
@@ -280,7 +288,7 @@ _audit(decide)                                     # 必备审计
 | 项 | 内容 | 状态 |
 |---|---|---|
 | `REPAIR-47A-24` | D3 三域服务层「只 flush、端点提交」改造 | **DONE**（2026-12-31，§12） |
-| `REPAIR-47A-25` | D4 outbox / 外部副作用补偿机制 | **NEEDS_APPROVAL**（待登记） |
+| `REPAIR-47A-25` | D4 outbox / 外部副作用补偿机制 | **PARTIAL**（2026-12-31，§14：`biddoc.py::analyze` 已落地；agent_confirmation 4 / platform_executor 3 / external_dispatch::submit 仍 **NEEDS_APPROVAL**） |
 | `REPAIR-47A-26` | D5 v11 兼容层事务边界对齐 | **NEEDS_APPROVAL**（待登记） |
 
 未经批准不得改动：`selection_service`、`quote_service`、`canonical_bridge`、
@@ -386,3 +394,72 @@ _audit(decide)                                     # 必备审计
    审计失败时它必须与候选一起回滚；只断言候选表 0 行会漏掉孤儿 canonical 产品。
 3. **AST 守卫是函数级的，幂等早退分支里的 `db.commit()` 也会被计入**：`sourcing` 的 `dup` 分支
    距离 `_audit` 文本更早，导致守卫继续报红；该分支并无待提交写入，移除提交后守卫与语义同时收敛。
+
+## 14. 增补（REPAIR-47A-25 第一批，2026-12-31）：D4-biddoc 落地 —— 业务写入与审计同一次提交
+
+**授权**：用户 2026-12-31 指示「继续 D4，先做 biddoc 1 处」——D4 四组站点中先落
+`biddoc.py::analyze`；`agent_confirmation` / `platform_executor` / `external_dispatch`
+不动，维持 `NEEDS_APPROVAL`。
+
+**改动（`backend/routers/biddoc.py`）**：
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| `_audit` 助手 | 只转发 `audit_write(...)` 默认 `commit=True` | 新增 `commit: bool = True` 并转发 `audit_write(..., commit=commit)` |
+| `analyze` 落库 | `db.add(doc); db.commit();` 后调 `_audit(...)`（第二次提交） | `db.add(doc); db.flush();` → `_audit(..., entity_id=doc.id, commit=False)` → 末尾唯一 `db.commit()` |
+| 缺失 `legacy_tenant_id` | 落库提交后跳过审计并告警 | 语义不变：告警、不伪造租户、业务仍由末尾 `db.commit()` 提交 |
+
+**为什么 biddoc 不需要 outbox**：本系统 `AuditLog` 与业务表在**同一个库、同一个 Session**。
+outbox 的「审计事件先写本地表、由同一事务提交」在这里退化为
+`db.flush()` 取 id + `record_audit(commit=False)` + 单次 `db.commit()`；
+不存在第二个审计库或异步投影，因此无需新增表、无需新基础设施。
+
+**不能消除的残余（如实登记，不声称已消除）**：外部调用（`extract_text` / RAG 检索 /
+`generate_with_fallback`）发生在事务之外。审计写入或提交失败时，已发生的模型调用与
+解析算力**无法撤回**；客户端重试会再次调用模型。本轮消除的是：
+①「业务已落库但无审计」的孤儿 `BidDocument`；②审计失败返回 500 后重试产生的重复业务行。
+一次请求只调用一次模型（无服务端自动重试）；重试的二次调用发生在新的请求里。
+
+**守卫与台账**：`test_repair47a23_audit_transaction.py::ALLOWED_POST_COMMIT_AUDIT` 由 6 条降至
+**5 条**（`biddoc.py::analyze` 移除，仅余 D5 `v11.py` 5 个函数）；新增 `test_biddoc_is_fixed`
+回归守卫（`biddoc.py::` 必须 0 命中）。
+
+**动态取证**（`backend/tests/test_repair47a25_audit_transaction_d4.py`，内存 SQLite、每请求一 Session，
+与 47A-23/24 同故障注入纪律）：**4 passed** ——
+- 成功（示例路径）：1 条 `BidDocument` + 1 条 `AuditLog`（`entity_type=bid_document`、
+  `action=analyze`），审计 `entity_id == doc.id`、`tenant_id == 请求租户`、
+  `user_id == 身份桥 principal`、`detail` 含 `engine=simulated`；
+- 审计失败（`observability.record_audit` 注入异常）：HTTP 500、`BidDocument` 0 行、
+  `AuditLog` 0 行；恢复后重试 → 200、恰好 1 行 + 1 条审计（无孤儿行、无重复行）；
+- 大模型路径的残余：审计失败 500 时假 AI 服务被调用 1 次、库中 0 行；恢复后重试 200 时
+  调用累计 **2 次**、库中 1 行 + 1 条审计（`engine=llm`）——测试钉住的是「0 行 + 重试 1 行」，
+  不把「模型只调一次」写成通过条件；
+- 缺失租户上下文：直接调用端点（绕过 `require_legacy_tenant`）→ 业务落库 1 行、审计 0 条。
+
+**验证计数**（均真实运行）：
+- D4 新测 + 47A-23 守卫同跑：**29 passed（35.10s）**；
+- biddoc 相关 + 守卫家族 9 文件（`test_biddoc_example_parse` / `test_rag_augmentation` /
+  `test_phase55_doc_autofill` / `47a28` / `47a29` / `47a31` / `47a32` / `47a34` / `phase42`）：
+  **204 passed（103.64s）**；
+- 守卫家族 6 文件（`47a23` / `47a28` / `47a29` / `47a31` / `47a32` / `phase42`）：
+  **195 passed（105.22s）**（较 D3 时的 194 多出 `test_biddoc_is_fixed` 1 例）；
+- CI Strict 同参（`-W error` + starlette/anyio/pytest 三条 ignore）跑 D4 新测：**4 passed（11.50s）**。
+
+**影响面复核**：`biddoc.py` 内仅 `analyze` 一处 `_audit` 调用；`routers/bid_intel.py` 只 import
+`require_write`；无其它生产模块调用 `biddoc._audit`。
+
+**仍待批**：`agent_confirmation`（4 站点）/ `platform_executor`（3 站点）/
+`external_dispatch::submit`（1 站点）——外部派发与确认器单次消费无法靠位移修复，
+仍需 outbox / 派发前占位+补偿的状态机，维持 `REPAIR-47A-25` = **PARTIAL / NEEDS_APPROVAL**。
+
+## 15. 三条经验（D4-biddoc 增补）
+
+1. **D4 不等于「一律要建 outbox」**：审计与业务同库同 Session 时，outbox 的落点就是
+   `flush` + `commit=False` + 单次 `commit`，无需新表；真正不可补偿的只是库外副作用。
+   把「数据库侧可修」与「外部侧残余」分开写，既不夸大修复范围，也不假装残余不存在。
+2. **带外部副作用的测试要诚实断言残余**：LLM 路径下审计失败后重试必然二次调用模型，
+   测试应断言「失败时 0 行 → 重试后 1 行 1 审计」并显式记录调用次数为 2，
+   而不是把「模型只调用一次」当作通过条件去伪造一个做不到的承诺。
+3. **`_audit` 助手不转发 `commit` 时无法真正延迟提交**：biddoc 的 `_audit` 原本固定走
+   `audit_write` 默认 `commit=True`，仅把调用挪到 `db.commit()` 之前等于仍由助手提前提交；
+   本轮给它加 `commit` 形参并转发到 `audit_write`，末尾 `db.commit()` 才是唯一真实提交点。
