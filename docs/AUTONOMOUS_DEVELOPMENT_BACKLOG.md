@@ -1461,3 +1461,43 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
 - 证据：`C:/Users/louka/c3_follow25/`（`d4_guard_1.log`、`d4_guard_2.log`、`d4_guard_family.log`、
   `d4_werror2.log`、`d4_extra.log`、`ci_af74471_full.log`、`state_af74471.txt`、
   `SHA256SUMS_20261231.txt`）。
+
+### 14. REPAIR-47A-26（D5）审计事务：v11 五端点业务与审计单次提交（`909028e`）
+- 背景：用户 2026-12-31 指示「继续 D5，先做 biddoc 1 处」。经核查 `biddoc.py::analyze`
+  已在 D4（`af74471`）落地、全仓无 biddoc 审计违规站点；`ALLOWED_POST_COMMIT_AUDIT` 仅剩
+  D5 的 5 个 `v11.py` 函数。本轮按 roadmap 执行 D5 = `v11.py` 5 个 allowlist 站点的根治。
+- 改动（`backend/routers/v11.py`）：
+  - `_audit` 助手新增 `commit: bool = True` 并转发 `record_audit(..., commit=commit)`
+    （原固定走默认 `commit=True`）；
+  - `create_artifact` / `submit` / `result` / `create_quote_snapshot`：原
+    `db.add(x); db.commit(); db.refresh(x); _audit(...)`（两次提交）改为
+    `db.add(x); db.flush();` → `_audit(..., commit=False)` → 唯一 `db.commit(); db.refresh(x)`；
+  - `decide`：`load_suggestion` 校验前移到写入前（非法 `ai_suggestion_id` → 404 且
+    `BidDecision` 0 行，修复前会先提交再 404 留脏决策）；`flush` 后
+    `_audit(veto_ai_suggestion, commit=False)`（条件）+ `_audit(decide, commit=False)`
+    → 单次提交；
+  - 未改：`decision_suggestion` / `doc_autofill` 的 `_audit(...)`（默认 `commit=True`，原语义）。
+- 守卫与台账：`ALLOWED_POST_COMMIT_AUDIT` 5 → **0**（`v11.py` 5 个函数全部移除，R1 余量归零）；
+  新增 `test_v11_is_fixed`（`v11.py::` 必须 0 命中；`_scan_sites()` 全量读数 `{}`）。
+- 测试：新文件 `backend/tests/test_repair47a26_audit_transaction_d5.py` **10 例**：
+  create_artifact（成功 1 行 1 审计 / 审计失败 500 且 0 行 0 审计 / 重试 1 行 1 审计）；
+  decide（成功 / 失败回滚重试）；decide+否决建议（两条审计 `veto_ai_suggestion`+`decide`
+  同一次提交，veto 审计失败则决策与审计全回滚，重试 1 行 2 审计）；decide 非法
+  `ai_suggestion_id=999999` → 404 且 0 行 0 审计；submit / result / quote-snapshot 参数化
+  （成功、失败回滚、重试恰 1 行 1 审计）。
+  本地真实运行（CI Strict 同参）：D5 新测 **10 passed（35.92s）**；47A-23 **26 passed（28.61s）**；
+  守卫家族 6 文件 **137 passed（50.41s）**；v11 相关回归 6 文件 **115 passed（85.92s）**；
+  其余审计/相关回归 10 文件 **171 passed（202.79s）**。
+- ADR `docs/adr-phase-47a-23-audit-transaction.md` 增补 §16（落地记录）、§17（三条经验），
+  状态改为 `ACCEPTED（D1 / D3 / D5 已落地；D4 部分落地（biddoc）；D4 其余站点仍 PENDING APPROVAL）`。
+- 真实 CI run `52951076344`（`909028e`，push backend+docs → FAST backend）：**success** ——
+  classify、docs-gate success；test **51m58s**（本 runner 明显更慢，Full 25m vs 15m，结束时
+  51m58s 仍在 60m job 超时内）：Full **4909 passed / 1 skipped（1513.97s）**、
+  Strict `-W error` **4909 passed / 1 skipped（1480.30s）**、Compile 通过；test-postgres /
+  frontend-test / browser-e2e 按门禁 skipped。同提交 `docker-build`（`52951076341`）、
+  `security-scan`（`52951076447`，4 job）均 success。
+- 残余（仍 NEEDS_APPROVAL，未触碰）：D4 余下 3 组（`agent_confirmation` 4 / `platform_executor` 3 /
+  `external_dispatch::submit` 1，需 outbox / 派发前占位+补偿）。
+- 证据：`C:/Users/louka/c3_follow26/`（`d5_new.log`、`d5_23.log`、`d5_guard.log`、`d5_v11.log`、
+  `d5_rest.log`、`ci_909028e_full.log`、`watch_909028e.log`、`state_909028e.txt`、
+  `SHA256SUMS_20261231.txt`）。
