@@ -1423,3 +1423,41 @@ PG16 14 项；浏览器 E2E；CI 真实 runner；`WIP-APPLY-01`。
   D5 = `REPAIR-47A-26`（`v11.py` 兼容层 5 端点）。
 - 证据：`C:/Users/louka/c3_follow23/repair47a2430/`（`ci_1fff403_full.log`、`clean30_d3_guard.log`、
   `state_1fff403.txt`、`SHA256SUMS_20261227.txt`）。
+
+### 13. REPAIR-47A-25（D4-biddoc）审计事务：analyze 业务与审计单次提交（`af74471`）
+- 背景：ADR §6 把 `biddoc.py::analyze` 列为 D4（外部副作用）站点——`extract_text` / RAG 检索 /
+  LLM 调用不在数据库事务内。用户 2026-12-31 指示「继续 D4，先做 biddoc 1 处」：本轮只做 biddoc，
+  `agent_confirmation` / `platform_executor` / `external_dispatch` 不动（仍 NEEDS_APPROVAL）。
+- 改动（`backend/routers/biddoc.py`）：
+  - `_audit` 助手新增 `commit: bool = True` 并转发 `audit_write(..., commit=commit)`
+    （原先固定走默认 `commit=True`，仅前移调用位置无法真正延迟提交）；
+  - `analyze`：原 `db.add(doc); db.commit();` 后再 `_audit(...)`（两次提交）改为
+    `db.add(doc); db.flush();` → `_audit(..., entity_id=doc.id, commit=False)` → 末尾唯一
+    `db.commit()`；缺失 `legacy_tenant_id` 分支语义不变（告警、不伪造租户、业务仍提交）。
+  - **为什么 biddoc 不需要 outbox**：`AuditLog` 与业务表同库同 Session，outbox 的「本地表 + 同事务」
+    在这里就是 `flush + commit=False + 单次提交`，无第二审计库/异步投影。
+  - **残余（未消除，如实登记）**：外部调用不可回滚；审计失败时 500 且业务回滚为 0 行，
+    客户端重试会再次调用模型（一次请求只调用一次模型，无服务端自动重试）。
+- 守卫与台账：`ALLOWED_POST_COMMIT_AUDIT` 6 → 5（移除 `biddoc.py::analyze`，仅余 v11 5 个函数）；
+  新增 `test_biddoc_is_fixed`（`biddoc.py::` 必须 0 命中）。
+- 测试：新文件 `backend/tests/test_repair47a25_audit_transaction_d4.py` **4 例**：
+  成功（1 条 BidDocument + 1 条 AuditLog，`entity_id == doc.id`、`tenant_id`/`user_id` 对齐）；
+  审计失败（500、业务 0 行、审计 0 行，恢复后重试 1 行 1 审计）；LLM 路径残余（失败时 fake
+  调用 1 次且 0 行，重试累计 2 次且 1 行 1 审计）；缺失租户上下文直调（落库 1 行、审计 0 条）。
+  本地真实运行：D4 新测 + 47A-23 同跑 **29 passed（35.10s）**；biddoc + 守卫 9 文件
+  **204 passed（103.64s）**；守卫家族 6 文件 **195 passed（105.22s）**；CI Strict 同参
+  （`-W error` + starlette/anyio/pytest 三条 ignore）跑 D4 新测 **4 passed（11.50s）**；
+  `test_phase56_abolitions + test_repair47a33_audit_atomicity` **20 passed（43.20s）**。
+- ADR `docs/adr-phase-47a-23-audit-transaction.md` 增补 §14（落地记录）、§15（三条经验），
+  状态改为 `ACCEPTED（D1 / D3 已落地；D4 部分落地（biddoc）；D4 其余站点 / D5 仍 PENDING APPROVAL）`。
+- 真实 CI run `52943479856`（`af74471`，push backend+docs → FAST backend）：**success** ——
+  classify、docs-gate success；test **32m28s**：Full **4898 passed / 1 skipped（903.44s）**、
+  Strict `-W error` **4898 passed / 1 skipped（912.24s）**、Compile 通过；test-postgres /
+  frontend-test / browser-e2e 按门禁 skipped。同提交 `docker-build`（`52943480018`）、
+  `security-scan`（`52943479929`）均 success。
+- 残余（仍 NEEDS_APPROVAL）：`agent_confirmation` 4 站点 / `platform_executor` 3 站点 /
+  `external_dispatch::submit` 1 站点（需 outbox / 派发前占位+补偿）；D5 = `REPAIR-47A-26`
+  （`v11.py` 5 个函数）。
+- 证据：`C:/Users/louka/c3_follow25/`（`d4_guard_1.log`、`d4_guard_2.log`、`d4_guard_family.log`、
+  `d4_werror2.log`、`d4_extra.log`、`ci_af74471_full.log`、`state_af74471.txt`、
+  `SHA256SUMS_20261231.txt`）。
